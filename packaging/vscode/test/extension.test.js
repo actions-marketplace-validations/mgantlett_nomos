@@ -125,6 +125,8 @@ test('parseSarifDiagnostics and parseXrayReport normalize structured CLI payload
 
 test('package.json declares workspace extensionKind, mcpServerDefinitionProviders, and zero dependencies or scripts', () => {
 	const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+	assert.equal(manifest.publisher, 'sophialabs');
+	assert.equal(manifest.name, 'nomos-cli');
 	assert.deepEqual(manifest.extensionKind, ['workspace', 'ui']);
 	assert.equal(manifest.dependencies, undefined);
 	assert.equal(manifest.devDependencies, undefined);

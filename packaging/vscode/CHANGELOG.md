@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.36.1
+
+- Canonicalized extension package slug to `sophialabs.nomos-cli` (matching PyPI `nomos-cli`) for Visual Studio Marketplace and Open VSX publishing.
+
 ## 4.36.0
 
 - Added native VS Code 1.148 `mcpServerDefinitionProviders` (`nomos.mcp`) to auto-register the read-only `nomos mcp` stdio server with zero manual `.vscode/mcp.json` editing.

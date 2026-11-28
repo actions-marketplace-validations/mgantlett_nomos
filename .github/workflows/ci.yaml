@@ -309,7 +309,7 @@ jobs:
             -H "Content-Type: application/json" \
             --data-binary "@${PAYLOAD_FILE}"
 
-      - name: Package & Sync VS Code / Open VSX Extension (sophialabs.nomos)
+      - name: Package & Sync VS Code / Open VSX Extension (sophialabs.nomos-cli)
         if: steps.pkg_ver.outputs.release_ready == 'true'
         env:
           CLEAN_VER: ${{ steps.pkg_ver.outputs.clean_ver }}
@@ -322,7 +322,7 @@ jobs:
             exit 0
           fi
           (cd packaging/vscode && node --test test/extension.test.js)
-          VSIX_PATH="$RUNNER_TEMP/sophialabs.nomos-${CLEAN_VER}.vsix"
+          VSIX_PATH="$RUNNER_TEMP/sophialabs.nomos-cli-${CLEAN_VER}.vsix"
           (cd packaging/vscode && npx --yes @vscode/vsce package --no-dependencies -o "${VSIX_PATH}")
           gh release upload "v${CLEAN_VER}" "${VSIX_PATH}" --clobber --repo "${GITHUB_REPOSITORY}" || true
           if [ -n "${VSCE_PAT}" ]; then

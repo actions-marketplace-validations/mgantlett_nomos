@@ -1,5 +1,5 @@
 {
-  "name": "nomos",
+  "name": "nomos-cli",
   "displayName": "Nomos - AI Coding Guardrails & Codebase X-Ray",
   "description": "Zero-token Go execution substrate between any coding agent and Git: 2-second read-only X-Ray, sub-15ms on-save AST radar, 42 polyglot quality gates, and stealth Branch Guard.",
   "version": "4.36.0",
