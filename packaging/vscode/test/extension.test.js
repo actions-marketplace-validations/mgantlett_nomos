@@ -184,9 +184,25 @@ test('activate registers all 6 Nomos commands, MCP provider, status bar, and sav
 	const registered = [];
 	let mcpProvider = null;
 	let cleared = false;
+	let mcpRefreshCount = 0;
+	let configListener = null;
 	const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nomos-vscode-act-'));
 	const fakeBin = path.join(fakeBinDir, 'nomos');
 	fs.writeFileSync(fakeBin, '#!/bin/sh\n', { mode: 0o755 });
+	class MockEventEmitter {
+		constructor() {
+			this.event = (listener) => {
+				this.listener = listener;
+				return { dispose: () => {} };
+			};
+		}
+		fire() {
+			if (this.listener) this.listener();
+		}
+		dispose() {
+			this.listener = null;
+		}
+	}
 	class MockMcpStdioServerDefinition {
 		constructor(label, command, args, version) {
 			this.label = label;
@@ -199,6 +215,7 @@ test('activate registers all 6 Nomos commands, MCP provider, status bar, and sav
 		StatusBarAlignment: { Left: 1 },
 		DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
 		Uri: { file: (fsPath) => ({ fsPath }) },
+		EventEmitter: MockEventEmitter,
 		McpStdioServerDefinition: MockMcpStdioServerDefinition,
 		lm: {
 			registerMcpServerDefinitionProvider: (id, provider) => {
@@ -216,7 +233,11 @@ test('activate registers all 6 Nomos commands, MCP provider, status bar, and sav
 		workspace: {
 			workspaceFolders: [{ uri: { fsPath: fakeBinDir } }],
 			getConfiguration: () => ({ get: (key) => (key === 'binaryPath' ? fakeBin : '') }),
-			onDidSaveTextDocument: () => ({ dispose: () => {} })
+			onDidSaveTextDocument: () => ({ dispose: () => {} }),
+			onDidChangeConfiguration: (fn) => {
+				configListener = fn;
+				return { dispose: () => {} };
+			}
 		},
 		commands: {
 			registerCommand: (id, fn) => {
@@ -243,8 +264,14 @@ test('activate registers all 6 Nomos commands, MCP provider, status bar, and sav
 			'nomos.initVSCode',
 			'nomos.copyXrayMarkdown'
 		]);
-		assert.equal(ctx.subscriptions.length, 11);
+		assert.equal(ctx.subscriptions.length, 13);
 		assert.equal(mcpProvider.id, 'nomos.mcp');
+		assert.equal(typeof mcpProvider.provider.onDidChangeMcpServerDefinitions, 'function');
+		mcpProvider.provider.onDidChangeMcpServerDefinitions(() => {
+			mcpRefreshCount += 1;
+		});
+		configListener({ affectsConfiguration: (k) => k === 'nomos.binaryPath' });
+		assert.equal(mcpRefreshCount, 1);
 		const defs = mcpProvider.provider.provideMcpServerDefinitions();
 		assert.equal(defs.length, 1);
 		assert.equal(defs[0].command, fakeBin);

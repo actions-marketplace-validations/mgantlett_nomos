@@ -74,7 +74,7 @@ function publishDiagnostics(collection, rootDir, items) {
 	}
 }
 
-async function ensureBinaryForCommand(context, output) {
+async function ensureBinaryForCommand(context, ui) {
 	const { binaryPath } = getConfig();
 	const storageDir = context.globalStorageUri.fsPath;
 	const local = resolveLocalBinary({ binaryPath, storageDir, version: pkg.version });
@@ -96,11 +96,12 @@ async function ensureBinaryForCommand(context, output) {
 		async () => {
 			try {
 				const downloaded = await downloadVerifiedBinary(pkg.version, storageDir);
-				output.appendLine(`[nomos] Verified binary installed to ${downloaded}`);
+				ui.output.appendLine(`[nomos] Verified binary installed to ${downloaded}`);
+				if (ui.notifyMcpChanged) ui.notifyMcpChanged();
 				return downloaded;
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
-				output.appendLine(`[nomos] Download failed: ${msg}`);
+				ui.output.appendLine(`[nomos] Download failed: ${msg}`);
 				vscode.window.showErrorMessage(`Nomos download failed: ${msg}`);
 				return '';
 			}
@@ -111,7 +112,7 @@ async function ensureBinaryForCommand(context, output) {
 async function executeXrayCommand(context, ui) {
 	const root = getWorkspaceRoot();
 	if (!root) return vscode.window.showWarningMessage('Nomos: Open a workspace folder first.');
-	const bin = await ensureBinaryForCommand(context, ui.output);
+	const bin = await ensureBinaryForCommand(context, ui);
 	if (!bin) return;
 	ui.statusBar.text = '$(sync~spin) Nomos X-Ray...';
 	const res = await execNomos(bin, ['xray', '.', '--json'], root);
@@ -143,7 +144,7 @@ async function executeXrayCommand(context, ui) {
 async function executeVerifyCommand(context, ui) {
 	const root = getWorkspaceRoot();
 	if (!root) return vscode.window.showWarningMessage('Nomos: Open a workspace folder first.');
-	const bin = await ensureBinaryForCommand(context, ui.output);
+	const bin = await ensureBinaryForCommand(context, ui);
 	if (!bin) return;
 	const res = await execNomos(bin, ['verify', '--sarif'], root);
 	ui.diagnostics.clear();
@@ -162,7 +163,7 @@ async function executeVerifyCommand(context, ui) {
 async function executeInitCommand(context, ui, localStealth) {
 	const root = getWorkspaceRoot();
 	if (!root) return vscode.window.showWarningMessage('Nomos: Open a workspace folder first.');
-	const bin = await ensureBinaryForCommand(context, ui.output);
+	const bin = await ensureBinaryForCommand(context, ui);
 	if (!bin) return;
 	const args = localStealth ? ['init', '--local'] : ['init'];
 	const res = await execNomos(bin, args, root);
@@ -179,7 +180,7 @@ async function executeInitCommand(context, ui, localStealth) {
 async function executeInitVSCodeHooksCommand(context, ui) {
 	const root = getWorkspaceRoot();
 	if (!root) return vscode.window.showWarningMessage('Nomos: Open a workspace folder first.');
-	const bin = await ensureBinaryForCommand(context, ui.output);
+	const bin = await ensureBinaryForCommand(context, ui);
 	if (!bin) return;
 	const res = await execNomos(bin, ['init', '--agents', 'vscode'], root);
 	ui.output.clear();
@@ -190,12 +191,12 @@ async function executeInitVSCodeHooksCommand(context, ui) {
 	}
 }
 
-function registerMcpProvider(context) {
+function registerMcpProvider(context, changedEmitter) {
 	const lm = vscode.lm;
 	if (!lm || typeof lm.registerMcpServerDefinitionProvider !== 'function' || typeof vscode.McpStdioServerDefinition !== 'function') {
 		return null;
 	}
-	return lm.registerMcpServerDefinitionProvider('nomos.mcp', {
+	const provider = {
 		provideMcpServerDefinitions() {
 			const { binaryPath } = getConfig();
 			const bin = resolveLocalBinary({ binaryPath, storageDir: context.globalStorageUri.fsPath, version: pkg.version });
@@ -207,13 +208,15 @@ function registerMcpProvider(context) {
 			}
 			return [def];
 		}
-	});
+	};
+	if (changedEmitter) provider.onDidChangeMcpServerDefinitions = changedEmitter.event;
+	return lm.registerMcpServerDefinitionProvider('nomos.mcp', provider);
 }
 
 async function executeCopyMarkdownCommand(context, ui) {
 	const root = getWorkspaceRoot();
 	if (!root) return vscode.window.showWarningMessage('Nomos: Open a workspace folder first.');
-	const bin = await ensureBinaryForCommand(context, ui.output);
+	const bin = await ensureBinaryForCommand(context, ui);
 	if (!bin) return;
 	const res = await execNomos(bin, ['xray', '.', '--markdown'], root);
 	if (res.code === 0 && res.stdout.trim()) {
@@ -248,10 +251,14 @@ function activate(context) {
 	statusBar.text = formatStatusBarText(null);
 	statusBar.tooltip = 'Click to run read-only Nomos Codebase X-Ray (0 files written)';
 	statusBar.show();
-	const ui = { output, diagnostics, statusBar };
+	const mcpChangedEmitter = typeof vscode.EventEmitter === 'function' ? new vscode.EventEmitter() : null;
+	const notifyMcpChanged = () => {
+		if (mcpChangedEmitter) mcpChangedEmitter.fire();
+	};
+	const ui = { output, diagnostics, statusBar, notifyMcpChanged };
 	activeUi = ui;
 
-	const mcpDisposable = registerMcpProvider(context);
+	const mcpDisposable = registerMcpProvider(context, mcpChangedEmitter);
 	context.subscriptions.push(
 		output,
 		diagnostics,
@@ -264,7 +271,17 @@ function activate(context) {
 		vscode.commands.registerCommand('nomos.initVSCode', () => executeInitVSCodeHooksCommand(context, ui)),
 		vscode.commands.registerCommand('nomos.copyXrayMarkdown', () => executeCopyMarkdownCommand(context, ui))
 	);
+	if (mcpChangedEmitter) context.subscriptions.push(mcpChangedEmitter);
 	if (mcpDisposable) context.subscriptions.push(mcpDisposable);
+	if (typeof vscode.workspace.onDidChangeConfiguration === 'function') {
+		context.subscriptions.push(
+			vscode.workspace.onDidChangeConfiguration((e) => {
+				if (e && typeof e.affectsConfiguration === 'function' && e.affectsConfiguration('nomos.binaryPath')) {
+					notifyMcpChanged();
+				}
+			})
+		);
+	}
 }
 
 /** Deactivates the Nomos extension and clears active diagnostic handles. */

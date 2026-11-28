@@ -118,8 +118,10 @@ func assertVSCodeHookManifestAndDrift(t *testing.T, repoDir string) {
 	if uErr := json.Unmarshal(raw, &parsed); uErr != nil || parsed["version"] != float64(1) {
 		t.Fatalf("expected valid version=1 VS Code hook manifest, err=%v raw=%s", uErr, string(raw))
 	}
-	if !strings.Contains(string(raw), "timeoutSec") || !strings.Contains(string(raw), "PreToolUse") {
-		t.Fatalf("expected timeoutSec and PreToolUse in .github/hooks/nomos.json:\n%s", string(raw))
+	for _, want := range []string{"timeoutSec", "PreToolUse", `"powershell"`, "Get-Command nomos", "sophialabs.nomos-cli"} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("expected %q in .github/hooks/nomos.json:\n%s", want, string(raw))
+		}
 	}
 	if !reflect.DeepEqual(detectExistingHookAgents(repoDir), []string{agentVSCode}) {
 		t.Fatalf("expected detectExistingHookAgents=[vscode], got %v", detectExistingHookAgents(repoDir))
