@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.36.1] - 2026-11-28
+
+> Rename VS Code and Open VSX extension slug to sophialabs.nomos-cli (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+
+### Release & Packaging (`.github/workflows/ci.yaml`)
+- **Rename VS Code and Open VSX extension slug to sophialabs.nomos-cli (`INT-2367`, `SUB-3987`)**: Update `packaging/vscode/package.json` name to nomos-cli, update `packaging/vscode/CHANGELOG.md`, test/extension.test.js, and `.github/workflows/ci.yaml` VSIX artifact naming to sophialabs.nomos-cli.
+
+---
+
 ## [v4.36.0] - 2026-11-28
 
 > Add `context7.json` indexing config for Context7 MCP doc retrieval; VS Code 1.148 native hooks, MCP Skills & X-Ray App, and extension MCP provider; Update VS Code extension `CHANGELOG.md` for 4.36.0 release; CapBAC IFC: exit-0-only taint clearing, shell-token release sink parser, and pre-push IFC check (Apache 2.0)
