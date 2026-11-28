@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.36.2] - 2026-11-28
+
+> Add Windows PowerShell hook field to `.github/hooks/nomos.json` and instant MCP provider refresh in packaging/vscode; Make CI VS Code Marketplace and Open VSX publish steps idempotent on already-published versions (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos hook`, `.github/workflows/ci.yaml`.
+
+### Release & Packaging (`nomos hook`, `.github/workflows/ci.yaml`)
+- **Add Windows PowerShell hook field to `.github/hooks/nomos.json` and instant MCP provider refresh in packaging/vscode (`SUB-3996`)**: Add native Windows powershell hook field (with PATH, Scoop, go/bin, .local/bin, and VS Code globalStorage fallback) to `.github/hooks/nomos.json` and fire onDidChangeMcpServerDefinitions after binary provisioning or nomos.binaryPath change.
+- **Make CI VS Code Marketplace and Open VSX publish steps idempotent on already-published versions (`SUB-3992`)**: Make VS Code Marketplace and Open VSX publish steps idempotent on non-release main pushes.
+
+---
+
 ## [v4.36.1] - 2026-11-28
 
 > Rename VS Code and Open VSX extension slug to sophialabs.nomos-cli (Apache 2.0)
