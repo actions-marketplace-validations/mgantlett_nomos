@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.36.0] - 2026-11-28
+
+> Add `context7.json` indexing config for Context7 MCP doc retrieval; VS Code 1.148 native hooks, MCP Skills & X-Ray App, and extension MCP provider; Update VS Code extension `CHANGELOG.md` for 4.36.0 release; CapBAC IFC: exit-0-only taint clearing, shell-token release sink parser, and pre-push IFC check (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos cli`.
+
+### CLI, Distribution & Hooks (`nomos cli`)
+- **Harden CapBAC IFC: exit-0-only taint clearing, shell-token release sink parser, and pre-push IFC check (`INT-2363`, `SUB-3977`)**: Clear untrusted taints only on verified exit-0, parse git flags/prefixes without quoted false positives, and enforce IFC taint in pre-push.
+- **Implement VS Code 1.148 native hooks, MCP Skills & X-Ray App, and extension MCP provider (`INT-2355`, `SUB-3966`)**: Nomos init --agents vscode and nomos hook install --vscode scaffold and merge `.github/hooks/nomos.json` cleanly with stealth --local exclude and toolArgs parsing.
+
+### Release & Packaging (`README.md`, `CHANGELOG.md`)
+- **Update VS Code extension `CHANGELOG.md` for 4.36.0 release (`SUB-3984`)**: Add 4.36.0 release notes to `packaging/vscode/CHANGELOG.md`.
+- **Add `context7.json` indexing config for Context7 MCP doc retrieval (`INT-2362`, `SUB-3974`)**: Add `context7.json` indexing manifest and contract parity test.
+- **Polish `README.md` into crisp Anglo-Canadian Hoodie voice (`SUB-3967`)**.
+- **Make Agent Upgrade Brief commands host-adaptive in `CHANGELOG.md` (`SUB-3963`)**: Align `CHANGELOG.md` Agent Upgrade & New Surfaces blocks (v4.31.0-v4.35.0) with host-adaptive nomos update --check/--sync-workspace guidance and separate Zero-Install Scan commands so portal sync-releases stays in parity.
+- **Detect Scoop, Winget, and mise installs in nomos update (`SUB-3962`)**: Protect Scoop, Winget, and mise package-manager binaries from self-overwrite in DetectInstallMethodForHost and emit exact `upgrade_command` remedies with cross-platform unit tests.
+
+---
+
 ## [v4.35.0] - 2026-11-28
 
 > Add `nomos.yaml` threshold loading and CLI overrides (--max-file-loc, --max-func-loc, --max-complexity) to nomos xray; Add machine-actionable verify --fixes repair recipes and deterministic safe --fix auto-remediation; Add Linux deb, rpm, and apk nfpms packages to GoReleaser configuration; Refresh MTPO base commit after verified sync even when worktree was manually rebased (Apache 2.0)
