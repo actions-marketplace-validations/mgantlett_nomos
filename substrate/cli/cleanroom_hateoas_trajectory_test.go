@@ -294,12 +294,18 @@ func captureStdoutRun(t *testing.T, fn func() error) string {
 	if err != nil {
 		t.Fatalf("os.Pipe: %v", err)
 	}
+	var out []byte
+	var rErr error
+	done := make(chan struct{})
+	go func() {
+		out, rErr = io.ReadAll(r)
+		close(done)
+	}()
 	os.Stdout = w
 	runErr := fn()
 	_ = w.Close()
 	os.Stdout = origStdout
-
-	out, rErr := io.ReadAll(r)
+	<-done
 	_ = r.Close()
 	if rErr != nil {
 		t.Fatalf("read captured stdout: %v", rErr)

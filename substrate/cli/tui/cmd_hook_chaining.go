@@ -169,7 +169,7 @@ func DefaultClaudeSettingsHooksJSON() []byte {
 // powerShellHookCommand builds a native Windows PowerShell hook invocation with silent '{}' fallback.
 func powerShellHookCommand(subcmd string) string {
 	return fmt.Sprintf(
-		`$c = Get-Command nomos -ErrorAction SilentlyContinue; $b = if ($c) { $c.Source } elseif ($env:USERPROFILE) { @((Join-Path $env:USERPROFILE 'scoop\shims\nomos.exe'),(Join-Path $env:USERPROFILE 'go\bin\nomos.exe'),(Join-Path $env:USERPROFILE '.local\bin\nomos.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1 }; if (-not $b -and $env:APPDATA) { $b = Get-ChildItem (Join-Path $env:APPDATA '*\User\globalStorage\sophialabs.nomos-cli\bin\*\nomos.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -ExpandProperty FullName -First 1 }; if ($b) { & $b hook %s } else { '{}' }`,
+		`$c = Get-Command nomos -ErrorAction SilentlyContinue; $b = if ($c) { $c.Source } elseif ($env:USERPROFILE) { @((Join-Path $env:USERPROFILE 'scoop\shims\nomos.exe'),(Join-Path $env:USERPROFILE 'go\bin\nomos.exe'),(Join-Path $env:USERPROFILE '.local\bin\nomos.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1 }; if (-not $b -and $env:APPDATA) { $b = Get-ChildItem (Join-Path $env:APPDATA '*\User\globalStorage\sophialabs.nomos-cli\bin\*\nomos.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -ExpandProperty FullName -First 1 }; if ($b) { $input | & $b hook %s } else { '{}' }`,
 		subcmd,
 	)
 }
