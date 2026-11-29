@@ -68,13 +68,28 @@ func assertCodexManifestAndDrift(t *testing.T, repoDir string) {
 
 func assertCodexApplyPatchParsing(t *testing.T) {
 	t.Helper()
-	payload := `{"session_id":"thr_123","cwd":"/repo","hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch\n*** Update File: pkg/auth.go\n*** Add File: pkg/token.go\n+package pkg\n*** End Patch"}}`
-	p := hookcmd.ParseHookPayload([]byte(payload))
-	if !p.IsClaudeEvent || !p.HasToolInput || p.ToolName != "apply_patch" {
-		t.Fatalf("unexpected Codex apply_patch metadata: %+v", p)
+	for _, payload := range []string{
+		`{"session_id":"thr_123","cwd":"/repo","hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch\n*** Update File: pkg/auth.go\n*** Add File: pkg/token.go\n+package pkg\n*** End Patch"}}`,
+		`{"session_id":"01a2259f-eeec","cwd":"/repo","hook_event_name":"PreToolUse","model":"gpt-5.5","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: pkg/auth.go\n*** Add File: pkg/token.go\n+package pkg\n*** End Patch"}}`,
+	} {
+		p := hookcmd.ParseHookPayload([]byte(payload))
+		if !p.IsClaudeEvent || !p.HasToolInput || p.ToolName != "apply_patch" {
+			t.Fatalf("unexpected Codex apply_patch metadata: %+v", p)
+		}
+		if p.TargetFile != "pkg/auth.go" || len(p.TargetFiles) != 2 || p.CommandLine != "" {
+			t.Fatalf("expected 2 patch target files starting with pkg/auth.go and cleared CommandLine, got file=%q files=%v cmd=%q", p.TargetFile, p.TargetFiles, p.CommandLine)
+		}
 	}
-	if p.TargetFile != "pkg/auth.go" || len(p.TargetFiles) != 2 {
-		t.Fatalf("expected 2 patch target files starting with pkg/auth.go, got file=%q files=%v", p.TargetFile, p.TargetFiles)
+	cmd := hookcmd.NewHookCmd(RootCmdVersion, nil)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetIn(strings.NewReader(`{"session_id":"s1","cwd":".","hook_event_name":"SessionStart","source":"startup"}`))
+	cmd.SetArgs([]string{"session-start"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("session-start failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"hookSpecificOutput"`) || !strings.Contains(out.String(), `"additionalContext"`) {
+		t.Fatalf("expected hookSpecificOutput.additionalContext for SessionStart, got:\n%s", out.String())
 	}
 }
 

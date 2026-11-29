@@ -95,6 +95,14 @@ func newHookSessionStartCmd(hermeticDir *string, containerSandbox *bool, budgetS
 			if payload.IsCursorEvent {
 				return writeCursorSessionStartResponse(cmd.OutOrStdout(), banner)
 			}
+			if payload.IsClaudeEvent && !payload.IsAntigravityEvent {
+				return writeJSONMap(cmd.OutOrStdout(), map[string]any{
+					"hookSpecificOutput": map[string]string{
+						"hookEventName":     "SessionStart",
+						"additionalContext": banner,
+					},
+				})
+			}
 			return writeSessionStartInjection(cmd.OutOrStdout(), banner)
 		},
 	}

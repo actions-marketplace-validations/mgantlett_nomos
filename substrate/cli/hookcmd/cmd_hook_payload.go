@@ -68,6 +68,9 @@ func parseHookPayload(raw []byte) *shellguard.HookPayload {
 	p.TargetURL = extractTargetURLField(m)
 	p.WrittenContent = extractWrittenContentField(m)
 	p.CommandLine = extractCommandField(m)
+	if strings.EqualFold(strings.TrimSpace(p.ToolName), "apply_patch") && isApplyPatchEnvelope(p.CommandLine) {
+		p.CommandLine = ""
+	}
 	p.ArgsDigest = extractArgsDigestField(m)
 	p.ToolResponseText = extractToolResponseText(m)
 	normalizeCursorPayload(p, m, eventName)
@@ -169,7 +172,17 @@ func extractPatchBody(m map[string]any) string {
 			return body
 		}
 	}
+	if cmdBody := extractCommandField(m); isApplyPatchEnvelope(cmdBody) {
+		return cmdBody
+	}
 	return ""
+}
+
+func isApplyPatchEnvelope(s string) bool {
+	return strings.Contains(s, "*** Begin Patch") ||
+		strings.Contains(s, "*** Update File:") ||
+		strings.Contains(s, "*** Add File:") ||
+		strings.Contains(s, "*** Delete File:")
 }
 
 func extractPatchTargetFile(m map[string]any) string {
