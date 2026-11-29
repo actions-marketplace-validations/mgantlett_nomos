@@ -360,6 +360,26 @@ type XrayBaselineEnvelope struct {
 	ObservedUnreachedFiles  int `json:"observed_unreached_files,omitempty"`
 }
 
+// XrayNeverRule describes a prohibitive governance rule extracted from repository prose and its sensor status (#XrayNeverRule).
+type XrayNeverRule struct {
+	File            string `json:"file"`
+	Line            int    `json:"line"`
+	Text            string `json:"text"`
+	Backed          bool   `json:"backed"`
+	Sensor          string `json:"sensor,omitempty"`
+	SuggestedSensor string `json:"suggested_sensor,omitempty"`
+}
+
+// XrayNeverCoverage summarizes prose prohibitive rules versus active deterministic sensors (#XrayNeverCoverage).
+type XrayNeverCoverage struct {
+	TotalNevers    int             `json:"total_nevers"`
+	BackedNevers   int             `json:"backed_nevers"`
+	WishNevers     int             `json:"wish_nevers"`
+	CoveragePct    int             `json:"coverage_pct"`
+	SourcesScanned []string        `json:"sources_scanned,omitempty"`
+	UnbackedWishes []XrayNeverRule `json:"unbacked_wishes,omitempty"`
+}
+
 // XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
 type XrayReport struct {
 	ProjectName          string               `json:"project_name"`
@@ -393,6 +413,7 @@ type XrayReport struct {
 	ReachableFiles       int                  `json:"reachable_files"`
 	UnreachedFiles       int                  `json:"unreached_files"`
 	Topology             *XrayTopologyGraph   `json:"topology,omitempty"`
+	NeverCoverage        *XrayNeverCoverage   `json:"never_coverage,omitempty"`
 	Hotspots             []XrayHotspot        `json:"hotspots,omitempty"`
 	BaselineEnvelope     XrayBaselineEnvelope `json:"baseline_envelope"`
 	NextCommand          string               `json:"next_command"`
@@ -413,8 +434,11 @@ type XrayBaselineManifest struct {
 }
 
 func ScanRepository(rootDir string, opts XrayScanOptions) (*XrayReport, error)
+func ScanNeverCoverage(rootDir string) *XrayNeverCoverage
 func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string, error)
 ```
+
+`ScanNeverCoverage` audits governance prose (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`) for prohibitive rules (`never`, `must not`, `do not`, `forbidden`). It matches each rule against active sensors (`nomos.yaml`, Git hooks, CI workflows, `CODEOWNERS`) and reports `BackedNevers`, `WishNevers`, `CoveragePct`, and `UnbackedWishes`.
 
 `ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool and reduces results in sorted path order. Git index candidate queries pass `-- .` so subdirectory scans avoid full-repository untracked directory walks. Parallel clone hashing, directory-partitioned magic-string clustering, and inner-layer boundary inference preserve deterministic `XrayReport` output on multi-million-LOC monorepos.
 
@@ -486,6 +510,7 @@ The following table-driven verification vectors validate the Tree-sitter AST Gat
 | `TC-XRAY-02` | `polyglot` | `XrayReport` serialized via JSON and Markdown formatters | Relative hotspot paths emitted | Zero host home-directory literals | `PASS` | Law 5 path scrubbing holds across `XrayReport` outputs |
 | `TC-XRAY-03` | `polyglot` | Exported `*Result` DTO using `Record<string, unknown>` plus `r.top_hotspots` read | `ScanCorpusBoundaryWireDrift` flags untyped DTO escape and phantom wire key | `UntypedBoundaryReads == 1`, `PhantomWireKeys == 1`, tag `hotspots` | `FAIL` | Law 4 rejects untyped DTO escapes and phantom wire keys |
 | `TC-XRAY-04` | `polyglot` | Multi-file fixture with entrypoint spine, library exports, and orphaned helper | `ScanRepository` computes `SpineDepth`, `ReachableFiles`, `UnreachedFiles`, and `Topology` | `UnreachedFiles == 1`; library exemplars report `0` unreached files | `FAIL` | Law 6 & Law 7 reject net-new unreached files above baseline |
+| `TC-XRAY-05` | `polyglot` | Repository with `AGENTS.md` prohibitive rules alongside active vs absent sensors | `ScanNeverCoverage` classifies backed rules vs wishes | `BackedNevers`, `WishNevers`, and `CoveragePct` computed deterministically | `PASS` | Prose Never rules without sensors flagged as wishes with suggested sensors |
 | `TC-MUT-02` | `go` | Modified Go function tested with boundary assertions | `prproof.EvaluateDiffMutations` flips AST operators | `KillScorePct == 100` | `PASS` | Boundary tests kill every diff AST mutant |
 
 ---

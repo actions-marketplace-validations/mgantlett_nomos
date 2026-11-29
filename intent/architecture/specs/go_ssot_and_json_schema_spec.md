@@ -116,6 +116,7 @@ type QualityGatesConfig struct {
 	CorpusCommand                string                     `yaml:"corpus_command,omitempty" json:"corpus_command,omitempty"`
 	PolyglotToolchains           *bool                      `yaml:"polyglot_toolchains,omitempty" json:"polyglot_toolchains,omitempty"`
 	ForbidSuppressions           *bool                      `yaml:"forbid_suppressions,omitempty" json:"forbid_suppressions,omitempty"`
+	ForbidAssertionWeakening     *bool                      `yaml:"forbid_assertion_weakening,omitempty" json:"forbid_assertion_weakening,omitempty"`
 	ImmutableTestPaths           []string                   `yaml:"immutable_test_paths,omitempty" json:"immutable_test_paths,omitempty"`
 	BenchmarkRatchet             *BenchmarkRatchetConfig    `yaml:"benchmark_ratchet,omitempty" json:"benchmark_ratchet,omitempty"`
 	Exclude                      []string                   `yaml:"exclude,omitempty" json:"exclude,omitempty"`
