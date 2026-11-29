@@ -124,6 +124,8 @@ type TaskRecord struct {
 	Title              string     `json:"title"`
 	Description        string     `json:"description,omitempty"`
 	ScopePaths         []string   `json:"scope_paths,omitempty"`
+	ExcludeScopePaths  []string   `json:"exclude_scope_paths,omitempty"`
+	Role               string     `json:"role,omitempty"`
 	LockTests          bool       `json:"lock_tests,omitempty"`
 	Obligations        []string   `json:"obligations,omitempty"`
 	AcceptanceCriteria []string   `json:"acceptance_criteria,omitempty"`
@@ -396,10 +398,10 @@ type UpdateCheckCache struct {
 * **`nomos mcp`**: Hidden agent command serving MCP JSON-RPC 2.0 (`#MCPRequest`, `#MCPResponse`) across `2026-07-28`, `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`, including `server/discover` and `-32022` `_meta` validation.
 * **Read-Only Tool, Resource, Skill, and MCP App Boundaries**: Exposes seven read-only tools, `resources/*`, and `prompts/*` while rejecting mutations. Resources include Agent Skill `nomos://skill` (`text/markdown`) and read-only MCP App `ui://nomos/xray` (`text/html;profile=mcp-app`). Each tool declares `title`, sibling-boundary disambiguation, `outputSchema`, and `structuredContent`. Tool `nomos_xray` binds `_meta.ui.resourceUri` to `ui://nomos/xray`.
 
-### 4.20 Held-Out Verification Oracle Guard & Hard Scope Write Fence (`--lock-tests`, `immutable_test_paths`, `--scope`)
-* **`nomos task start <KEY> --lock-tests` & `nomos task pair --lock-tests`**: Persists `LockTests` on `TaskRecord`. Pre-tool hooks and `nomos verify` reject edits to pre-existing committed verification suites while allowing net-new verification files.
-* **`governance.quality_gates.immutable_test_paths`**: Declares workspace-relative verification globs that remain write-protected across every `SUB-*` task in both pre-tool hooks and `nomos verify`.
-* **Hard `--scope` Write Fence**: Whenever a task declares non-empty `scope_paths`, pre-tool hooks and `nomos verify` reject mutations outside those globs. Paired unit verification suites for scoped targets remain permitted, and unscoped tasks remain unrestricted.
+### 4.20 Held-Out Verification Oracle Guard & Hard Scope Write Fence (`--lock-tests`, `immutable_test_paths`, `ask_first_paths`, `--scope`, `--forbid-paths`, `--role`)
+* **`--lock-tests` on `chore`, `start`, and `pair`**: Persists `LockTests` on `TaskRecord`. Pre-tool hooks and `nomos verify` reject edits to pre-existing committed verification suites while allowing net-new verification files.
+* **`governance.quality_gates.immutable_test_paths` & `ask_first_paths`**: `immutable_test_paths` denies `SUB-*` edits across hooks and `nomos verify`. `ask_first_paths` emits a PreToolUse `ask` decision requiring operator approval before mutation.
+* **Hard `--scope`, `--forbid-paths` & `--role` Write Fences**: `exclude_scope_paths` denies matching mutations ahead of `scope_paths`. `--role` enforces disjoint `tester`, `implementer`, or `docs` write profiles across native tools and shell redirections (`>`, `>>`, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm`, `touch`, `truncate`).
 
 ### 4.21 Machine-Actionable Repair Recipes & Safe Auto-Fix (`nomos verify --fixes` & `--fix`)
 * **`nomos verify --fixes [--json]`**: Extracts deterministic `#VerifyFixPlan` repair recipes from failed DoD gates (`gate_name`, `probe_id`, `file`, `line`, `action_kind`, `safe_auto_fix`, `command`, `patch_hint`).
@@ -435,6 +437,9 @@ type UpdateCheckCache struct {
 | `TC-TSK-22` | Law 2 & Law 7 (Hard Obligation Sync Gate) | `nomos task sync SUB-99 -m "..."` missing `@verifies` for task `obligations` | Rejects sync (`ERR_VALIDATION_FAILED`) naming unbound `TC-*` vector |
 | `TC-TSK-23` | Law 2 & Law 7 (Held-Out Verification Oracle) | `SUB-*` with `--lock-tests` or `immutable_test_paths` edits existing suite | Pre-tool hook and verify reject existing suite edit; permit new suites |
 | `TC-TSK-24` | Law 3 & Law 7 (Hard Scope Write Fence) | `SUB-*` with `scope_paths` edits out-of-scope file vs paired suite | Pre-tool hook and verify reject out-of-scope edit; permit paired suite |
+| `TC-TSK-25` | Law 7 (Three-Tier Ask-First Boundary) | `SUB-*` edits path matching `governance.quality_gates.ask_first_paths` | Pre-tool hook emits `ask` across adapters; verify allows approved edit |
+| `TC-TSK-26` | Law 2 & Law 7 (Denylist & Write Roles) | `SUB-*` declares `--forbid-paths` or `--role tester`, `implementer`, or `docs` | Pre-tool hook and verify enforce negative denylist and role boundaries |
+| `TC-TSK-27` | Law 3 & Law 7 (Pre-Tool Shell Parity) | Shell write (`sed -i`, `>`, `tee`, `mv`, `rm`) hits fenced path | Pre-tool hook intercepts shell write target before execution |
 | `TC-SYNC-020` | Law 2 (Pre-Verify Rebase & Receipt Cache) | `nomos task commit` -> `nomos task sync` | Rebases before verify; reuses clean tree+trunk receipts; invalidates on drift |
 | `TC-SYNC-021` | Law 5 & Law 7 (Walkthrough Airlock) | `nomos task sync` with `file://` home path or prohibited package literal | Scrubs workspace/home paths; rejects prohibited boundary literals before merge |
 | `TC-SYNC-022` | Law 4 & Law 7 (GoReleaser, Semver & Action Parity) | `nomos verify` on malformed `.goreleaser.yaml`, drifted `PKGBUILD` `pkgver`, or drifted root `action.yml` `go-version` | `ReleaseReceiptGate` rejects template syntax, semver pin, or Go toolchain pin drift |
