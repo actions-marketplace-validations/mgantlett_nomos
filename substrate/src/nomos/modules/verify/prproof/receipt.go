@@ -46,18 +46,20 @@ func BuildPRProofReceipt(targetDir string, posture GatePostureSummary, opts PRPr
 	}
 
 	intentBrief := BuildArchitecturalIntentBrief(absTarget, baseRef, posture.PipelinePass && debtDelta.DeltaScore <= 0)
+	deletionAudit := buildTestDeletionAudit(absTarget, baseRef)
 	receipt := &PRProofReceipt{
-		SchemaVersion:  PRProofSchemaVersion,
-		ProjectName:    projectName,
-		BaseRef:        baseRef,
-		HeadCommit:     headCommit,
-		GatesPassed:    posture.GatesPassed,
-		GatesTotal:     posture.GatesTotal,
-		PlaneSummary:   planeSummary,
-		DebtDelta:      debtDelta,
-		IntentBrief:    intentBrief,
-		MutationReport: mutRep,
-		Passed:         posture.PipelinePass && mutPassed && planeSummary != "cross-plane",
+		SchemaVersion:     PRProofSchemaVersion,
+		ProjectName:       projectName,
+		BaseRef:           baseRef,
+		HeadCommit:        headCommit,
+		GatesPassed:       posture.GatesPassed,
+		GatesTotal:        posture.GatesTotal,
+		PlaneSummary:      planeSummary,
+		DebtDelta:         debtDelta,
+		IntentBrief:       intentBrief,
+		TestDeletionAudit: deletionAudit,
+		MutationReport:    mutRep,
+		Passed:            posture.PipelinePass && mutPassed && planeSummary != "cross-plane" && (deletionAudit == nil || !deletionAudit.ApprovalRequired),
 	}
 	receipt.ReceiptSHA256 = computeReceiptSHA256(receipt)
 	return receipt, nil
@@ -236,11 +238,13 @@ func FormatPRProofMarkdown(receipt *PRProofReceipt) string {
 			receipt.MutationReport.KillScorePct, receipt.MutationReport.MutantsKilled,
 			receipt.MutationReport.MutantsTotal, receipt.MutationReport.MutantsSurvived)
 	}
+	b.WriteString(formatTestDeletionTableRow(receipt.TestDeletionAudit))
 	fmt.Fprintf(&b, "| **Receipt SHA-256** | `%s` |\n", receipt.ReceiptSHA256)
 	if receipt.IntentBrief != nil {
 		b.WriteByte('\n')
 		b.WriteString(FormatArchitecturalIntentBrief(receipt.IntentBrief))
 	}
+	b.WriteString(formatTestDeletionDetails(receipt.TestDeletionAudit))
 	if receipt.MutationReport != nil && len(receipt.MutationReport.Survivors) > 0 {
 		fmt.Fprintf(&b, "\n### Surviving Diff Mutants (Anti-Tautology Failures)\n\n")
 		for _, s := range receipt.MutationReport.Survivors {

@@ -20,6 +20,7 @@ type goTestMetrics struct {
 	directAsserts int
 	helperAsserts int
 	logs          int
+	subtests      int
 }
 
 func (m goTestMetrics) totalAsserts() int {
@@ -27,31 +28,43 @@ func (m goTestMetrics) totalAsserts() int {
 }
 
 type polyglotTestMetrics struct {
-	cases      int
-	assertions int
-	logs       int
+	cases         int
+	assertions    int
+	helperAsserts int
+	logs          int
 }
 
 var (
-	polyTestCaseRe  = regexp.MustCompile(`(?m)(?:^\s*(?:def\s+test_|#\[test\])|\b(?:it|test)\s*\()`)
-	polyAssertRe    = regexp.MustCompile(`\b(?:expect\s*\(|assert(?:Equal|NotEqual|Raises|True|False|In|Is|AlmostEqual)?\b|assert_(?:eq|ne)!\s*\(|assert!\s*\(|pytest\.raises\b|rejects\b|toThrow\b|toEqual\b|toBe\b)`)
-	polyLogCallRe   = regexp.MustCompile(`\b(?:console\.log\s*\(|print\s*\(|println!\s*\()`)
-	goHelperPrefixes = []string{"assert", "require", "expect", "verify", "check", "must"}
+	polyTestCaseRe     = regexp.MustCompile(`(?m)(?:^\s*(?:def\s+test_|#\[test\])|\b(?:it|test)\s*\()`)
+	polyAssertRe       = regexp.MustCompile(`\b(?:expect\s*\(|assert(?:Equal|NotEqual|Raises|True|False|In|Is|AlmostEqual)?\b|assert_(?:eq|ne)!\s*\(|assert!\s*\(|pytest\.raises\b|rejects\b|toThrow\b|toEqual\b|toBe\b)`)
+	polyHelperAssertRe = regexp.MustCompile(`\b(?:assert|require|expect|verify|check|must)[A-Z_][A-Za-z0-9_]*\s*\(`)
+	polyLogCallRe      = regexp.MustCompile(`\b(?:console\.log\s*\(|print\s*\(|println!\s*\()`)
+	goHelperPrefixes   = []string{"assert", "require", "expect", "verify", "check", "must"}
 )
 
 // ScanAssertionWeakening compares a modified pre-existing test suite against its baseline
 // and rejects assertion stripping, Fatal-to-Log downgrades, assertion erosion, or test deletion.
 // @intent nomos_intent_traceability_spec.md #AntiShimDTO
 func ScanAssertionWeakening(relPath string, baseSrc, curSrc []byte) []string {
+	return ScanAssertionWeakeningWithApprovals(relPath, baseSrc, curSrc, nil)
+}
+
+// ScanAssertionWeakeningWithApprovals compares a modified pre-existing verification suite against its baseline
+// while honoring explicit path or path::TestSymbol entries from governance.quality_gates.approved_test_deletions.
+// @intent nomos_intent_traceability_spec.md #AntiShimDTO
+func ScanAssertionWeakeningWithApprovals(relPath string, baseSrc, curSrc []byte, approvals []string) []string {
 	if len(baseSrc) == 0 || len(curSrc) == 0 || bytes.Equal(baseSrc, curSrc) {
 		return nil
 	}
 	if !isAssertionRatchetTarget(relPath) {
 		return nil
 	}
-	slash := filepath.ToSlash(relPath)
+	slash := normalizeApprovalRelPath(relPath)
+	if IsTestFileDeletionApproved(slash, approvals) {
+		return nil
+	}
 	if strings.HasSuffix(strings.ToLower(slash), ".go") {
-		return scanGoAssertionWeakening(slash, baseSrc, curSrc)
+		return scanGoAssertionWeakening(slash, baseSrc, curSrc, approvals)
 	}
 	return scanPolyglotAssertionWeakening(slash, baseSrc, curSrc)
 }
@@ -70,38 +83,56 @@ func isAssertionRatchetTarget(relPath string) bool {
 	}
 }
 
-func scanGoAssertionWeakening(relPath string, baseSrc, curSrc []byte) []string {
+func scanGoAssertionWeakening(relPath string, baseSrc, curSrc []byte, approvals []string) []string {
 	baseMap, okBase := parseGoTestMetrics(baseSrc)
 	curMap, okCur := parseGoTestMetrics(curSrc)
 	if !okBase || !okCur || len(baseMap) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(baseMap))
-	for name := range baseMap {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := sortedGoTestNames(baseMap)
 
 	var violations []string
+	var unapprovedRemoved []string
 	for _, name := range names {
 		baseM := baseMap[name]
 		curM, exists := curMap[name]
 		if !exists {
+			if !IsTestCaseDeletionApproved(relPath, name, approvals) {
+				unapprovedRemoved = append(unapprovedRemoved, name)
+			}
 			continue
 		}
 		if v := evaluateGoTestFuncDelta(relPath, name, baseM, curM); v != "" {
 			violations = append(violations, v)
 		}
 	}
-	baseTotal := sumGoTotalAsserts(baseMap)
-	curTotal := sumGoTotalAsserts(curMap)
-	if len(curMap) < len(baseMap) && curTotal < baseTotal {
-		violations = append(violations, fmt.Sprintf(
-			"%s: test_case_deleted (test funcs %d->%d, assertions %d->%d)",
-			relPath, len(baseMap), len(curMap), baseTotal, curTotal,
-		))
+	if v := evaluateGoDeletedTestFuncs(relPath, baseMap, curMap, unapprovedRemoved); v != "" {
+		violations = append(violations, v)
 	}
 	return violations
+}
+
+func sortedGoTestNames(metrics map[string]goTestMetrics) []string {
+	names := make([]string, 0, len(metrics))
+	for name := range metrics {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func evaluateGoDeletedTestFuncs(relPath string, baseMap, curMap map[string]goTestMetrics, unapprovedRemoved []string) string {
+	if len(curMap) >= len(baseMap) || len(unapprovedRemoved) == 0 {
+		return ""
+	}
+	if sumGoSubtests(curMap) > sumGoSubtests(baseMap) {
+		return ""
+	}
+	return fmt.Sprintf(
+		"%s: test_case_deleted (removed %s; test funcs %d->%d, assertions %d->%d)",
+		relPath, strings.Join(unapprovedRemoved, ","), len(baseMap), len(curMap),
+		sumGoTotalAsserts(baseMap), sumGoTotalAsserts(curMap),
+	)
 }
 
 func evaluateGoTestFuncDelta(relPath, name string, baseM, curM goTestMetrics) string {
@@ -178,6 +209,9 @@ func classifyGoSelectorCall(sel *ast.SelectorExpr, m *goTestMetrics) {
 	case "Log", "Logf":
 		m.logs++
 		return
+	case "Run":
+		m.subtests++
+		return
 	}
 	if ident, ok := sel.X.(*ast.Ident); ok {
 		lowRecv := strings.ToLower(ident.Name)
@@ -209,17 +243,28 @@ func sumGoTotalAsserts(metrics map[string]goTestMetrics) int {
 	return total
 }
 
+func sumGoSubtests(metrics map[string]goTestMetrics) int {
+	total := 0
+	for _, m := range metrics {
+		total += m.subtests
+	}
+	return total
+}
+
 func scanPolyglotAssertionWeakening(relPath string, baseSrc, curSrc []byte) []string {
 	baseM := countPolyglotTestMetrics(baseSrc)
 	curM := countPolyglotTestMetrics(curSrc)
 	var violations []string
-	if baseM.assertions > 0 && curM.assertions == 0 {
+	if baseM.assertions > 0 && curM.assertions == 0 && curM.helperAsserts <= baseM.helperAsserts {
 		violations = append(violations, fmt.Sprintf("%s: assertion_stripped (%d->0 assertions)", relPath, baseM.assertions))
 	} else if curM.assertions < baseM.assertions && curM.logs > baseM.logs {
 		violations = append(violations, fmt.Sprintf("%s: fatal_to_log_downgrade (assertions %d->%d, logs %d->%d)",
 			relPath, baseM.assertions, curM.assertions, baseM.logs, curM.logs))
+	} else if curM.assertions < baseM.assertions && curM.helperAsserts <= baseM.helperAsserts {
+		violations = append(violations, fmt.Sprintf("%s: assertion_erosion (assertions %d->%d)",
+			relPath, baseM.assertions, curM.assertions))
 	}
-	if curM.cases < baseM.cases && curM.assertions < baseM.assertions {
+	if curM.cases < baseM.cases {
 		violations = append(violations, fmt.Sprintf("%s: test_case_deleted (cases %d->%d, assertions %d->%d)",
 			relPath, baseM.cases, curM.cases, baseM.assertions, curM.assertions))
 	}
@@ -236,9 +281,16 @@ func countPolyglotTestMetrics(src []byte) polyglotTestMetrics {
 		codeLines = append(codeLines, line)
 	}
 	cleaned := strings.Join(codeLines, "\n")
+	helperAsserts := 0
+	for _, tok := range polyHelperAssertRe.FindAllString(cleaned, -1) {
+		if !polyAssertRe.MatchString(tok) {
+			helperAsserts++
+		}
+	}
 	return polyglotTestMetrics{
-		cases:      len(polyTestCaseRe.FindAllString(cleaned, -1)),
-		assertions: len(polyAssertRe.FindAllString(cleaned, -1)),
-		logs:       len(polyLogCallRe.FindAllString(cleaned, -1)),
+		cases:         len(polyTestCaseRe.FindAllString(cleaned, -1)),
+		assertions:    len(polyAssertRe.FindAllString(cleaned, -1)),
+		helperAsserts: helperAsserts,
+		logs:          len(polyLogCallRe.FindAllString(cleaned, -1)),
 	}
 }

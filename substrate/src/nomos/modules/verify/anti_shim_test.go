@@ -4,7 +4,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 func TestValidateAntiShim(t *testing.T) {
@@ -118,5 +124,51 @@ func TestAntiShim_AllowsRealPanicErrAndFlagsUnconditionalGoTestSkip(t *testing.T
 	skipFn, okCast := skipFile.Decls[1].(*ast.FuncDecl)
 	if !okCast || !isUnconditionalGoTestSkip(skipFn) {
 		t.Fatalf("expected unconditional first-statement t.Skip to be flagged")
+	}
+}
+
+// @verifies TC-AGT-14
+func TestAntiShimGate_BlocksUnapprovedDeletedTestFileAndAllowsApproved(t *testing.T) {
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		out, err := workspace.RunSafeGit(repo, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+	writeFile := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit("init", "-b", "main")
+	runGit("config", "user.email", "ci@example.com")
+	runGit("config", "user.name", "Nomos CI")
+	writeFile("pkg/demo/demo.go", "package demo\nfunc Value() int { return 7 }\n")
+	writeFile("pkg/demo/demo_test.go", "package demo\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value() != 7 { t.Fatal(\"bad\") } }\n")
+	writeFile("pkg/demo/edge_test.go", "package demo\nimport \"testing\"\nfunc TestEdge(t *testing.T) { if Value() < 0 { t.Fatal(\"bad\") } }\n")
+	runGit("add", ".")
+	runGit("commit", "-m", "chore: baseline")
+
+	if err := os.Remove(filepath.Join(repo, "pkg", "demo", "edge_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	gate := &AntiShimGate{}
+	ctx := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo}
+	resFail, err := gate.Evaluate(ctx)
+	if err != nil || resFail.Passed || !strings.Contains(resFail.Message, "test_file_deleted") {
+		t.Fatalf("expected AntiShimGate to fail on deleted edge_test.go, err=%v res=%+v", err, resFail)
+	}
+
+	writeFile("nomos.yaml", "project: demo\ngovernance:\n  quality_gates:\n    approved_test_deletions:\n      - pkg/demo/edge_test.go\n")
+	resPass, pErr := gate.Evaluate(&vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo})
+	if pErr != nil || !resPass.Passed {
+		t.Fatalf("expected AntiShimGate to pass with approved_test_deletions, err=%v res=%+v", pErr, resPass)
 	}
 }

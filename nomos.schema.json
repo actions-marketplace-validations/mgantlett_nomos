@@ -112,6 +112,13 @@
           "description": "Static AST, test hygiene, and cross-plane verification settings.",
           "type": "object",
           "properties": {
+            "approved_test_deletions": {
+              "description": "Explicit human-approved verification suite paths, globs, or path::TestSymbol entries permitted to be deleted from baseline.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "architecture_boundaries": {
               "description": "Declarative directional package import rules enforced across Go AST and polyglot source files.",
               "type": "array",
