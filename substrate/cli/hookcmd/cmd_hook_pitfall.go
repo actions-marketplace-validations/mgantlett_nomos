@@ -201,12 +201,15 @@ func evaluateTestPlacementHygieneAdvisory(resolved, baseCwd string) string {
 // resolveHygieneRoot discovers the enclosing git root for resolved or baseCwd.
 func resolveHygieneRoot(resolved, baseCwd string) string {
 	if pr, err := workspace.FindRepoRoot(resolved); err == nil && pr != "" {
-		return pr
+		return shellguard.NormalizeCanonicalPath(pr, pr)
 	}
 	if pr, err := workspace.FindRepoRoot(baseCwd); err == nil && pr != "" {
-		return pr
+		return shellguard.NormalizeCanonicalPath(pr, pr)
 	}
-	return baseCwd
+	if strings.TrimSpace(baseCwd) == "" {
+		return ""
+	}
+	return shellguard.NormalizeCanonicalPath(baseCwd, baseCwd)
 }
 
 // workspaceHasZeroTrackedTests reports whether wsRoot tracks any pre-existing test files in Git.

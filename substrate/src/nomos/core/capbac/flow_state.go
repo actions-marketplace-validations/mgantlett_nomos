@@ -161,9 +161,13 @@ func resolveFlowStateFilePath(workspaceDir string) (string, error) {
 
 	baseDir := strings.TrimSpace(os.Getenv("NOMOS_HOME"))
 	if baseDir == "" {
-		cacheDir, err := os.UserCacheDir()
-		if err != nil || cacheDir == "" {
-			cacheDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
+		cacheDir := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
+		if cacheDir == "" {
+			var err error
+			cacheDir, err = os.UserCacheDir()
+			if err != nil || cacheDir == "" {
+				cacheDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
+			}
 		}
 		baseDir = filepath.Join(cacheDir, "nomos")
 	}

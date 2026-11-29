@@ -244,10 +244,13 @@ func resolveAnomalyLedgerFilePath(repoRoot string) string {
 func resolveDiagnosticsCacheDir() string {
 	baseDir := strings.TrimSpace(os.Getenv("NOMOS_DIAGNOSTICS_CACHE_DIR"))
 	if baseDir == "" {
-		var err error
-		baseDir, err = os.UserCacheDir()
-		if err != nil || baseDir == "" {
-			baseDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
+		baseDir = strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
+		if baseDir == "" {
+			var err error
+			baseDir, err = os.UserCacheDir()
+			if err != nil || baseDir == "" {
+				baseDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
+			}
 		}
 		baseDir = filepath.Join(baseDir, "nomos", "diagnostics")
 	}

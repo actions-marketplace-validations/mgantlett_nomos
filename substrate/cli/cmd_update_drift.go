@@ -105,7 +105,9 @@ func detectAntigravityBundleDrift(repoRoot string) []string {
 			continue
 		}
 		actual, rErr := os.ReadFile(filepath.Join(scriptsDir, name))
-		if rErr != nil || !bytes.Equal(actual, expected) {
+		normActual := bytes.ReplaceAll(actual, []byte("\r\n"), []byte("\n"))
+		normExpected := bytes.ReplaceAll(expected, []byte("\r\n"), []byte("\n"))
+		if rErr != nil || !bytes.Equal(normActual, normExpected) {
 			drifted = append(drifted, filepath.ToSlash(filepath.Join(hookcmd.AgentsDirToken, "scripts")))
 			break
 		}

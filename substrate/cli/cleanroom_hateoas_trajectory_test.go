@@ -141,7 +141,7 @@ func verifyTurnByTurnHATEOASTrajectoryAndTmpGuard(t *testing.T, repoDir string) 
 		return runTaskChoreWithPlane("Implement checkout tax rounding", "substrate")
 	})
 	wt := filepath.Join(repoDir, "worktrees", "aurora-commerce-SUB-1")
-	wantWalk := filepath.Join(wt, ".tmp", "walkthrough-SUB-1.md")
+	wantWalk := filepath.ToSlash(filepath.Join(wt, ".tmp", "walkthrough-SUB-1.md"))
 	if !strings.Contains(choreOut, "Next Actions:") || !strings.Contains(choreOut, "nomos task sync SUB-1 -F "+wantWalk) {
 		t.Fatalf("CDV-HAT-03: task chore missing HATEOAS Next Actions:\n%s", choreOut)
 	}

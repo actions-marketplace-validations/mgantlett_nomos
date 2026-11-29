@@ -231,6 +231,9 @@ func checkNonStandardExeStaticEscape(exe, baseCwd string, roots []string, symlin
 		if bytes.Contains(buf, []byte(root)) {
 			return root
 		}
+		if nativeRoot := filepath.FromSlash(root); nativeRoot != root && bytes.Contains(buf, []byte(nativeRoot)) {
+			return root
+		}
 	}
 	for _, link := range symlinks {
 		if bytes.Contains(buf, []byte(link.LinkPath)) || (len(link.LinkBase) >= 5 && bytes.Contains(buf, []byte(link.LinkBase))) {
@@ -255,7 +258,7 @@ func readBoundedFileBytes(path string) ([]byte, bool) {
 }
 
 func lookPathInWorkspace(exe, baseCwd string) (string, error) {
-	if strings.Contains(exe, "/") {
+	if strings.ContainsAny(exe, "/\\") {
 		cand := shellguard.NormalizeCanonicalPath(exe, baseCwd)
 		if _, err := os.Stat(cand); err == nil {
 			return cand, nil

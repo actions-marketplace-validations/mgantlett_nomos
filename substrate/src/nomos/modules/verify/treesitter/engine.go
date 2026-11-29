@@ -31,9 +31,13 @@ var (
 )
 
 func resolvePrivateWazeroCacheDir() string {
-	baseDir, err := os.UserCacheDir()
-	if err != nil || baseDir == "" {
-		baseDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
+	baseDir := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
+	if baseDir == "" {
+		var err error
+		baseDir, err = os.UserCacheDir()
+		if err != nil || baseDir == "" {
+			baseDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
+		}
 	}
 	target := filepath.Join(baseDir, "nomos", "wazero")
 	if mkErr := os.MkdirAll(target, 0700); mkErr != nil {
