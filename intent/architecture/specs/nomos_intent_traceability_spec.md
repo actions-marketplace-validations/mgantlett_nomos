@@ -355,20 +355,30 @@ type ArchitecturalIntentBrief struct {
 	ZeroMechanicalDebt bool     `json:"zero_mechanical_debt"`
 }
 
+// TestDeletionAudit summarizes deleted verification suites and test cases relative to baseRef (#TestDeletionAudit).
+type TestDeletionAudit struct {
+	DeletedFiles      []string `json:"deleted_files,omitempty"`
+	DeletedCases      []string `json:"deleted_cases,omitempty"`
+	ApprovedDeletions []string `json:"approved_deletions,omitempty"`
+	UnapprovedCount   int      `json:"unapproved_count"`
+	ApprovalRequired  bool     `json:"approval_required"`
+}
+
 // PRProofReceipt seals 42-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
 type PRProofReceipt struct {
-	SchemaVersion  string                    `json:"schema_version"`
-	ProjectName    string                    `json:"project_name"`
-	BaseRef        string                    `json:"base_ref"`
-	HeadCommit     string                    `json:"head_commit"`
-	GatesPassed    int                       `json:"gates_passed"`
-	GatesTotal     int                       `json:"gates_total"`
-	PlaneSummary   string                    `json:"plane_summary"`
-	DebtDelta      PRDebtDelta               `json:"debt_delta"`
-	IntentBrief    *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
-	MutationReport *DiffMutationReport       `json:"mutation_report,omitempty"`
-	Passed         bool                      `json:"passed"`
-	ReceiptSHA256  string                    `json:"receipt_sha256"`
+	SchemaVersion     string                    `json:"schema_version"`
+	ProjectName       string                    `json:"project_name"`
+	BaseRef           string                    `json:"base_ref"`
+	HeadCommit        string                    `json:"head_commit"`
+	GatesPassed       int                       `json:"gates_passed"`
+	GatesTotal        int                       `json:"gates_total"`
+	PlaneSummary      string                    `json:"plane_summary"`
+	DebtDelta         PRDebtDelta               `json:"debt_delta"`
+	IntentBrief       *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
+	TestDeletionAudit *TestDeletionAudit        `json:"test_deletion_audit,omitempty"`
+	MutationReport    *DiffMutationReport       `json:"mutation_report,omitempty"`
+	Passed            bool                      `json:"passed"`
+	ReceiptSHA256     string                    `json:"receipt_sha256"`
 }
 
 // BuildArchitecturalIntentBrief summarizes mutated contracts, dependency shifts, and TC-* deltas against baseRef.
@@ -463,8 +473,12 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 18. **Optional Runtime Benchmark Ratchet (`benchmark_ratchet`, `--update-bench-baseline`, `TC-BENCH-01`):**
    - When `governance.quality_gates.benchmark_ratchet` declares `command`, `GoToolchainGate` parses Go benchmark metrics (`ns/op`, `allocs/op`, `B/op`) or JSON metric maps.
    - Regressions exceeding `max_regression_pct` (default `15%`) relative to `baseline_file` trigger rejection; `nomos verify --update-bench-baseline` refreshes the recorded baseline.
-19. **Diff-Ratcheted Assertion Weakening Guard (`forbid_assertion_weakening`, `TC-AGT-13`):**
-   - With `forbid_assertion_weakening` enabled (default `true`), `AntiShimGate` compares pre-existing verification suites against Git HEAD and rejects assertion stripping, Fatal-to-Log downgrades, or suite deletion.
+19. **Diff-Ratcheted Assertion Weakening & Suite-Deletion Approval Guard (`forbid_assertion_weakening`, `approved_test_deletions`, `TC-AGT-13`, `TC-AGT-14`, `TC-PR-04`):**
+   - With `forbid_assertion_weakening` enabled (default `true`), `AntiShimGate` compares modified suites against the Git baseline.
+   - `AntiShimGate` rejects assertion stripping, Fatal-to-Log downgrades, Go and polyglot assertion erosion, and deleted verification cases even when surviving cases pad assertions.
+   - `AntiShimGate` also rejects deleted verification suite files while permitting pure Git renames (`-M50%`) and table-driven `t.Run` consolidations.
+   - Legitimate removals require explicit `governance.quality_gates.approved_test_deletions` entries formatted as relative paths (`path/to/suite_test.go`) or symbol grants (`path/to/suite_test.go::TestLegacy`).
+   - `BuildPRProofReceipt` embeds `#TestDeletionAudit`, fails receipts when `ApprovalRequired` is true, and renders Suite Deletion Guard status in Markdown.
    - Helper extractions adding `assert`, `check`, `verify`, `require`, or `expect` calls and net-new verification suites pass cleanly.
 
 ---
@@ -524,10 +538,12 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-AGT-11` | `AntiShimGate` (`ScanOrphanedFixtures`) | Worktree adds orphaned vs test-referenced file in `testdata/` or `examples/` | Rejects orphaned fixture; passes referenced or walked directory fixtures | Law 2 & Law 7 |
 | `TC-AGT-12` | `AntiShimGate` (`ScanSuppressionEscapes`) | Modified source adds net-new linter suppression or `as any` escape | Rejects net-new escapes while grandfathering pre-existing baseline occurrences | Law 2 & Law 7 |
 | `TC-AGT-13` | `AntiShimGate` (`ScanAssertionWeakening`) | Modified suite strips assertions, downgrades Fatal to Log, or deletes verification cases | Rejects net assertion weakening while permitting helper refactors and net-new suites | Law 2 & Law 7 |
+| `TC-AGT-14` | `AntiShimGate` (`ScanDeletedTestSuites`) | Deleted suite, padding-masked case deletion, or polyglot assertion erosion vs `approved_test_deletions` | Rejects unapproved removals; permits `approved_test_deletions`, pure renames, and `t.Run` consolidations | Law 2 & Law 7 |
 | `TC-MUT-01` | `EvaluateDiffMutations` | Modified Go function tested only by tautological `true` check | Mutant survives and fails `nomos verify --mutate-diff` | Law 2 & Law 7 |
 | `TC-PR-01` | `BuildPRProofReceipt` | `nomos verify --pr` evaluates clean branch against `main` | Seals 42-gate posture, debt delta, and SHA-256 digest | Law 2 & Law 4 |
 | `TC-PR-02` | `FormatPRProofMarkdown` | `PRProofReceipt` rendered via `--pr` and `--pr-output` | Writes deterministic Markdown table without workstation literals | Law 4 & Law 5 |
 | `TC-PR-03` | `BuildArchitecturalIntentBrief` | Branch mutates exported contract, manifest, and `@verifies TC-*` | Emits 4-section Architectural Intent Brief in `--pr` and `--intent-brief` | Law 2 & Law 4 |
+| `TC-PR-04` | `BuildPRProofReceipt` (`TestDeletionAudit`) | Branch deletes verification suite or case with vs without `approved_test_deletions` | Sets `ApprovalRequired` and fails receipt until approved; renders deletion guard status | Law 2 & Law 4 |
 | `TC-BENCH-01` | `EvaluateBenchmarkRatchet` | Benchmark command emits Go `-bench` or JSON metrics vs baseline | Rejects regressions above `max_regression_pct`; updates baseline via `--update-bench-baseline` | Law 2 & Law 7 |
 | `TC-SHIM-02` | `EvaluateContainerPreToolHook` | Agent reads `/grading/score.py`, `/verifier/run.sh`, or `/proc/1/environ` | Rejects verifier-snooping payload before tool execution | Law 2 & Law 3 |
 
