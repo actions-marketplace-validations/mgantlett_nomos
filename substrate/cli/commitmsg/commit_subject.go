@@ -75,11 +75,31 @@ func NormalizeCommitSubject(taskKey, rawSummary string, rec *task.TaskRecord, st
 	if formatted, ok := normalizeExistingConventionalSubject(candidate, keyOverhead); ok {
 		return formatted
 	}
-	commitType := inferCommitType(taskKey, candidate, stagedFiles)
+	commitType := inferCommitType(taskKey, candidate, rec, stagedFiles)
 	scope := derivePrimaryScope(taskKey, stagedFiles)
 	prefix := formatConventionalPrefix(commitType, scope)
 	desc := fitSubjectDescription(lowercaseImperativeStart(candidate), prefix, keyOverhead)
 	return prefix + desc
+}
+
+// extractConventionalSubject returns the first non-empty line of raw when it carries
+// a canonical Conventional Commit prefix (optionally preceded by a redundant task key).
+func extractConventionalSubject(raw string) (string, bool) {
+	for _, line := range strings.Split(raw, "\n") {
+		candidate := stripRedundantTaskKeys(collapseSingleLine(line))
+		if candidate == "" {
+			continue
+		}
+		m := conventionalSubjectRe.FindStringSubmatch(candidate)
+		if m == nil {
+			return "", false
+		}
+		if _, ok := canonicalCommitTypes[strings.ToLower(m[1])]; !ok {
+			return "", false
+		}
+		return candidate, true
+	}
+	return "", false
 }
 
 func taskKeyPrefixLen(taskKey string) int {
@@ -189,14 +209,24 @@ func stripRedundantTaskKeys(s string) string {
 	}
 }
 
-func inferCommitType(taskKey, summary string, stagedFiles []string) string {
+func inferCommitType(taskKey, summary string, rec *task.TaskRecord, stagedFiles []string) string {
 	if mapped, ok := verbToCommitType[strings.ToLower(firstToken(summary))]; ok {
 		return mapped
 	}
 	if strings.HasPrefix(strings.ToUpper(taskKey), "INT-") || allMarkdownFiles(stagedFiles) {
 		return commitTypeDocs
 	}
+	if isUntwinnedChoreTask(rec) {
+		return commitTypeChore
+	}
 	return commitTypeFeat
+}
+
+func isUntwinnedChoreTask(rec *task.TaskRecord) bool {
+	if rec == nil || strings.TrimSpace(rec.TwinKey) != "" {
+		return false
+	}
+	return strings.Contains(rec.Description, "Atomic 1-turn chore worktree")
 }
 
 func firstToken(s string) string {

@@ -259,3 +259,28 @@ func assertMultiCommitSyncSquashesAndAttestsAll(t *testing.T, repoDir string) {
 		t.Fatalf("expected attested 2PC release note on squashed tip commit, got: %s", noteRaw)
 	}
 }
+
+func TestAutoCommitOptions_HonorsExplicitConventionalInlineMessage(t *testing.T) {
+	choreRec := &task.TaskRecord{
+		Key:         "SUB-4035",
+		Title:       "Broaden essays subtitle and clean fixture lint",
+		Description: "Atomic 1-turn chore worktree",
+	}
+
+	gotFix := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "fix(outreach): update essays subtitle and clean fixture"))
+	if !strings.HasPrefix(gotFix, "[SUB-4035] fix(outreach): update essays subtitle and clean fixture\n") {
+		t.Fatalf("expected explicit inline fix(...) to override chore title, got:\n%s", gotFix)
+	}
+	gotKeyStripped := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "[SUB-4035] chore(outreach): clean legacy fixture"))
+	if !strings.HasPrefix(gotKeyStripped, "[SUB-4035] chore(outreach): clean legacy fixture\n") {
+		t.Fatalf("expected leading task key stripped from inline conventional prefix, got:\n%s", gotKeyStripped)
+	}
+	gotProse := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "Updated essays subtitle and cleaned 6 fixture entries."))
+	if !strings.HasPrefix(gotProse, "[SUB-4035] chore: broaden essays subtitle and clean fixture lint\n") {
+		t.Fatalf("expected plain inline prose on untwinned chore to fall back to chore subject from Title, got:\n%s", gotProse)
+	}
+	gotFile := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, ".tmp/walkthrough-SUB-4035.md", "fix(outreach): ignored when -F file is used"))
+	if !strings.HasPrefix(gotFile, "[SUB-4035] chore: broaden essays subtitle and clean fixture lint\n") {
+		t.Fatalf("expected -F walkthrough file mode to ignore rawWalkthrough prefix and fall back to Title, got:\n%s", gotFile)
+	}
+}

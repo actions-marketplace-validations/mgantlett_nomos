@@ -267,19 +267,17 @@ func autoCommitDirtyWorktree(wtPath, key string, rec *task.TaskRecord, walkthrou
 	if discardPureWhitespaceAfterTaskCommit(wtPath, key, string(out)) {
 		return nil
 	}
-	var title string
-	if rec != nil {
-		title = rec.Title
-	}
-	opts := &commitmsg.CommitCmdOptions{
+	return runTaskCommitCmd([]string{key}, buildAutoCommitOptions(wtPath, rec, walkthroughPath, rawWalkthrough))
+}
+
+func buildAutoCommitOptions(wtPath string, rec *task.TaskRecord, walkthroughPath, rawWalkthrough string) *commitmsg.CommitCmdOptions {
+	return &commitmsg.CommitCmdOptions{
 		Dir:             wtPath,
-		Summary:         title,
 		Rationale:       strings.TrimSpace(rawWalkthrough),
 		WalkthroughFile: walkthroughPath,
 		TaskRecord:      rec,
 		AutoStage:       true,
 	}
-	return runTaskCommitCmd([]string{key}, opts)
 }
 
 func discardPureWhitespaceAfterTaskCommit(wtPath, key, porcelain string) bool {

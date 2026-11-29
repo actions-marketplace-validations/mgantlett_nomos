@@ -127,11 +127,17 @@ func resolveWalkthroughText(taskKey, wtDir, repoRoot, explicitFile string) strin
 // flowing unwrapped CommonMark paragraphs/bullets, a git-interpret-trailers-safe ___ divider, and Task/Twin trailers.
 // @intent nomos_hermetic_worktree_spec.md
 func HydrateCommitMessage(ctx commitHydrationContext, opts *CommitCmdOptions) string {
-	var rawSummary, expRationale, expMechanics string
+	var rawSummary, expRationale, expMechanics, walkFile string
 	if opts != nil {
 		rawSummary = opts.Summary
 		expRationale = strings.TrimSpace(opts.Rationale)
 		expMechanics = strings.TrimSpace(opts.Mechanics)
+		walkFile = strings.TrimSpace(opts.WalkthroughFile)
+	}
+	if strings.TrimSpace(rawSummary) == "" && walkFile == "" {
+		if convSubj, ok := extractConventionalSubject(expRationale); ok {
+			rawSummary = convSubj
+		}
 	}
 
 	canonicalKey := strings.ToUpper(strings.TrimSpace(ctx.taskKey))
