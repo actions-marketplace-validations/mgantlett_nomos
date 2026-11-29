@@ -161,12 +161,16 @@ func allocateWorktreeMTPO(repoRoot, key, wtPath string) {
 	}
 }
 
-func rebaseAndVerifySyncedTask(repoRoot, wtPath, branch, key string) (*verify.PipelineReport, error) {
+func rebaseAndVerifySyncedTask(repoRoot, wtPath, branch, key string, squash taskBranchSquashParams) (*verify.PipelineReport, error) {
 	rebased, rErr := rebaseOntoTrunkIfDiverged(repoRoot, wtPath, branch)
 	if rErr != nil {
 		return nil, rErr
 	}
-	if rebased {
+	squashed, sErr := squashTaskBranchIfNeeded(squash)
+	if sErr != nil {
+		return nil, sErr
+	}
+	if rebased || squashed {
 		invalidateWorktreeVerifyReceipt(repoRoot, wtPath)
 	}
 	report, gErr := executeGateCheckForTask(key)

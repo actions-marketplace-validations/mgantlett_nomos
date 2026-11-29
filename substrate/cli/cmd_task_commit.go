@@ -10,6 +10,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -228,4 +230,170 @@ func formatFailedTaskGateReport(report *verify.PipelineReport) error {
 	}
 	return types.NewNomosError(types.ErrCodeInvariant, "DoD verification failed: %d/%d gates passed\n  - %s",
 		report.GatesPassed, report.GatesTotal, strings.Join(failedMsgs, "\n  - "))
+}
+
+var (
+	squashLeadingKeyPat      = regexp.MustCompile(`^(?i)\[(?:task\s+)?(?:int|sub|arc)-[0-9]+[a-z]?(?:-[a-z0-9-]+)?\]\s*`)
+	squashConventionalSubjRe = regexp.MustCompile(`^([a-zA-Z]+)(\([a-zA-Z0-9_,/-]+\))?!?:\s+(.+)$`)
+	squashTwinTrailerRe      = regexp.MustCompile(`(?i)^\s*Twin:\s*([A-Z]+-\d+)\s*$`)
+)
+
+type taskBranchSquashParams struct {
+	repoRoot        string
+	wtPath          string
+	taskKey         string
+	taskRecord      *task.TaskRecord
+	walkthroughPath string
+	rawWalkthrough  string
+}
+
+func squashTaskBranchIfNeeded(p taskBranchSquashParams) (bool, error) {
+	if fi, err := os.Stat(p.wtPath); err != nil || !fi.IsDir() {
+		return false, nil
+	}
+	trunkSHA, headSHA, ok := resolveSquashRangeSHAs(p.repoRoot, p.wtPath, detectDefaultBranch(p.repoRoot))
+	if !ok || trunkSHA == headSHA {
+		return false, nil
+	}
+	revRange := fmt.Sprintf("%s..%s", trunkSHA, headSHA)
+	needed, nErr := rangeRequiresAtomicSquash(p.wtPath, revRange)
+	if nErr != nil || !needed {
+		return false, nErr
+	}
+	primarySubj := extractPrimaryNonMergeSubject(p.wtPath, revRange)
+	extraTwins := collectUniqueRangeTwins(p.wtPath, revRange)
+	return true, performAtomicSoftSquash(p, trunkSHA, headSHA, primarySubj, extraTwins)
+}
+
+func resolveSquashRangeSHAs(repoRoot, wtPath, trunk string) (string, string, bool) {
+	trunkDir := repoRoot
+	if strings.TrimSpace(trunkDir) == "" {
+		trunkDir = wtPath
+	}
+	tOut, tErr := workspace.SafeGitCommand(trunkDir, "rev-parse", "--verify", trunk).Output()
+	hOut, hErr := workspace.SafeGitCommand(wtPath, "rev-parse", "--verify", "HEAD").Output()
+	if tErr != nil || hErr != nil {
+		return "", "", false
+	}
+	tSHA, hSHA := strings.TrimSpace(string(tOut)), strings.TrimSpace(string(hOut))
+	return tSHA, hSHA, tSHA != "" && hSHA != ""
+}
+
+func rangeRequiresAtomicSquash(wtPath, revRange string) (bool, error) {
+	total, err := countRangeCommits(wtPath, revRange, false)
+	if err != nil || total > 1 {
+		return total > 1, err
+	}
+	merges, mErr := countRangeCommits(wtPath, revRange, true)
+	return merges > 0, mErr
+}
+
+func countRangeCommits(wtPath, revRange string, mergesOnly bool) (int, error) {
+	args := []string{"rev-list", "--count"}
+	if mergesOnly {
+		args = append(args, "--merges")
+	}
+	out, err := workspace.SafeGitCommand(wtPath, append(args, revRange)...).Output()
+	if err != nil {
+		return 0, types.NewNomosError(types.ErrCodeBoundary, "failed counting commits in %s: %v", revRange, err)
+	}
+	n, convErr := strconv.Atoi(strings.TrimSpace(string(out)))
+	if convErr != nil {
+		return 0, types.NewNomosError(types.ErrCodeBoundary, "invalid commit count %q: %v", strings.TrimSpace(string(out)), convErr)
+	}
+	return n, nil
+}
+
+func extractPrimaryNonMergeSubject(wtPath, revRange string) string {
+	out, err := workspace.SafeGitCommand(wtPath, "log", "--reverse", "--no-merges", "--format=%s", revRange).Output()
+	if err != nil {
+		return ""
+	}
+	fallback := ""
+	for _, raw := range strings.Split(string(out), "\n") {
+		cleaned := strings.TrimSpace(squashLeadingKeyPat.ReplaceAllString(strings.TrimSpace(raw), ""))
+		if cleaned == "" {
+			continue
+		}
+		if fallback == "" {
+			fallback = cleaned
+		}
+		if squashConventionalSubjRe.MatchString(cleaned) {
+			return cleaned
+		}
+	}
+	return fallback
+}
+
+func collectUniqueRangeTwins(wtPath, revRange string) []string {
+	out, err := workspace.SafeGitCommand(wtPath, "log", "--reverse", "--format=%b", revRange).Output()
+	if err != nil {
+		return nil
+	}
+	return parseTwinTrailersFromText(string(out))
+}
+
+func parseTwinTrailersFromText(text string) []string {
+	seen := make(map[string]bool)
+	var twins []string
+	for _, line := range strings.Split(text, "\n") {
+		if m := squashTwinTrailerRe.FindStringSubmatch(line); len(m) == 2 {
+			key := strings.ToUpper(strings.TrimSpace(m[1]))
+			if key != "" && !seen[key] {
+				seen[key] = true
+				twins = append(twins, key)
+			}
+		}
+	}
+	return twins
+}
+
+func appendMissingTwinTrailers(msg string, twins []string) string {
+	if len(twins) == 0 {
+		return msg
+	}
+	existing := make(map[string]bool)
+	for _, key := range parseTwinTrailersFromText(msg) {
+		existing[key] = true
+	}
+	out := strings.TrimRight(msg, "\n")
+	for _, raw := range twins {
+		key := strings.ToUpper(strings.TrimSpace(raw))
+		if key != "" && !existing[key] {
+			existing[key] = true
+			out += "\nTwin: " + key
+		}
+	}
+	return out + "\n"
+}
+
+func performAtomicSoftSquash(p taskBranchSquashParams, trunkSHA, headSHA, primarySubj string, extraTwins []string) error {
+	if out, err := workspace.SafeGitCommand(p.wtPath, "reset", "--soft", trunkSHA).CombinedOutput(); err != nil {
+		return types.NewNomosError(types.ErrCodeBoundary, "failed soft-resetting task branch for squash: %s", strings.TrimSpace(string(out)))
+	}
+	if workspace.SafeGitCommand(p.wtPath, "diff", "--cached", "--quiet").Run() == nil {
+		restoreBranchSoftHead(p.wtPath, headSHA)
+		return types.NewNomosError(types.ErrCodeValidationFailed, "squashed task branch %s has an empty diff against trunk", p.taskKey)
+	}
+	opts := &commitmsg.CommitCmdOptions{
+		Summary:         primarySubj,
+		Rationale:       strings.TrimSpace(p.rawWalkthrough),
+		WalkthroughFile: p.walkthroughPath,
+		Dir:             p.wtPath,
+		TaskRecord:      p.taskRecord,
+	}
+	msg := appendMissingTwinTrailers(commitmsg.HydrateCommitMessage(commitmsg.BuildCommitHydrationContext(p.taskKey, p.wtPath, opts), opts), extraTwins)
+	cmd := workspace.SafeGitCommand(p.wtPath, "commit", "-m", msg)
+	cmd.Env = append(cmd.Env, "NOMOS_COMMIT_IN_PROGRESS=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		restoreBranchSoftHead(p.wtPath, headSHA)
+		return types.NewNomosError(types.ErrCodeBoundary, "failed recording squashed atomic commit for %s: %s", p.taskKey, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func restoreBranchSoftHead(wtPath, headSHA string) {
+	if err := workspace.SafeGitCommand(wtPath, "reset", "--soft", headSHA).Run(); err != nil {
+		// best-effort rollback to preserve pre-squash commit graph
+	}
 }

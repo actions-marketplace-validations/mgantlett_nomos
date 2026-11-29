@@ -84,7 +84,15 @@ func finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough string) er
 		return cErr
 	}
 	branch := mgr.BranchName(key)
-	report, gErr := rebaseAndVerifySyncedTask(mgr.RepoRoot, wtPath, branch, key)
+	squash := taskBranchSquashParams{
+		repoRoot:        mgr.RepoRoot,
+		wtPath:          wtPath,
+		taskKey:         key,
+		taskRecord:      t,
+		walkthroughPath: walkthroughPath,
+		rawWalkthrough:  rawWalkthrough,
+	}
+	report, gErr := rebaseAndVerifySyncedTask(mgr.RepoRoot, wtPath, branch, key, squash)
 	if gErr != nil {
 		return gErr
 	}
