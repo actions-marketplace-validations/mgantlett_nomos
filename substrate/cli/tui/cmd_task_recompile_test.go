@@ -129,7 +129,7 @@ func TestCompileSingleTarget_ProducesStaticZeroInterpBinary(t *testing.T) {
 		t.Fatalf("write main.go: %v", err)
 	}
 
-	compileSingleTarget(subDir, binDir, "demo-static")
+	compileSingleTarget(subDir, binDir, "demo-static", nil)
 
 	binPath := filepath.Join(binDir, "demo-static"+platformExeSuffix())
 	out, err := exec.Command(binPath).CombinedOutput()
@@ -148,5 +148,43 @@ func TestCompileSingleTarget_ProducesStaticZeroInterpBinary(t *testing.T) {
 				t.Fatalf("expected static zero-CGO binary with zero PT_INTERP dynamic linker segment, found PT_INTERP")
 			}
 		}
+	}
+}
+
+// @verifies TC-SYNC-026
+func TestRecompileSubstrateBinary_HonorsGoBuildTagsAndExportsPostSyncEnv(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	binDir := t.TempDir()
+	t.Setenv("GOBIN", binDir)
+	repoDir := t.TempDir()
+
+	writeFile := func(rel, body string, perm os.FileMode) {
+		t.Helper()
+		p := filepath.Join(repoDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), perm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile("nomos.yaml", "project: tag-demo\ndefault_branch: main\ngo_build_tags:\n  - customtag\n  - customtag\n  - \"-invalid\"\n", 0o644)
+	writeFile("substrate/go.mod", "module example.com/tagdemo\n\ngo 1.22\n", 0o644)
+	writeFile("substrate/cmd/nomos-plugin-tagged/main.go", "package main\nimport \"fmt\"\nfunc main() { fmt.Println(variant()) }\n", 0o644)
+	writeFile("substrate/cmd/nomos-plugin-tagged/variant_default.go", "//go:build !customtag\npackage main\nfunc variant() string { return \"default-stub\" }\n", 0o644)
+	writeFile("substrate/cmd/nomos-plugin-tagged/variant_custom.go", "//go:build customtag\npackage main\nfunc variant() string { return \"customtag-live\" }\n", 0o644)
+	marker := filepath.Join(repoDir, "handoff.txt")
+	writeFile(".agents/scripts/post-sync.sh", "#!/usr/bin/env bash\necho \"targets=${NOMOS_RECOMPILED_TARGETS}|tags=${NOMOS_RECOMPILED_BUILD_TAGS}\" > \""+marker+"\"\n", 0o755)
+
+	RecompileSubstrateBinary(repoDir)
+
+	binPath := filepath.Join(binDir, "nomos-plugin-tagged"+platformExeSuffix())
+	out, err := exec.Command(binPath).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "customtag-live" {
+		t.Fatalf("expected customtag build variant, err=%v out=%q", err, string(out))
+	}
+	handoff, rErr := os.ReadFile(marker)
+	if rErr != nil || !strings.Contains(string(handoff), "targets=nomos-plugin-tagged|tags=customtag") {
+		t.Fatalf("expected post-sync handoff env vars, err=%v got=%q", rErr, string(handoff))
 	}
 }

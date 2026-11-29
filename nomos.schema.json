@@ -10,6 +10,13 @@
       "type": "string",
       "default": "main"
     },
+    "go_build_tags": {
+      "description": "Optional Go compiler build tags passed via -tags when nomos task sync recompiles substrate binaries into GOBIN.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "governance": {
       "description": "Boundary enforcement and Definition of Done quality gate policies.",
       "type": "object",

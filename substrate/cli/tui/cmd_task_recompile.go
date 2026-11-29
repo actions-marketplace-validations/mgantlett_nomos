@@ -5,20 +5,34 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
-// recompileSubstrateBinary synchronizes canonical Go command binaries into the Go bin SSoT
+const (
+	envRecompiledTargets   = "NOMOS_RECOMPILED_TARGETS"
+	envRecompiledBuildTags = "NOMOS_RECOMPILED_BUILD_TAGS"
+)
+
+var validGoBuildTagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// RecompileSubstrateBinary synchronizes canonical Go command binaries into the Go bin SSoT
 // whenever a synced commit modifies Go source or module manifests under substrate/,
-// and purges any obsolete legacy binaries in ~/.nomos/bin (Law 6).
+// honors configured go_build_tags from nomos.yaml, and purges legacy duplicates in ~/.nomos/bin (Law 6).
+// @intent task_lifecycle_cli_spec.md
 func RecompileSubstrateBinary(repoRoot string) {
-	defer runPostSyncScript(repoRoot)
+	var compiledTargets []string
+	var buildTags []string
+	defer func() {
+		runPostSyncScript(repoRoot, compiledTargets, buildTags)
+	}()
 
 	homeDir := resolveUserHomeDir()
 	if homeDir == "" {
@@ -42,7 +56,48 @@ func RecompileSubstrateBinary(repoRoot string) {
 		fmt.Printf("⚠️  Warning: failed to create %s: %v\n", binDir, err)
 		return
 	}
-	buildTargetsAtomically(substrateDir, binDir, targets)
+	buildTags = resolveConfiguredGoBuildTags(repoRoot)
+	compiledTargets = buildTargetsAtomically(substrateDir, binDir, targets, buildTags)
+}
+
+func resolveConfiguredGoBuildTags(repoRoot string) []string {
+	if strings.TrimSpace(repoRoot) == "" {
+		return nil
+	}
+	cfgPath := filepath.Join(repoRoot, constants.FileNomosYAML)
+	if info, err := os.Stat(cfgPath); err != nil || info.IsDir() {
+		return nil
+	}
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil || cfg == nil {
+		return nil
+	}
+	return sanitizeGoBuildTags(cfg.GoBuildTags)
+}
+
+func sanitizeGoBuildTags(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		tag := strings.TrimSpace(item)
+		if tag == "" || seen[tag] || !validGoBuildTagRe.MatchString(tag) {
+			continue
+		}
+		seen[tag] = true
+		out = append(out, tag)
+	}
+	return out
+}
+
+func buildGoCompileArgs(tmpBin, name string, buildTags []string) []string {
+	args := []string{"build"}
+	if len(buildTags) > 0 {
+		args = append(args, "-tags", strings.Join(buildTags, ","))
+	}
+	return append(args, "-trimpath", "-ldflags=-s -w", "-o", tmpBin, "./cmd/"+name)
 }
 
 func resolveUserHomeDir() string {
@@ -118,9 +173,15 @@ func shouldManageBinaryInSSoT(name, binDir string) bool {
 	return false
 }
 
-func buildTargetsAtomically(substrateDir, binDir string, targets []string) {
-	fmt.Printf("🔨 Recompiling %d substrate binary target(s) into %s (SSoT)...\n", len(targets), binDir)
+func buildTargetsAtomically(substrateDir, binDir string, targets, buildTags []string) []string {
+	if len(buildTags) > 0 {
+		fmt.Printf("🔨 Recompiling %d substrate binary target(s) into %s (SSoT, -tags %s)...\n", len(targets), binDir, strings.Join(buildTags, ","))
+	} else {
+		fmt.Printf("🔨 Recompiling %d substrate binary target(s) into %s (SSoT)...\n", len(targets), binDir)
+	}
 	sem := make(chan struct{}, 3)
+	var mu sync.Mutex
+	var compiled []string
 	var wg sync.WaitGroup
 	for _, name := range targets {
 		wg.Add(1)
@@ -128,36 +189,43 @@ func buildTargetsAtomically(substrateDir, binDir string, targets []string) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			compileSingleTarget(substrateDir, binDir, binName)
+			if compileSingleTarget(substrateDir, binDir, binName, buildTags) {
+				mu.Lock()
+				compiled = append(compiled, binName)
+				mu.Unlock()
+			}
 		}(name)
 	}
 	wg.Wait()
+	sort.Strings(compiled)
+	return compiled
 }
 
-func compileSingleTarget(substrateDir, binDir, name string) {
+func compileSingleTarget(substrateDir, binDir, name string, buildTags []string) bool {
 	ext := platformExeSuffix()
 	tmpBin := filepath.Join(binDir, fmt.Sprintf(".tmp_%s_%d%s", name, os.Getpid(), ext))
 	targetBin := filepath.Join(binDir, name+ext)
-	buildCmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", tmpBin, "./cmd/"+name)
+	buildCmd := exec.Command("go", buildGoCompileArgs(tmpBin, name, buildTags)...)
 	buildCmd.Dir = substrateDir
 	buildCmd.Env = buildStaticRecompileEnv(os.Environ())
 
 	if out, bErr := buildCmd.CombinedOutput(); bErr != nil {
 		RemoveBestEffort(tmpBin)
 		fmt.Printf("⚠️  Warning: recompilation of %s failed: %v\n%s\n", name, bErr, string(out))
-		return
+		return false
 	}
 	if cErr := os.Chmod(tmpBin, 0o755); cErr != nil {
 		RemoveBestEffort(tmpBin)
 		fmt.Printf("⚠️  Warning: failed to chmod %s: %v\n", name, cErr)
-		return
+		return false
 	}
 	if rErr := os.Rename(tmpBin, targetBin); rErr != nil {
 		RemoveBestEffort(tmpBin)
 		fmt.Printf("⚠️  Warning: failed to atomically install %s: %v\n", targetBin, rErr)
-		return
+		return false
 	}
 	fmt.Printf("✅ Recompiled and installed %s (SSoT)\n", targetBin)
+	return true
 }
 
 // buildStaticRecompileEnv enforces zero-CGO static compilation (CGO_ENABLED=0) so
@@ -228,9 +296,26 @@ func purgeLegacyDuplicateBinary(homeDir, canonicalTarget string) {
 	RemoveBestEffort(legacyDir)
 }
 
+func buildPostSyncEnv(baseEnv, compiledTargets, buildTags []string) []string {
+	out := make([]string, 0, len(baseEnv)+2)
+	for _, entry := range baseEnv {
+		if strings.HasPrefix(entry, envRecompiledTargets+"=") || strings.HasPrefix(entry, envRecompiledBuildTags+"=") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	if len(compiledTargets) > 0 {
+		out = append(out, envRecompiledTargets+"="+strings.Join(compiledTargets, ","))
+	}
+	if len(buildTags) > 0 {
+		out = append(out, envRecompiledBuildTags+"="+strings.Join(buildTags, ","))
+	}
+	return out
+}
+
 // runPostSyncScript executes an optional workspace post-sync lifecycle script
 // (.agents/scripts/post-sync.sh) after 2PC trunk merge and Go binary synchronization.
-func runPostSyncScript(repoRoot string) {
+func runPostSyncScript(repoRoot string, compiledTargets, buildTags []string) {
 	if strings.TrimSpace(repoRoot) == "" {
 		return
 	}
@@ -241,6 +326,7 @@ func runPostSyncScript(repoRoot string) {
 	}
 	cmd := exec.Command("bash", scriptPath)
 	cmd.Dir = repoRoot
+	cmd.Env = buildPostSyncEnv(os.Environ(), compiledTargets, buildTags)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if runErr := cmd.Run(); runErr != nil {

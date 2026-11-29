@@ -36,6 +36,7 @@ type JSONSchemaNode struct {
 var configFieldDescriptions = map[string]string{
 	"project":                      "Canonical repository or project identifier.",
 	"default_branch":               "Protected trunk branch name (default: main).",
+	"go_build_tags":                "Optional Go compiler build tags passed via -tags when nomos task sync recompiles substrate binaries into GOBIN.",
 	"governance":                   "Boundary enforcement and Definition of Done quality gate policies.",
 	"boundary":                     "Package import and CLI command boundary protections.",
 	"enforce":                      "Enforce declared boundary constraints during verification.",

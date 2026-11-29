@@ -206,6 +206,7 @@ type GovernanceConfig struct {
 type EcosystemConfig struct {
 	Project       string           `yaml:"project" json:"project"`
 	DefaultBranch string           `yaml:"default_branch" json:"default_branch"`
+	GoBuildTags   []string         `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
 	Governance    GovernanceConfig `yaml:"governance" json:"governance"`
 }
 
