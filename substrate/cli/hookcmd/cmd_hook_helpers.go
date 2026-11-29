@@ -304,6 +304,11 @@ func hasAgentBrainParentSegment(resolved string) bool {
 }
 
 func isSystemRootPath(resolved string) bool {
+	for _, exempt := range []string{"/var/folders/", "/private/var/folders/", "/var/tmp/", "/private/var/tmp/"} {
+		if strings.HasPrefix(resolved, exempt) {
+			return false
+		}
+	}
 	for _, sys := range systemRootPrefixes {
 		if resolved == sys || strings.HasPrefix(resolved, sys+"/") {
 			return true

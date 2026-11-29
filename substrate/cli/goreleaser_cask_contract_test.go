@@ -94,6 +94,7 @@ func assertCanonicalNomosCask(t *testing.T, casks []strictGoReleaserHomebrewCask
 
 func assertDeprecatedCaskMutationsFailClosed(t *testing.T, baseYAML string) {
 	t.Helper()
+	baseYAML = strings.ReplaceAll(baseYAML, "\r\n", "\n")
 	cases := []struct {
 		name    string
 		oldFrag string

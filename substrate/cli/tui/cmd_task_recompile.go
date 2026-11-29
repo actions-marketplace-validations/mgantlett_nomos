@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -96,12 +97,25 @@ func discoverRecompileTargets(substrateDir, binDir string) []string {
 	return targets
 }
 
+func platformExeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
 func shouldManageBinaryInSSoT(name, binDir string) bool {
 	if name == "nomos" || strings.HasPrefix(name, "nomos-plugin-") {
 		return true
 	}
-	info, err := os.Stat(filepath.Join(binDir, name))
-	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+	for _, cand := range []string{name + platformExeSuffix(), name} {
+		if info, err := os.Stat(filepath.Join(binDir, cand)); err == nil && !info.IsDir() {
+			if runtime.GOOS == "windows" || info.Mode()&0o111 != 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func buildTargetsAtomically(substrateDir, binDir string, targets []string) {
@@ -121,8 +135,9 @@ func buildTargetsAtomically(substrateDir, binDir string, targets []string) {
 }
 
 func compileSingleTarget(substrateDir, binDir, name string) {
-	tmpBin := filepath.Join(binDir, fmt.Sprintf(".tmp_%s_%d", name, os.Getpid()))
-	targetBin := filepath.Join(binDir, name)
+	ext := platformExeSuffix()
+	tmpBin := filepath.Join(binDir, fmt.Sprintf(".tmp_%s_%d%s", name, os.Getpid(), ext))
+	targetBin := filepath.Join(binDir, name+ext)
 	buildCmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", tmpBin, "./cmd/"+name)
 	buildCmd.Dir = substrateDir
 	buildCmd.Env = buildStaticRecompileEnv(os.Environ())

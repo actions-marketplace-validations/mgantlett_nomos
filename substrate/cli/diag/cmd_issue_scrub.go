@@ -84,6 +84,7 @@ func redactRepoAndHomePaths(text, repoRoot string) string {
 			out = strings.ReplaceAll(out, slashRoot, "<repo-root>")
 			if absRoot != slashRoot {
 				out = strings.ReplaceAll(out, strings.TrimRight(absRoot, `\`), "<repo-root>")
+				out = normalizePlaceholderBackslashes(out, "<repo-root>")
 			}
 		}
 	}
@@ -92,7 +93,35 @@ func redactRepoAndHomePaths(text, repoRoot string) string {
 		slashHome := filepath.ToSlash(home)
 		if slashHome != home {
 			out = strings.ReplaceAll(out, slashHome, "~")
+			out = normalizePlaceholderBackslashes(out, "~")
 		}
 	}
 	return posixHomeRe.ReplaceAllString(out, "~/")
+}
+
+func normalizePlaceholderBackslashes(text, placeholder string) string {
+	marker := placeholder + `\`
+	if !strings.Contains(text, marker) {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	for i := 0; i < len(text); {
+		if strings.HasPrefix(text[i:], marker) {
+			b.WriteString(placeholder)
+			i += len(placeholder)
+			for i < len(text) && text[i] != ' ' && text[i] != '\t' && text[i] != '\n' && text[i] != '\r' && text[i] != '"' && text[i] != '\'' {
+				if text[i] == '\\' {
+					b.WriteByte('/')
+				} else {
+					b.WriteByte(text[i])
+				}
+				i++
+			}
+			continue
+		}
+		b.WriteByte(text[i])
+		i++
+	}
+	return b.String()
 }

@@ -40,7 +40,9 @@ func TestParseSelectedAgents_ValidationAndAllExpansion(t *testing.T) {
 // @verifies TC-INIT-09
 func TestDetectInstalledAgents_RepoSignalsHomeAndZeroDumpFallback(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	emptyHome := t.TempDir()
+	t.Setenv("HOME", emptyHome)
+	t.Setenv("USERPROFILE", emptyHome)
 
 	emptyDir := t.TempDir()
 	fallback, fErr := resolveInitAgents(emptyDir, "")
@@ -54,12 +56,15 @@ func TestDetectInstalledAgents_RepoSignalsHomeAndZeroDumpFallback(t *testing.T) 
 		t.Fatalf("mkdir ~/.cursor: %v", err)
 	}
 	t.Setenv("HOME", homeWithCursor)
+	t.Setenv("USERPROFILE", homeWithCursor)
 	homeDetected, hErr := resolveInitAgents(emptyDir, "")
 	if hErr != nil || !reflect.DeepEqual(homeDetected, []string{agentCursor}) {
 		t.Fatalf("TC-INIT-09: expected [cursor] from $HOME/.cursor, got %v (err=%v)", homeDetected, hErr)
 	}
 
-	t.Setenv("HOME", t.TempDir())
+	cleanHome := t.TempDir()
+	t.Setenv("HOME", cleanHome)
+	t.Setenv("USERPROFILE", cleanHome)
 	claudeDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(claudeDir, claudeDirToken), 0755); err != nil {
 		t.Fatalf("mkdir .claude: %v", err)
@@ -90,6 +95,7 @@ func TestDetectInstalledAgents_RepoSignalsHomeAndZeroDumpFallback(t *testing.T) 
 func TestVSCodeAgentHooks_InitStealthInstallAndToolArgs(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("PATH", t.TempDir())
 
 	if err := os.MkdirAll(filepath.Join(homeDir, tui.CopilotDirToken), 0755); err != nil {

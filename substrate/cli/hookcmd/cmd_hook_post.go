@@ -103,11 +103,12 @@ func isForbiddenGitStashCmd(cmdLine string) bool {
 }
 
 func isForbiddenGitHooksCmd(cmdLine string) bool {
-	if !strings.Contains(cmdLine, ".git/hooks") {
+	norm := strings.ReplaceAll(cmdLine, `\`, `/`)
+	if !strings.Contains(norm, ".git/hooks") {
 		return false
 	}
 	for _, verb := range []string{"rm ", "unlink ", "chmod ", "mv "} {
-		if strings.Contains(cmdLine, verb) {
+		if strings.Contains(norm, verb) {
 			return true
 		}
 	}

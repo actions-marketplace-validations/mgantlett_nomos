@@ -131,7 +131,7 @@ func TestCompileSingleTarget_ProducesStaticZeroInterpBinary(t *testing.T) {
 
 	compileSingleTarget(subDir, binDir, "demo-static")
 
-	binPath := filepath.Join(binDir, "demo-static")
+	binPath := filepath.Join(binDir, "demo-static"+platformExeSuffix())
 	out, err := exec.Command(binPath).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "static-ok") {
 		t.Fatalf("expected compiled binary to run cleanly, err=%v out=%q", err, string(out))

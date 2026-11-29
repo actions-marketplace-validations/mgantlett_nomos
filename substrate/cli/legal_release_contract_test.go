@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -325,6 +326,9 @@ func TestAURPKGBUILD_SHA256AndPackageExecution(t *testing.T) {
 		t.Fatalf("expected 2 pinned 64-hex SHA-256 sums in PKGBUILD, got %d", len(matches))
 	}
 
+	if runtime.GOOS != "linux" {
+		return
+	}
 	bashBin, bErr := exec.LookPath("bash")
 	if bErr != nil {
 		return

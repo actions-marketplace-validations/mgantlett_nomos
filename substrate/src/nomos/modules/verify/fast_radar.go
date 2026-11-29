@@ -69,10 +69,17 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 }
 
 func resolveAbsRadarPath(filePath string) string {
-	if abs, err := filepath.Abs(filePath); err == nil {
-		return abs
+	abs, err := filepath.Abs(filePath)
+	if err != nil {
+		return filePath
 	}
-	return filePath
+	if eval, eErr := filepath.EvalSymlinks(abs); eErr == nil {
+		return eval
+	}
+	if evalDir, dErr := filepath.EvalSymlinks(filepath.Dir(abs)); dErr == nil {
+		return filepath.Join(evalDir, filepath.Base(abs))
+	}
+	return abs
 }
 
 func resolveRelativeRadarFile(repoRoot, wtRoot, absPath string) string {

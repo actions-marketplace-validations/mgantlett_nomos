@@ -51,6 +51,7 @@ func TestTaskCmd_CreateAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer closeTaskStore(store)
 	created, err := store.GetTask("SUB-1")
 	if err != nil {
 		t.Fatalf("get SUB-1: %v", err)
@@ -161,6 +162,7 @@ func TestTaskCmd_PairAndTwinOf(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed acquiring store: %v", err)
 	}
+	defer closeTaskStore(store)
 
 	intTask, err := store.GetTask("INT-1")
 	if err != nil {
@@ -250,6 +252,7 @@ func TestTaskCmd_DependsOnBlocksWavefront(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer closeTaskStore(store)
 	wf, err := store.GetWavefront()
 	if err != nil {
 		t.Fatalf("get wavefront: %v", err)

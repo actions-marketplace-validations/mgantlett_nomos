@@ -49,6 +49,15 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 	return cmd
 }
 
+func closeTaskStore(store *task.SQLiteTaskStore) {
+	if store == nil {
+		return
+	}
+	if err := store.Close(); err != nil {
+		// best-effort task store cleanup
+	}
+}
+
 func newTaskListCmd() *cobra.Command {
 	var opts taskui.TaskListFilterOpts
 
@@ -62,6 +71,7 @@ func newTaskListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeTaskStore(store)
 			all := store.ListTasks()
 			tasks, fErr := taskui.ApplyTaskListFilters(all, opts)
 			if fErr != nil {
@@ -133,6 +143,7 @@ func newTaskDAGCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeTaskStore(store)
 			wf, err := store.GetWavefront()
 			if err != nil {
 				return err
@@ -203,6 +214,7 @@ func newTaskShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeTaskStore(store)
 			t, err := store.GetTask(key)
 			if err != nil {
 				return err
@@ -248,6 +260,7 @@ func newTaskPairCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeTaskStore(store)
 			return executeTaskPair(store, args[0], opts)
 		},
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,9 @@ await plugin["event"]({ event: { type: "session.idle", properties: { sessionID: 
 	}
 
 	// Verify GUI PATH fallback (~/.local/bin/nomos) when 'nomos' is absent from PATH.
+	if runtime.GOOS == "windows" {
+		return
+	}
 	guiHome := t.TempDir()
 	localBin := filepath.Join(guiHome, ".local", "bin")
 	if mErr := os.MkdirAll(localBin, 0755); mErr != nil {

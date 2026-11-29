@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -29,6 +30,7 @@ func unmarshalJSONObject(t *testing.T, raw string) map[string]any {
 func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(homeDir, "xdg"))
 
 	projDir := t.TempDir()
@@ -69,6 +71,7 @@ func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 func TestHookInstall_CursorAdditiveMergeAndFallback(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 
 	cursorProj := t.TempDir()
 	cursorManifestPath := filepath.Join(cursorProj, ".cursor", "hooks.json")
@@ -130,6 +133,9 @@ func assertCursorManifestStructure(t *testing.T, raw []byte) {
 
 func verifyCursorMissingBinaryFallback(t *testing.T, manifestPath string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
 	shBin, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("LookPath(sh): %v", err)

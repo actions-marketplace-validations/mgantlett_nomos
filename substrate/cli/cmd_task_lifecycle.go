@@ -64,6 +64,7 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 	if err != nil {
 		return err
 	}
+	defer closeTaskStore(store)
 	key, err := resolveOrAllocateCreateKey(store, opts.plane, opts.customKey)
 	if err != nil {
 		return err
@@ -172,6 +173,7 @@ func runTaskStartFull(rawKey string, autoEdit, forceProject, lockTests, jsonOut 
 	if err != nil {
 		return err
 	}
+	defer closeTaskStore(store)
 	t, err := store.GetTask(key)
 	if err != nil {
 		return err
@@ -242,6 +244,7 @@ func newTaskEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeTaskStore(store)
 			t, err := store.GetTask(key)
 			if err != nil {
 				return err
@@ -271,6 +274,7 @@ func newTaskReviewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer closeTaskStore(store)
 			t, err := store.GetTask(key)
 			if err != nil {
 				return err
@@ -322,6 +326,7 @@ func newTaskAbortCmd() *cobra.Command {
 			mem.RemoveTaskTrapBuffer(mgr.RepoRoot, key)
 			store, err := task.NewDefaultSQLiteTaskStore()
 			if err == nil {
+				defer closeTaskStore(store)
 				if t, getErr := store.GetTask(key); getErr == nil {
 					t.Status = task.StatusAborted
 					if updErr := store.UpdateTask(*t); updErr != nil {

@@ -26,6 +26,9 @@ func TestCleanroomDownstreamVectors_ZeroSourceHATEOASTrajectory(t *testing.T) {
 
 	repoDir := filepath.Join(t.TempDir(), "aurora-commerce")
 	seedZeroSourceBrownfieldRepo(t, repoDir)
+	if resolved, rErr := filepath.EvalSymlinks(repoDir); rErr == nil && resolved != "" {
+		repoDir = resolved
+	}
 	if err := executeInit(repoDir); err != nil {
 		t.Fatalf("CDV-HAT-01: executeInit failed: %v", err)
 	}

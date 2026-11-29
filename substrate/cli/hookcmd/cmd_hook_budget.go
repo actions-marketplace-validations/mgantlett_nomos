@@ -202,6 +202,9 @@ func resolveHookStateCacheDir() string {
 }
 
 func resolveHookBaseCacheDir() string {
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME")); xdg != "" {
+		return xdg
+	}
 	if baseDir, err := os.UserCacheDir(); err == nil && baseDir != "" {
 		return baseDir
 	}

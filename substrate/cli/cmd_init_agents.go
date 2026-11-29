@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -260,21 +261,23 @@ func writeHookBundleScript(scriptsDir, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(targetPath, tmplBytes, 0755); err != nil {
+	normalized := bytes.ReplaceAll(tmplBytes, []byte("\r\n"), []byte("\n"))
+	if err := os.WriteFile(targetPath, normalized, 0755); err != nil {
 		return err
 	}
 	return os.Chmod(targetPath, 0755)
 }
 
 func scaffoldOrMergeHookManifestFile(targetPath string, templateBytes []byte) error {
+	normalizedTemplate := bytes.ReplaceAll(templateBytes, []byte("\r\n"), []byte("\n"))
 	existingBytes, err := os.ReadFile(targetPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return os.WriteFile(targetPath, templateBytes, 0644)
+			return os.WriteFile(targetPath, normalizedTemplate, 0644)
 		}
 		return err
 	}
-	mergedBytes, mErr := tui.MergeHookManifest(existingBytes, templateBytes)
+	mergedBytes, mErr := tui.MergeHookManifest(existingBytes, normalizedTemplate)
 	if mErr != nil {
 		return mErr
 	}

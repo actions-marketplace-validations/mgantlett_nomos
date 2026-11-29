@@ -178,7 +178,7 @@ func (r *DefaultSourceRootResolver) Resolve(ctx context.Context, relPath string)
 		return nil, fmt.Errorf("Law 5 violation: parent traversal in path %q is prohibited", relPath)
 	}
 
-	cleanPath := filepath.Clean(relPath)
+	cleanPath := filepath.ToSlash(filepath.Clean(relPath))
 	if r.Manifest == nil || len(r.Manifest.SourceRoots) == 0 {
 		return nil, fmt.Errorf("no source roots configured in manifest")
 	}
@@ -205,7 +205,7 @@ func findBestRoot(roots []SourceRootConfig, cleanPath string) *SourceRootConfig 
 	bestLen := -1
 	for i := range roots {
 		root := &roots[i]
-		cleanRoot := filepath.Clean(root.Path)
+		cleanRoot := filepath.ToSlash(filepath.Clean(root.Path))
 		if cleanPath == cleanRoot || strings.HasPrefix(cleanPath, cleanRoot+"/") {
 			if len(cleanRoot) > bestLen {
 				bestLen = len(cleanRoot)

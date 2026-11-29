@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -204,7 +205,7 @@ func assertScaffoldedHooks(t *testing.T, dir string) {
 		if fi.Size() == 0 {
 			t.Errorf("hook script %s is empty", sc)
 		}
-		if fi.Mode().Perm()&0111 == 0 {
+		if runtime.GOOS != "windows" && fi.Mode().Perm()&0111 == 0 {
 			t.Errorf("expected hook script %s to be executable, mode=%v", sc, fi.Mode())
 		}
 		body, rErr := os.ReadFile(p)

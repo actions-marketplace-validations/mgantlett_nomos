@@ -174,6 +174,9 @@ func isArchLinuxHost() bool {
 // ResolveCurrentBinaryPath executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
 func ResolveCurrentBinaryPath() (string, error) {
 	if custom := strings.TrimSpace(os.Getenv(constants.EnvNomosBinaryPath)); custom != "" {
+		if runtime.GOOS == "windows" && strings.HasPrefix(custom, "/") {
+			return custom, nil
+		}
 		return filepath.Abs(custom)
 	}
 	exe, err := os.Executable()

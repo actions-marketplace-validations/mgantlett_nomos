@@ -32,6 +32,7 @@ func TestTaskListAndDAG_FilterFlagsAndJSONParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer closeTaskStore(store)
 	doneTS := "2026-11-02T22:00:00Z"
 	intTask, _ := store.GetTask("INT-1")
 	intTask.Status = task.StatusDone

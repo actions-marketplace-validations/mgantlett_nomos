@@ -113,19 +113,19 @@ func TestUpdateCmd_PackageManagerGuardBlocksOverwrite(t *testing.T) {
 	srv := startMockReleaseServer(t, "v99.3.0", "nomos_Linux_x86_64.tar.gz", []byte("noop"), "00")
 	t.Setenv(constants.EnvNomosUpdateAPIURL, srv.URL+"/api/latest")
 
-	_, wantUsrBinRemedy := selfupdate.DetectInstallMethod(filepath.Join("/usr", "bin", "nomos"))
-	wantUsrBinMethod, _ := selfupdate.DetectInstallMethod(filepath.Join("/usr", "bin", "nomos"))
+	_, wantUsrBinRemedy := selfupdate.DetectInstallMethod("/usr/bin/nomos")
+	wantUsrBinMethod, _ := selfupdate.DetectInstallMethod("/usr/bin/nomos")
 	cases := []struct {
 		binPath    string
 		wantMethod string
 		wantRemedy string
 	}{
-		{filepath.Join("/opt", "homebrew", "bin", "nomos"), "homebrew", "brew upgrade --cask mgantlett/tap/nomos"},
-		{filepath.Join("/usr", "bin", "nomos"), wantUsrBinMethod, wantUsrBinRemedy},
-		{filepath.Join("/nix", "store", "abc-nomos", "bin", "nomos"), "nix", "nix profile upgrade nomos"},
+		{"/opt/homebrew/bin/nomos", "homebrew", "brew upgrade --cask mgantlett/tap/nomos"},
+		{"/usr/bin/nomos", wantUsrBinMethod, wantUsrBinRemedy},
+		{"/nix/store/abc-nomos/bin/nomos", "nix", "nix profile upgrade nomos"},
 		{`C:\Users\dev\scoop\apps\nomos\current\nomos.exe`, "scoop", "scoop update nomos"},
 		{`C:\Users\dev\AppData\Local\Microsoft\WinGet\Packages\mgantlett.nomos\nomos.exe`, "winget", "winget upgrade mgantlett.nomos"},
-		{filepath.Join("/var", "lib", "mise", "installs", "aqua-mgantlett-nomos", "4.35.0", "nomos"), "mise", "mise upgrade aqua:mgantlett/nomos"},
+		{"/var/lib/mise/installs/aqua-mgantlett-nomos/4.35.0/nomos", "mise", "mise upgrade aqua:mgantlett/nomos"},
 	}
 
 	for _, tc := range cases {

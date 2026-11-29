@@ -94,9 +94,13 @@ func IsPythonExe(baseExe string) bool {
 	return baseExe == "python" || baseExe == "python3" || strings.HasPrefix(baseExe, "python3.")
 }
 
-// NormalizeCanonicalPath resolves symlinks when present and returns a clean slash-normalized path.
+// NormalizeCanonicalPath resolves symlinks (including nearest existing ancestor) and returns a slash-normalized path.
 func NormalizeCanonicalPath(raw, base string) string {
-	target := raw
+	target := strings.TrimSpace(raw)
+	if strings.HasPrefix(target, "/") && filepath.Separator == '\\' && !filepath.IsAbs(target) {
+		// Preserve POSIX container/root paths (e.g., /tests, /etc/nomos) on Windows hosts.
+		return filepath.ToSlash(filepath.Clean(target))
+	}
 	if !filepath.IsAbs(target) {
 		if base == "" {
 			base = "/"
@@ -104,12 +108,27 @@ func NormalizeCanonicalPath(raw, base string) string {
 		target = filepath.Join(base, target)
 	}
 	cleaned := filepath.Clean(target)
-	if eval, err := filepath.EvalSymlinks(cleaned); err == nil {
-		return filepath.ToSlash(eval)
+	return filepath.ToSlash(evalNearestAncestorSymlinks(cleaned))
+}
+
+func evalNearestAncestorSymlinks(cleaned string) string {
+	cur := cleaned
+	var tail []string
+	for {
+		if eval, err := filepath.EvalSymlinks(cur); err == nil {
+			if len(tail) == 0 {
+				return eval
+			}
+			for i, j := 0, len(tail)-1; i < j; i, j = i+1, j-1 {
+				tail[i], tail[j] = tail[j], tail[i]
+			}
+			return filepath.Join(append([]string{eval}, tail...)...)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cleaned
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
 	}
-	parent := filepath.Dir(cleaned)
-	if evalParent, err := filepath.EvalSymlinks(parent); err == nil {
-		return filepath.ToSlash(filepath.Join(evalParent, filepath.Base(cleaned)))
-	}
-	return filepath.ToSlash(cleaned)
 }

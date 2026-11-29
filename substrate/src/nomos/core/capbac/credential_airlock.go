@@ -167,14 +167,34 @@ func MatchesBlockedReadPath(wsRoot, rawPath string, patterns []string) (string, 
 
 func toWorkspaceRelativeSlash(wsRoot, normPath string) string {
 	trimmed := strings.TrimPrefix(normPath, "./")
-	if wsRoot == "" || !strings.HasPrefix(trimmed, "/") {
+	if wsRoot == "" {
 		return trimmed
 	}
 	cleanRoot := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(wsRoot)), "/")
-	if cleanRoot != "" && strings.HasPrefix(trimmed, cleanRoot+"/") {
-		return strings.TrimPrefix(trimmed, cleanRoot+"/")
+	if evalRoot, err := filepath.EvalSymlinks(wsRoot); err == nil && evalRoot != "" {
+		evalSlash := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(evalRoot)), "/")
+		if rel, ok := trimSlashRootPrefix(trimmed, evalSlash); ok {
+			return rel
+		}
+	}
+	if rel, ok := trimSlashRootPrefix(trimmed, cleanRoot); ok {
+		return rel
 	}
 	return trimmed
+}
+
+func trimSlashRootPrefix(candidate, root string) (string, bool) {
+	if root == "" {
+		return "", false
+	}
+	prefix := root + "/"
+	if strings.HasPrefix(candidate, prefix) {
+		return strings.TrimPrefix(candidate, prefix), true
+	}
+	if filepath.Separator == '\\' && len(candidate) > len(prefix) && strings.EqualFold(candidate[:len(prefix)], prefix) {
+		return candidate[len(prefix):], true
+	}
+	return "", false
 }
 
 func matchSlashGlob(pattern, candidate string) bool {

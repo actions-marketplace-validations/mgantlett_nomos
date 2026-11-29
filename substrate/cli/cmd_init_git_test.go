@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func TestStageAndCommitGovernanceOnly_PreservesPreStagedUserIndex(t *testing.T) 
 				t.Fatalf("expected pre-staged wip_feature.go NOT to be swept into baseline init commit, got HEAD files:\n%s", headStat)
 			}
 			for _, gov := range []string{"nomos.yaml", "AGENTS.md", "CLAUDE.md", filepath.Join(claudeDirToken, settingsFileName), filepath.Join(geminiDirToken, settingsFileName), filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName), filepath.Join(openCodeDirToken, "plugins", "nomos.ts")} {
-				if !strings.Contains(headStat, gov) {
+				if !strings.Contains(headStat, filepath.ToSlash(gov)) {
 					t.Errorf("expected %s committed in baseline governance commit, got:\n%s", gov, headStat)
 				}
 			}
@@ -105,6 +106,9 @@ func extractFirstShellHookCommand(t *testing.T, rawJSON []byte, eventKey string)
 }
 
 func TestPosixHookShellCommand_GUIFallbackPathAndMissingBinaryGrace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sh fallback hook test targets Unix shells")
+	}
 	if env := ensureCompiledHookTestEnv(t); len(env) == 0 {
 		t.Fatalf("expected non-empty compiled hook test env")
 	}

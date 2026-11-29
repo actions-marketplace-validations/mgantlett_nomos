@@ -75,8 +75,14 @@ func (sc *shellSegmentScanner) consumeByte(cmdLine string, i int) int {
 func (sc *shellSegmentScanner) consumeUnquotedByte(cmdLine string, i int) int {
 	ch := cmdLine[i]
 	if ch == '\\' && i+1 < len(cmdLine) {
+		next := cmdLine[i+1]
+		if isWindowsDrivePathPrefix(sc.tok.String()) && !isShellWhitespace(next) && next != '\'' && next != '"' && !isShellSegmentDelimiter(next) {
+			sc.tokStarted = true
+			sc.tok.WriteByte(ch)
+			return i
+		}
 		sc.tokStarted = true
-		sc.tok.WriteByte(cmdLine[i+1])
+		sc.tok.WriteByte(next)
 		return i + 1
 	}
 	if ch == '\'' || ch == '"' {
@@ -98,6 +104,13 @@ func (sc *shellSegmentScanner) consumeUnquotedByte(cmdLine string, i int) int {
 	return i
 }
 
+func isWindowsDrivePathPrefix(tok string) bool {
+	if len(tok) < 2 || tok[1] != ':' {
+		return false
+	}
+	return (tok[0] >= 'A' && tok[0] <= 'Z') || (tok[0] >= 'a' && tok[0] <= 'z')
+}
+
 func (sc *shellSegmentScanner) flushToken() {
 	if sc.tokStarted {
 		sc.curSeg = append(sc.curSeg, sc.tok.String())
@@ -117,8 +130,13 @@ func (sc *shellSegmentScanner) flushSegment() {
 func consumeDoubleQuoteByte(s string, i int, tok *strings.Builder, inDouble *bool) (int, string) {
 	ch := s[i]
 	if ch == '\\' && i+1 < len(s) {
-		tok.WriteByte(s[i+1])
-		return i + 1, ""
+		next := s[i+1]
+		if next == '"' || next == '\\' || next == '$' || next == '`' || next == '\n' {
+			tok.WriteByte(next)
+			return i + 1, ""
+		}
+		tok.WriteByte(ch)
+		return i, ""
 	}
 	if ch == '"' {
 		*inDouble = false
