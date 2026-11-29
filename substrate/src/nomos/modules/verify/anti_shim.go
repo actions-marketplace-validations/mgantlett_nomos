@@ -170,6 +170,7 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	forbiddenShims := cfg.Governance.QualityGates.ForbiddenShims
 	forbidSuppressions := cfg.Governance.QualityGates.IsForbidSuppressionsEnabled()
+	forbidWeakening := cfg.Governance.QualityGates.IsForbidAssertionWeakeningEnabled()
 
 	var violations []string
 
@@ -177,7 +178,7 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 		if walkErr != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
 			return nil
 		}
-		violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, forbiddenShims, forbidSuppressions)...)
+		violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, forbiddenShims, forbidSuppressions, forbidWeakening)...)
 		return nil
 	})
 	if err != nil {
@@ -197,13 +198,13 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "zero anti-shim violations detected"}, nil
 }
 
-func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, forbiddenShims []string, forbidSuppressions bool) []string {
+func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, forbiddenShims []string, forbidSuppressions, forbidWeakening bool) []string {
 	relPath, rErr := filepath.Rel(root, path)
 	if rErr != nil {
 		relPath = path
 	}
 	fileViolations := collectLiveAntiShimViolations(ctx, root, path, relPath, forbiddenShims, forbidSuppressions)
-	return ratchet.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
+	filtered := ratchet.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 		baseOut := scanCoverageAndImportFallbackViolations(root, relPath, baseBytes)
 		if forbidSuppressions {
 			baseOut = append(baseOut, sensorsummary.ScanSuppressionEscapes(relPath, baseBytes)...)
@@ -217,6 +218,14 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, fo
 		})
 		return append(baseOut, tempOut...)
 	})
+	if forbidWeakening && ctx != nil && !ctx.IsBaseline {
+		if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, root, path); ok {
+			if curBytes, cErr := os.ReadFile(path); cErr == nil {
+				filtered = append(filtered, sensorsummary.ScanAssertionWeakening(relPath, baseBytes, curBytes)...)
+			}
+		}
+	}
+	return filtered
 }
 
 func collectLiveAntiShimViolations(ctx *vscope.VerifyContext, root, path, relPath string, forbiddenShims []string, forbidSuppressions bool) []string {

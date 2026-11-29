@@ -59,6 +59,14 @@ func (q *QualityGatesConfig) IsForbidSuppressionsEnabled() bool {
 	return *q.ForbidSuppressions
 }
 
+// IsForbidAssertionWeakeningEnabled reports whether diff-ratcheted test assertion weakening detection is active (@intent: #QualityGatesConfig).
+func (q *QualityGatesConfig) IsForbidAssertionWeakeningEnabled() bool {
+	if q == nil || q.ForbidAssertionWeakening == nil {
+		return true
+	}
+	return *q.ForbidAssertionWeakening
+}
+
 // EffectiveRatchetMode returns normalized ratchet_mode, defaulting to "standard" (@intent: #QualityGatesConfig).
 func (q *QualityGatesConfig) EffectiveRatchetMode() string {
 	if q == nil {

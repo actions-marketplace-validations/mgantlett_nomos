@@ -302,6 +302,11 @@
                 "type": "string"
               }
             },
+            "forbid_assertion_weakening": {
+              "description": "Reject net assertion stripping, Fatal-to-Log downgrades, and test-case deletion in modified pre-existing test suites (default: true).",
+              "type": "boolean",
+              "default": true
+            },
             "forbid_suppressions": {
               "description": "Reject net-new linter suppression pragmas and type-escape hatches in modified non-test source files (default: true).",
               "type": "boolean",

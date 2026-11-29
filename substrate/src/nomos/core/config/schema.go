@@ -63,6 +63,7 @@ var configFieldDescriptions = map[string]string{
 	"corpus_command":               "Optional shell command executed during GoToolchainGate to assert zero regressions against a reference corpus.",
 	"polyglot_toolchains":          "Enable automatic polyglot test/linter toolchain discovery.",
 	"forbid_suppressions":          "Reject net-new linter suppression pragmas and type-escape hatches in modified non-test source files (default: true).",
+	"forbid_assertion_weakening":   "Reject net assertion stripping, Fatal-to-Log downgrades, and test-case deletion in modified pre-existing test suites (default: true).",
 	"immutable_test_paths":         "Workspace-relative verification suite globs that remain write-protected across every SUB-* task.",
 	"benchmark_ratchet":            "Opt-in runtime benchmark regression gate enforcing bounded latency and allocation budgets.",
 	"command":                      "Shell command executed to collect Go -bench or JSON runtime metrics.",

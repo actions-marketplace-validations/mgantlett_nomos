@@ -30,10 +30,27 @@ func FormatTerminal(rep *XrayReport) string {
 	sb.WriteString(fmt.Sprintf("  Clean Boundaries  : %d zero-violation architecture boundary rule(s) ready\n", rep.InferredBoundaries))
 	sb.WriteString(fmt.Sprintf("  Topology Spine    : %d step(s) · %d reachable · %d unreached dust file(s)\n",
 		rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles))
+	appendTerminalNeverCoverage(&sb, rep.NeverCoverage)
 	appendTerminalHotspots(&sb, rep.Hotspots)
 	sb.WriteString(strings.Repeat("─", 76) + "\n")
 	sb.WriteString(fmt.Sprintf("  ◈ Next Action: %s\n", rep.NextCommand))
 	return sb.String()
+}
+
+func appendTerminalNeverCoverage(sb *strings.Builder, cov *XrayNeverCoverage) {
+	if cov == nil || cov.TotalNevers == 0 {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  Never Coverage    : %d%% (%d/%d backed · %d wish(es) across %s)\n",
+		cov.CoveragePct, cov.BackedNevers, cov.TotalNevers, cov.WishNevers, strings.Join(cov.SourcesScanned, ", ")))
+	limit := len(cov.UnbackedWishes)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		w := cov.UnbackedWishes[i]
+		sb.WriteString(fmt.Sprintf("    wish %s:%d -> %s (sensor: %s)\n", w.File, w.Line, w.Text, w.SuggestedSensor))
+	}
 }
 
 func appendTerminalHotspots(sb *strings.Builder, hotspots []XrayHotspot) {
@@ -90,6 +107,10 @@ func FormatMarkdown(rep *XrayReport) string {
 		{"Inferred Clean Architecture Rules", rep.InferredBoundaries},
 	} {
 		sb.WriteString(fmt.Sprintf("| %s | `%d` |\n", row.label, row.val))
+	}
+	if rep.NeverCoverage != nil && rep.NeverCoverage.TotalNevers > 0 {
+		sb.WriteString(fmt.Sprintf("| Never Coverage by Sensors | `%d%%` (`%d/%d` backed, `%d` wishes) |\n",
+			rep.NeverCoverage.CoveragePct, rep.NeverCoverage.BackedNevers, rep.NeverCoverage.TotalNevers, rep.NeverCoverage.WishNevers))
 	}
 	sb.WriteString("\n")
 	appendMarkdownHotspots(&sb, rep.Hotspots)

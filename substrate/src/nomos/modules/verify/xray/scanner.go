@@ -290,6 +290,7 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	)
 	applyBoundaryDriftFindings(wiredrift.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
 	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, nonTestSourcePaths(acc.nonTestSources)))
+	acc.report.NeverCoverage = ScanNeverCoverage(absRoot)
 	applyTopologyMetrics(absRoot, acc)
 	if acc.report.Topology != nil {
 		for i := range acc.report.Topology.Spine {

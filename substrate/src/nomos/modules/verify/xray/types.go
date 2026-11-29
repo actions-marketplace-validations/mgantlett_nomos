@@ -78,6 +78,26 @@ type XrayBaselineEnvelope struct {
 	ObservedUnreachedFiles  int `json:"observed_unreached_files,omitempty"`
 }
 
+// XrayNeverRule describes a prohibitive governance rule extracted from repository prose and its sensor status (#XrayNeverRule).
+type XrayNeverRule struct {
+	File            string `json:"file"`
+	Line            int    `json:"line"`
+	Text            string `json:"text"`
+	Backed          bool   `json:"backed"`
+	Sensor          string `json:"sensor,omitempty"`
+	SuggestedSensor string `json:"suggested_sensor,omitempty"`
+}
+
+// XrayNeverCoverage summarizes prose prohibitive rules versus active deterministic sensors (#XrayNeverCoverage).
+type XrayNeverCoverage struct {
+	TotalNevers    int             `json:"total_nevers"`
+	BackedNevers   int             `json:"backed_nevers"`
+	WishNevers     int             `json:"wish_nevers"`
+	CoveragePct    int             `json:"coverage_pct"`
+	SourcesScanned []string        `json:"sources_scanned,omitempty"`
+	UnbackedWishes []XrayNeverRule `json:"unbacked_wishes,omitempty"`
+}
+
 // XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
 type XrayReport struct {
 	ProjectName          string               `json:"project_name"`
@@ -111,6 +131,7 @@ type XrayReport struct {
 	ReachableFiles       int                  `json:"reachable_files"`
 	UnreachedFiles       int                  `json:"unreached_files"`
 	Topology             *XrayTopologyGraph   `json:"topology,omitempty"`
+	NeverCoverage        *XrayNeverCoverage   `json:"never_coverage,omitempty"`
 	Hotspots             []XrayHotspot        `json:"hotspots,omitempty"`
 	BaselineEnvelope     XrayBaselineEnvelope `json:"baseline_envelope"`
 	NextCommand          string               `json:"next_command"`
