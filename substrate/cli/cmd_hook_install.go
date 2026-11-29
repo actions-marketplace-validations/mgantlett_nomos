@@ -45,6 +45,8 @@ type hookInstallFlags struct {
 	cursor      bool
 	antigravity bool
 	vscode      bool
+	codex       bool
+	windsurf    bool
 	userScope   bool
 	targetDir   string
 	jsonOutput  bool
@@ -57,13 +59,15 @@ type selectedHookProviders struct {
 	cursor      bool
 	antigravity bool
 	vscode      bool
+	codex       bool
+	windsurf    bool
 }
 
 func newHookInstallCmd() *cobra.Command {
 	var f hookInstallFlags
 	cmd := &cobra.Command{
 		Use:     "install",
-		Short:   "Install or additively merge Nomos lifecycle hooks across Claude Code, Gemini CLI, OpenCode, Cursor, Antigravity, and VS Code",
+		Short:   "Install or additively merge Nomos lifecycle hooks across Claude Code, Gemini CLI, OpenCode, Cursor, Antigravity, VS Code, Codex, and Windsurf",
 		Long:    tui.HelpHookInstallLong,
 		Example: tui.HelpHookInstallExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -93,6 +97,8 @@ func newHookInstallCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&f.cursor, "cursor", false, "Install or merge Cursor hooks (sessionStart, preToolUse, beforeShellExecution, postToolUse, afterFileEdit, stop)")
 	cmd.Flags().BoolVar(&f.antigravity, "antigravity", false, "Install or merge Antigravity 2.0 hooks (hooks.json and scripts)")
 	cmd.Flags().BoolVar(&f.vscode, "vscode", false, "Install or merge VS Code / Copilot agent hooks (.github/hooks/nomos.json)")
+	cmd.Flags().BoolVar(&f.codex, "codex", false, "Install or merge OpenAI Codex CLI hooks (.codex/hooks.json)")
+	cmd.Flags().BoolVar(&f.windsurf, "windsurf", false, "Install or merge Windsurf Cascade hooks (.windsurf/hooks.json)")
 	cmd.Flags().BoolVar(&f.userScope, "user", false, "Install into user-global agent configuration directories instead of project scope")
 	cmd.Flags().StringVarP(&f.targetDir, "dir", "d", "", "Project directory when --user is false (defaults to current directory)")
 	cmd.Flags().BoolVar(&f.jsonOutput, tui.FlagNameJSON, false, "Emit structured JSON installation receipt")
@@ -100,14 +106,20 @@ func newHookInstallCmd() *cobra.Command {
 }
 
 func resolveSelectedHookProviders(f hookInstallFlags) selectedHookProviders {
-	allProviders := !f.claude && !f.gemini && !f.opencode && !f.cursor && !f.antigravity && !f.vscode
+	flags := []bool{f.claude, f.gemini, f.opencode, f.cursor, f.antigravity, f.vscode, f.codex, f.windsurf}
+	allProviders := true
+	for _, set := range flags {
+		if set {
+			allProviders = false
+			break
+		}
+	}
+	if allProviders {
+		return selectedHookProviders{claude: true, gemini: true, opencode: true, cursor: true, antigravity: true, vscode: true, codex: true, windsurf: true}
+	}
 	return selectedHookProviders{
-		claude:      f.claude || allProviders,
-		gemini:      f.gemini || allProviders,
-		opencode:    f.opencode || allProviders,
-		cursor:      f.cursor || allProviders,
-		antigravity: f.antigravity || allProviders,
-		vscode:      f.vscode || allProviders,
+		claude: f.claude, gemini: f.gemini, opencode: f.opencode, cursor: f.cursor,
+		antigravity: f.antigravity, vscode: f.vscode, codex: f.codex, windsurf: f.windsurf,
 	}
 }
 
@@ -133,38 +145,31 @@ func executeHookInstall(f hookInstallFlags) (*HookInstallReceipt, error) {
 }
 
 func installCoreHookProviders(userScope bool, baseDir string, sel selectedHookProviders) ([]string, error) {
-	var installed []string
-	if sel.claude {
-		p := resolveClaudeManifestPath(userScope, baseDir)
-		if err := writeMergedJSONManifest(p, tui.DefaultClaudeSettingsHooksJSON()); err != nil {
-			return nil, err
-		}
-		installed = append(installed, p)
+	jsonTargets := []struct {
+		enabled bool
+		path    string
+		tmpl    []byte
+	}{
+		{sel.claude, resolveClaudeManifestPath(userScope, baseDir), tui.DefaultClaudeSettingsHooksJSON()},
+		{sel.gemini, resolveGeminiManifestPath(userScope, baseDir), DefaultGeminiSettingsHooksJSON()},
+		{sel.cursor, hookcmd.ResolveCursorManifestPath(userScope, baseDir), hookcmd.DefaultCursorHooksJSON()},
+		{sel.vscode, tui.ResolveVSCodeManifestPath(userScope, baseDir), tui.DefaultVSCodeHooksJSON()},
+		{sel.codex, tui.ResolveCodexManifestPath(userScope, baseDir), tui.DefaultCodexHooksJSON()},
+		{sel.windsurf, tui.ResolveWindsurfManifestPath(userScope, baseDir), tui.DefaultWindsurfHooksJSON()},
 	}
-	if sel.gemini {
-		p := resolveGeminiManifestPath(userScope, baseDir)
-		if err := writeMergedJSONManifest(p, DefaultGeminiSettingsHooksJSON()); err != nil {
+	var installed []string
+	for _, jt := range jsonTargets {
+		if !jt.enabled {
+			continue
+		}
+		if err := writeMergedJSONManifest(jt.path, jt.tmpl); err != nil {
 			return nil, err
 		}
-		installed = append(installed, p)
+		installed = append(installed, jt.path)
 	}
 	if sel.opencode {
 		p := resolveOpenCodePluginPath(userScope, baseDir)
 		if err := writeMergedOpenCodePlugin(p); err != nil {
-			return nil, err
-		}
-		installed = append(installed, p)
-	}
-	if sel.cursor {
-		p := hookcmd.ResolveCursorManifestPath(userScope, baseDir)
-		if err := writeMergedJSONManifest(p, hookcmd.DefaultCursorHooksJSON()); err != nil {
-			return nil, err
-		}
-		installed = append(installed, p)
-	}
-	if sel.vscode {
-		p := tui.ResolveVSCodeManifestPath(userScope, baseDir)
-		if err := writeMergedJSONManifest(p, tui.DefaultVSCodeHooksJSON()); err != nil {
 			return nil, err
 		}
 		installed = append(installed, p)

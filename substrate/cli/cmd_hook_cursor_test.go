@@ -37,8 +37,8 @@ func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawAll), &allReceipt); err != nil {
 		t.Fatalf("unmarshal all-provider receipt: %v", err)
 	}
-	if allReceipt.Scope != "project" || len(allReceipt.Targets) != 6 {
-		t.Fatalf("expected 6 project targets, got %+v", allReceipt)
+	if allReceipt.Scope != "project" || len(allReceipt.Targets) != 8 {
+		t.Fatalf("expected 8 project targets, got %+v", allReceipt)
 	}
 	expectedSuffixes := []string{
 		filepath.Join(".claude", "settings.json"),
@@ -46,6 +46,8 @@ func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 		filepath.Join(".opencode", "plugins", "nomos.ts"),
 		filepath.Join(".cursor", "hooks.json"),
 		filepath.Join(".github", "hooks", "nomos.json"),
+		filepath.Join(".codex", "hooks.json"),
+		filepath.Join(".windsurf", "hooks.json"),
 		filepath.Join(".agents", "hooks.json"),
 	}
 	for _, suffix := range expectedSuffixes {

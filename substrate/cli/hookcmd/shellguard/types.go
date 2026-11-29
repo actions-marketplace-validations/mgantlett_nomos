@@ -32,7 +32,23 @@ func DenyDecision(reason string) HookDecision {
 	return HookDecision{Decision: DecisionDeny, Reason: reason}
 }
 
-// HookPayload normalizes incoming JSON hook events across Claude Code, Gemini CLI, Cursor, and Antigravity.
+// HookExitError signals an intentional non-zero process exit code (e.g., exit 2 for Windsurf Cascade pre-hook deny).
+type HookExitError struct {
+	Code   int
+	Reason string
+}
+
+// Error returns the plain agent-visible denial reason without CLI error decoration.
+func (e *HookExitError) Error() string {
+	return e.Reason
+}
+
+// ExitCode returns the process exit status required by the calling agent harness.
+func (e *HookExitError) ExitCode() int {
+	return e.Code
+}
+
+// HookPayload normalizes incoming JSON hook events across Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, VS Code, and Antigravity.
 type HookPayload struct {
 	SessionID          string
 	ToolName           string
@@ -51,6 +67,7 @@ type HookPayload struct {
 	IsClaudeEvent      bool
 	IsGeminiEvent      bool
 	IsCursorEvent      bool
+	IsWindsurfEvent    bool
 	IsAntigravityEvent bool
 	IsPostInvoke       bool
 }

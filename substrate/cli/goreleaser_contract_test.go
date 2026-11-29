@@ -222,8 +222,8 @@ func TestReleaseWorkflowPatchNotesRollup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ci.yaml: %v", err)
 	}
-	if !strings.Contains(string(ciYaml), "packaging/render-release-notes.sh") || !strings.Contains(string(ciYaml), "needs: verify") {
-		t.Fatalf("expected unified ci.yaml to gate GoReleaser on verify and invoke canonical packaging/render-release-notes.sh")
+	if !strings.Contains(string(ciYaml), "packaging/render-release-notes.sh") || !strings.Contains(string(ciYaml), "needs: [verify, cross_platform_smoke]") {
+		t.Fatalf("expected unified ci.yaml to gate GoReleaser on verify + cross_platform_smoke and invoke canonical packaging/render-release-notes.sh")
 	}
 	if _, dupErr := os.Stat(filepath.Join(repoRoot, ".github", "workflows", "release.yaml")); !os.IsNotExist(dupErr) {
 		t.Fatalf("expected duplicate .github/workflows/release.yaml to be removed so release pushes run a single workflow")

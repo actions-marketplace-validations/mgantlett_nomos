@@ -25,9 +25,11 @@ const (
 	agentGemini   = "gemini"
 	agentAgy      = "agy"
 	agentVSCode   = "vscode"
+	agentCodex    = "codex"
+	agentWindsurf = "windsurf"
 )
 
-var canonicalInitAgents = []string{agentClaude, agentCursor, agentOpenCode, agentGemini, agentAgy, agentVSCode}
+var canonicalInitAgents = []string{agentClaude, agentCursor, agentOpenCode, agentGemini, agentAgy, agentVSCode, agentCodex, agentWindsurf}
 
 func resolveInitAgents(absDir, rawFlag string) ([]string, error) {
 	if strings.TrimSpace(rawFlag) != "" {
@@ -49,7 +51,7 @@ func parseSelectedAgents(raw string) ([]string, error) {
 		}
 		if !slices.Contains(canonicalInitAgents, tok) {
 			return nil, types.NewNomosError(types.ErrCodeValidationFailed, "unknown agent target %q", tok).
-				WithRemedy("valid --agents targets: claude, cursor, opencode, gemini, agy, vscode, all")
+				WithRemedy("valid --agents targets: claude, cursor, opencode, gemini, agy, vscode, codex, windsurf, all")
 		}
 		if !seen[tok] {
 			seen[tok] = true
@@ -58,7 +60,7 @@ func parseSelectedAgents(raw string) ([]string, error) {
 	}
 	if len(selected) == 0 {
 		return nil, types.NewNomosError(types.ErrCodeValidationFailed, "empty --agents filter").
-			WithRemedy("pass comma-separated values from: claude, cursor, opencode, gemini, agy, vscode, all")
+			WithRemedy("pass comma-separated values from: claude, cursor, opencode, gemini, agy, vscode, codex, windsurf, all")
 	}
 	return selected, nil
 }
@@ -77,68 +79,64 @@ func detectInstalledAgents(absDir string) []string {
 	return detected
 }
 
+func anyPathExists(paths ...string) bool {
+	for _, p := range paths {
+		if pathExists(p) {
+			return true
+		}
+	}
+	return false
+}
+
 func hasAgentHomeSignal(homeDir, agent string) bool {
 	if strings.TrimSpace(homeDir) == "" {
 		return false
 	}
-	switch agent {
-	case agentClaude:
-		return pathExists(filepath.Join(homeDir, claudeDirToken))
-	case agentCursor:
-		return pathExists(filepath.Join(homeDir, hookcmd.CursorDirToken))
-	case agentOpenCode:
-		return pathExists(filepath.Join(homeDir, ".config", "opencode")) || pathExists(filepath.Join(homeDir, openCodeDirToken))
-	case agentGemini:
-		return pathExists(filepath.Join(homeDir, geminiDirToken))
-	case agentAgy:
-		return pathExists(filepath.Join(homeDir, hookcmd.AgentsDirToken)) || pathExists(filepath.Join(homeDir, geminiDirToken, "antigravity"))
-	case agentVSCode:
-		return pathExists(filepath.Join(homeDir, tui.CopilotDirToken))
-	default:
-		return false
+	homePaths := map[string][]string{
+		agentClaude:   {filepath.Join(homeDir, claudeDirToken)},
+		agentCursor:   {filepath.Join(homeDir, hookcmd.CursorDirToken)},
+		agentOpenCode: {filepath.Join(homeDir, ".config", "opencode"), filepath.Join(homeDir, openCodeDirToken)},
+		agentGemini:   {filepath.Join(homeDir, geminiDirToken)},
+		agentAgy:      {filepath.Join(homeDir, hookcmd.AgentsDirToken), filepath.Join(homeDir, geminiDirToken, "antigravity")},
+		agentVSCode:   {filepath.Join(homeDir, tui.CopilotDirToken)},
+		agentCodex:    {tui.ResolveCodexHomeDir(homeDir)},
+		agentWindsurf: {tui.ResolveWindsurfHomeDir(homeDir), filepath.Join(homeDir, tui.WindsurfDirToken)},
 	}
+	return anyPathExists(homePaths[agent]...)
 }
 
 func detectExistingHookAgents(absDir string) []string {
+	checks := []struct{ agent, path string }{
+		{agentClaude, filepath.Join(absDir, claudeDirToken, settingsFileName)},
+		{agentCursor, filepath.Join(absDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)},
+		{agentOpenCode, filepath.Join(absDir, openCodeDirToken, "plugins", "nomos.ts")},
+		{agentGemini, filepath.Join(absDir, geminiDirToken, settingsFileName)},
+		{agentAgy, filepath.Join(absDir, hookcmd.AgentsDirToken, hookcmd.HooksFileName)},
+		{agentVSCode, tui.ResolveVSCodeManifestPath(false, absDir)},
+		{agentCodex, tui.ResolveCodexManifestPath(false, absDir)},
+		{agentWindsurf, tui.ResolveWindsurfManifestPath(false, absDir)},
+	}
 	var existing []string
-	if fileExists(filepath.Join(absDir, claudeDirToken, settingsFileName)) {
-		existing = append(existing, agentClaude)
-	}
-	if fileExists(filepath.Join(absDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) {
-		existing = append(existing, agentCursor)
-	}
-	if fileExists(filepath.Join(absDir, openCodeDirToken, "plugins", "nomos.ts")) {
-		existing = append(existing, agentOpenCode)
-	}
-	if fileExists(filepath.Join(absDir, geminiDirToken, settingsFileName)) {
-		existing = append(existing, agentGemini)
-	}
-	if fileExists(filepath.Join(absDir, hookcmd.AgentsDirToken, hookcmd.HooksFileName)) {
-		existing = append(existing, agentAgy)
-	}
-	if fileExists(tui.ResolveVSCodeManifestPath(false, absDir)) {
-		existing = append(existing, agentVSCode)
+	for _, c := range checks {
+		if fileExists(c.path) {
+			existing = append(existing, c.agent)
+		}
 	}
 	return existing
 }
 
 func hasAgentDirSignal(absDir, agent string) bool {
-	switch agent {
-	case agentClaude:
-		return pathExists(filepath.Join(absDir, claudeDirToken)) || fileExists(filepath.Join(absDir, "CLAUDE.md"))
-	case agentCursor:
-		return pathExists(filepath.Join(absDir, hookcmd.CursorDirToken))
-	case agentOpenCode:
-		return pathExists(filepath.Join(absDir, openCodeDirToken)) || fileExists(filepath.Join(absDir, "opencode.json"))
-	case agentGemini:
-		return pathExists(filepath.Join(absDir, geminiDirToken))
-	case agentAgy:
-		return pathExists(filepath.Join(absDir, hookcmd.AgentsDirToken))
-	case agentVSCode:
-		return pathExists(filepath.Join(absDir, ".vscode")) || pathExists(filepath.Join(absDir, tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken))
-	default:
-		return false
+	dirPaths := map[string][]string{
+		agentClaude:   {filepath.Join(absDir, claudeDirToken), filepath.Join(absDir, "CLAUDE.md")},
+		agentCursor:   {filepath.Join(absDir, hookcmd.CursorDirToken)},
+		agentOpenCode: {filepath.Join(absDir, openCodeDirToken), filepath.Join(absDir, "opencode.json")},
+		agentGemini:   {filepath.Join(absDir, geminiDirToken)},
+		agentAgy:      {filepath.Join(absDir, hookcmd.AgentsDirToken)},
+		agentVSCode:   {filepath.Join(absDir, ".vscode"), filepath.Join(absDir, tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken)},
+		agentCodex:    {filepath.Join(absDir, tui.CodexDirToken)},
+		agentWindsurf: {filepath.Join(absDir, tui.WindsurfDirToken)},
 	}
+	return anyPathExists(dirPaths[agent]...)
 }
 
 func hasAgentBinaryOnPath(agent string) bool {
@@ -207,6 +205,10 @@ func scaffoldSingleAgentHooks(dir, agent string) error {
 		return selfupdate.ScaffoldOpenCodePlugin(dir)
 	case agentVSCode:
 		return writeMergedJSONManifest(tui.ResolveVSCodeManifestPath(false, dir), tui.DefaultVSCodeHooksJSON())
+	case agentCodex:
+		return writeMergedJSONManifest(tui.ResolveCodexManifestPath(false, dir), tui.DefaultCodexHooksJSON())
+	case agentWindsurf:
+		return writeMergedJSONManifest(tui.ResolveWindsurfManifestPath(false, dir), tui.DefaultWindsurfHooksJSON())
 	default:
 		return nil
 	}
@@ -313,7 +315,7 @@ func printInitAgentHooksLine(out io.Writer, check string, agents []string) {
 		return
 	}
 	writeSummaryLine(out, "  %s Agent hooks: %s\n", check,
-		tui.UiMutedStyle.Render("none auto-detected (wire anytime: nomos init --agents claude|cursor|opencode|gemini|agy|vscode)"))
+		tui.UiMutedStyle.Render("none auto-detected (wire anytime: nomos init --agents claude|cursor|opencode|gemini|agy|vscode|codex|windsurf)"))
 }
 
 func printInitRatchetAndBoundaryLines(out io.Writer, check string, info initSummaryData) {

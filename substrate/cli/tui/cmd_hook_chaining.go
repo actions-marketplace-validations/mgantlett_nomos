@@ -111,6 +111,12 @@ const (
 	VSCodeHooksFileName = "nomos.json"
 	// CopilotDirToken names the user-global VS Code / Copilot config directory (@intent task_lifecycle_cli_spec.md).
 	CopilotDirToken = ".copilot"
+	// CodexDirToken names the OpenAI Codex CLI config directory (@intent task_lifecycle_cli_spec.md).
+	CodexDirToken = ".codex"
+	// WindsurfDirToken names the Windsurf Cascade workspace hooks directory (@intent task_lifecycle_cli_spec.md).
+	WindsurfDirToken = ".windsurf"
+	// CodeiumDirToken names the user-global Windsurf parent directory (~/.codeium/windsurf) (@intent task_lifecycle_cli_spec.md).
+	CodeiumDirToken = ".codeium"
 )
 
 type AgentHookEventSpec struct {
@@ -207,4 +213,75 @@ func ResolveVSCodeManifestPath(userScope bool, baseDir string) string {
 		return filepath.Join(baseDir, CopilotDirToken, VSCodeHooksSubdirToken, VSCodeHooksFileName)
 	}
 	return filepath.Join(baseDir, VSCodeHooksDirToken, VSCodeHooksSubdirToken, VSCodeHooksFileName)
+}
+
+// DefaultCodexHooksJSON returns the canonical OpenAI Codex CLI .codex/hooks.json manifest.
+// @intent task_lifecycle_cli_spec.md
+func DefaultCodexHooksJSON() []byte {
+	return BuildAgentHookSettingsJSON([]AgentHookEventSpec{
+		{Event: "SessionStart", Subcmd: "session-start", Timeout: 10},
+		{Event: "PreToolUse", Matcher: ".*", Subcmd: "pre-tool", Timeout: 10},
+		{Event: "PostToolUse", Matcher: ".*", Subcmd: "post-tool", Timeout: 5},
+		{Event: "Stop", Subcmd: "stop", Timeout: 10},
+	})
+}
+
+// ResolveCodexHomeDir resolves CODEX_HOME or ~/.codex for OpenAI Codex CLI user-scope detection.
+func ResolveCodexHomeDir(homeDir string) string {
+	if envDir := strings.TrimSpace(os.Getenv("CODEX_HOME")); envDir != "" {
+		return envDir
+	}
+	return filepath.Join(homeDir, CodexDirToken)
+}
+
+// ResolveCodexManifestPath resolves project (.codex/hooks.json) or user (~/.codex/hooks.json) paths.
+// @intent task_lifecycle_cli_spec.md
+func ResolveCodexManifestPath(userScope bool, baseDir string) string {
+	if userScope {
+		return filepath.Join(ResolveCodexHomeDir(baseDir), HooksFileName)
+	}
+	return filepath.Join(baseDir, CodexDirToken, HooksFileName)
+}
+
+// DefaultWindsurfHooksJSON returns the canonical Windsurf Cascade .windsurf/hooks.json manifest.
+// @intent task_lifecycle_cli_spec.md
+func DefaultWindsurfHooksJSON() []byte {
+	specs := []AgentHookEventSpec{
+		{Event: "pre_write_code", Subcmd: "pre-tool"},
+		{Event: "pre_run_command", Subcmd: "pre-tool"},
+		{Event: "pre_mcp_tool_use", Subcmd: "pre-tool"},
+		{Event: "post_write_code", Subcmd: "post-tool"},
+		{Event: "post_run_command", Subcmd: "post-tool"},
+	}
+	hooksMap := make(map[string]any, len(specs))
+	for _, sp := range specs {
+		hooksMap[sp.Event] = []any{
+			map[string]any{
+				HookEntryTypeCommand: PosixHookShellCommand(sp.Subcmd),
+				"show_output":        true,
+			},
+		}
+	}
+	out, err := MarshalManifestNoHTML(map[string]any{"hooks": hooksMap})
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// ResolveWindsurfHomeDir resolves WINDSURF_CONFIG_DIR or ~/.codeium/windsurf for Windsurf user-scope detection.
+func ResolveWindsurfHomeDir(homeDir string) string {
+	if envDir := strings.TrimSpace(os.Getenv("WINDSURF_CONFIG_DIR")); envDir != "" {
+		return envDir
+	}
+	return filepath.Join(homeDir, CodeiumDirToken, "windsurf")
+}
+
+// ResolveWindsurfManifestPath resolves project (.windsurf/hooks.json) or user (~/.codeium/windsurf/hooks.json) paths.
+// @intent task_lifecycle_cli_spec.md
+func ResolveWindsurfManifestPath(userScope bool, baseDir string) string {
+	if userScope {
+		return filepath.Join(ResolveWindsurfHomeDir(baseDir), HooksFileName)
+	}
+	return filepath.Join(baseDir, WindsurfDirToken, HooksFileName)
 }

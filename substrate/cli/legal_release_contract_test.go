@@ -92,9 +92,12 @@ func operationalSurfaceContractCases() []repoContractCase {
 			mustHave: []string{
 				"go-version-file: 'substrate/go.mod'",
 				"go -C substrate test ./...",
+				"node --test test/extension.test.js",
+				"macos-latest",
+				"windows-latest",
 				"verify --all --strict",
 				"verify proof",
-				"needs: verify",
+				"needs: [verify, cross_platform_smoke]",
 				"id-token: write",
 				"registry.npmjs.org",
 				"registry.modelcontextprotocol.io",

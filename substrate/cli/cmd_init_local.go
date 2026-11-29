@@ -33,6 +33,8 @@ func localStealthPatterns(includeWorktrees bool) []string {
 		"/" + hookcmd.CursorDirToken + "/",
 		"/" + geminiDirToken + "/",
 		"/" + openCodeDirToken + "/",
+		"/" + tui.CodexDirToken + "/",
+		"/" + tui.WindsurfDirToken + "/",
 		"/" + filepath.ToSlash(filepath.Join(tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken, tui.VSCodeHooksFileName)),
 		"/go.work",
 		"/go.work.sum",
@@ -215,6 +217,8 @@ func collectGovernanceStagePaths(absDir string) []string {
 		filepath.Join(geminiDirToken, settingsFileName),
 		filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName),
 		filepath.Join(openCodeDirToken, "plugins", "nomos.ts"),
+		filepath.Join(tui.CodexDirToken, tui.HooksFileName),
+		filepath.Join(tui.WindsurfDirToken, tui.HooksFileName),
 		filepath.Join(tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken, tui.VSCodeHooksFileName),
 	}
 	existing := make([]string, 0, len(candidates))

@@ -48,32 +48,17 @@ func parseHookPayload(raw []byte) *shellguard.HookPayload {
 	_, hasToolArgs := m[hookFieldToolArgs]
 	p.HasToolInput = hasToolInput || hasToolArgs
 	_, hasSessionID := m["session_id"]
-	p.SessionID = firstNonEmpty(
-		extractStringField(m, "session_id"),
-		extractStringField(m, "sessionId"),
-		extractStringField(m, "sessionID"),
-		extractStringField(m, "conversationId"),
-		extractStringField(m, "conversation_id"),
-	)
+	p.SessionID = firstNonEmpty(extractStringField(m, "session_id"), extractStringField(m, "sessionId"), extractStringField(m, "sessionID"), extractStringField(m, "conversationId"), extractStringField(m, "conversation_id"))
 	p.IsAntigravityEvent = isAntigravityHookEnvelope(m)
-	p.IsCursorEvent = isCursorHookEnvelope(m)
+	p.IsWindsurfEvent = shellguard.IsWindsurfHookEnvelope(m)
+	p.IsCursorEvent = !p.IsWindsurfEvent && isCursorHookEnvelope(m)
 	_, p.IsPostInvoke = m["invocationNum"]
 	p.TerminationReason = extractStringField(m, "terminationReason")
 	p.Cwd = extractEffectiveCwd(m)
 	p.WorkspacePaths = extractStringSlice(m, "workspacePaths")
-	p.ToolName = firstNonEmpty(
-		extractNestedString(m, "toolCall", "name"),
-		extractStringField(m, "tool_name"),
-		extractStringField(m, "toolName"),
-		extractStringField(m, "tool"),
-	)
+	p.ToolName = firstNonEmpty(extractNestedString(m, "toolCall", "name"), extractStringField(m, "tool_name"), extractStringField(m, "toolName"), extractStringField(m, "tool"))
 	eventName := extractStringField(m, "hook_event_name")
-	p.IsClaudeEvent, p.IsGeminiEvent = classifyHookEventFamily(
-		eventName,
-		p.ToolName,
-		p.HasToolInput,
-		hasSessionID,
-	)
+	p.IsClaudeEvent, p.IsGeminiEvent = classifyHookEventFamily(eventName, p.ToolName, p.HasToolInput, hasSessionID)
 	if p.IsAntigravityEvent {
 		p.IsGeminiEvent = false
 	}
@@ -86,6 +71,7 @@ func parseHookPayload(raw []byte) *shellguard.HookPayload {
 	p.ArgsDigest = extractArgsDigestField(m)
 	p.ToolResponseText = extractToolResponseText(m)
 	normalizeCursorPayload(p, m, eventName)
+	shellguard.NormalizeWindsurfPayload(p, m)
 	return p
 }
 
@@ -172,13 +158,22 @@ func extractTargetFileField(m map[string]any) string {
 	)
 }
 
+func extractPatchBody(m map[string]any) string {
+	for _, field := range []string{hookFieldPatchText, "patch", "input"} {
+		if body := firstNonEmpty(
+			extractNestedString(m, hookFieldToolInput, field),
+			extractNestedString(m, hookFieldToolArgs, field),
+			extractNestedString(m, hookFieldArgs, field),
+			extractDeepString(m, hookFieldToolCall, hookFieldArgs, field),
+		); body != "" {
+			return body
+		}
+	}
+	return ""
+}
+
 func extractPatchTargetFile(m map[string]any) string {
-	patch := firstNonEmpty(
-		extractNestedString(m, hookFieldToolInput, hookFieldPatchText),
-		extractNestedString(m, hookFieldToolArgs, hookFieldPatchText),
-		extractNestedString(m, hookFieldArgs, hookFieldPatchText),
-		extractDeepString(m, hookFieldToolCall, hookFieldArgs, hookFieldPatchText),
-	)
+	patch := extractPatchBody(m)
 	if patch == "" {
 		return ""
 	}
@@ -236,6 +231,7 @@ func extractWrittenContentField(m map[string]any) string {
 		extractNestedString(m, hookFieldToolArgs, hookFieldPatchText),
 		extractNestedString(m, hookFieldArgs, "content"),
 		extractNestedString(m, hookFieldArgs, "new_string"),
+		extractPatchBody(m),
 		extractCursorEditsContent(m),
 	)
 }

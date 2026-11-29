@@ -43,6 +43,8 @@ func detectJSONProviderManifestDrift(repoRoot string) []string {
 		{claudeDirToken, settingsFileName, tui.DefaultClaudeSettingsHooksJSON()},
 		{hookcmd.CursorDirToken, hookcmd.HooksFileName, hookcmd.DefaultCursorHooksJSON()},
 		{geminiDirToken, settingsFileName, DefaultGeminiSettingsHooksJSON()},
+		{tui.CodexDirToken, tui.HooksFileName, tui.DefaultCodexHooksJSON()},
+		{tui.WindsurfDirToken, tui.HooksFileName, tui.DefaultWindsurfHooksJSON()},
 		{filepath.Join(tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken), tui.VSCodeHooksFileName, tui.DefaultVSCodeHooksJSON()},
 	}
 	var drifted []string

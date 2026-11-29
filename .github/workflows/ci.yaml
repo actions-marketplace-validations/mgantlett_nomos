@@ -53,6 +53,10 @@ jobs:
         run: |
           go -C substrate test ./...
 
+      - name: Run VS Code / Open VSX Extension Unit Tests
+        run: |
+          (cd packaging/vscode && node --test test/extension.test.js)
+
       - name: Verify 42 Definition of Done Quality Gates
         run: |
           nomos verify --all --strict
@@ -112,9 +116,67 @@ jobs:
           echo "release_tag=${HEAD_TAG}" >> "$GITHUB_OUTPUT"
           echo "should_release=true" >> "$GITHUB_OUTPUT"
 
+  cross_platform_smoke:
+    name: Cross-OS CLI, Hooks & Extension Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: 'substrate/go.mod'
+          cache-dependency-path: 'substrate/go.sum'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build Nomos Binary
+        shell: bash
+        run: |
+          BIN_NAME="nomos"
+          if [ "${RUNNER_OS}" = "Windows" ]; then BIN_NAME="nomos.exe"; fi
+          CGO_ENABLED=0 go -C substrate build -o "${RUNNER_TEMP}/${BIN_NAME}" ./cmd/nomos
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+
+      - name: Run Cross-OS CLI & Hook Adapter Tests
+        shell: bash
+        run: |
+          go -C substrate test ./cmd/nomos/... ./cli/...
+
+      - name: Run VS Code / Open VSX Extension Tests
+        shell: bash
+        run: |
+          (cd packaging/vscode && node --test test/extension.test.js)
+
+      - name: Smoke-Test Windows PowerShell VS Code Hook End-to-End
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tmpRepo = Join-Path $env:RUNNER_TEMP "win-hook-smoke"
+          New-Item -ItemType Directory -Force -Path $tmpRepo | Out-Null
+          & nomos hook install --vscode --dir $tmpRepo
+          $manifest = Get-Content (Join-Path $tmpRepo ".github/hooks/nomos.json") -Raw | ConvertFrom-Json
+          $psCmd = $manifest.hooks.PreToolUse[0].powershell
+          $payload = '{"hook_event_name":"PreToolUse","toolName":"bash","toolArgs":{"command":"git commit --no-verify -m bypass"}}'
+          $out = $payload | pwsh -NoProfile -Command $psCmd
+          if ($out -notmatch '"permissionDecision"\s*:\s*"deny"') {
+            Write-Error "Expected Windows PowerShell VS Code hook deny response, got: $out"
+            exit 1
+          }
+
   goreleaser:
     name: Publish Canonical Release
-    needs: verify
+    needs: [verify, cross_platform_smoke]
     if: needs.verify.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     permissions:

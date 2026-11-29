@@ -84,12 +84,7 @@ func extractAllTargetFiles(m map[string]any, primary string) []string {
 	for _, item := range collectNestedPathSlices(m) {
 		add(item)
 	}
-	patch := firstNonEmpty(
-		extractNestedString(m, hookFieldToolInput, hookFieldPatchText),
-		extractNestedString(m, hookFieldToolArgs, hookFieldPatchText),
-		extractNestedString(m, hookFieldArgs, hookFieldPatchText),
-		extractDeepString(m, hookFieldToolCall, hookFieldArgs, hookFieldPatchText),
-	)
+	patch := extractPatchBody(m)
 	if patch == "" {
 		return out
 	}

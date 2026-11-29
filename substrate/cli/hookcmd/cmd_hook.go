@@ -32,7 +32,7 @@ func NewHookCmd(rootVersion string, installSubCmd *cobra.Command) *cobra.Command
 	cmd := &cobra.Command{
 		Use:   "hook",
 		Short: "Execute compiled zero-dependency agent lifecycle hooks (session-start, pre-tool, post-tool, stop, install)",
-		Long: `Native compiled Go hook interceptors for Tier 1 coding agents (Claude Code, Gemini CLI, OpenCode, Cursor, Antigravity).
+		Long: `Native compiled Go hook interceptors for Tier 1 coding agents (Claude Code, Codex CLI, Gemini CLI, OpenCode, Cursor, Windsurf, VS Code, Antigravity).
 Reads JSON hook payloads from stdin with zero external jq/bash/python dependencies.`,
 		Example: tui.HelpHookExample,
 	}
@@ -190,6 +190,9 @@ func writeEmptyJSON(w io.Writer) error {
 }
 
 func writePreToolResponse(w io.Writer, payload *shellguard.HookPayload, dec shellguard.HookDecision) error {
+	if payload != nil && payload.IsWindsurfEvent {
+		return shellguard.WriteWindsurfPreToolResponse(w, dec)
+	}
 	if payload != nil && payload.IsCursorEvent {
 		return writeCursorPreToolResponse(w, dec)
 	}
@@ -243,6 +246,9 @@ func writeSessionStartInjection(w io.Writer, msg string) error {
 }
 
 func writePostToolAdvisory(w io.Writer, payload *shellguard.HookPayload, msg string) error {
+	if payload != nil && payload.IsWindsurfEvent {
+		return shellguard.WriteWindsurfPostToolResponse(w, msg)
+	}
 	if payload != nil && payload.IsCursorEvent {
 		return writeCursorPostToolResponse(w, msg)
 	}
