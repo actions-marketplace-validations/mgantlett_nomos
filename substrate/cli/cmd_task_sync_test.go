@@ -284,3 +284,65 @@ func TestAutoCommitOptions_HonorsExplicitConventionalInlineMessage(t *testing.T)
 		t.Fatalf("expected -F walkthrough file mode to ignore rawWalkthrough prefix and fall back to Title, got:\n%s", gotFile)
 	}
 }
+
+func seedLateTwinIntentRepo(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	writeFile := func(rel, body string) {
+		full := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	writeFile("nomos.yaml", "project: test\ndefault_branch: main\ngovernance:\n  quality_gates:\n    intent_source_roots:\n      - intent\n    contracts:\n      contracts:\n        enabled: true\n        spec_roots:\n          - intent/architecture/specs\n        strict_types: true\n        verify_obligations: true\n        fail_on_stale_obligations: true\n")
+	writeFile("intent/architecture/specs/portal_spec.md", "## Contracts\n```go\ntype PortalRec struct {\n\tID string `json:\"id\"`\n}\n```\n| Vector ID | Desc | Out |\n| :--- | :--- | :--- |\n| `TC-PRT-01` | Verify | Pass |\n")
+	writeFile("intent/architecture/specs/sibling_spec.md", "## Contracts\n| Vector ID | Desc | Out |\n| :--- | :--- | :--- |\n| `TC-SIB-99` | Pending sibling | Pass |\n")
+	writeFile("substrate/src/portal/types.go", "package portal\ntype PortalRec struct {\n\tID string `json:\"id\"`\n}\n")
+	writeFile("substrate/src/portal/types_test.go", "package portal\n// @verifies TC-PRT-01\nfunc TestPortal() {}\n")
+	return repo
+}
+
+func TestCollectSyncSpecDigests_AutoSealsLateIntentWhenSubTwinDoneWithoutPoisoningSibling(t *testing.T) {
+	repo := seedLateTwinIntentRepo(t)
+	store := task.NewMemoryTaskStore()
+	doneAt := "2026-11-29T08:08:51Z"
+	if err := store.CreateTask(task.TaskRecord{Key: "SUB-4050", Plane: "substrate", Title: "Done twin", Status: task.StatusDone, CompletedAt: &doneAt}); err != nil {
+		t.Fatalf("seed SUB-4050: %v", err)
+	}
+	if err := store.CreateTask(task.TaskRecord{Key: "SUB-4052", Plane: "substrate", Title: "Active twin", Status: task.StatusEdit}); err != nil {
+		t.Fatalf("seed SUB-4052: %v", err)
+	}
+
+	touched := []string{"intent/architecture/specs/portal_spec.md"}
+	// Late-arriving INT twin whose SUB-4050 is already DONE must auto-seal ONLY its touched spec, ignoring sibling_spec.md's pending TC-SIB-99.
+	lateInt := &task.TaskRecord{Key: "INT-2399", TwinKey: "SUB-4050"}
+	gotLate := collectSyncSpecDigests(repo, store, lateInt, touched)
+	if len(gotLate) != 1 || gotLate["intent/architecture/specs/portal_spec.md"] == "" {
+		t.Fatalf("expected late INT with DONE twin to auto-seal only portal_spec.md, got: %v", gotLate)
+	}
+	if _, leaked := gotLate["intent/architecture/specs/sibling_spec.md"]; leaked {
+		t.Fatalf("expected unrelated sibling_spec.md to stay unsealed, got: %v", gotLate)
+	}
+
+	// Normal-order INT whose SUB-4052 is still EDIT must NOT auto-seal.
+	activeInt := &task.TaskRecord{Key: "INT-2400", TwinKey: "SUB-4052"}
+	if gotActive := collectSyncSpecDigests(repo, store, activeInt, touched); gotActive != nil {
+		t.Fatalf("expected INT with active EDIT twin not to auto-seal, got: %v", gotActive)
+	}
+
+	// Late INT touching a spec with an unbound TC vector must fail closed (nil).
+	unboundInt := &task.TaskRecord{Key: "INT-2401", TwinKey: "SUB-4050"}
+	if gotUnbound := collectSyncSpecDigests(repo, store, unboundInt, []string{"intent/architecture/specs/sibling_spec.md"}); gotUnbound != nil {
+		t.Fatalf("expected late INT with unbound TC vector to fail closed, got: %v", gotUnbound)
+	}
+
+	// Untwinned pure-docs INT touching a verified spec still auto-seals ONLY its touched spec.
+	untwinned := &task.TaskRecord{Key: "INT-2402"}
+	gotUntwinned := collectSyncSpecDigests(repo, store, untwinned, touched)
+	if len(gotUntwinned) != 1 || gotUntwinned["intent/architecture/specs/portal_spec.md"] == "" {
+		t.Fatalf("expected untwinned INT to auto-seal only portal_spec.md, got: %v", gotUntwinned)
+	}
+}

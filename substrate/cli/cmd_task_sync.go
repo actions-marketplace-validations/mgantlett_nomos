@@ -9,6 +9,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -123,7 +124,7 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 		return err
 	}
 	completeMTPOSync(mgr.RepoRoot, t.Key)
-	specDigests := collectSyncSpecDigests(mgr.RepoRoot, t.Key, touchedFiles, t.TwinKey)
+	specDigests := collectSyncSpecDigests(mgr.RepoRoot, store, t, touchedFiles)
 	recordReleaseReceipt(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, now, report, specDigests)
 	taskui.RevokeActiveLease(t.Key)
 	distillAndMaintainOnSyncContent(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, touchedFiles)
@@ -149,32 +150,44 @@ func cleanupAndAnnounceSyncedTask(mgr *workspace.Manager, key string) {
 	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseSync, key, "", mgr.RepoRoot)
 }
 
-func collectSyncSpecDigests(repoRoot, key string, touchedFiles []string, twinKey string) map[string]string {
-	isSub := strings.HasPrefix(key, "SUB-")
-	isInt := strings.HasPrefix(key, "INT-")
-	if !isSub && !isInt {
+type syncSpecConfig struct {
+	intentRoots     []string
+	contractRoots   []string
+	contractsActive bool
+}
+
+func loadSyncSpecConfig(repoRoot string) syncSpecConfig {
+	cfg, err := config.LoadConfig(repoRoot)
+	if err != nil || cfg == nil {
+		return syncSpecConfig{}
+	}
+	c := cfg.Governance.QualityGates.GetContractsBoundary().Contracts
+	return syncSpecConfig{
+		intentRoots:     cfg.Governance.QualityGates.IntentSourceRoots,
+		contractRoots:   c.SpecRoots,
+		contractsActive: c.Enabled && (c.StrictTypes || c.VerifyObligations || c.FailOnStaleObligations),
+	}
+}
+
+func collectSyncSpecDigests(repoRoot string, store task.TaskStore, t *task.TaskRecord, touchedFiles []string) map[string]string {
+	if t == nil {
 		return nil
 	}
-	var intentRoots []string
-	var contractRoots []string
-	contractsActive := false
-	if cfg, err := config.LoadConfig(repoRoot); err == nil && cfg != nil {
-		intentRoots = cfg.Governance.QualityGates.IntentSourceRoots
-		c := cfg.Governance.QualityGates.GetContractsBoundary().Contracts
-		contractsActive = c.Enabled && (c.StrictTypes || c.VerifyObligations || c.FailOnStaleObligations)
-		contractRoots = c.SpecRoots
+	sc := loadSyncSpecConfig(repoRoot)
+	if strings.HasPrefix(t.Key, "INT-") {
+		return collectAutoSealedIntentSpecDigests(repoRoot, store, t, touchedFiles, sc)
 	}
-	if isInt && !canAutoSealIntentSpecDigests(repoRoot, twinKey, contractsActive, contractRoots) {
+	if !strings.HasPrefix(t.Key, "SUB-") {
 		return nil
 	}
-	digests := task.CollectReferencedSpecDigestsWithRoots(repoRoot, touchedFiles, twinKey, intentRoots)
-	if !contractsActive {
+	digests := task.CollectReferencedSpecDigestsWithRoots(repoRoot, touchedFiles, t.TwinKey, sc.intentRoots)
+	if !sc.contractsActive {
 		return digests
 	}
 	if digests == nil {
 		digests = make(map[string]string)
 	}
-	for k, v := range task.CollectContractSpecDigests(repoRoot, verify.ResolveTaskContractSpecRoots(repoRoot, key, contractRoots)) {
+	for k, v := range task.CollectContractSpecDigests(repoRoot, verify.ResolveTaskContractSpecRoots(repoRoot, t.Key, sc.contractRoots)) {
 		digests[k] = v
 	}
 	if len(digests) == 0 {
@@ -183,15 +196,36 @@ func collectSyncSpecDigests(repoRoot, key string, touchedFiles []string, twinKey
 	return digests
 }
 
-func canAutoSealIntentSpecDigests(repoRoot, twinKey string, contractsActive bool, contractRoots []string) bool {
-	if !contractsActive || strings.TrimSpace(twinKey) != "" {
+func isTwinAlreadySynced(store task.TaskStore, twinKey string) bool {
+	trimmed := strings.TrimSpace(twinKey)
+	if trimmed == "" {
+		return true
+	}
+	if store == nil {
 		return false
 	}
+	twin, err := store.GetTask(trimmed)
+	return err == nil && twin != nil && twin.Status == task.StatusDone
+}
+
+func collectAutoSealedIntentSpecDigests(repoRoot string, store task.TaskStore, t *task.TaskRecord, touchedFiles []string, sc syncSpecConfig) map[string]string {
+	if !sc.contractsActive || !isTwinAlreadySynced(store, t.TwinKey) {
+		return nil
+	}
+	touchedDigests := task.CollectReferencedSpecDigestsWithRoots(repoRoot, touchedFiles, "", sc.intentRoots)
+	if len(touchedDigests) == 0 {
+		return nil
+	}
+	touchedSpecs := make([]string, 0, len(touchedDigests))
+	for specPath := range touchedDigests {
+		touchedSpecs = append(touchedSpecs, specPath)
+	}
+	sort.Strings(touchedSpecs)
 	srcDir := filepath.Join(repoRoot, "substrate", "src")
-	if len(verify.VerifySpecTypeSignatures(repoRoot, srcDir, contractRoots)) > 0 {
-		return false
+	if len(verify.VerifySpecTypeSignatures(repoRoot, srcDir, touchedSpecs)) > 0 || len(verify.VerifyExecutableObligations(repoRoot, touchedSpecs)) > 0 {
+		return nil
 	}
-	return len(verify.VerifyExecutableObligations(repoRoot, contractRoots)) == 0
+	return touchedDigests
 }
 
 func recordReleaseReceipt(repoRoot, wtPath, key, rawWalkthrough, now string, report *verify.PipelineReport, specDigests map[string]string) {
