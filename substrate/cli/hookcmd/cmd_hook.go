@@ -170,7 +170,7 @@ func dispatchPreToolHook(payload *shellguard.HookPayload, hermeticDir string, co
 	} else {
 		dec = EvaluatePreToolHookWithProfile(payload, hermeticDir, profile)
 	}
-	if dec.Decision == hookDecisionDeny {
+	if dec.Decision == hookDecisionDeny || dec.Decision == hookDecisionAsk {
 		return dec
 	}
 	return evaluateReadSpiralSearchCircuitBreaker(payload, hermeticDir)
@@ -205,13 +205,13 @@ func writePreToolResponse(w io.Writer, payload *shellguard.HookPayload, dec shel
 		return writeCursorPreToolResponse(w, dec)
 	}
 	if payload != nil && payload.IsClaudeEvent {
-		if dec.Decision != "deny" {
+		if dec.Decision != hookDecisionDeny && dec.Decision != hookDecisionAsk {
 			return writeEmptyJSON(w)
 		}
 		out := map[string]any{
 			"hookSpecificOutput": map[string]string{
 				"hookEventName":            "PreToolUse",
-				"permissionDecision":       "deny",
+				"permissionDecision":       dec.Decision,
 				"permissionDecisionReason": dec.Reason,
 			},
 		}

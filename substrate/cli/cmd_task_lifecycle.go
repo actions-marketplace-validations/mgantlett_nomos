@@ -22,13 +22,15 @@ import (
 )
 
 type taskCreateOpts struct {
-	plane     string
-	tier      string
-	customKey string
-	twinOf    string
-	priority  int
-	card      tui.TaskCardFlags
-	stdin     io.Reader
+	plane       string
+	tier        string
+	customKey   string
+	twinOf      string
+	priority    int
+	forbidPaths []string
+	role        string
+	card        tui.TaskCardFlags
+	stdin       io.Reader
 }
 
 func newTaskCreateCmd() *cobra.Command {
@@ -50,6 +52,8 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.priority, "priority", "r", 50, "Priority (0-100)")
 	cmd.Flags().StringVarP(&opts.customKey, "key", "k", "", "Explicit task key (e.g. SUB-1212)")
 	cmd.Flags().StringVar(&opts.twinOf, "twin-of", "", "Twin task key in opposite plane to link with")
+	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for exclude_scope_paths")
+	cmd.Flags().StringVar(&opts.role, "role", "", "Task write role boundary (implementer|tester|docs)")
 	tui.BindTaskCardFlags(cmd, &opts.card, false)
 	return cmd
 }
@@ -80,10 +84,15 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 		}
 	}
 
+	role, rErr := task.ValidateTaskRole(opts.role)
+	if rErr != nil {
+		return rErr
+	}
 	t := task.TaskRecord{
 		Key: key, Plane: opts.plane, Project: taskui.ResolveActiveTaskProject(opts.card.Project),
 		SchemaType: task.SchemaType(opts.plane), Title: title, Description: ir.Body,
-		ScopePaths: ir.ScopePaths, Obligations: ir.Obligations,
+		ScopePaths: ir.ScopePaths, ExcludeScopePaths: task.NormalizeScopePaths(opts.forbidPaths),
+		Role: role, Obligations: ir.Obligations,
 		AcceptanceCriteria: ir.AcceptanceCriteria, VerifyCmd: ir.VerifyCmd,
 		Status: task.StatusTodo, Tier: task.Tier(opts.tier), Priority: opts.priority,
 		TwinKey: twinOf, Dependencies: deps, Burden: ir.Burden,
@@ -133,8 +142,14 @@ func resolveOrAllocateCreateKey(store task.TaskStore, plane, customKey string) (
 	return key, nil
 }
 
+type taskStartOpts struct {
+	autoEdit, forceProject, lockTests, jsonOut bool
+	forbidPaths                                []string
+	role                                       string
+}
+
 func newTaskStartCmd() *cobra.Command {
-	var autoEdit, forceProject, lockTests, jsonOut bool
+	var opts taskStartOpts
 	cmd := &cobra.Command{
 		Use:     "start <key>",
 		Short:   "Provision transient worktree and CapBAC lease for task",
@@ -142,29 +157,31 @@ func newTaskStartCmd() *cobra.Command {
 		Example: tui.HelpTaskStartExample,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTaskStartFull(args[0], autoEdit, forceProject, lockTests, jsonOut)
+			return runTaskStartWithOptions(args[0], opts)
 		},
 	}
-	cmd.Flags().BoolVarP(&autoEdit, "edit", "e", false, "Immediately transition worktree into EDIT phase")
-	cmd.Flags().BoolVar(&forceProject, "force-project", false, "Allow starting a task stamped with a different repository project")
-	cmd.Flags().BoolVar(&lockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during task execution")
-	cmd.Flags().BoolVar(&jsonOut, tui.FlagNameJSON, false, "Emit structured JSON response")
+	cmd.Flags().BoolVarP(&opts.autoEdit, "edit", "e", false, "Immediately transition worktree into EDIT phase")
+	cmd.Flags().BoolVar(&opts.forceProject, "force-project", false, "Allow starting a task stamped with a different repository project")
+	cmd.Flags().BoolVar(&opts.lockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during task execution")
+	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for exclude_scope_paths")
+	cmd.Flags().StringVar(&opts.role, "role", "", "Task write role boundary (implementer|tester|docs)")
+	cmd.Flags().BoolVar(&opts.jsonOut, tui.FlagNameJSON, false, "Emit structured JSON response")
 	return cmd
 }
 
 func runTaskStart(rawKey string, autoEdit bool) error {
-	return runTaskStartWithOpts(rawKey, autoEdit, false)
+	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit})
 }
 
 func runTaskStartWithOpts(rawKey string, autoEdit, forceProject bool) error {
-	return runTaskStartWithJSON(rawKey, autoEdit, forceProject, false)
+	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit, forceProject: forceProject})
 }
 
 func runTaskStartWithJSON(rawKey string, autoEdit, forceProject, jsonOut bool) error {
-	return runTaskStartFull(rawKey, autoEdit, forceProject, false, jsonOut)
+	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit, forceProject: forceProject, jsonOut: jsonOut})
 }
 
-func runTaskStartFull(rawKey string, autoEdit, forceProject, lockTests, jsonOut bool) error {
+func runTaskStartWithOptions(rawKey string, opts taskStartOpts) error {
 	key := strings.ToUpper(strings.TrimSpace(rawKey))
 	if err := task.ValidateTaskKey(key); err != nil {
 		return err
@@ -182,19 +199,15 @@ func runTaskStartFull(rawKey string, autoEdit, forceProject, lockTests, jsonOut 
 	if err != nil {
 		return err
 	}
-	activeProj := taskui.ResolveRepoProjectName(mgr.RepoRoot)
-	if !forceProject && !task.MatchesProject(t.Project, activeProj, true) {
-		return types.NewNomosError(types.ErrCodeValidationFailed,
-			"task %s belongs to project %q, cannot start inside repository %q", key, t.Project, activeProj).
-			WithRemedy(fmt.Sprintf("switch to the %q repository, run 'nomos task dag' for %q tasks, or run 'nomos task project %s %s' to reassign",
-				t.Project, activeProj, activeProj, key))
+	if err := validateStartProjectAndOverrides(key, t, mgr.RepoRoot, opts); err != nil {
+		return err
 	}
 	wtPath, err := mgr.CreateWorktree(key)
 	if err != nil {
 		return err
 	}
 	targetPhase, targetStatus := types.PhasePlan, task.StatusPlan
-	if autoEdit {
+	if opts.autoEdit {
 		targetPhase, targetStatus = types.PhaseEdit, task.StatusEdit
 	}
 	if err := persistStartedLease(targetPhase, key, wtPath); err != nil {
@@ -202,19 +215,40 @@ func runTaskStartFull(rawKey string, autoEdit, forceProject, lockTests, jsonOut 
 	}
 	allocateWorktreeMTPO(mgr.RepoRoot, key, wtPath)
 	t.Status = targetStatus
-	if lockTests {
-		t.LockTests = true
-	}
 	if err := store.UpdateTask(*t); err != nil {
 		return err
 	}
-	if jsonOut {
+	if opts.jsonOut {
 		return emitStructuredJSON(os.Stdout, task.BuildInspectionRecord(*t, t.Dependencies, nil, wtPath, mgr.BranchName(key)))
 	}
 	tui.RenderTaskStartedBanner(key, wtPath, string(targetPhase))
 	renderTurnZeroExecutionBrief(os.Stdout, t)
 	renderLearnedPitfallsBriefing(mgr.RepoRoot, t.Title, t.ScopePaths)
 	tui.RenderPhaseTransitionNextActions(os.Stdout, targetPhase, key, wtPath, mgr.RepoRoot)
+	return nil
+}
+
+func validateStartProjectAndOverrides(key string, t *task.TaskRecord, repoRoot string, opts taskStartOpts) error {
+	activeProj := taskui.ResolveRepoProjectName(repoRoot)
+	if !opts.forceProject && !task.MatchesProject(t.Project, activeProj, true) {
+		return types.NewNomosError(types.ErrCodeValidationFailed,
+			"task %s belongs to project %q, cannot start inside repository %q", key, t.Project, activeProj).
+			WithRemedy(fmt.Sprintf("switch to the %q repository, run 'nomos task dag' for %q tasks, or run 'nomos task project %s %s' to reassign",
+				t.Project, activeProj, activeProj, key))
+	}
+	if opts.lockTests {
+		t.LockTests = true
+	}
+	if len(opts.forbidPaths) > 0 {
+		t.ExcludeScopePaths = task.NormalizeScopePaths(append(t.ExcludeScopePaths, opts.forbidPaths...))
+	}
+	if strings.TrimSpace(opts.role) != "" {
+		role, err := task.ValidateTaskRole(opts.role)
+		if err != nil {
+			return err
+		}
+		t.Role = role
+	}
 	return nil
 }
 

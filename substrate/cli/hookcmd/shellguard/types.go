@@ -12,6 +12,8 @@ import (
 const (
 	// DecisionAllow permits a PreToolUse or PostToolUse hook invocation.
 	DecisionAllow = "allow"
+	// DecisionAsk pauses a PreToolUse hook invocation for explicit operator approval.
+	DecisionAsk = "ask"
 	// DecisionDeny blocks a PreToolUse or PostToolUse hook invocation with a structured reason.
 	DecisionDeny = "deny"
 )
@@ -25,6 +27,11 @@ type HookDecision struct {
 // AllowDecision constructs an allow HookDecision.
 func AllowDecision() HookDecision {
 	return HookDecision{Decision: DecisionAllow}
+}
+
+// AskDecision constructs an ask HookDecision requesting operator approval.
+func AskDecision(reason string) HookDecision {
+	return HookDecision{Decision: DecisionAsk, Reason: reason}
 }
 
 // DenyDecision constructs a deny HookDecision with the provided diagnostic reason.

@@ -65,6 +65,7 @@ var configFieldDescriptions = map[string]string{
 	"forbid_suppressions":          "Reject net-new linter suppression pragmas and type-escape hatches in modified non-test source files (default: true).",
 	"forbid_assertion_weakening":   "Reject net assertion stripping, Fatal-to-Log downgrades, and test-case deletion in modified pre-existing test suites (default: true).",
 	"immutable_test_paths":         "Workspace-relative verification suite globs that remain write-protected across every SUB-* task.",
+	"ask_first_paths":              "Workspace-relative path globs that emit a PreToolUse ask decision requiring operator approval before mutation.",
 	"benchmark_ratchet":            "Opt-in runtime benchmark regression gate enforcing bounded latency and allocation budgets.",
 	"command":                      "Shell command executed to collect Go -bench or JSON runtime metrics.",
 	"baseline_file":                "Workspace-relative JSON file recording pinned benchmark baseline metrics (default: nomos.bench.baseline.json).",

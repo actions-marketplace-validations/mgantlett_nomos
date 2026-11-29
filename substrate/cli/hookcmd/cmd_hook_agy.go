@@ -328,10 +328,10 @@ func writeCursorSessionStartResponse(w io.Writer, banner string) error {
 
 // writeCursorPreToolResponse emits Cursor's native permission decision JSON for preToolUse and beforeShellExecution.
 func writeCursorPreToolResponse(w io.Writer, dec shellguard.HookDecision) error {
-	if dec.Decision != hookDecisionDeny {
+	if dec.Decision != hookDecisionDeny && dec.Decision != hookDecisionAsk {
 		return writeJSONMap(w, map[string]any{"permission": hookDecisionAllow})
 	}
-	return writeJSONMap(w, map[string]any{"permission": hookDecisionDeny, "user_message": dec.Reason, "agent_message": dec.Reason})
+	return writeJSONMap(w, map[string]any{"permission": dec.Decision, "user_message": dec.Reason, "agent_message": dec.Reason})
 }
 
 // writeCursorPostToolResponse emits Cursor's native postToolUse additional_context JSON payload.

@@ -22,34 +22,76 @@ func EvaluatePreToolHook(p *shellguard.HookPayload, hermeticDir string) shellgua
 }
 
 // EvaluatePreToolHookWithProfile evaluates hard PreToolUse safety invariants alongside
-// the bounded loop circuit-breaker threshold from profile.
+// three-tier ask_first_paths approval checks and the bounded loop circuit-breaker.
 func EvaluatePreToolHookWithProfile(p *shellguard.HookPayload, hermeticDir string, profile HookAdvisoryProfile) shellguard.HookDecision {
 	if p == nil {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
-	if p.CommandLine != "" {
-		cmdCwd := firstNonEmpty(p.Cwd, resolveHookWorkspaceDir(p, hermeticDir))
-		if dec := evaluateCommandGuard(p.CommandLine, cmdCwd, hermeticDir); dec.Decision == hookDecisionDeny {
+	cmdCwd := firstNonEmpty(p.Cwd, resolveHookWorkspaceDir(p, hermeticDir))
+	wsRoot := resolveCanonicalHookWorkspace(p, hermeticDir)
+	checks := []func() shellguard.HookDecision{
+		func() shellguard.HookDecision {
+			if p.CommandLine == "" {
+				return shellguard.HookDecision{Decision: hookDecisionAllow}
+			}
+			return evaluateCommandGuard(p.CommandLine, cmdCwd, hermeticDir)
+		},
+		func() shellguard.HookDecision {
+			if p.CommandLine == "" || hermeticDir != "" {
+				return shellguard.HookDecision{Decision: hookDecisionAllow}
+			}
+			return evaluateShellWriteFenceGuard(p.CommandLine, cmdCwd)
+		},
+		func() shellguard.HookDecision { return containerguard.EvaluateOutboundEgressGuard(p, wsRoot) },
+		func() shellguard.HookDecision { return containerguard.EvaluateCredentialReadGuard(p, wsRoot) },
+		func() shellguard.HookDecision { return evaluateMCPPreToolGuard(p, hermeticDir) },
+		func() shellguard.HookDecision { return evaluateTargetFilePreToolGuard(p, hermeticDir) },
+		func() shellguard.HookDecision { return evaluateCapabilityFlowGuard(p, hermeticDir) },
+		func() shellguard.HookDecision { return EvaluateLoopCircuitBreakerWithStrikes(p, hermeticDir, profile.LoopStrikes) },
+	}
+	return runPreToolCheckChain(checks)
+}
+
+func runPreToolCheckChain(checks []func() shellguard.HookDecision) shellguard.HookDecision {
+	var pendingAsk shellguard.HookDecision
+	for _, fn := range checks {
+		dec := fn()
+		if dec.Decision == hookDecisionDeny {
 			return dec
 		}
+		if dec.Decision == hookDecisionAsk && pendingAsk.Decision == "" {
+			pendingAsk = dec
+		}
 	}
-	wsRoot := resolveCanonicalHookWorkspace(p, hermeticDir)
-	if dec := containerguard.EvaluateOutboundEgressGuard(p, wsRoot); dec.Decision == hookDecisionDeny {
-		return dec
+	if pendingAsk.Decision == hookDecisionAsk {
+		return pendingAsk
 	}
-	if dec := containerguard.EvaluateCredentialReadGuard(p, wsRoot); dec.Decision == hookDecisionDeny {
-		return dec
+	return shellguard.HookDecision{Decision: hookDecisionAllow}
+}
+
+func evaluateShellWriteFenceGuard(cmdLine, baseCwd string) shellguard.HookDecision {
+	targets := shellguard.ExtractShellMutationTargets(cmdLine)
+	if len(targets) == 0 {
+		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
-	if dec := evaluateMCPPreToolGuard(p, hermeticDir); dec.Decision == hookDecisionDeny {
-		return dec
+	var pendingAsk shellguard.HookDecision
+	for _, rawTarget := range targets {
+		resolved := shellguard.NormalizeCanonicalPath(rawTarget, baseCwd)
+		if !isPermittedWorktreePath(resolved, baseCwd) {
+			continue
+		}
+		dec := evaluateWorktreeTaskWriteFence(resolved)
+		if dec.Decision == hookDecisionDeny {
+			return dec
+		}
+		if dec.Decision == hookDecisionAsk && pendingAsk.Decision == "" {
+			pendingAsk = dec
+		}
 	}
-	if dec := evaluateTargetFilePreToolGuard(p, hermeticDir); dec.Decision == hookDecisionDeny {
-		return dec
+	if pendingAsk.Decision == hookDecisionAsk {
+		return pendingAsk
 	}
-	if dec := evaluateCapabilityFlowGuard(p, hermeticDir); dec.Decision == hookDecisionDeny {
-		return dec
-	}
-	return EvaluateLoopCircuitBreakerWithStrikes(p, hermeticDir, profile.LoopStrikes)
+	return shellguard.HookDecision{Decision: hookDecisionAllow}
 }
 
 func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
@@ -60,6 +102,7 @@ func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir strin
 	if len(targets) == 0 {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
+	var pendingAsk shellguard.HookDecision
 	for _, target := range targets {
 		cp := *p
 		cp.TargetFile = target
@@ -78,6 +121,12 @@ func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir strin
 		if dec.Decision == hookDecisionDeny {
 			return dec
 		}
+		if dec.Decision == hookDecisionAsk && pendingAsk.Decision == "" {
+			pendingAsk = dec
+		}
+	}
+	if pendingAsk.Decision == hookDecisionAsk {
+		return pendingAsk
 	}
 	return shellguard.HookDecision{Decision: hookDecisionAllow}
 }
@@ -217,15 +266,21 @@ func evaluateWorktreeTaskWriteFence(resolved string) shellguard.HookDecision {
 	if taskKey == "" {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
-	var immutablePaths []string
+	var immutablePaths, askFirstPaths []string
 	if cfg, err := config.LoadConfig(wtRoot); err == nil && cfg != nil {
 		immutablePaths = cfg.Governance.QualityGates.ImmutableTestPaths
+		askFirstPaths = cfg.Governance.QualityGates.AskFirstPaths
 	}
 	rec := loadTaskRecordForHook(taskKey)
-	if reason := task.EvaluateTaskWriteBoundaries(wtRoot, taskKey, relPath, rec, immutablePaths); reason != "" {
-		return shellguard.HookDecision{Decision: hookDecisionDeny, Reason: reason}
+	verdict := task.EvaluateTaskWritePolicy(wtRoot, taskKey, relPath, rec, immutablePaths, askFirstPaths)
+	switch verdict.Decision {
+	case task.WriteDecisionDeny:
+		return shellguard.HookDecision{Decision: hookDecisionDeny, Reason: verdict.Reason}
+	case task.WriteDecisionAsk:
+		return shellguard.HookDecision{Decision: hookDecisionAsk, Reason: verdict.Reason}
+	default:
+		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
 }
 
 func extractTaskKeyFromWorktreeRoot(wtRoot string) string {

@@ -32,6 +32,7 @@ type repoSensorPosture struct {
 	hasBoundaryEnforce    bool
 	hasStrictMode         bool
 	hasImmutableTests     bool
+	hasAskFirstPaths      bool
 	hasAssertionRatchet   bool
 	hasForbidSuppressions bool
 	hasForbiddenLiterals  bool
@@ -138,6 +139,9 @@ var neverSensorMatchers = []neverSensorMatcher{
 	{
 		keywords: []string{"migration", "deploy", "production", "release tag", "goreleaser", "billing", "auth", "approval", "publish"},
 		check: func(p repoSensorPosture) (bool, string) {
+			if p.hasAskFirstPaths {
+				return true, "nomos.yaml ask_first_paths"
+			}
 			if p.hasCodeowners || p.hasCI {
 				return true, "CODEOWNERS / CI path check"
 			}
@@ -193,6 +197,7 @@ func inspectRepoSensorPosture(root string) repoSensorPosture {
 		p.hasBoundaryEnforce = cfg.Governance.Boundary.Enforce
 		p.hasStrictMode = cfg.Governance.QualityGates.StrictMode
 		p.hasImmutableTests = len(cfg.Governance.QualityGates.ImmutableTestPaths) > 0
+		p.hasAskFirstPaths = len(cfg.Governance.QualityGates.AskFirstPaths) > 0
 		p.hasAssertionRatchet = cfg.Governance.QualityGates.IsForbidAssertionWeakeningEnabled()
 		p.hasForbidSuppressions = cfg.Governance.QualityGates.IsForbidSuppressionsEnabled()
 		p.hasForbiddenLiterals = len(cfg.Governance.QualityGates.ForbiddenLiterals) > 0 || p.hasStrictMode

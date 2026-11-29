@@ -63,6 +63,8 @@ type TaskRecord struct {
 	Title              string     `json:"title"`
 	Description        string     `json:"description,omitempty"`
 	ScopePaths         []string   `json:"scope_paths,omitempty"`
+	ExcludeScopePaths  []string   `json:"exclude_scope_paths,omitempty"`
+	Role               string     `json:"role,omitempty"`
 	LockTests          bool       `json:"lock_tests,omitempty"`
 	Obligations        []string   `json:"obligations,omitempty"`
 	AcceptanceCriteria []string   `json:"acceptance_criteria,omitempty"`
@@ -93,6 +95,9 @@ func ValidateTaskRecord(r *TaskRecord) error {
 	}
 	if len(r.Title) < 5 {
 		return types.NewNomosError(types.ErrCodeValidationFailed, "title must be at least 5 characters")
+	}
+	if _, err := ValidateTaskRole(r.Role); err != nil {
+		return err
 	}
 
 	// Relational plane invariants

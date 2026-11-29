@@ -26,6 +26,9 @@ type taskChoreOpts struct {
 	plane       string
 	project     string
 	paths       []string
+	forbidPaths []string
+	role        string
+	lockTests   bool
 	obligations []string
 	jsonOut     bool
 }
@@ -49,6 +52,9 @@ func newTaskChoreCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.plane, tui.FlagNamePlane, "p", "substrate", "Target plane (intent|substrate)")
 	cmd.Flags().StringVar(&opts.project, tui.FlagNameProject, "", "Repository project identifier (defaults to active repository)")
 	cmd.Flags().StringSliceVar(&opts.paths, "paths", nil, "Target file/directory paths or globs for scope_paths")
+	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for exclude_scope_paths")
+	cmd.Flags().StringVar(&opts.role, "role", "", "Task write role boundary (implementer|tester|docs)")
+	cmd.Flags().BoolVar(&opts.lockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during chore execution")
 	cmd.Flags().StringSliceVar(&opts.obligations, "obligations", nil, "Required TC-* compliance vectors bound to this chore")
 	cmd.Flags().BoolVar(&opts.jsonOut, tui.FlagNameJSON, false, "Emit structured JSON response")
 	return cmd
@@ -100,6 +106,11 @@ func createInitialChoreRecord(title string, opts taskChoreOpts) (*task.TaskRecor
 		return nil, nil, types.NewNomosError(types.ErrCodeValidationFailed, "invalid plane %q: must be intent or substrate", opts.plane)
 	}
 	paths := task.NormalizeScopePaths(opts.paths)
+	forbidPaths := task.NormalizeScopePaths(opts.forbidPaths)
+	role, rErr := task.ValidateTaskRole(opts.role)
+	if rErr != nil {
+		return nil, nil, rErr
+	}
 	obligations, oErr := task.NormalizeObligations(opts.obligations)
 	if oErr != nil {
 		return nil, nil, oErr
@@ -118,7 +129,8 @@ func createInitialChoreRecord(title string, opts taskChoreOpts) (*task.TaskRecor
 	t := task.TaskRecord{
 		Key: key, Plane: plane, Project: taskui.ResolveActiveTaskProject(opts.project),
 		SchemaType: task.SchemaType(plane), Title: title, Description: "Atomic 1-turn chore worktree",
-		ScopePaths: paths, Obligations: obligations, Status: task.StatusTodo,
+		ScopePaths: paths, ExcludeScopePaths: forbidPaths, Role: role, LockTests: opts.lockTests,
+		Obligations: obligations, Status: task.StatusTodo,
 		Tier: task.Tier("T1"), Priority: 50, Burden: 1,
 	}
 	if cErr := store.CreateTask(t); cErr != nil {

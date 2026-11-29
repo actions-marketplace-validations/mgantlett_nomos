@@ -151,6 +151,7 @@ type QualityGatesConfig struct {
 	ForbidSuppressions           *bool                      `yaml:"forbid_suppressions,omitempty" json:"forbid_suppressions,omitempty"`
 	ForbidAssertionWeakening     *bool                      `yaml:"forbid_assertion_weakening,omitempty" json:"forbid_assertion_weakening,omitempty"`
 	ImmutableTestPaths           []string                   `yaml:"immutable_test_paths,omitempty" json:"immutable_test_paths,omitempty"`
+	AskFirstPaths                []string                   `yaml:"ask_first_paths,omitempty" json:"ask_first_paths,omitempty"`
 	BenchmarkRatchet             *BenchmarkRatchetConfig    `yaml:"benchmark_ratchet,omitempty" json:"benchmark_ratchet,omitempty"`
 	Exclude                      []string                   `yaml:"exclude,omitempty" json:"exclude,omitempty"`
 	IntentSourceRoots            []string                   `yaml:"intent_source_roots,omitempty" json:"intent_source_roots,omitempty"`

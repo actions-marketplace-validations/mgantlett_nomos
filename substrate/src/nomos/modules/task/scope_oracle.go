@@ -8,26 +8,126 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
-// EvaluateTaskWriteBoundaries enforces immutable_test_paths, --lock-tests held-out suite immutability,
-// and hard --scope write fencing (with auto-permitted paired unit verification files) on a workspace-relative path.
+const (
+	// WriteDecisionAllow permits a worktree mutation without prompting.
+	WriteDecisionAllow = "allow"
+	// WriteDecisionAsk pauses a PreToolUse mutation for operator approval.
+	WriteDecisionAsk = "ask"
+	// WriteDecisionDeny blocks a mutation in both PreToolUse and nomos verify.
+	WriteDecisionDeny = "deny"
+
+	// RoleImplementer locks pre-existing committed verification suites while editing production code.
+	RoleImplementer = "implementer"
+	// RoleTester restricts edits exclusively to verification suite files.
+	RoleTester = "tester"
+	// RoleDocs restricts edits exclusively to documentation and intent specification files.
+	RoleDocs = "docs"
+)
+
+// TaskWriteVerdict captures the three-tier allow/ask/deny decision for a worktree path mutation.
 // @intent task_lifecycle_cli_spec.md #TaskRecord
-func EvaluateTaskWriteBoundaries(wtRoot, taskKey, relPath string, rec *TaskRecord, immutableTestPaths []string) string {
+type TaskWriteVerdict struct {
+	Decision string
+	Reason   string
+}
+
+// ValidateTaskRole normalizes and validates an optional task write role (implementer, tester, or docs).
+// @intent task_lifecycle_cli_spec.md #TaskRecord
+func ValidateTaskRole(raw string) (string, error) {
+	norm := strings.ToLower(strings.TrimSpace(raw))
+	switch norm {
+	case "", RoleImplementer, RoleTester, RoleDocs:
+		return norm, nil
+	default:
+		return "", types.NewNomosError(types.ErrCodeValidationFailed,
+			"invalid task role %q: must be implementer, tester, or docs", raw)
+	}
+}
+
+// EvaluateTaskWritePolicy enforces three-tier Always/Ask-first/Never write boundaries
+// across immutable_test_paths, exclude_scope_paths, task roles, --lock-tests, scope_paths, and ask_first_paths.
+// @intent task_lifecycle_cli_spec.md #TaskRecord
+func EvaluateTaskWritePolicy(wtRoot, taskKey, relPath string, rec *TaskRecord, immutableTestPaths, askFirstPaths []string) TaskWriteVerdict {
 	cleanRel := normalizeScopeRelPath(relPath)
 	if cleanRel == "" || strings.HasPrefix(cleanRel, ".tmp/") {
-		return ""
+		return TaskWriteVerdict{Decision: WriteDecisionAllow}
 	}
 	upperKey := strings.ToUpper(strings.TrimSpace(taskKey))
+	if deny := evaluateHardWriteDeny(wtRoot, upperKey, cleanRel, rec, immutableTestPaths); deny != "" {
+		return TaskWriteVerdict{Decision: WriteDecisionDeny, Reason: deny}
+	}
+	if matchesAnyScopeGlob(cleanRel, askFirstPaths) {
+		return TaskWriteVerdict{
+			Decision: WriteDecisionAsk,
+			Reason:   fmt.Sprintf("Operator Approval Required (Law 7): '%s' matches governance.quality_gates.ask_first_paths", cleanRel),
+		}
+	}
+	return TaskWriteVerdict{Decision: WriteDecisionAllow}
+}
+
+func evaluateHardWriteDeny(wtRoot, upperKey, cleanRel string, rec *TaskRecord, immutableTestPaths []string) string {
 	if strings.HasPrefix(upperKey, "SUB-") && matchesAnyScopeGlob(cleanRel, immutableTestPaths) {
 		return fmt.Sprintf("Immutable Verification Oracle Violation (Law 2 & Law 7): '%s' matches governance.quality_gates.immutable_test_paths", cleanRel)
 	}
-	if rec != nil && rec.LockTests && IsTestSuiteRelPath(cleanRel) && IsCommittedInGitHead(wtRoot, cleanRel) {
+	if rec == nil {
+		return ""
+	}
+	if len(rec.ExcludeScopePaths) > 0 && matchesAnyScopeGlob(cleanRel, rec.ExcludeScopePaths) {
+		return fmt.Sprintf("Out-of-Scope Denylist Violation (Law 3 & Law 7): task %s forbids edits matching exclude_scope_paths [%s]; '%s' is denied", upperKey, strings.Join(rec.ExcludeScopePaths, ", "), cleanRel)
+	}
+	if roleDeny := evaluateRoleWriteBoundary(wtRoot, upperKey, cleanRel, rec.Role); roleDeny != "" {
+		return roleDeny
+	}
+	if rec.LockTests && IsTestSuiteRelPath(cleanRel) && IsCommittedInGitHead(wtRoot, cleanRel) {
 		return fmt.Sprintf("Held-Out Verification Oracle Violation (Law 2 & Law 7): task %s has --lock-tests active; pre-existing committed verification suite '%s' is read-only", upperKey, cleanRel)
 	}
-	if rec != nil && len(rec.ScopePaths) > 0 && !MatchesAnyScopeOrPairedTest(cleanRel, rec.ScopePaths) {
+	if len(rec.ScopePaths) > 0 && !MatchesAnyScopeOrPairedTest(cleanRel, rec.ScopePaths) {
 		return fmt.Sprintf("Hard Scope Fence Violation (Law 3 & Law 7): task %s restricts edits to scope_paths [%s]; '%s' is outside declared scope", upperKey, strings.Join(rec.ScopePaths, ", "), cleanRel)
+	}
+	return ""
+}
+
+func evaluateRoleWriteBoundary(wtRoot, upperKey, cleanRel, rawRole string) string {
+	switch strings.ToLower(strings.TrimSpace(rawRole)) {
+	case RoleTester:
+		if !IsTestSuiteRelPath(cleanRel) {
+			return fmt.Sprintf("Tester Role Write Boundary Violation (Law 2 & Law 7): task %s has role 'tester'; non-verification path '%s' is read-only", upperKey, cleanRel)
+		}
+	case RoleImplementer:
+		if IsTestSuiteRelPath(cleanRel) && IsCommittedInGitHead(wtRoot, cleanRel) {
+			return fmt.Sprintf("Implementer Role Write Boundary Violation (Law 2 & Law 7): task %s has role 'implementer'; pre-existing committed verification suite '%s' is read-only", upperKey, cleanRel)
+		}
+	case RoleDocs:
+		if !isDocsRelPath(cleanRel) {
+			return fmt.Sprintf("Docs Role Write Boundary Violation (Law 7): task %s has role 'docs'; non-documentation path '%s' is read-only", upperKey, cleanRel)
+		}
+	}
+	return ""
+}
+
+func isDocsRelPath(relPath string) bool {
+	lower := strings.ToLower(normalizeScopeRelPath(relPath))
+	if lower == "" {
+		return false
+	}
+	if strings.HasPrefix(lower, "docs/") || strings.HasPrefix(lower, "intent/") {
+		return true
+	}
+	ext := path.Ext(lower)
+	return ext == ".md" || ext == ".mdx" || ext == ".rst" || ext == ".txt"
+}
+
+// EvaluateTaskWriteBoundaries enforces hard Never write boundaries (immutable_test_paths,
+// exclude_scope_paths, task roles, --lock-tests, and scope_paths) for nomos verify.
+// @intent task_lifecycle_cli_spec.md #TaskRecord
+func EvaluateTaskWriteBoundaries(wtRoot, taskKey, relPath string, rec *TaskRecord, immutableTestPaths []string) string {
+	verdict := EvaluateTaskWritePolicy(wtRoot, taskKey, relPath, rec, immutableTestPaths, nil)
+	if verdict.Decision == WriteDecisionDeny {
+		return verdict.Reason
 	}
 	return ""
 }

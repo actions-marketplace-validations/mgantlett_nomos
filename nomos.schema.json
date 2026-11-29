@@ -144,6 +144,13 @@
                 "additionalProperties": false
               }
             },
+            "ask_first_paths": {
+              "description": "Workspace-relative path globs that emit a PreToolUse ask decision requiring operator approval before mutation.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "benchmark_ratchet": {
               "description": "Opt-in runtime benchmark regression gate enforcing bounded latency and allocation budgets.",
               "type": "object",

@@ -128,9 +128,9 @@ func marshalWindsurfArgs(info map[string]any) string {
 	return ""
 }
 
-// WriteWindsurfPreToolResponse emits '{}' on allow or returns exit-code-2 HookExitError on deny.
+// WriteWindsurfPreToolResponse emits '{}' on allow or returns exit-code-2 HookExitError on deny or ask.
 func WriteWindsurfPreToolResponse(w io.Writer, dec HookDecision) error {
-	if dec.Decision != DecisionDeny {
+	if dec.Decision != DecisionDeny && dec.Decision != DecisionAsk {
 		_, err := fmt.Fprintln(w, "{}")
 		return err
 	}

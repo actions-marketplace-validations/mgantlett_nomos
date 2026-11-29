@@ -27,6 +27,7 @@ var (
 
 const (
 	hookDecisionDeny  = "deny"
+	hookDecisionAsk   = "ask"
 	hookDecisionAllow = "allow"
 )
 
