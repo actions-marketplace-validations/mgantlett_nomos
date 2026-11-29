@@ -103,7 +103,7 @@ type recallArgs struct {
 	crossRepo            bool
 }
 
-func runMemRecall(query string, r recallArgs) error {
+func runMemRecall(out io.Writer, query string, r recallArgs) error {
 	store, err := mem.NewStore(config.ResolveMnemeDBPath())
 	if err != nil {
 		return err
@@ -124,6 +124,7 @@ func runMemRecall(query string, r recallArgs) error {
 		Kind:             mem.MemoryKind(r.kind),
 		Topic:            r.topic,
 		RepoID:           repoID,
+		RepoRoot:         resolveRecallRepoRoot(repoID, r.crossRepo),
 		IncludeCrossRepo: r.crossRepo,
 		ReadOnly:         true,
 	}
@@ -137,12 +138,27 @@ func runMemRecall(query string, r recallArgs) error {
 		if mErr != nil {
 			return types.NewNomosError(types.ErrCodeCore, "failed marshaling json: %v", mErr)
 		}
-		fmt.Println(string(data))
+		fmt.Fprintln(out, string(data))
 		return nil
 	}
 
-	renderRecallResults(query, results)
+	renderRecallResults(out, query, results)
 	return nil
+}
+
+func resolveRecallRepoRoot(repoID string, crossRepo bool) string {
+	if crossRepo {
+		return ""
+	}
+	root, err := workspace.FindRepoRoot("")
+	if err != nil {
+		return ""
+	}
+	clean := filepath.Clean(root)
+	if strings.TrimSpace(repoID) != "" && !strings.EqualFold(filepath.Base(clean), strings.TrimSpace(repoID)) {
+		return ""
+	}
+	return clean
 }
 
 func newMemRecallCmd() *cobra.Command {
@@ -154,7 +170,7 @@ func newMemRecallCmd() *cobra.Command {
 		Example: tui.HelpMemRecallExample,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemRecall(args[0], r)
+			return runMemRecall(cmd.OutOrStdout(), args[0], r)
 		},
 	}
 	cmd.Flags().StringVar(&r.topic, "topic", "", "Filter memories by topic")
@@ -166,31 +182,41 @@ func newMemRecallCmd() *cobra.Command {
 	return cmd
 }
 
-func renderRecallResults(query string, results []*mem.SearchResult) {
-	fmt.Printf("%s %s\n",
+func renderRecallResults(out io.Writer, query string, results []*mem.SearchResult) {
+	fmt.Fprintf(out, "%s %s\n",
 		tui.RenderBrandTitle("🧠 Nomos Mneme Episodic Recall:"),
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%q", query)))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 	if len(results) == 0 {
-		fmt.Printf("  %s\n", tui.UiMutedStyle.Render("No matching memories found."))
-		fmt.Println(tui.UiRule(tui.RuleNarrow))
+		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("No matching memories found."))
+		fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 		return
 	}
 	for i, r := range results {
-		fmt.Printf("  %s %s %s %s\n",
+		fmt.Fprintf(out, "  %s %s %s %s\n",
 			tui.UiMutedStyle.Render(fmt.Sprintf("%d.", i+1)),
 			tui.UiSuccessStyle.Render(fmt.Sprintf("[%.2f]", r.Score)),
 			tui.UiCommandStyle.Render(fmt.Sprintf("#%d", r.Memory.ID)),
-			tui.UiLabelStyle.Render(fmt.Sprintf("(%s · %s)", r.Memory.Kind, r.Memory.Topic)))
-		fmt.Printf("     %s\n", tui.UiValueStyle.Render(r.Snippet))
+			tui.UiLabelStyle.Render(formatRecallMetaLabel(r.Memory)))
+		fmt.Fprintf(out, "     %s\n", tui.UiValueStyle.Render(r.Snippet))
 		for _, g := range r.Guardrails {
-			fmt.Printf("     %s %s\n",
+			fmt.Fprintf(out, "     %s %s\n",
 				tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  [%s #%d]", g.Relation, g.MemoryID)),
 				tui.UiMutedStyle.Render(g.Summary))
 		}
 	}
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
-	fmt.Printf("%s\n", tui.UiFooterStyle.Render(fmt.Sprintf("Found %d relevant memory record(s)", len(results))))
+	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintf(out, "%s\n", tui.UiFooterStyle.Render(fmt.Sprintf("Found %d relevant memory record(s)", len(results))))
+}
+
+func formatRecallMetaLabel(m *mem.Memory) string {
+	if m == nil {
+		return ""
+	}
+	if !m.CreatedAt.IsZero() {
+		return fmt.Sprintf("(%s · %s · %s)", m.Kind, m.Topic, m.CreatedAt.UTC().Format("2006-01-02"))
+	}
+	return fmt.Sprintf("(%s · %s)", m.Kind, m.Topic)
 }
 
 type listArgs struct {

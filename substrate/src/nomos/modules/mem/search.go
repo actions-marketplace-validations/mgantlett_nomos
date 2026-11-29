@@ -23,6 +23,7 @@ type SearchOptions struct {
 	Kind             MemoryKind
 	Topic            string
 	RepoID           string
+	RepoRoot         string
 	IncludeCrossRepo bool
 	IncludeInactive  bool
 	ReadOnly         bool
@@ -58,9 +59,11 @@ func (s *Store) SearchWithOptions(query string, opts SearchOptions) ([]*SearchRe
 	}
 
 	results := scoreMatchingMemories(records, query, queryEmb, opts)
+	demoteStaleReferenceResults(results, opts.RepoRoot)
 	sortSearchResults(results)
 	results = applyGlobalAxiomSlotCap(results, opts, limit)
 	attachRecallGuardrails(results, records)
+	attachReferenceGroundingGuardrails(results, opts.RepoRoot)
 
 	if !opts.ReadOnly {
 		for _, res := range results {

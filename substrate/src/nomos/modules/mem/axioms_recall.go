@@ -113,7 +113,7 @@ func collectRecalledAxiomContents(store *Store, repoRoot, taskKey string, candid
 				// best effort
 			}
 		}
-		out = append(out, c.Content)
+		out = append(out, annotateStaleAxiomContent(repoRoot, c))
 	}
 	return out
 }
