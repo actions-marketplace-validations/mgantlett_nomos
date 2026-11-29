@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.37.0] - 2026-11-29
+
+> Add three-tier `ask_first_paths`, negative forbid-paths denylist, task write roles, chore lock-tests, and pre-tool shell write parity; Add Never-to-sensor coverage audit in xray and diff-ratcheted test assertion weakening guard; Add read-time stale and drifted file-reference grounding and dated recall to Nomos Mneme; Auto-squash multi-commit task branches into 1 atomic commit before 2PC receipt (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `intent/architecture/specs/`, `nomos cli`, `nomos verify`, `nomos mem`, `.github/workflows/ci.yaml`.
+
+### Intent & Specifications (`intent/architecture/specs/`)
+- **Document --codex and --windsurf CLI flags in `task_lifecycle_cli_spec` (`INT-2381`)**: Document --codex and --windsurf CLI flags on nomos hook install.
+
+### CLI, Distribution & Hooks (`nomos cli`, `.github/workflows/ci.yaml`, `README.md`)
+- **Honor inline conventional sync prefix and default (`SUB-4037`)**: Honor inline conventional sync prefix and default untwinned chores to chore.
+- **Bump SQLite schema `user_version` to 6 and render Never Coverage in xray TUI (`INT-2389`, `SUB-4034`)**: Bump SQLite schema `user_version` to 6 for exclude_scope_paths/role migration and render Never Coverage in xray TUI.
+- **Add three-tier `ask_first_paths`, negative forbid-paths denylist, task write roles, chore lock-tests, and pre-tool shell write parity (`INT-2388`, `SUB-4033`)**: Ask_first_paths emits PreToolUse ask decisions, `exclude_scope_paths` and task roles enforce write boundaries, chore supports --lock-tests, and shell write commands enforce worktree fences with `TC-TSK-25`, `TC-TSK-26`, and `TC-TSK-27` verified.
+- **Fix Codex `apply_patch` `tool_input`.command parsing and SessionStart hookSpecificOutput.additionalContext across Claude, Codex, Gemini, and VS Code (`SUB-4024`)**: Parse Codex `apply_patch` `tool_input`.command and emit hookSpecificOutput.additionalContext on SessionStart for Claude, Codex, Gemini, and VS Code.
+- **Fix Windows 4KB os.Pipe deadlock in captureStdoutRun and pipe PowerShell stdin in VS Code hook (`SUB-4020`)**: Drain os.Pipe concurrently in captureStdoutRun and forward PowerShell stdin into VS Code hook.
+- **Fix final 6 macOS and Windows cross-OS CI regressions (XDG_CACHE_HOME, canonical hygiene root, Windows containerguard, CRLF script drift) (`SUB-4018`)**: Honor XDG_CACHE_HOME in capbac/diag/treesitter caches, canonicalize hygiene root, support Windows backslash paths in containerguard, and normalize CRLF script drift.
+- **Fix macOS and Windows cross-OS hook, path, SQLite, and CI smoke matrix regressions (`SUB-4013`)**: Resolve macOS /var/folders, symlink, Windows backslash, SQLite handle leak, and CI cross-platform smoke regressions.
+- **Add Codex CLI and Windsurf Cascade native hooks plus multi-OS CI matrix (`INT-2380`, `SUB-4011`)**: Native codex (`.codex/hooks.json`) and windsurf (`.windsurf/hooks.json` + exit code 2 deny) adapters wired into init, hook install, stealth, and drift plus macOS/Windows CI smoke and PR extension tests.
+
+### Verification & Quality Gates (`nomos verify`)
+- **Add Never-to-sensor coverage audit in xray and diff-ratcheted test assertion weakening guard (`INT-2387`, `SUB-4032`)**: Xray.ScanNeverCoverage audits prose Never rules against active sensors and AntiShimGate rejects net test assertion weakening with `TC-XRAY-05` and `TC-AGT-13` verified.
+
+### Task, Memory & Session (`nomos mem`)
+- **Add read-time stale and drifted file-reference grounding and dated recall to Nomos Mneme (`INT-2378`, `SUB-4009`)**: Add read-time `stale_reference` and `drifted_reference` file grounding, 0.5x all-absent ranking demotion, handshake dead-path axiom annotation, and dated nomos mem recall output (`TC-MEM-22`, `TC-MEM-23`).
+
+### Release & Packaging (`.github/workflows/ci.yaml`)
+- **Auto-squash multi-commit task branches into 1 atomic commit before 2PC receipt (`SUB-4029`)**: Auto-squash multi-commit and merge-containing task branches into a single linear Golden Conventional Commit inside nomos task sync (preserving primary conventional subjects and unioning Twin trailers across squashed commits) with fail-closed rollback and 4 regression tests in `cmd_task_sync_test.go` so every merged trunk commit receives a 1:1 2PC Git Notes receipt.
+- **Treat vsce/ovsx already-exists during Marketplace scan window as idempotent (`SUB-4002`)**: Treat vsce/ovsx already-exists during Marketplace verification scan window as idempotent skip while preserving real publish failures.
+
+---
+
 ## [v4.36.2] - 2026-11-28
 
 > Add Windows PowerShell hook field to `.github/hooks/nomos.json` and instant MCP provider refresh in packaging/vscode; Make CI VS Code Marketplace and Open VSX publish steps idempotent on already-published versions (Apache 2.0)
