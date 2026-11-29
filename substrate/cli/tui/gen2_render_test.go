@@ -113,3 +113,26 @@ func TestRenderXrayAndPRProofLipgloss(t *testing.T) {
 		t.Fatalf("unexpected RenderMTPOAdvisories output:\n%s", mtpoOut)
 	}
 }
+
+func TestRenderXrayTerminal_NeverCoverage(t *testing.T) {
+	out := RenderXrayTerminal(&xray.XrayReport{
+		ProjectName: "demo-svc",
+		Grade:       "A",
+		NeverCoverage: &xray.XrayNeverCoverage{
+			TotalNevers:    4,
+			BackedNevers:   3,
+			WishNevers:     1,
+			CoveragePct:    75,
+			SourcesScanned: []string{"AGENTS.md"},
+			UnbackedWishes: []xray.XrayNeverRule{
+				{File: "AGENTS.md", Line: 12, Text: "Never skip review", SuggestedSensor: "CODEOWNERS"},
+			},
+		},
+		NextCommand: "nomos verify --all",
+	})
+	for _, want := range []string{"Never Coverage", "75%", "3/4 backed", "AGENTS.md:12", "CODEOWNERS"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in RenderXrayTerminal NeverCoverage output:\n%s", want, out)
+		}
+	}
+}

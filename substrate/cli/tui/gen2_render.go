@@ -96,6 +96,37 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		UiBoldValueStyle.Render(fmt.Sprintf("%d", rep.ReachableFiles)),
 		styleNonZeroCount(rep.UnreachedFiles, UiWarnStyle))
 	sb.WriteString(KvLine("Topology Spine", 18, spineLine) + "\n")
+	appendLipglossNeverCoverage(sb, rep.NeverCoverage)
+}
+
+func appendLipglossNeverCoverage(sb *strings.Builder, cov *xray.XrayNeverCoverage) {
+	if cov == nil || cov.TotalNevers == 0 {
+		return
+	}
+	pctStyle := UiSuccessStyle
+	if cov.CoveragePct < 50 {
+		pctStyle = UiDangerStyle
+	} else if cov.CoveragePct < 80 {
+		pctStyle = UiWarnStyle
+	}
+	summary := fmt.Sprintf("%s (%d/%d backed · %s wish(es) across %s)",
+		pctStyle.Render(fmt.Sprintf("%d%%", cov.CoveragePct)),
+		cov.BackedNevers, cov.TotalNevers,
+		styleNonZeroCount(cov.WishNevers, UiWarnStyle),
+		strings.Join(cov.SourcesScanned, ", "))
+	sb.WriteString(KvLine("Never Coverage", 18, summary) + "\n")
+	limit := len(cov.UnbackedWishes)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		w := cov.UnbackedWishes[i]
+		sb.WriteString(fmt.Sprintf("    %s %s -> %s %s\n",
+			UiWarnStyle.Render("wish"),
+			UiCommandStyle.Render(fmt.Sprintf("%s:%d", w.File, w.Line)),
+			w.Text,
+			UiMutedStyle.Render("(sensor: "+w.SuggestedSensor+")")))
+	}
 }
 
 func positiveOrDefault(val, fallback int) int {

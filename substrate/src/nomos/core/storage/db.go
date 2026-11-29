@@ -136,7 +136,7 @@ func pingAndInit(db *sql.DB) error {
 
 // currentSchemaUserVersion tracks the authoritative SQLite schema version in the page-1 header.
 // Increment whenever SchemaDDL or migrateLegacyColumns changes so OpenDB skips redundant DDL writes.
-const currentSchemaUserVersion = 5
+const currentSchemaUserVersion = 6
 
 // InitSchema executes idempotent table definitions, indexes, and runtime pragmas.
 func InitSchema(db *sql.DB) error {
