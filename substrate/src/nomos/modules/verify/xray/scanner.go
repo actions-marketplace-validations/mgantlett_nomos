@@ -16,6 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/wiredrift"
 )
@@ -70,6 +71,7 @@ type fileEvalMetrics struct {
 	pathLeaks    int
 	highArity    int
 	deepNest     int
+	workarounds  int
 }
 
 // ScanRepository executes a read-only 11-language structural scan of targetDir without writing files or touching SQLite (@intent tree_sitter_ast_gate_spec.md #XrayReport).
@@ -242,13 +244,14 @@ func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, t
 	)
 	unchecked := verify.CountFileUncheckedErrors(relSlash, data)
 	secretTokens, pathLeaks := verify.SplitFileSecretAndPathLeaks(relSlash, data)
+	workarounds := sensorsummary.CountUntrackedWorkarounds(relSlash, data)
 	maxComp, maxFnLOC, oversized := summarizeFunctionBounds(funcs, thresholds)
 	fm := fileEvalMetrics{
 		relSlash: relSlash, lang: lang, loc: loc, cds: cds,
 		maxComp: maxComp, maxFnLOC: maxFnLOC, maxParams: maxParams, maxNesting: maxNesting,
 		stubs: stubs, sinks: sinks, unchecked: unchecked,
 		secretLeak: secretTokens + pathLeaks, secretTokens: secretTokens, pathLeaks: pathLeaks,
-		highArity: highArity, deepNest: deepNest,
+		highArity: highArity, deepNest: deepNest, workarounds: workarounds,
 	}
 	return fm, oversized
 }
@@ -260,6 +263,7 @@ func applyImplementationMetrics(fm fileEvalMetrics, oversized int, hotspot *Xray
 	acc.report.DeepNestingFuncs += fm.deepNest
 	acc.report.UncheckedErrors += fm.unchecked
 	acc.report.SecretPathLeaks += fm.secretLeak
+	acc.report.UntrackedWorkarounds += fm.workarounds
 	if fm.loc > acc.thresholds.MaxFileLOC {
 		acc.report.MonolithFiles++
 	}
@@ -291,6 +295,9 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	applyBoundaryDriftFindings(wiredrift.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
 	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, nonTestSourcePaths(acc.nonTestSources)))
 	acc.report.NeverCoverage = ScanNeverCoverage(absRoot)
+	acc.report.InstructionDrift = ScanInstructionDrift(absRoot, nil, nil)
+	acc.report.BaselineEnvelope.ObservedInstructionDrift = intPtr(instructionDriftTotal(acc.report.InstructionDrift))
+	acc.report.BaselineEnvelope.ObservedUntrackedWorkarounds = intPtr(acc.report.UntrackedWorkarounds)
 	applyTopologyMetrics(absRoot, acc)
 	if acc.report.Topology != nil {
 		for i := range acc.report.Topology.Spine {
@@ -303,6 +310,7 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	}
 	acc.report.HangoverScore = computeHangoverScore(acc.report)
 	acc.report.Grade = computeHangoverGrade(acc.report.HangoverScore)
+	acc.report.RampSteps = buildThreeStepRamp(acc.report)
 	acc.report.Hotspots = selectTopHotspots(acc.hotspotsByFile, topLimit)
 	acc.report.DurationMillis = time.Since(start).Milliseconds()
 }

@@ -55,7 +55,8 @@ func buildHotspotCandidate(fm fileEvalMetrics, th treesitter.EngineThresholds) *
 		MaxComplexity: fm.maxComp, MaxFuncLOC: fm.maxFnLOC,
 		MaxParams: fm.maxParams, MaxNesting: fm.maxNesting,
 		Stubs: fm.stubs, UncheckedErrors: fm.unchecked, SecretLeaks: fm.secretLeak,
-		Reasons: reasons,
+		UntrackedWorkarounds: fm.workarounds,
+		Reasons:              reasons,
 	}
 }
 
@@ -71,6 +72,7 @@ func collectHotspotReasons(fm fileEvalMetrics, th treesitter.EngineThresholds) [
 	reasons = appendCountReason(reasons, "secret_leaks", fm.secretTokens)
 	reasons = appendCountReason(reasons, "path_leaks", fm.pathLeaks)
 	reasons = appendCountReason(reasons, "cwe_sinks", fm.sinks)
+	reasons = appendCountReason(reasons, "untracked_workarounds", fm.workarounds)
 	return reasons
 }
 
@@ -148,18 +150,46 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.UntypedBoundaryReads*6 +
 		rep.PhantomWireKeys*8 +
 		rep.UnreachedFiles*5
-	if faults == 0 {
+	driftPts := boundedInstructionDriftPenalty(rep.InstructionDrift)
+	workaroundPts := boundedWorkaroundPenalty(rep.UntrackedWorkarounds)
+	if faults == 0 && driftPts == 0 && workaroundPts == 0 {
 		return 0
 	}
-	scale := 1.0 + float64(rep.FilesScanned)/50.0
-	normalized := int(float64(faults)/scale + 0.5)
-	if normalized < 1 {
-		normalized = 1
+	normalized := 0
+	if faults > 0 {
+		scale := 1.0 + float64(rep.FilesScanned)/50.0
+		normalized = int(float64(faults)/scale + 0.5)
+		if normalized < 1 {
+			normalized = 1
+		}
 	}
-	if normalized > 100 {
+	total := normalized + driftPts + workaroundPts
+	if total > 100 {
 		return 100
 	}
-	return normalized
+	return total
+}
+
+func boundedInstructionDriftPenalty(drift *XrayInstructionDrift) int {
+	if drift == nil || drift.TotalDrifted <= 0 {
+		return 0
+	}
+	pts := drift.TotalDrifted * 2
+	if pts > 6 {
+		return 6
+	}
+	return pts
+}
+
+func boundedWorkaroundPenalty(count int) int {
+	if count <= 0 {
+		return 0
+	}
+	pts := (count + 1) / 2
+	if pts > 4 {
+		return 4
+	}
+	return pts
 }
 
 func computeHangoverGrade(score int) string {
@@ -179,7 +209,8 @@ func computeHangoverGrade(score int) string {
 
 func hotspotRankWeight(h *XrayHotspot) int {
 	return h.CDS*3 + h.MaxComplexity*4 + h.Clones*25 + h.Stubs*20 +
-		h.UncheckedErrors*15 + h.SecretLeaks*30 + h.UntypedBoundaryReads*15 + h.PhantomWireKeys*25 + h.LOC/10
+		h.UncheckedErrors*15 + h.SecretLeaks*30 + h.UntypedBoundaryReads*15 +
+		h.PhantomWireKeys*25 + h.UntrackedWorkarounds*12 + h.LOC/10
 }
 
 func selectTopHotspots(byFile map[string]*XrayHotspot, limit int) []XrayHotspot {

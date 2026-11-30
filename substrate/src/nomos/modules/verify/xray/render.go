@@ -25,16 +25,45 @@ func FormatTerminal(rep *XrayReport) string {
 		rep.CloneGroups, rep.MonolithFiles, effectiveMaxFileLOC(rep), rep.OversizedFuncs, effectiveMaxFuncLOC(rep), effectiveMaxComplexity(rep)))
 	sb.WriteString(fmt.Sprintf("  Signature & Reuse : %d high-arity func(s) · %d deep-nesting func(s) · %d magic-string cluster(s)\n",
 		rep.HighArityFuncs, rep.DeepNestingFuncs, rep.MagicStringGroups))
-	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d secret/path leak(s) · %d CWE sink(s)\n",
-		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.SecretPathLeaks, rep.SecuritySinks))
+	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d untracked workaround(s) · %d secret/path leak(s) · %d CWE sink(s)\n",
+		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.UntrackedWorkarounds, rep.SecretPathLeaks, rep.SecuritySinks))
 	sb.WriteString(fmt.Sprintf("  Clean Boundaries  : %d zero-violation architecture boundary rule(s) ready\n", rep.InferredBoundaries))
 	sb.WriteString(fmt.Sprintf("  Topology Spine    : %d step(s) · %d reachable · %d unreached dust file(s)\n",
 		rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles))
+	appendTerminalInstructionDrift(&sb, rep.InstructionDrift)
 	appendTerminalNeverCoverage(&sb, rep.NeverCoverage)
 	appendTerminalHotspots(&sb, rep.Hotspots)
 	sb.WriteString(strings.Repeat("─", 76) + "\n")
-	sb.WriteString(fmt.Sprintf("  ◈ Next Action: %s\n", rep.NextCommand))
+	appendTerminalRamp(&sb, rep)
 	return sb.String()
+}
+
+func appendTerminalInstructionDrift(sb *strings.Builder, drift *XrayInstructionDrift) {
+	if drift == nil || drift.FilesChecked == 0 {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  Instruction Drift : %d stale ref(s) across %d doc/skill file(s) (%d path · %d script · %d symbol)\n",
+		drift.TotalDrifted, drift.FilesChecked, drift.DeadPaths, drift.DeadScripts, drift.DeadSymbols))
+	limit := len(drift.Items)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		it := drift.Items[i]
+		sb.WriteString(fmt.Sprintf("    drift %s:%d [%s] -> %s (%s)\n", it.File, it.Line, it.Kind, it.Target, it.Detail))
+	}
+}
+
+func appendTerminalRamp(sb *strings.Builder, rep *XrayReport) {
+	if len(rep.RampSteps) == 0 {
+		sb.WriteString(fmt.Sprintf("  ◈ Next Action: %s\n", rep.NextCommand))
+		return
+	}
+	sb.WriteString("  ◈ 3-Step Tonight Ramp:\n")
+	for _, step := range rep.RampSteps {
+		sb.WriteString(fmt.Sprintf("    %s\n", step))
+	}
+	sb.WriteString(fmt.Sprintf("  ◈ Next Action: %s\n", rep.NextCommand))
 }
 
 func appendTerminalNeverCoverage(sb *strings.Builder, cov *XrayNeverCoverage) {
@@ -76,13 +105,26 @@ func FormatMarkdown(rep *XrayReport) string {
 	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("## Nomos Brownfield X-Ray: `%s`\n\n", rep.ProjectName))
+	appendMarkdownHeaderSummary(&sb, rep)
+	appendMarkdownSignalTable(&sb, rep)
+	sb.WriteString("\n")
+	appendMarkdownHotspots(&sb, rep.Hotspots)
+	appendMarkdownRamp(&sb, rep)
+	sb.WriteString(fmt.Sprintf("Lock baseline debt with zero upfront cleanup:\n```sh\n%s\n```\n\n%s\n", rep.NextCommand, FormatBadgeMarkdown(rep)))
+	return sb.String()
+}
+
+func appendMarkdownHeaderSummary(sb *strings.Builder, rep *XrayReport) {
 	if rep.DiffBaseRef != "" {
 		sb.WriteString(fmt.Sprintf("**Diff Scope:** `%s...HEAD` (`%d` changed source files) · **Hangover Score:** `%d/100` (Grade **%s**) · **Scanned:** `%d` files (`%d` LOC) in `%dms`\n\n",
 			rep.DiffBaseRef, rep.DiffFiles, rep.HangoverScore, rep.Grade, rep.FilesScanned, rep.TotalLOC, rep.DurationMillis))
-	} else {
-		sb.WriteString(fmt.Sprintf("**Hangover Score:** `%d/100` (Grade **%s**) · **Scanned:** `%d` files (`%d` LOC) in `%dms`\n\n",
-			rep.HangoverScore, rep.Grade, rep.FilesScanned, rep.TotalLOC, rep.DurationMillis))
+		return
 	}
+	sb.WriteString(fmt.Sprintf("**Hangover Score:** `%d/100` (Grade **%s**) · **Scanned:** `%d` files (`%d` LOC) in `%dms`\n\n",
+		rep.HangoverScore, rep.Grade, rep.FilesScanned, rep.TotalLOC, rep.DurationMillis))
+}
+
+func appendMarkdownSignalTable(sb *strings.Builder, rep *XrayReport) {
 	sb.WriteString("| Signal | Count |\n| :--- | ---: |\n")
 	for _, row := range []struct {
 		label string
@@ -97,6 +139,7 @@ func FormatMarkdown(rep *XrayReport) string {
 		{"Empty / Stub Blocks", rep.EmptyStubs},
 		{"Skipped Tests", rep.SkippedTests},
 		{"Swallowed / Unchecked Errors", rep.UncheckedErrors},
+		{"Untracked Workaround Comments (`HACK`/`FIXME`)", rep.UntrackedWorkarounds},
 		{"Secret / Host-Path Leaks", rep.SecretPathLeaks},
 		{"Security Sinks (`CWE-89` / `CWE-22`)", rep.SecuritySinks},
 		{"Untyped DTO Boundary Escapes", rep.UntypedBoundaryReads},
@@ -108,14 +151,25 @@ func FormatMarkdown(rep *XrayReport) string {
 	} {
 		sb.WriteString(fmt.Sprintf("| %s | `%d` |\n", row.label, row.val))
 	}
+	if rep.InstructionDrift != nil && rep.InstructionDrift.FilesChecked > 0 {
+		sb.WriteString(fmt.Sprintf("| Stale Agent Instruction / Skill Refs | `%d` (`%d` docs scanned) |\n",
+			rep.InstructionDrift.TotalDrifted, rep.InstructionDrift.FilesChecked))
+	}
 	if rep.NeverCoverage != nil && rep.NeverCoverage.TotalNevers > 0 {
 		sb.WriteString(fmt.Sprintf("| Never Coverage by Sensors | `%d%%` (`%d/%d` backed, `%d` wishes) |\n",
 			rep.NeverCoverage.CoveragePct, rep.NeverCoverage.BackedNevers, rep.NeverCoverage.TotalNevers, rep.NeverCoverage.WishNevers))
 	}
+}
+
+func appendMarkdownRamp(sb *strings.Builder, rep *XrayReport) {
+	if len(rep.RampSteps) == 0 {
+		return
+	}
+	sb.WriteString("### 3-Step Tonight Ramp\n\n")
+	for _, step := range rep.RampSteps {
+		sb.WriteString(fmt.Sprintf("- %s\n", step))
+	}
 	sb.WriteString("\n")
-	appendMarkdownHotspots(&sb, rep.Hotspots)
-	sb.WriteString(fmt.Sprintf("Lock baseline debt with zero upfront cleanup:\n```sh\n%s\n```\n\n%s\n", rep.NextCommand, FormatBadgeMarkdown(rep)))
-	return sb.String()
 }
 
 func appendMarkdownHotspots(sb *strings.Builder, hotspots []XrayHotspot) {

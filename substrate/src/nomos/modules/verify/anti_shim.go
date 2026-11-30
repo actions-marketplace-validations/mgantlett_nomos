@@ -197,6 +197,9 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	if policy.forbidWeakening && ctx != nil && !ctx.IsBaseline {
 		violations = append(violations, sensorsummary.ScanDeletedTestSuites(ctx, root, policy.approvedDeletions)...)
 	}
+	if ctx != nil && !ctx.IsBaseline {
+		violations = append(violations, sensorsummary.EvaluateInstructionDriftRatchet(root, cfg.Governance.QualityGates.StrictMode)...)
+	}
 	violations = append(violations, sensorsummary.ScanOrphanedFixtures(ctx, root)...)
 
 	if len(violations) > 0 {
@@ -219,6 +222,7 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, po
 	fileViolations := collectLiveAntiShimViolations(ctx, root, path, relPath, policy.forbiddenShims, policy.forbidSuppressions)
 	filtered := ratchet.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 		baseOut := scanCoverageAndImportFallbackViolations(root, relPath, baseBytes)
+		baseOut = append(baseOut, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, baseBytes)...)
 		if policy.forbidSuppressions {
 			baseOut = append(baseOut, sensorsummary.ScanSuppressionEscapes(relPath, baseBytes)...)
 		}
@@ -235,6 +239,7 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, po
 		if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, root, path); ok {
 			if curBytes, cErr := os.ReadFile(path); cErr == nil {
 				filtered = append(filtered, sensorsummary.ScanAssertionWeakeningWithApprovals(relPath, baseBytes, curBytes, policy.approvedDeletions)...)
+				filtered = append(filtered, sensorsummary.ScanChestertonsFenceStripping(relPath, baseBytes, curBytes)...)
 			}
 		}
 	}
@@ -245,6 +250,7 @@ func collectLiveAntiShimViolations(ctx *vscope.VerifyContext, root, path, relPat
 	fileViolations := scanCustomForbiddenShims(path, relPath, forbiddenShims)
 	if raw, rErr := os.ReadFile(path); rErr == nil {
 		fileViolations = append(fileViolations, scanCoverageAndImportFallbackViolations(root, relPath, raw)...)
+		fileViolations = append(fileViolations, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, raw)...)
 		if forbidSuppressions {
 			fileViolations = append(fileViolations, sensorsummary.ScanSuppressionEscapes(relPath, raw)...)
 		}

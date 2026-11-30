@@ -2,6 +2,7 @@
 package xray
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
 )
 
@@ -74,4 +76,57 @@ func isUnconditionalGoSkipFunc(fn *ast.FuncDecl) bool {
 		return false
 	}
 	return sel.Sel.Name == "Skip" || sel.Sel.Name == "Skipf" || sel.Sel.Name == "SkipNow"
+}
+
+// ScanInstructionDrift audits agent instruction and skill files in rootDir and returns an XrayInstructionDrift summary (@intent tree_sitter_ast_gate_spec.md #XrayInstructionDrift).
+func ScanInstructionDrift(rootDir string, _ []string, _ map[string]map[string]bool) *XrayInstructionDrift {
+	sum := sensorsummary.ScanRepoInstructionDrift(rootDir)
+	if sum == nil {
+		return nil
+	}
+	items := make([]XrayDriftItem, 0, len(sum.Findings))
+	for _, f := range sum.Findings {
+		items = append(items, XrayDriftItem{
+			File: f.File, Line: f.Line, Kind: f.Kind, Target: f.Target, Detail: f.Detail,
+		})
+	}
+	return &XrayInstructionDrift{
+		FilesChecked: sum.FilesChecked,
+		DeadPaths:    sum.DeadPaths,
+		DeadScripts:  sum.DeadScripts,
+		DeadSymbols:  sum.DeadSymbols,
+		TotalDrifted: sum.TotalDrifted,
+		Items:        items,
+	}
+}
+
+func buildThreeStepRamp(rep *XrayReport) []string {
+	if rep == nil {
+		return nil
+	}
+	step1 := fmt.Sprintf("1. Read-Only X-Ray (Done): %d/100 Grade %s across %d files (0 repo writes)", rep.HangoverScore, rep.Grade, rep.FilesScanned)
+	if rep.Initialized {
+		return []string{
+			step1,
+			"2. Solo Tonight Guard (Active): nomos verify --all enforces protected tests, anti-shim AST checks, and baseline ratchets",
+			"3. Scale by Blast Radius: nomos init --ci for PR mutation proofs or nomos init --worktrees for parallel agent isolation",
+		}
+	}
+	return []string{
+		step1,
+		"2. Solo Tonight Guard (30s): nomos init (or --local) locks existing debt and blocks test edits, stubs, and stripped workarounds on feat/*",
+		"3. Scale by Blast Radius: nomos init --ci for PR mutation proofs or nomos init --worktrees for parallel agent isolation",
+	}
+}
+
+func intPtr(v int) *int {
+	val := v
+	return &val
+}
+
+func instructionDriftTotal(d *XrayInstructionDrift) int {
+	if d == nil {
+		return 0
+	}
+	return d.TotalDrifted
 }
