@@ -65,6 +65,10 @@ governance:
               from: "substrate/src/nomos/modules/verify/treesitter/**"
               forbid_imports:
                   - "substrate/**"
+            - name: "pure-leaf-polyast"
+              from: "substrate/src/nomos/modules/verify/polyast/**"
+              forbid_imports:
+                  - "substrate/**"
             - name: "pure-leaf-ncte"
               from: "substrate/src/nomos/modules/ncte/**"
               forbid_imports:

@@ -33,7 +33,7 @@ flowchart TD
     subgraph AgentBoundary["Indirect Control Airlock (Tier 1 Coding Agents)"]
         Boot["SessionStart / Handshake / MCP<br/>(nomos handshake · nomos mcp · AGENTS.md)"]
         Pre["PreToolUse Airlock (~4ms)<br/>(CapBAC Lease · CapabilityFlowGraph IFC · Egress/Cred/MCP Guard)"]
-        Post["PostToolUse Radar (~15-24ms)<br/>(Wazero Tree-sitter · HotScopeReflex · Loop & Budget Pacing)"]
+        Post["PostToolUse Radar (~15-24ms)<br/>(Pure-Go Polyglot AST · HotScopeReflex · Loop & Budget Pacing)"]
         Stop["Stop Anti-Phantom Gate<br/>(Blocks unverified 'tests pass' claims)"]
         Boot --> Pre --> Post --> Stop
     end
@@ -78,7 +78,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 | **02** | [Hermetic Worktree and CapBAC Security Engine](#engine-02-hermetic-worktree-and-capbac-security-engine) | [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) | `core/workspace`, `core/capbac`, `cli/hookcmd` |
 | **03** | [SQLite Persistence and Task Lifecycle Engine](#engine-03-sqlite-persistence-and-task-lifecycle-engine) | [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) | `core/storage`, `modules/task`, `cli/taskui` |
 | **04** | [DoD 7x3 Gate Matrix and Obligation Compiler](#engine-04-dod-7x3-gate-matrix-and-obligation-compiler) | [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) | `modules/verify`, `intentlint`, `wiredrift`, `prproof` |
-| **05** | [Polyglot Tree-sitter WASM AST and X-Ray Engine](#engine-05-polyglot-tree-sitter-wasm-ast-and-x-ray-engine) | [`tree_sitter_ast_gate_spec.md`](intent/architecture/specs/tree_sitter_ast_gate_spec.md) | `modules/verify/treesitter`, `xray`, `ratchet` |
+| **05** | [Pure-Go Polyglot AST and X-Ray Engine](#engine-05-pure-go-polyglot-ast-and-x-ray-engine) | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) | `modules/verify/polyast`, `xray`, `ratchet` |
 | **06** | [Nomos Mneme Receipt-Gated Memory Engine](#engine-06-nomos-mneme-receipt-gated-memory-engine) | [`mneme_memory_spec.md`](intent/architecture/specs/mneme_memory_spec.md) | `modules/mem` |
 | **07** | [NCTE-100 Controlled English and JIT Handshake](#engine-07-ncte-100-controlled-english-and-jit-handshake) | [`nomos_controlled_technical_english_spec.md`](intent/architecture/specs/nomos_controlled_technical_english_spec.md) | `modules/ncte`, `modules/handshake` |
 | **08** | [Software Physics and Sentinel PRM Engine](#engine-08-software-physics-and-sentinel-prm-engine) | [`software_physics_engine_spec.md`](intent/architecture/specs/software_physics_engine_spec.md) | `cli`, `modules/mtpo`, `modules/session`, `modules/telemetry` |
@@ -90,7 +90,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
   - **Progressive Isolation & Ratchet Profiles:** Governs `isolation_mode` (`"branch"` default vs `"worktree"`), `strict_mode` (`true` greenfield vs `false` brownfield), and `ratchet_mode` (`"standard"` hotspot burndown vs `"upstream"` surgical external OSS PR mode).
   - **10 Statutory Thresholds (`ThresholdsConfig`):** `max_file_loc: 400`, `max_func_loc: 60`, `max_cyclomatic_complexity: 15` (`10` Python/Ruby), `max_cognitive_debt_score: 45`, `max_func_params: 8`, `max_package_files: 40`, `min_clone_lines: 18`, `max_magic_string_duplication: 10`, `min_comment_density_pct: 10`, `min_test_coverage_pct: 55`.
   - **HATEOAS Error Envelopes:** Formats every CLI and gate failure through `types.NomosError` + `ActionAffordance` so agents receive deterministic `file:line` fix recipes instead of raw stack traces.
-- **Subsystem Connections:** Feeds numeric budgets into **Engine 05** (`treesitter`/`ratchet`), boundary/egress rules into **Engine 02** (`capbac`), contract roots into **Engine 04** (`wiredrift`/`intentlint`), and anti-tampering locks into `ConfigImmutabilityGate` & `ThresholdIntegrityGate`.
+- **Subsystem Connections:** Feeds numeric budgets into **Engine 05** (`polyast`/`ratchet`), boundary/egress rules into **Engine 02** (`capbac`), contract roots into **Engine 04** (`wiredrift`/`intentlint`), and anti-tampering locks into `ConfigImmutabilityGate` & `ThresholdIntegrityGate`.
 
 ### Engine 02: Hermetic Worktree and CapBAC Security Engine
 - **Spec Charter & Code Roots:** [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) · `substrate/src/nomos/core/workspace`, `substrate/src/nomos/core/capbac`, `substrate/cli/hookcmd`
@@ -119,9 +119,9 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
   - **1-Hop Blast Radius & 3-Vector Mathematical Self-Proof:** `nomos verify --impact` maps reverse-dependency callers and paired tests; `nomos verify proof` attests `100%` mutant kill sensitivity, `0%` false-positive rate, and AST non-vacuity across all 42 `Evaluate()` methods.
 - **Subsystem Connections:** Invoked by Git `pre-commit`/`pre-push` hooks, `nomos task review | sync` (**Engine 03**), `action.yml` CI gates, and `nomos_verify_impact` in `nomos mcp`.
 
-### Engine 05: Polyglot Tree-sitter WASM AST and X-Ray Engine
-- **Spec Charter & Code Roots:** [`tree_sitter_ast_gate_spec.md`](intent/architecture/specs/tree_sitter_ast_gate_spec.md) · `substrate/src/nomos/modules/verify/treesitter`, `xray`, `ratchet`, `astdebt`
-- **Purpose:** Delivers zero-CGO (`CGO_ENABLED=0`) structural AST scanning, anti-shim return-path verification, Type-2 clone detection, and Day-0 brownfield ratcheting across **11 languages** (Go, TS/JS, Svelte, Python, Rust, Ruby, C/C++, Kotlin, plus linear-memory `wazero` WASM grammars for Java and C#).
+### Engine 05: Pure-Go Polyglot AST and X-Ray Engine
+- **Spec Charter & Code Roots:** [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · `substrate/src/nomos/modules/verify/polyast`, `xray`, `ratchet`, `astdebt`
+- **Purpose:** Delivers zero-CGO (`CGO_ENABLED=0`) pure-Go structural AST scanning, ceremonial magic-byte & anti-shim return-path verification, Type-2 clone detection, manifest dependency leverage telemetry, and Day-0 brownfield ratcheting across **11 languages** (Go via `go/ast` plus comment- and string-aware structural scanners for TS/JS, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, and C#).
 - **Key Mechanics & Formulas:**
   - **Cyclomatic Complexity & Cognitive Debt Score (`CDS`):**
     $$M(F) = 1 + \sum_{b \in F} \mathbb{I}(b \in \text{Branches}), \quad CDS(S) = \sum_{i=1}^k \left(\max(0, M(F_i)-10)\cdot 2.0 + \max(0, \text{LOC}(F_i)-30)\cdot 0.5\right) + \max(0, 100-\text{Density})\cdot 0.2$$

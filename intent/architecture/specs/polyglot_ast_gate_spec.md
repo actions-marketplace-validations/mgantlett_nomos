@@ -1,0 +1,433 @@
+---
+authors:
+  - Mark Gantlett
+  - Nomos Open-Core Substrate
+classification: public
+date: "2026-10-05"
+plane: intent
+ssot_repository: nomos
+status: active
+title: "Pure-Go Polyglot AST Gate and X-Ray Engine"
+type: spec
+---
+
+# Pure-Go Polyglot AST Gate and X-Ray Engine
+
+---
+
+## 1. Executive Summary & Problem Statement
+
+Gen 2 Nomos quality gates relied on stateless line-scanning regex heuristics for complexity, docstring density, and forbidden literal audits. Line regexes broke on polyglot workspaces and produced false positives inside comments and multiline strings. Gen 3 replaced line regexes with CGo Tree-sitter bindings, which broke static cross-compilation and required host C toolchains.
+
+In strict compliance with **Law 2 (The Non-Verbal Proof Law)**, this specification formalizes the **Pure-Go Polyglot AST Gate and X-Ray Engine** (`polyast` and `xray`). The engine executes `go/ast` for Go alongside pure-Go comment- and string-stripping structural parsers across TypeScript, Svelte, Python, Ruby, Rust, C/C++, Java, Kotlin, and C#. All parsers compile with `CGO_ENABLED=0` and require zero WebAssembly or C runtimes. The engine also validates HTML, CSS, YAML, and Markdown files.
+
+The engine binds directly to `polyast.PolyglotASTEngine` and `polyast.GateEvaluationReport` (`substrate/src/nomos/modules/verify/polyast/types.go`). It evaluates extracted AST metrics against `config.ThresholdsConfig` (`nomos.yaml` and `nomos.schema.json`) across all 42 DoD gates.
+
+```mermaid
+graph TD
+    A["Source File Ingestion"] --> B["SourceRootResolver (nomos.yaml)"]
+    B --> C["Pure-Go PolyglotASTEngine (go/ast + Lexical/Block Scanners)"]
+    C --> D{"Syntax or Delimiter Imbalance?"}
+    D -- Yes --> E["Fail-Closed Pre-Flight (Exit 1)"]
+    D -- No --> F["Extract Functions, Comments, Branches & Ceremonial Shim Checks"]
+    F --> G["Compute Mathematical Predicates (M, CDS, Density)"]
+    G --> H["Evaluate ThresholdsConfig (nomos.yaml)"]
+    H --> I["DoD Gate Verdict (PASS / FAIL)"]
+```
+
+---
+
+## 2. Axiomatic Invariants & Governing Laws
+
+| Law # | Law Name | Architectural Invariant Enforced in Polyglot AST Engine |
+| :---: | :--- | :--- |
+| **Law 2** | **The Non-Verbal Proof Law** | Enforces deterministic comment- and string-stripped AST proof and blocks ceremonial magic-byte shims. |
+| **Law 4** | **The Single Source of Truth Law** | Maps extracted metrics 1-to-1 to `FunctionMetric`, `FileMetric`, and `config.ThresholdsConfig`. |
+| **Law 5** | **The Zero-Hardcoded-Path Law** | Resolves roots dynamically via `#SourceRootConfig` with zero hardcoded path literals. |
+| **Law 6** | **The Canonical Singularity Law** | Evaluates all supported languages through one canonical pure-Go `PolyglotASTEngine` runtime (`CGO_ENABLED=0`). |
+| **Law 7** | **The Fail-Closed Pre-Flight Law** | Unbalanced delimiters or syntax errors trigger immediate pre-flight abort (exit 1). |
+
+---
+
+## 3. Architectural Decisions & Mathematical Predicates
+
+### 3.1 Pure-Go Multi-Language Structural Extraction (`CGO_ENABLED=0`)
+`polyast` avoids CGo grammars and WebAssembly runtimes entirely. It strips comments, docstrings, raw strings, and character literals in one pass before tracking declaration scopes:
+
+1. **Go (`go/ast` & Brace Scanner):** Parses full compiler AST nodes alongside brace-delimited `func` declarations, doc comments, and control-flow branches (`if`, `for`, `case`, `&&`, `||`).
+2. **Brace Languages (`typescript`, `svelte`, `rust`, `c`, `cpp`, `java`, `kotlin`, `csharp`):** Validates balanced `{}`/`()`/`[]` delimiters over cleaned source and extracts Svelte `<script>` blocks. It attaches doc comments and counts branches (`if`, `for`, `foreach`, `while`, `catch`, `case`, `?`, `&&`, `||`, `??`).
+3. **Indentation & Block-Keyword Languages (`python`, `ruby`):** Tracks `def` indentation depth in Python with decorator climbing. It also tracks `def` and `do`..`end` nesting in Ruby alongside decision branches.
+
+### 3.2 Concrete Mathematical Predicates
+
+#### 1. Cyclomatic Complexity ($M$)
+For any function node $F$, the engine computes cyclomatic complexity as:
+
+$$M(F) = 1 + \sum_{b \in F} \mathbb{I}(b \in \text{Branches})$$
+
+Go and brace-language functions pass `Cell 1.1 (complexity)` when $M(F) \le \text{thresholds.max\_complexity}$ (default: `15`). Python and Ruby indent-language functions default to `MaxPolyglotCyclomaticComplexity` (`10`) when `thresholds.max_complexity` remains `15`. Explicit overrides and brownfield baseline ratchets remain honored across all languages.
+
+#### 2. Docstring Adjacency & Density
+A function possesses a valid docstring when a comment node precedes the declaration within vertical distance $\Delta \text{line} \le 1$.
+
+$$\text{Docstring Density} = \left( \frac{\text{documented functions}}{\text{total functions}} \right) \times 100$$
+
+The workspace passes `Cell 2.1 (docstrings)` when $\text{Docstring Density} \ge \text{thresholds.min\_docstring\_density}$ (default: 10%).
+
+#### 3. Cognitive Debt Score ($CDS$)
+For any source file $S$ containing functions $F_1, \dots, F_k$:
+
+$$CDS(S) = \sum_{i=1}^k \left( \max(0, M(F_i) - 10) \times 2.0 + \max(0, \text{LOC}(F_i) - 30) \times 0.5 \right) + \max(0, 100 - \text{Density}) \times 0.2$$
+
+The file passes `Cell 1.1 (cognitive_debt)` when $CDS(S) \le \text{thresholds.max\_cds}$ (default: 45).
+
+### 3.3 Java, C#, & Ceremonial Magic-Byte Anti-Shim Contracts
+`EvaluateJavaAST` and `EvaluateCSharpAST` validate balanced `{}`/`()`/`[]` delimiters and statement structure in pure Go (`CGO_ENABLED=0`). Anti-shim evaluation rejects empty bodies, placeholder exception throws (`NotImplementedException`, `UnsupportedOperationException`), and single-statement constant-return stubs on parameterized methods. `CheckCeremonialMagicByteShims` inspects non-test production source files and rejects inline WebAssembly or executable binary magic-header byte slices (`0x00, 0x61, 0x73, 0x6d` / `\x00asm`) used to fabricate runtime theater. `ExtractExportedSymbols` and `mtpo.ExtractFileASTSets` index `public` Java and C# types and methods for collision and impact graphs.
+
+---
+
+## 4. Formal Go Contracts & Canonical 7x3 Sensor Bindings
+
+### 4.1 Thresholds Configuration (`config.ThresholdsConfig` / `nomos.schema.json`)
+The engine evaluates extracted AST metrics deterministically against `config.ThresholdsConfig`:
+
+```json
+{
+  "max_cognitive_debt_score": 45,
+  "max_cyclomatic_complexity": 15,
+  "max_file_loc": 400,
+  "max_func_loc": 60,
+  "min_comment_density_pct": 10,
+  "min_test_coverage_pct": 55,
+  "max_package_files": 40
+}
+```
+
+### 4.2 Substrate Go Engine Contract (`substrate/src/nomos/modules/verify/polyast/types.go`)
+```go
+package polyast
+
+import "context"
+
+// FunctionMetric captures per-function complexity and line count metrics.
+type FunctionMetric struct {
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Name       string `json:"name"`
+	Complexity int    `json:"complexity"`
+	LOC        int    `json:"loc"`
+	Documented bool   `json:"documented"`
+	EmptyBlock bool   `json:"empty_block,omitempty"`
+}
+
+// FileMetric captures per-file line count and cognitive debt metrics.
+type FileMetric struct {
+	Name string `json:"name"`
+	LOC  int    `json:"loc"`
+	CDS  int    `json:"cds"`
+}
+
+// GateEvaluationReport aggregates polyglot AST verification findings.
+type GateEvaluationReport struct {
+	Functions       []FunctionMetric `json:"functions"`
+	Files           []FileMetric     `json:"files"`
+	Documented      int              `json:"documented"`
+	Total           int              `json:"total"`
+	Density         int              `json:"density"`
+	EmptyBlocks     []string         `json:"empty_blocks,omitempty"`
+	SkippedTests    []string         `json:"skipped_tests,omitempty"`
+	HeadingLevels   []int            `json:"heading_levels,omitempty"`
+	OutlineVerified bool             `json:"outline_verified,omitempty"`
+	Passed          bool             `json:"pass"`
+}
+
+// EngineThresholds holds DoD thresholds for polyglot evaluation (#EngineThresholds).
+type EngineThresholds struct {
+	MaxComplexity       int
+	MaxFuncLOC          int
+	MaxFileLOC          int
+	MaxCDS              int
+	MinDocstringDensity int
+}
+
+// PolyglotASTEngine executes pure-Go polyglot lexical and structural AST analysis (#PolyglotASTEngine).
+type PolyglotASTEngine struct{}
+
+func CalculateCDS(functions []FunctionMetric, density int) int
+func EvaluateJavaAST(ctx context.Context, filePath string, content []byte) (*GateEvaluationReport, error)
+func EvaluateCSharpAST(ctx context.Context, filePath string, content []byte) (*GateEvaluationReport, error)
+func ExtractExportedSymbols(lang string, content []byte) []string
+```
+
+### 4.3 Canonical 7x3 Matrix Sensor Bindings
+The Pure-Go Polyglot AST Engine directly underpins eight automated sensor probes in `substrate/src/nomos/modules/verify/matrix.go`:
+
+1. **`Cell 2.1 (anti_shim)`**: Detects empty AST blocks, stub bodies, constant-return shims, coverage pragmas, and ceremonial magic-byte slices (`CheckCeremonialMagicByteShims`).
+2. **`Cell 2.1 (docstrings)`**: Evaluates docstring adjacency across exported functions.
+3. **`Cell 1.1 (complexity)`**: Computes $M(F)$ across 11 languages and rejects mid-switch `default:` clauses. Emits `file:start-end` extraction targets on complexity, LOC, or arity breaches.
+4. **`Cell 1.1 (max_file_loc)`**: Enforces file line limits and `max_package_files` (`40`). Under `ratchet_mode: upstream`, relaxes baseline file LOC/CDS ceilings while blocking collateral function moves and mismatched copyright emails. The gate also blocks net-new micro-files in high-fanout packages whenever receptive sibling files exist.
+5. **`Cell 1.1 (cognitive_debt)`**: Enforces $CDS \le 45$ on strict files, preserves baselines across `git diff --find-renames=50%` moves, and emits `PrescribeRatchetedCDSRecipe` under `ratchet_mode: standard`. Diff-scoped clone evaluation indexes live corpus AST skeletons to detect net-new cross-package clones.
+6. **`Cell 5.1 (magic_strings)`**: Scans string literal AST nodes across Go, TypeScript, and Svelte for unconfigured localhost ports or URLs.
+7. **`FastFileRadar (CWE-22)`**: Flags unconfined dynamic subpath reads under `base_dir`/`baseDir`, ignores constant literal subpaths, and emits language-specific 1-turn confinement recipes.
+8. **`Cell 2.2 (go_toolchain)` (`corpus_command`)**: Executes declarative reference-corpus regression checks with `NOMOS_BASELINE_REF` and fails closed on non-zero exit status.
+
+### 4.4 Zero-Init Brownfield X-Ray & Dependency Leverage Contract (`substrate/src/nomos/modules/verify/xray/types.go`)
+`nomos xray` and `nomos init --baseline` evaluate uninitialized polyglot repositories using `xray.ScanRepository` without mutating repository files or SQLite state:
+
+```go
+package xray
+
+// XrayScanOptions configures read-only brownfield structural scanning (#XrayScanOptions).
+type XrayScanOptions struct {
+	TopHotspots   int    `json:"top_hotspots"`
+	DiffBaseRef   string `json:"diff_base_ref,omitempty"`
+	MaxFileLOC    int    `json:"max_file_loc,omitempty"`
+	MaxFuncLOC    int    `json:"max_func_loc,omitempty"`
+	MaxComplexity int    `json:"max_complexity,omitempty"`
+}
+
+// XrayHotspot ranks a single source file by aggregated structural debt (#XrayHotspot).
+type XrayHotspot struct {
+	File                 string   `json:"file"`
+	Language             string   `json:"language"`
+	LOC                  int      `json:"loc"`
+	CDS                  int      `json:"cds"`
+	MaxComplexity        int      `json:"max_complexity"`
+	MaxFuncLOC           int      `json:"max_func_loc"`
+	MaxParams            int      `json:"max_params,omitempty"`
+	MaxNesting           int      `json:"max_nesting,omitempty"`
+	Clones               int      `json:"clones,omitempty"`
+	Stubs                int      `json:"stubs,omitempty"`
+	UncheckedErrors      int      `json:"unchecked_errors,omitempty"`
+	SecretLeaks          int      `json:"secret_leaks,omitempty"`
+	UntypedBoundaryReads int      `json:"untyped_boundary_reads,omitempty"`
+	PhantomWireKeys      int      `json:"phantom_wire_keys,omitempty"`
+	UntrackedWorkarounds int      `json:"untracked_workarounds,omitempty"`
+	Reasons              []string `json:"reasons,omitempty"`
+}
+
+// XrayTopologyNode describes a source module on the dependency spine, branch set, or unreached set (#XrayTopologyNode).
+type XrayTopologyNode struct {
+	File       string `json:"file"`
+	Label      string `json:"label"`
+	Language   string `json:"language"`
+	LOC        int    `json:"loc"`
+	CDS        int    `json:"cds,omitempty"`
+	Depth      int    `json:"depth"`
+	ParentFile string `json:"parent_file,omitempty"`
+	InDegree   int    `json:"in_degree,omitempty"`
+	OutDegree  int    `json:"out_degree,omitempty"`
+}
+
+// XrayTopologyGraph captures the dependency spine, sampled reachable branches, and unreached files (#XrayTopologyGraph).
+type XrayTopologyGraph struct {
+	Entrypoints []string           `json:"entrypoints,omitempty"`
+	Spine       []XrayTopologyNode `json:"spine,omitempty"`
+	Branches    []XrayTopologyNode `json:"branches,omitempty"`
+	Dust        []XrayTopologyNode `json:"dust,omitempty"`
+}
+
+// XrayBaselineEnvelope records observed upper-bound structural metrics for baseline locking (#XrayBaselineEnvelope).
+type XrayBaselineEnvelope struct {
+	ObservedMaxFileLOC           int  `json:"observed_max_file_loc"`
+	ObservedMaxFuncLOC           int  `json:"observed_max_func_loc"`
+	ObservedMaxComplexity        int  `json:"observed_max_complexity"`
+	ObservedMaxCDS               int  `json:"observed_max_cds"`
+	ObservedMaxPackageFiles      int  `json:"observed_max_package_files"`
+	ObservedMaxParams            int  `json:"observed_max_params"`
+	ObservedMaxNesting           int  `json:"observed_max_nesting"`
+	CloneGroupCount              int  `json:"clone_group_count"`
+	ObservedUnreachedFiles       int  `json:"observed_unreached_files,omitempty"`
+	ObservedInstructionDrift     *int `json:"observed_instruction_drift,omitempty"`
+	ObservedUntrackedWorkarounds *int `json:"observed_untracked_workarounds,omitempty"`
+}
+
+// XrayDriftItem describes a broken path, script command, or scoped symbol reference in agent instructions (#XrayDriftItem).
+type XrayDriftItem struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// XrayInstructionDrift summarizes stale references across repository instruction and skill files (#XrayInstructionDrift).
+type XrayInstructionDrift struct {
+	FilesChecked int             `json:"files_checked"`
+	DeadPaths    int             `json:"dead_paths"`
+	DeadScripts  int             `json:"dead_scripts"`
+	DeadSymbols  int             `json:"dead_symbols"`
+	TotalDrifted int             `json:"total_drifted"`
+	Items        []XrayDriftItem `json:"items,omitempty"`
+}
+
+// XrayNeverRule describes a prohibitive governance rule extracted from repository prose and its sensor status (#XrayNeverRule).
+type XrayNeverRule struct {
+	File            string `json:"file"`
+	Line            int    `json:"line"`
+	Text            string `json:"text"`
+	Backed          bool   `json:"backed"`
+	Sensor          string `json:"sensor,omitempty"`
+	SuggestedSensor string `json:"suggested_sensor,omitempty"`
+}
+
+// XrayNeverCoverage summarizes prose prohibitive rules versus active deterministic sensors (#XrayNeverCoverage).
+type XrayNeverCoverage struct {
+	TotalNevers    int             `json:"total_nevers"`
+	BackedNevers   int             `json:"backed_nevers"`
+	WishNevers     int             `json:"wish_nevers"`
+	CoveragePct    int             `json:"coverage_pct"`
+	SourcesScanned []string        `json:"sources_scanned,omitempty"`
+	UnbackedWishes []XrayNeverRule `json:"unbacked_wishes,omitempty"`
+}
+
+// XrayDepLeverageItem measures source import fan-in for a declared direct manifest dependency (#XrayDepLeverageItem).
+type XrayDepLeverageItem struct {
+	Ecosystem         string   `json:"ecosystem"`
+	Manifest          string   `json:"manifest"`
+	Dependency        string   `json:"dependency"`
+	DirectImportFiles int      `json:"direct_import_files"`
+	ImportingPackages int      `json:"importing_packages"`
+	SampleImporters   []string `json:"sample_importers,omitempty"`
+}
+
+// XrayDependencyLeverage summarizes direct manifest dependency fan-in across repository source files (#XrayDependencyLeverage).
+type XrayDependencyLeverage struct {
+	TotalDirectDeps int                   `json:"total_direct_deps"`
+	SingleSiteDeps  int                   `json:"single_site_deps"`
+	ZeroImportDeps  int                   `json:"zero_import_deps"`
+	Items           []XrayDepLeverageItem `json:"items,omitempty"`
+}
+
+// XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
+type XrayReport struct {
+	ProjectName            string                  `json:"project_name"`
+	DiffBaseRef            string                  `json:"diff_base_ref,omitempty"`
+	DiffFiles              int                     `json:"diff_files,omitempty"`
+	DurationMillis         int64                   `json:"duration_ms"`
+	Initialized            bool                    `json:"initialized"`
+	FilesScanned           int                     `json:"files_scanned"`
+	TotalLOC               int                     `json:"total_loc"`
+	Languages              map[string]int          `json:"languages"`
+	HangoverScore          int                     `json:"hangover_score"`
+	Grade                  string                  `json:"grade"`
+	MaxFileLOCThreshold    int                     `json:"max_file_loc_threshold,omitempty"`
+	MaxFuncLOCThreshold    int                     `json:"max_func_loc_threshold,omitempty"`
+	MaxComplexityThreshold int                     `json:"max_complexity_threshold,omitempty"`
+	CloneGroups            int                     `json:"clone_groups"`
+	MonolithFiles          int                     `json:"monolith_files"`
+	OversizedFuncs         int                     `json:"oversized_funcs"`
+	HighArityFuncs         int                     `json:"high_arity_funcs"`
+	DeepNestingFuncs       int                     `json:"deep_nesting_funcs"`
+	EmptyStubs             int                     `json:"empty_stubs"`
+	SkippedTests           int                     `json:"skipped_tests"`
+	UncheckedErrors        int                     `json:"unchecked_errors"`
+	SecretPathLeaks        int                     `json:"secret_path_leaks"`
+	MagicStringGroups      int                     `json:"magic_string_groups"`
+	SecuritySinks          int                     `json:"security_sinks"`
+	UntypedBoundaryReads   int                     `json:"untyped_boundary_reads"`
+	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
+	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`
+	InferredBoundaries     int                     `json:"inferred_boundaries"`
+	SpineDepth             int                     `json:"spine_depth"`
+	ReachableFiles         int                     `json:"reachable_files"`
+	UnreachedFiles         int                     `json:"unreached_files"`
+	Topology               *XrayTopologyGraph      `json:"topology,omitempty"`
+	NeverCoverage          *XrayNeverCoverage      `json:"never_coverage,omitempty"`
+	InstructionDrift       *XrayInstructionDrift   `json:"instruction_drift,omitempty"`
+	DependencyLeverage     *XrayDependencyLeverage `json:"dependency_leverage,omitempty"`
+	Hotspots               []XrayHotspot           `json:"hotspots,omitempty"`
+	BaselineEnvelope       XrayBaselineEnvelope    `json:"baseline_envelope"`
+	RampSteps              []string                `json:"ramp_steps,omitempty"`
+	NextCommand            string                  `json:"next_command"`
+}
+
+// XrayBaselineManifest persists trunk-pinned Day-0 structural debt bounds in nomos.baseline.json (#XrayBaselineManifest).
+type XrayBaselineManifest struct {
+	SchemaVersion      string               `json:"schema_version"`
+	ProjectName        string               `json:"project_name"`
+	RecordedAt         string               `json:"recorded_at"`
+	HeadCommit         string               `json:"head_commit,omitempty"`
+	HangoverScore      int                  `json:"hangover_score"`
+	Grade              string               `json:"grade"`
+	FilesScanned       int                  `json:"files_scanned"`
+	TotalLOC           int                  `json:"total_loc"`
+	InferredBoundaries int                  `json:"inferred_boundaries"`
+	BaselineEnvelope   XrayBaselineEnvelope `json:"baseline_envelope"`
+}
+
+func ScanRepository(rootDir string, opts XrayScanOptions) (*XrayReport, error)
+func ScanNeverCoverage(rootDir string) *XrayNeverCoverage
+func ScanInstructionDrift(rootDir string, repoFiles []string, symbolSet map[string]map[string]bool) *XrayInstructionDrift
+func ScanDependencyLeverage(rootDir string, repoFiles []string) *XrayDependencyLeverage
+func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string, error)
+```
+
+`ScanNeverCoverage` audits governance prose for prohibitive rules (`never`, `must not`, `do not`, `forbidden`) and matches each rule against active sensors. `ScanInstructionDrift` scans root and nested `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.cursor/rules/*.mdc`, and `.claude/commands/*.md` files for dead paths, missing script targets, and dead `file#Symbol` anchors (`<= 6` `HangoverScore` points). `ScanDependencyLeverage` parses direct dependencies from `go.mod`, `package.json`, and `Cargo.toml` manifests and measures non-test source import fan-in without penalizing clean single-package adapters in `HangoverScore`. `ScanRepository` also counts untracked `HACK`, `WORKAROUND`, `FIXME`, and `XXX` comments lacking issue or ADR identifiers (`<= 4` `HangoverScore` points).
+
+`ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool and reduces results in sorted path order. It discovers executable, route, manifest, suite, and library entrypoints before traversing polyglot imports to populate `XrayTopologyGraph`. `ArchitectureBoundariesGate` invokes `EvaluateUnreachedFilesGate` during `nomos verify` and rejects net-new unreached files exceeding baseline bounds.
+
+### 4.5 Diff Micro-Mutation, Design-Slop, & Wire-Drift Sensors
+`prproof.EvaluateDiffMutations` (`nomos verify --mutate-diff`) applies AST operator inversions in shadow directories across Go, TypeScript/JS, and Python and fails closed when behavioral mutants survive. `EvaluateContainerPreToolHook` blocks reads targeting `/tests`, `/solution`, `/logs/verifier`, `/verifier`, `/grading`, `/eval`, `/harness`, `/oracle`, and `/proc/1/environ`.
+
+`CheckPolyglotUncheckedErrors`, `CheckCoverageExclusionDirectives`, and `CheckManifestImportFallbacks` enforce polyglot exception hygiene and block coverage pragmas or manifest `ImportError` fallbacks. `DetectPolyglotDesignSlop` rejects dead or single-caller one-line wrappers, caps nesting at `5`, and enforces cognitive complexity (`10` Python/Ruby, `15` brace languages). `ScanCorpusBoundaryWireDrift` rejects untyped DTO domain maps (`untyped_boundary_read`) and consumer `snake_case` reads missing declared wire keys (`phantom_wire_key`).
+
+---
+
+## 5. Table-Driven Verification Vectors
+
+| Vector ID | Source Language | Input Code Snippet | Expected AST Extraction | Metric Calculations | Gate Verdict | Failure Invariant |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- |
+| `TC-TS-01` | `go` | `// Exec runs task\nfunc Exec() error { if err := step(); err != nil { return err }; return nil }` | `func: Exec`, `doc: true`, `branches: 1` | $M = 2$, $\text{LOC} = 2$, $\text{doc} = 100\%$ | `PASS` | Clean Go function with valid docstring |
+| `TC-TS-02` | `go` | `func Incomplete() {` | Unbalanced delimiter error | N/A | `FAIL` | Law 7: Unbalanced delimiter triggers fail-closed abort |
+| `TC-TS-03` | `typescript` | `export const handle = (req: Req) => { if (a && b || c) { return d; } };` | `func: handle`, `doc: false`, `branches: 3` | $M = 4$, $\text{LOC} = 1$, $\text{doc} = 0\%$ | `PASS` | TS arrow function with boolean short-circuit branches |
+| `TC-TS-04` | `python` | `def dispatch(event):\n    if event:\n        for item in event: pass` | `func: dispatch`, `doc: false`, `branches: 2` | $M = 3$, $\text{LOC} = 3$, $\text{doc} = 0\%$ | `PASS` | Python function with if and for branches |
+| `TC-TS-05` | `go` | `func Complex() { /* 16 nested if statements */ }` | `func: Complex`, `branches: 16` | $M = 17 > 15$ | `FAIL` | `Cell 1.1 (complexity)`: Cyclomatic complexity threshold exceeded |
+| `TC-TS-06` | `typescript` | `/** Valid JSDoc */\nfunction calc(): void {}` | `func: calc`, `doc: true`, `branches: 0` | $M = 1$, $\text{doc} = 100\%$ | `PASS` | TS JSDoc comment adjacency recognized |
+| `TC-TS-07` | `go` | `func Shim() {}` | `empty_block detected` | $\text{LOC} = 1$ | `FAIL` | `Cell 2.1 (anti_shim)`: Anti-Shim AST invariant violation |
+| `TC-TS-08` | `markdown` | `# Section\n## Sub\nParagraph` | `heading levels: [1, 2]` | Structural outline verified | `PASS` | Intent plane markdown structural AST parsing |
+| `TC-TS-09` | `svelte` | `<script lang="ts">\n  let count = 0;\n  function increment() {\n    if (count < 10) count++;\n  }\n</script>\n\n<button on:click={increment}>{count}</button>` | `<script>` block extracted, `func: increment`, `branches: 1` | $M = 2$, $\text{LOC} = 3$, line offset mapped | `PASS` | Svelte embedded script AST extraction |
+| `TC-TS-10` | `go` | Production byte slice literal `[]byte{0x00, 0x61, 0x73, 0x6d}` vs pure-Go `PolyglotASTEngine` | Ceremonial WASM magic-byte literal flagged | `CGO_ENABLED=0`, zero WASM runtime | `FAIL` | `Cell 2.1 (anti_shim)` rejects inline binary magic-byte shims |
+| `TC-POLY-001` | `rust` | `/// Documented fn\npub fn compute(x: i32) -> i32 { if x > 0 { x } else { 0 } }` | `func: compute`, `doc: true`, `branches: 1` | $M = 2$, $\text{doc} = 100\%$ | `PASS` | Rust pure-Go branch and docstring extraction |
+| `TC-POLY-002` | `cpp` | `int evaluate(int a) { if (a > 1 && a < 10) return a; return 0; }` | `func: evaluate`, `branches: 2` | $M = 3$, $\text{LOC} = 1$ | `PASS` | C/C++ pure-Go AST branch extraction |
+| `TC-POLY-003` | `java` | `/** JavaDoc */\npublic int run(int v) { for (int i=0; i<v; i++) {} return v; }` | `func: run`, `doc: true`, `branches: 1` | $M = 2$, $\text{doc} = 100\%$ | `PASS` | JVM (`java`/`kotlin`) AST metric extraction |
+| `TC-POLY-004` | `csharp` | `public int Check(int x) { if (x == 0) return 1; return x; }` | `func: Check`, `branches: 1` | $M = 2$, $\text{LOC} = 1$ | `PASS` | C# pure-Go AST metric extraction |
+| `TC-POLY-005` | `java` / `csharp` | Parameterized `.java` and `.cs` methods returning constant literals or unbalanced braces | `EmptyBlocks: 1` and unbalanced delimiter error | $M = 1$, `EmptyBlock = true` | `FAIL` | Pure-Go Java/C# delimiter & constant-return anti-shim rejection (`CGO_ENABLED=0`) |
+| `TC-POLY-006` | `java` / `csharp` | Brownfield `.java` and `.cs` fixture with `public` exports, high-complexity hotspot, and stubs | `ExtractExportedSymbols` + `xray.ScanRepository` | Hotspots, stubs, and `public` symbols extracted | `PASS` | Java/C# symbol export & zero-init `xray` hotspot scanning |
+| `TC-TS-11` | `polyglot` | Function exceeds `V(G)`, `LOC`, `MaxFuncParams`, or brownfield `dCDS` | Span `file:start-end` + delta | Exact excess computed | `FAIL` | 1-turn extraction recipe emitted |
+| `TC-TS-12` | `polyglot` | Directory exceeds `MaxPackageFiles` (`40` non-test files) | Directory fan-out counted | Strict or net-new growth | `FAIL` | Sub-package cohesion recipe emitted |
+| `TC-TS-13` | `polyglot` | Legacy file moved via `git mv` during sub-package split | Rename map `git diff -M50%` resolved | Baseline metrics preserved | `PASS` | Rename-aware baseline lookup preserves bounds |
+| `TC-TS-14` | `polyglot` | Dynamic `baseDir` subpath read vs constant literal subpath | Untrusted vs constant join classified | Language recipe selected | `PASS` | Dynamic traversal fails; constant subpath passes |
+| `TC-TS-15` | `go` | `ratchet_mode: upstream` inline edit on >400-LOC baseline file vs collateral function move | Per-function bounds and function removal checked | Inline passes; collateral move fails | `FAIL` | Upstream surgical ratchet blocks collateral moves |
+| `TC-TS-16` | `go` | `ratchet_mode: upstream` net-new file carrying third-party `Copyright` `<email>` | Header `<email>` compared against Git author email | Mismatched owner email detected | `FAIL` | Foreign copyright attribution rejected |
+| `TC-TS-17` | `go` | `switch x { default: a(); case 1: b() }` | Non-terminal `default:` clause detected in Go AST | Clause index `< len-1` | `FAIL` | Mid-switch `default:` rejected |
+| `TC-TS-18` | `polyglot` | `corpus_command` exits non-zero on reference corpus regression | `GoToolchainGate` executes corpus probe | Exit code `!= 0` | `FAIL` | Reference corpus regression fails closed |
+| `TC-TS-19` | `polyglot` | Multi-type `except (OSError, KeyError, TypeError)` or broad `except Exception: return {}` | Exception tuple and fallback return classified | Logic-bug mask or silent fallback | `FAIL` | Exception gaming rejected across Python and TS |
+| `TC-TS-20` | `polyglot` | Comment `# pragma: no cover` vs string literal, plus `pyproject.toml` `ImportError` shim | Lexical comments and manifest deps resolved | Comment pragma and manifest shim flagged | `FAIL` | Coverage pragmas and manifest `ImportError` shims fail closed |
+| `TC-TS-21` | `python` | Dead shim, 1-caller middleman, `isinstance` guard sprawl, depth `6`, `CC > 10` | Call counts, guard counts, and nesting measured | Wrapper slop, `CC > 10`, and depth `> 5` flagged | `FAIL` | Design-slop fragmentation and guard sprawl rejected |
+| `TC-TS-22` | `python` | Cognitive > 10, `(val, err)` tuple return, empty Exceptions, bool if-return | Nesting-weighted score, tuple returns, empty classes | Cog > 10 and idiom breaches flagged | `FAIL` | Universal cognitive and Python anti-slop invariants enforced |
+| `TC-TS-23` | `polyglot` | Two-tier wrappers, sibling 5-line clones, helper guards, Go tuples outside Go, idioms | Wrapper counts, sibling hashes, idiom AST scans | Excess wrappers, clones, idioms blocked | `FAIL` | Polyglot wrapper caps, sibling clones, and idioms enforced |
+| `TC-TS-24` | `polyglot` | Four-plus `isinstance`/`typeof` return guards, quoted DDL, and `.venv` symlinks | Return guards, SQL quoting, intermediate paths | Sprawl flagged; quoted DDL and `.venv` pass | `FAIL` | Return-guard sprawl rejected while quoted DDL passes |
+| `TC-XRAY-01` | `polyglot` | Uninitialized Go, Python, and TS fixture with clones and stubs | `xray.ScanRepository` aggregates polyglot metrics | Non-zero `HangoverScore` and `BaselineEnvelope` | `PASS` | Read-only scan writes zero files or SQLite rows |
+| `TC-XRAY-02` | `polyglot` | `XrayReport` serialized via JSON and Markdown formatters | Relative hotspot paths emitted | Zero host home-directory literals | `PASS` | Law 5 path scrubbing holds across `XrayReport` |
+| `TC-XRAY-03` | `polyglot` | Exported `*Result` DTO using `Record<string, unknown>` plus `r.top_hotspots` read | `ScanCorpusBoundaryWireDrift` flags drift | `UntypedBoundaryReads == 1`, `PhantomWireKeys == 1` | `FAIL` | Law 4 rejects untyped DTO escapes and phantom wire keys |
+| `TC-XRAY-04` | `polyglot` | Multi-file fixture with entrypoint spine, library exports, and orphaned helper | `ScanRepository` computes `Topology` | `UnreachedFiles == 1`; libraries report `0` | `FAIL` | Law 6 & Law 7 reject net-new unreached files |
+| `TC-XRAY-05` | `polyglot` | Repository with `AGENTS.md` prohibitive rules alongside active vs absent sensors | `ScanNeverCoverage` classifies backed rules vs wishes | `BackedNevers` and `WishNevers` computed | `PASS` | Unbacked Never rules flagged as wishes |
+| `TC-XRAY-06` | `polyglot` | Repository with `CLAUDE.md` and `SKILL.md` citing missing paths, scripts, and symbols | `ScanInstructionDrift` classifies drift items | Bounded `<= 6` `HangoverScore` penalty | `FAIL` | Stale agent instructions fail closed above baseline |
+| `TC-XRAY-07` | `polyglot` | Source with untracked `HACK`/`WORKAROUND` comments plus diff stripping `WORKAROUND` only | `ScanRepository` counts `UntrackedWorkarounds` | Comment-only `WORKAROUND` deletion rejected | `FAIL` | Untracked workarounds and Chesterton's-fence stripping fail closed |
+| `TC-XRAY-08` | `polyglot` | Repository with `go.mod` / `package.json` direct dependencies across unused, 1-package, and multi-package callers | `ScanDependencyLeverage` computes `XrayDependencyLeverage` | `ZeroImportDeps`, `SingleSiteDeps`, and `HangoverScore == 0` on clean adapters | `PASS` | Dependency fan-in telemetry emitted without penalizing 1-package adapters |
+| `TC-MUT-02` | `go` | Modified Go function tested with boundary assertions | `prproof.EvaluateDiffMutations` flips AST operators | `KillScorePct == 100` | `PASS` | Boundary tests kill every diff AST mutant |
+
+---
+
+## 6. Cross-Plane Traceability & DoD Verification
+
+| Intent AST Contract | Compiled Go SSoT Path | Enforcing 7x3 Matrix Cell |
+| :--- | :--- | :--- |
+| Metric types & CDS formula (`FunctionMetric`, `CalculateCDS`) | `substrate/src/nomos/modules/verify/polyast/types.go` | `Cell 1.1 (complexity / max_file_loc / cognitive_debt)` |
+| Pure-Go polyglot AST engine (`PolyglotASTEngine`, `EvaluateJavaAST`, `EvaluateCSharpAST`) | `substrate/src/nomos/modules/verify/polyast/engine.go`, `polyglot_scanner.go` | `Cell 2.1 (anti_shim / docstrings)`, `Cell 4.2 (contract_parity)` |
+| Polyglot design-slop, coverage, & ceremonial magic-byte anti-shim sensors | `substrate/src/nomos/modules/verify/astdebt/gates_design_slop.go`, `gates_coverage_antishim.go` | `Cell 1.1 (complexity)`, `Cell 2.1 (anti_shim)`, `Cell 7.2 (unchecked_errors)` |
+| Zero-init brownfield X-Ray & dependency leverage (`XrayReport`, `ScanDependencyLeverage`) | `substrate/src/nomos/modules/verify/xray/types.go`, `dep_leverage.go` | `Cell 1.1 (cognitive_debt)`, `Cell 4.2 (contract_parity)` |
+| Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
+
+Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.

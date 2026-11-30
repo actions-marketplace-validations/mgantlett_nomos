@@ -46,7 +46,7 @@ Removing `cuelang.org/go v0.17.1` and its transitive OCI registry, protobuf, dec
 | :--- | :--- | :--- | :--- |
 | **Static `nomos` Binary Size** | `41,604,360` bytes (`39.68 MiB`) | `27,974,300` bytes (`26.68 MiB`) | **`-13,630,060` B (`-13.00 MiB` / `-32.8%`)** |
 | **`substrate/go.mod` Lines** | `51` lines (`133` `go.sum` lines) | `38` lines (`101` `go.sum` lines) | **`-13` modules pruned** |
-| **Direct Runtime Dependencies** | `7` direct modules | `6` direct modules (`cobra`, `lipgloss`, `termenv`, `wazero`, `yaml.v3`, `modernc.org/sqlite`) | **Zero secondary policy VM** |
+| **Direct Runtime Dependencies** | `7` direct modules | `5` direct modules (`cobra`, `lipgloss`, `termenv`, `yaml.v3`, `modernc.org/sqlite`) | **Zero secondary policy or WASM VM** |
 | **Duplicate Schema Files** | `24` manual `.cue` files | `1` Go-reflected `nomos.schema.json` (`281` lines) | **Zero manual dual-maintenance** |
 | **Editor `nomos.yaml` UX** | Manual inspection | Instant `yaml-language-server` Draft 2020-12 hover & validation | **Universal VS Code / Neovim / JetBrains support** |
 
