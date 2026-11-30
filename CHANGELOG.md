@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.38.0] - 2026-11-30
+
+> Add Instruction/Skill Drift Scanner, Workaround & Chesterton's-Fence Comment Hygiene, and 3-Step Tonight Ramp; Honor `go_build_tags` during substrate binary; Add fail-closed test-deletion approval gate and PR Proof surfacing; Auto-seal touched `spec_digests` on late-arriving INT twin sync when SUB twin is already DONE (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos cli`, `nomos verify`, `nomos.yaml`.
+
+### CLI, Distribution & Hooks (`nomos cli`)
+- **Auto-seal touched `spec_digests` on late-arriving INT twin sync when SUB twin is already DONE (`SUB-4055`)**: Auto-seal touched `spec_digests` on late-arriving INT twin sync when SUB twin is already DONE without poisoning sibling specs.
+
+### Verification & Quality Gates (`nomos verify`, `nomos.yaml`)
+- **Add fail-closed test-deletion approval gate and PR Proof surfacing (`INT-2394`, `SUB-4044`)**: Add fail-closed test-deletion approval gate, whole-suite and padding-proof case deletion guards, polyglot assertion erosion parity, and PR Proof TestDeletionAudit surfacing (`TC-AGT-14`, `TC-PR-04`).
+
+### Configuration & Workspace (`nomos.yaml`)
+- **Honor `go_build_tags` during substrate binary (`INT-2396`, `SUB-4048`)**: Honor `go_build_tags` during substrate binary recompile and export NOMOS_RECOMPILED_TARGETS/NOMOS_RECOMPILED_BUILD_TAGS to post-sync scripts (`TC-SYNC-026`).
+
+### Release & Packaging (`nomos verify`)
+- **Render Instruction Drift, Untracked Workarounds, and 3-Step Tonight Ramp in TUI xray card (`SUB-4074`)**: Render Instruction Drift, Untracked Workarounds, and 3-Step Tonight Ramp in interactive xray card.
+- **Add Instruction/Skill Drift Scanner, Workaround & Chesterton's-Fence Comment Hygiene, and 3-Step Tonight Ramp (`INT-2404`, `SUB-4073`)**: Nomos xray scans `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, .cursor/rules/*.mdc, and .claude/commands/*.md for dead paths, missing scripts, and dead file#Symbol refs (<=6 HangoverScore pts).
+- **Fix Rust workspace topology resolution (pub(crate) mod, 2018+ stem subdirs, path/include, super/crate symbols, tests/ classification) (`SUB-4071`)**: Resolve Rust pub(crate) mod, 2018+ stem subdirs, path/include, Cargo workspaces, examples, and tests/ classification.
+
+---
+
 ## [v4.37.0] - 2026-11-29
 
 > Add three-tier `ask_first_paths`, negative forbid-paths denylist, task write roles, chore lock-tests, and pre-tool shell write parity; Add Never-to-sensor coverage audit in xray and diff-ratcheted test assertion weakening guard; Add read-time stale and drifted file-reference grounding and dated recall to Nomos Mneme; Auto-squash multi-commit task branches into 1 atomic commit before 2PC receipt (Apache 2.0)
