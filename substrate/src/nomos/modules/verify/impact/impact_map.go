@@ -100,13 +100,32 @@ func ComputeWorkspaceImpact(worktreeDir string, modifiedFiles []string) []string
 
 // IsTestSourceFile executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsTestSourceFile(rel string) bool {
+	if hasTestDirSegment(rel) {
+		return true
+	}
 	base := filepath.Base(rel)
+	lowerBase := strings.ToLower(base)
 	return strings.HasSuffix(base, astdebt.SuffixGoTest) ||
 		strings.HasPrefix(base, astdebt.PrefixPyTest) ||
 		strings.HasSuffix(base, astdebt.SuffixPyTest) ||
+		lowerBase == "tests.rs" ||
+		strings.HasSuffix(lowerBase, "_tests.rs") ||
 		vscope.IsRubyTestFile(base) ||
 		vscope.IsJSTestOrDeclFile(base) ||
 		vscope.IsNativeTestFile(base)
+}
+
+func hasTestDirSegment(rel string) bool {
+	dir := strings.ToLower(filepath.ToSlash(filepath.Dir(rel)))
+	if dir == "." || dir == "" {
+		return false
+	}
+	for _, seg := range strings.Split(dir, "/") {
+		if seg == "tests" || seg == "__tests__" || seg == "benches" {
+			return true
+		}
+	}
+	return false
 }
 
 func buildSingleFileImpact(root, rel string, goReverse map[string][]string, seenGoDirs map[string]bool) string {

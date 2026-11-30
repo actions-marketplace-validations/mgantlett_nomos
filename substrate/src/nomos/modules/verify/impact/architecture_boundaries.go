@@ -22,7 +22,7 @@ var (
 	esCallImportRe   = regexp.MustCompile(`\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)`)
 	pyFromImportRe   = regexp.MustCompile(`(?m)^\s*from\s+([A-Za-z0-9_.]+)\s+import\b`)
 	pyBareImportRe   = regexp.MustCompile(`(?m)^\s*import\s+([A-Za-z0-9_.]+)`)
-	rustUseRe        = regexp.MustCompile(`(?m)^\s*use\s+([A-Za-z0-9_:]+)`)
+	rustUseRe        = regexp.MustCompile(`(?m)^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([A-Za-z0-9_:]+)`)
 	jvmDotImportRe   = regexp.MustCompile(`(?m)^\s*(?:import|using)\s+(?:static\s+)?([A-Za-z0-9_.]+)`)
 	rubyRequireRe    = regexp.MustCompile(`(?m)^\s*require(?:_relative)?\s+['"]([^'"]+)['"]`)
 	cIncludeImportRe = regexp.MustCompile(`(?m)^\s*#\s*include\s+[<"]([^>"]+)[>"]`)

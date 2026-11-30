@@ -5,7 +5,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -13,7 +12,6 @@ import (
 )
 
 var (
-	rustModDeclRe = regexp.MustCompile(`(?m)^\s*(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;`)
 	sourceExtsTry = []string{
 		"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte",
 		".py", ".rs", ".rb", ".go", ".h", ".hpp", ".c", ".cpp", ".cc",
@@ -23,11 +21,12 @@ var (
 )
 
 type topologyIndexMaps struct {
-	fileSet    map[string]bool
-	dirToFiles map[string][]string
-	goPkgDirs  map[string]string
-	goAnchor   map[string]string
-	stemIndex  map[string][]string
+	fileSet     map[string]bool
+	dirToFiles  map[string][]string
+	goPkgDirs   map[string]string
+	goAnchor    map[string]string
+	cargoCrates map[string]string
+	stemIndex   map[string][]string
 }
 
 func indexGoModulePackages(absRoot string, dirToFiles map[string][]string) map[string]string {
@@ -116,7 +115,7 @@ func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps)
 	full := filepath.Join(in.absRoot, filepath.FromSlash(rel))
 	rawImports := impact.ExtractPolyglotFileImports(full)
 	if strings.HasSuffix(rel, ".rs") {
-		rawImports = appendRustModImports(rawImports, in.nonTestSources[rel])
+		rawImports = appendRustModImports(rel, rawImports, in.nonTestSources[rel])
 	}
 	for _, imp := range rawImports {
 		for _, target := range resolveImportTargets(rel, imp, idx) {
@@ -135,15 +134,6 @@ func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps)
 	}
 	sort.Strings(out)
 	return out
-}
-
-func appendRustModImports(imports []string, src []byte) []string {
-	for _, m := range rustModDeclRe.FindAllStringSubmatch(string(src), -1) {
-		if len(m) > 1 {
-			imports = append(imports, "./"+m[1])
-		}
-	}
-	return imports
 }
 
 func selectGoPackageAnchors(dirToFiles map[string][]string, hotspots map[string]*XrayHotspot) map[string]string {
@@ -210,6 +200,10 @@ func resolveImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []stri
 			return []string{idx.goAnchor[targetDir]}
 		}
 		return nil
+	}
+	if strings.HasSuffix(relFile, ".rs") && !strings.HasPrefix(strings.TrimSpace(rawImp), ".") {
+		srcPre := findEnclosingSegmentPrefix(path.Dir(relFile), "src")
+		return matchPathCandidates(resolveRustUseCandidates(relFile, strings.TrimSpace(rawImp), srcPre, idx.cargoCrates), idx.fileSet)
 	}
 	out := matchPathCandidates(buildModulePathCandidates(relFile, rawImp), idx.fileSet)
 	if len(out) == 0 && isManagedDotLanguage(relFile) {
