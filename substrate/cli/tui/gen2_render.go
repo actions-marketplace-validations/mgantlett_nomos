@@ -25,6 +25,7 @@ func RenderXrayTerminal(rep *xray.XrayReport) string {
 	appendXraySummaryLines(&sb, rep)
 	appendLipglossHotspots(&sb, rep.Hotspots)
 	sb.WriteString(UiRule(RuleStandard) + "\n")
+	appendLipglossThreeStepRamp(&sb, rep.RampSteps)
 	nextSummary := "Freeze existing brownfield debt into a Day-0 ratchet baseline"
 	if rep.Initialized {
 		nextSummary = "Evaluate all 42 deterministic Definition of Done gates across the repository"
@@ -79,14 +80,18 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		styleNonZeroCount(rep.MagicStringGroups, UiWarnStyle))
 	sb.WriteString(KvLine("Signature & Reuse", 18, sigReuse) + "\n")
 
-	antiCheat := fmt.Sprintf("%s empty/TODO stub(s) · %s skipped test(s) · %s swallowed error(s) · %s secret/path leak(s) · %s CWE sink(s)",
+	antiCheat := fmt.Sprintf("%s empty/TODO stub(s) · %s skipped test(s) · %s swallowed error(s) · %s untracked workaround(s) · %s secret/path leak(s) · %s CWE sink(s)",
 		styleNonZeroCount(rep.EmptyStubs, UiWarnStyle),
 		styleNonZeroCount(rep.SkippedTests, UiWarnStyle),
 		styleNonZeroCount(rep.UncheckedErrors, UiWarnStyle),
+		styleNonZeroCount(rep.UntrackedWorkarounds, UiWarnStyle),
 		styleNonZeroCount(rep.SecretPathLeaks, UiDangerStyle),
 		styleNonZeroCount(rep.SecuritySinks, UiDangerStyle))
 	sb.WriteString(KvLine("Anti-Cheat Signals", 18, antiCheat) + "\n")
+	appendXrayGovernanceLines(sb, rep)
+}
 
+func appendXrayGovernanceLines(sb *strings.Builder, rep *xray.XrayReport) {
 	bounds := fmt.Sprintf("%s zero-violation architecture boundary rule(s) ready",
 		UiSuccessStyle.Render(fmt.Sprintf("%d", rep.InferredBoundaries)))
 	sb.WriteString(KvLine("Clean Boundaries", 18, bounds) + "\n")
@@ -96,7 +101,41 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		UiBoldValueStyle.Render(fmt.Sprintf("%d", rep.ReachableFiles)),
 		styleNonZeroCount(rep.UnreachedFiles, UiWarnStyle))
 	sb.WriteString(KvLine("Topology Spine", 18, spineLine) + "\n")
+	appendLipglossInstructionDrift(sb, rep.InstructionDrift)
 	appendLipglossNeverCoverage(sb, rep.NeverCoverage)
+}
+
+func appendLipglossInstructionDrift(sb *strings.Builder, drift *xray.XrayInstructionDrift) {
+	if drift == nil || drift.FilesChecked == 0 {
+		return
+	}
+	summary := fmt.Sprintf("%s stale ref(s) across %d doc/skill file(s) (%d path · %d script · %d symbol)",
+		styleNonZeroCount(drift.TotalDrifted, UiWarnStyle),
+		drift.FilesChecked, drift.DeadPaths, drift.DeadScripts, drift.DeadSymbols)
+	sb.WriteString(KvLine("Instruction Drift", 18, summary) + "\n")
+	limit := len(drift.Items)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		it := drift.Items[i]
+		sb.WriteString(fmt.Sprintf("    %s %s [%s] -> %s %s\n",
+			UiWarnStyle.Render("drift"),
+			UiCommandStyle.Render(fmt.Sprintf("%s:%d", it.File, it.Line)),
+			it.Kind,
+			it.Target,
+			UiMutedStyle.Render("("+it.Detail+")")))
+	}
+}
+
+func appendLipglossThreeStepRamp(sb *strings.Builder, steps []string) {
+	if len(steps) == 0 {
+		return
+	}
+	sb.WriteString("  " + UiHeaderStyle.Render("◈ 3-Step Tonight Ramp:") + "\n")
+	for _, s := range steps {
+		sb.WriteString("    " + UiMutedStyle.Render(s) + "\n")
+	}
 }
 
 func appendLipglossNeverCoverage(sb *strings.Builder, cov *xray.XrayNeverCoverage) {

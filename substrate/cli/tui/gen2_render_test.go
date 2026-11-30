@@ -136,3 +136,30 @@ func TestRenderXrayTerminal_NeverCoverage(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderXrayTerminal_InstructionDriftWorkaroundsAndRamp(t *testing.T) {
+	out := RenderXrayTerminal(&xray.XrayReport{
+		ProjectName:          "drift-svc",
+		Grade:                "B",
+		UntrackedWorkarounds: 2,
+		InstructionDrift: &xray.XrayInstructionDrift{
+			FilesChecked: 3,
+			DeadPaths:    1,
+			DeadScripts:  1,
+			TotalDrifted: 2,
+			Items: []xray.XrayDriftItem{
+				{File: "CLAUDE.md", Line: 8, Kind: "dead_path", Target: "pkg/old/deleted.go", Detail: "referenced path absent from repository"},
+			},
+		},
+		RampSteps: []string{
+			"1. Read-Only X-Ray (Done): 12/100 Grade B across 40 files (0 repo writes)",
+			"2. Solo Tonight Guard (30s): nomos init locks existing debt",
+		},
+		NextCommand: "nomos init --baseline",
+	})
+	for _, want := range []string{"untracked workaround(s)", "Instruction Drift", "CLAUDE.md:8", "pkg/old/deleted.go", "3-Step Tonight Ramp"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in RenderXrayTerminal output:\n%s", want, out)
+		}
+	}
+}
