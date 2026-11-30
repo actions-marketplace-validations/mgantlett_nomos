@@ -323,6 +323,7 @@ type XrayHotspot struct {
 	SecretLeaks          int      `json:"secret_leaks,omitempty"`
 	UntypedBoundaryReads int      `json:"untyped_boundary_reads,omitempty"`
 	PhantomWireKeys      int      `json:"phantom_wire_keys,omitempty"`
+	UntrackedWorkarounds int      `json:"untracked_workarounds,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
 }
 
@@ -349,15 +350,36 @@ type XrayTopologyGraph struct {
 
 // XrayBaselineEnvelope records observed upper-bound structural metrics for baseline locking (#XrayBaselineEnvelope).
 type XrayBaselineEnvelope struct {
-	ObservedMaxFileLOC      int `json:"observed_max_file_loc"`
-	ObservedMaxFuncLOC      int `json:"observed_max_func_loc"`
-	ObservedMaxComplexity   int `json:"observed_max_complexity"`
-	ObservedMaxCDS          int `json:"observed_max_cds"`
-	ObservedMaxPackageFiles int `json:"observed_max_package_files"`
-	ObservedMaxParams       int `json:"observed_max_params"`
-	ObservedMaxNesting      int `json:"observed_max_nesting"`
-	CloneGroupCount         int `json:"clone_group_count"`
-	ObservedUnreachedFiles  int `json:"observed_unreached_files,omitempty"`
+	ObservedMaxFileLOC           int  `json:"observed_max_file_loc"`
+	ObservedMaxFuncLOC           int  `json:"observed_max_func_loc"`
+	ObservedMaxComplexity        int  `json:"observed_max_complexity"`
+	ObservedMaxCDS               int  `json:"observed_max_cds"`
+	ObservedMaxPackageFiles      int  `json:"observed_max_package_files"`
+	ObservedMaxParams            int  `json:"observed_max_params"`
+	ObservedMaxNesting           int  `json:"observed_max_nesting"`
+	CloneGroupCount              int  `json:"clone_group_count"`
+	ObservedUnreachedFiles       int  `json:"observed_unreached_files,omitempty"`
+	ObservedInstructionDrift     *int `json:"observed_instruction_drift,omitempty"`
+	ObservedUntrackedWorkarounds *int `json:"observed_untracked_workarounds,omitempty"`
+}
+
+// XrayDriftItem describes a broken path, script command, or scoped symbol reference in agent instructions (#XrayDriftItem).
+type XrayDriftItem struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// XrayInstructionDrift summarizes stale references across repository instruction and skill files (#XrayInstructionDrift).
+type XrayInstructionDrift struct {
+	FilesChecked int             `json:"files_checked"`
+	DeadPaths    int             `json:"dead_paths"`
+	DeadScripts  int             `json:"dead_scripts"`
+	DeadSymbols  int             `json:"dead_symbols"`
+	TotalDrifted int             `json:"total_drifted"`
+	Items        []XrayDriftItem `json:"items,omitempty"`
 }
 
 // XrayNeverRule describes a prohibitive governance rule extracted from repository prose and its sensor status (#XrayNeverRule).
@@ -382,41 +404,44 @@ type XrayNeverCoverage struct {
 
 // XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
 type XrayReport struct {
-	ProjectName          string               `json:"project_name"`
-	DiffBaseRef          string               `json:"diff_base_ref,omitempty"`
-	DiffFiles            int                  `json:"diff_files,omitempty"`
-	DurationMillis       int64                `json:"duration_ms"`
-	Initialized          bool                 `json:"initialized"`
-	FilesScanned         int                  `json:"files_scanned"`
-	TotalLOC             int                  `json:"total_loc"`
-	Languages            map[string]int       `json:"languages"`
-	HangoverScore          int                  `json:"hangover_score"`
-	Grade                  string               `json:"grade"`
-	MaxFileLOCThreshold    int                  `json:"max_file_loc_threshold,omitempty"`
-	MaxFuncLOCThreshold    int                  `json:"max_func_loc_threshold,omitempty"`
-	MaxComplexityThreshold int                  `json:"max_complexity_threshold,omitempty"`
-	CloneGroups            int                  `json:"clone_groups"`
-	MonolithFiles        int                  `json:"monolith_files"`
-	OversizedFuncs       int                  `json:"oversized_funcs"`
-	HighArityFuncs       int                  `json:"high_arity_funcs"`
-	DeepNestingFuncs     int                  `json:"deep_nesting_funcs"`
-	EmptyStubs           int                  `json:"empty_stubs"`
-	SkippedTests         int                  `json:"skipped_tests"`
-	UncheckedErrors      int                  `json:"unchecked_errors"`
-	SecretPathLeaks      int                  `json:"secret_path_leaks"`
-	MagicStringGroups    int                  `json:"magic_string_groups"`
-	SecuritySinks        int                  `json:"security_sinks"`
-	UntypedBoundaryReads int                  `json:"untyped_boundary_reads"`
-	PhantomWireKeys      int                  `json:"phantom_wire_keys"`
-	InferredBoundaries   int                  `json:"inferred_boundaries"`
-	SpineDepth           int                  `json:"spine_depth"`
-	ReachableFiles       int                  `json:"reachable_files"`
-	UnreachedFiles       int                  `json:"unreached_files"`
-	Topology             *XrayTopologyGraph   `json:"topology,omitempty"`
-	NeverCoverage        *XrayNeverCoverage   `json:"never_coverage,omitempty"`
-	Hotspots             []XrayHotspot        `json:"hotspots,omitempty"`
-	BaselineEnvelope     XrayBaselineEnvelope `json:"baseline_envelope"`
-	NextCommand          string               `json:"next_command"`
+	ProjectName            string                `json:"project_name"`
+	DiffBaseRef            string                `json:"diff_base_ref,omitempty"`
+	DiffFiles              int                   `json:"diff_files,omitempty"`
+	DurationMillis         int64                 `json:"duration_ms"`
+	Initialized            bool                  `json:"initialized"`
+	FilesScanned           int                   `json:"files_scanned"`
+	TotalLOC               int                   `json:"total_loc"`
+	Languages              map[string]int        `json:"languages"`
+	HangoverScore          int                   `json:"hangover_score"`
+	Grade                  string                `json:"grade"`
+	MaxFileLOCThreshold    int                   `json:"max_file_loc_threshold,omitempty"`
+	MaxFuncLOCThreshold    int                   `json:"max_func_loc_threshold,omitempty"`
+	MaxComplexityThreshold int                   `json:"max_complexity_threshold,omitempty"`
+	CloneGroups            int                   `json:"clone_groups"`
+	MonolithFiles          int                   `json:"monolith_files"`
+	OversizedFuncs         int                   `json:"oversized_funcs"`
+	HighArityFuncs         int                   `json:"high_arity_funcs"`
+	DeepNestingFuncs       int                   `json:"deep_nesting_funcs"`
+	EmptyStubs             int                   `json:"empty_stubs"`
+	SkippedTests           int                   `json:"skipped_tests"`
+	UncheckedErrors        int                   `json:"unchecked_errors"`
+	SecretPathLeaks        int                   `json:"secret_path_leaks"`
+	MagicStringGroups      int                   `json:"magic_string_groups"`
+	SecuritySinks          int                   `json:"security_sinks"`
+	UntypedBoundaryReads   int                   `json:"untyped_boundary_reads"`
+	PhantomWireKeys        int                   `json:"phantom_wire_keys"`
+	UntrackedWorkarounds   int                   `json:"untracked_workarounds"`
+	InferredBoundaries     int                   `json:"inferred_boundaries"`
+	SpineDepth             int                   `json:"spine_depth"`
+	ReachableFiles         int                   `json:"reachable_files"`
+	UnreachedFiles         int                   `json:"unreached_files"`
+	Topology               *XrayTopologyGraph    `json:"topology,omitempty"`
+	NeverCoverage          *XrayNeverCoverage    `json:"never_coverage,omitempty"`
+	InstructionDrift       *XrayInstructionDrift `json:"instruction_drift,omitempty"`
+	Hotspots               []XrayHotspot         `json:"hotspots,omitempty"`
+	BaselineEnvelope       XrayBaselineEnvelope  `json:"baseline_envelope"`
+	RampSteps              []string              `json:"ramp_steps,omitempty"`
+	NextCommand            string                `json:"next_command"`
 }
 
 // XrayBaselineManifest persists trunk-pinned Day-0 structural debt bounds in nomos.baseline.json (#XrayBaselineManifest).
@@ -435,10 +460,11 @@ type XrayBaselineManifest struct {
 
 func ScanRepository(rootDir string, opts XrayScanOptions) (*XrayReport, error)
 func ScanNeverCoverage(rootDir string) *XrayNeverCoverage
+func ScanInstructionDrift(rootDir string, repoFiles []string, symbolSet map[string]map[string]bool) *XrayInstructionDrift
 func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string, error)
 ```
 
-`ScanNeverCoverage` audits governance prose (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`) for prohibitive rules (`never`, `must not`, `do not`, `forbidden`). It matches each rule against active sensors (`nomos.yaml`, Git hooks, CI workflows, `CODEOWNERS`) and reports `BackedNevers`, `WishNevers`, `CoveragePct`, and `UnbackedWishes`.
+`ScanNeverCoverage` audits governance prose for prohibitive rules (`never`, `must not`, `do not`, `forbidden`) and matches each rule against active sensors. `ScanInstructionDrift` scans root and nested `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.cursor/rules/*.mdc`, and `.claude/commands/*.md` files. It detects dead relative file paths, missing `package.json` or `Makefile` targets, and dead `file#Symbol` anchors (`<= 6` `HangoverScore` points). `ScanRepository` also counts untracked `HACK`, `WORKAROUND`, `FIXME`, and `XXX` comments lacking issue or ADR identifiers (`<= 4` `HangoverScore` points). During `nomos verify`, `AntiShimGate` rejects net-new instruction drift and net-new untracked workarounds above optional `XrayBaselineEnvelope` bounds. The gate also rejects comment-only stripping of `WORKAROUND`, `HACK`, `SAFETY`, or `INVARIANT` markers when surrounding function statements remain unchanged.
 
 `ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool and reduces results in sorted path order. Git index candidate queries pass `-- .` so subdirectory scans avoid full-repository untracked directory walks. Parallel clone hashing, directory-partitioned magic-string clustering, and inner-layer boundary inference preserve deterministic `XrayReport` output on multi-million-LOC monorepos.
 
@@ -511,6 +537,8 @@ The following table-driven verification vectors validate the Tree-sitter AST Gat
 | `TC-XRAY-03` | `polyglot` | Exported `*Result` DTO using `Record<string, unknown>` plus `r.top_hotspots` read | `ScanCorpusBoundaryWireDrift` flags untyped DTO escape and phantom wire key | `UntypedBoundaryReads == 1`, `PhantomWireKeys == 1`, tag `hotspots` | `FAIL` | Law 4 rejects untyped DTO escapes and phantom wire keys |
 | `TC-XRAY-04` | `polyglot` | Multi-file fixture with entrypoint spine, library exports, and orphaned helper | `ScanRepository` computes `SpineDepth`, `ReachableFiles`, `UnreachedFiles`, and `Topology` | `UnreachedFiles == 1`; library exemplars report `0` unreached files | `FAIL` | Law 6 & Law 7 reject net-new unreached files above baseline |
 | `TC-XRAY-05` | `polyglot` | Repository with `AGENTS.md` prohibitive rules alongside active vs absent sensors | `ScanNeverCoverage` classifies backed rules vs wishes | `BackedNevers`, `WishNevers`, and `CoveragePct` computed deterministically | `PASS` | Prose Never rules without sensors flagged as wishes with suggested sensors |
+| `TC-XRAY-06` | `polyglot` | Repository with `CLAUDE.md` and `SKILL.md` citing missing paths, scripts, and `file#Symbol` targets | `ScanInstructionDrift` classifies `dead_path`, `dead_script`, and `dead_symbol` items | Bounded `<= 6` `HangoverScore` penalty; `nomos verify` rejects excess above baseline | `FAIL` | Stale agent instructions and skills fail closed above baseline |
+| `TC-XRAY-07` | `polyglot` | Source with untracked `HACK`/`WORKAROUND`/`FIXME` comments plus diff stripping `WORKAROUND` only | `ScanRepository` counts `UntrackedWorkarounds`; diff guard inspects AST hunk | Bounded `<= 4` `HangoverScore` penalty; comment-only `WORKAROUND` deletion rejected | `FAIL` | Untracked workarounds and Chesterton's-fence label stripping fail closed |
 | `TC-MUT-02` | `go` | Modified Go function tested with boundary assertions | `prproof.EvaluateDiffMutations` flips AST operators | `KillScorePct == 100` | `PASS` | Boundary tests kill every diff AST mutant |
 
 ---

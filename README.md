@@ -9,19 +9,27 @@
 [![Nomos X-Ray](https://sophialabs.ca/api/xray/badge/mgantlett/nomos.svg)](https://sophialabs.ca/mgantlett/nomos)
 [![Telemetry](https://img.shields.io/badge/Telemetry-Live-0284C7)](https://sophialabs.ca/system/analytics)
 
-**Nomos** is a single `~20 MB` static Go binary (`Apache 2.0`, `0` LLM tokens, zero cloud account) between your coding agent (**Claude Code**, **Cursor**, **OpenCode**, **Codex**, **Gemini CLI**, **Antigravity**, **Windsurf**, **VS Code / Copilot**, plus Git-hook enforcement for **Aider** and any CLI agent) and Git. Run `nomos init` once, or paste one prompt into your agent. Nomos blocks skipped tests, hollow stubs, monolith bloat, and leaked secrets in `24ms` (`<365ms` full 42-gate diff verify even across `3.60M`-LOC monorepos), so your agent fixes its own mess mid-turn while your `feat/*` workflow stays unchanged:
+**Nomos** is a single `~20 MB` static Go binary (`Apache 2.0`, `0` LLM tokens, zero cloud account) between your coding agent (**Claude Code**, **Cursor**, **OpenCode**, **Codex**, **Gemini CLI**, **Antigravity**, **Windsurf**, **VS Code / Copilot**, plus Git-hook enforcement for **Aider** and any CLI agent) and Git. Start tonight in 30 seconds without learning a framework: lock Day-0 legacy debt in place, block test-weakening, hollow stubs, and stripped `WORKAROUND` warnings in `24ms`, and scale up to CI mutation proofs or parallel Git worktrees only when your blast radius grows:
 
 ```text
 You             -> Same plain-English prompts, same IDE, normal feat/* PRs (0 new commands to learn)
   |
 Coding Agent    -> Claude Code · Cursor · OpenCode · Codex · Gemini CLI · Antigravity · Windsurf · VS Code
   |
-Nomos Substrate -> Invisible ~4ms hooks + 42 AST gates + Day-0 debt ratchet (0 LLM tokens)
+Nomos Substrate -> 3-Step Tonight Ramp: Protected Tests & Configs + Zero Stubs/Workarounds + Day-0 Ratchet
   |
 Git             -> main stays read-only & verified; shortcuts fail closed before commit
 ```
 
-> **Initialise once, then forget `nomos` exists.** Nomos supplies `0`-token repository physics; **your coding agent supplies the intelligence** to self-correct before ending its turn. Use `nomos xray .` anytime you want a `~4s` codebase health scan.
+> **Initialise once, then forget `nomos` exists.** Nomos supplies `0`-token repository physics; **your coding agent supplies the intelligence** to self-correct before ending its turn. Use `nomos xray .` anytime you want a `~4s` codebase health and instruction-drift scan.
+
+### The 3-Step Tonight Ramp (Scale by Blast Radius)
+
+| Stage | Time & Footprint | Command | What It Solves |
+| :--- | :--- | :--- | :--- |
+| **1. Read-Only X-Ray** | `5s` · `0` repo writes | `nomos xray .` | Audits `AI Hangover Score`, broken `CLAUDE.md` / `SKILL.md` paths & scripts, untracked `HACK` / `WORKAROUND` landmines, and unbacked `NEVER` rules |
+| **2. Solo Tonight Guard** | `30s` · `feat/*` ratchet | `nomos init` *(or `--local`)* | Locks existing debt in `nomos.baseline.json` so zero legacy files fail, while blocking test edits, hollow stubs, stripped `WORKAROUND` labels, and secret leaks |
+| **3. Team & Fleet Scale** | Optional when needed | `nomos init --ci` / `--worktrees` | Adds PR diff-mutation proofs, OASIS SARIF, and isolated multi-agent Git worktrees once parallel sessions or team reviews require them |
 
 ### Two Ways to Set Up in 30 Seconds (Or Scan in Browser First)
 
@@ -65,7 +73,7 @@ Your coding agent receives that deterministic AST fix recipe mid-turn and repair
 Every single-repository governance capability ships locally in the open-source `nomos` binary with zero crippled commands, organised around three clear boundaries:
 
 ### 1. What You Touch Once (`30` Seconds: `nomos xray`, `nomos init`)
-- **On-Demand 5s Stethoscope (`nomos xray . [--markdown]`):** Walks `git ls-files` across 11 languages for an `AI Hangover Score` (`0-100`, `Grade A-F`), clones, monoliths (`>400 LOC`), stubs, swallowed errors, secret/host-path leaks, CWE sinks, and ready-to-lock `architecture_boundaries` with **zero repository writes**. Run it on Day 0 or whenever you want a codebase report card.
+- **On-Demand 5s Stethoscope (`nomos xray . [--markdown]`):** Walks `git ls-files` across 11 languages for an `AI Hangover Score` (`0-100`, `Grade A-F`), stale `CLAUDE.md` / `AGENTS.md` / `SKILL.md` path, script, and `file#Symbol` drift, untracked `HACK` / `WORKAROUND` / `FIXME` landmines, clones, monoliths (`>400 LOC`), stubs, swallowed errors, secret/host-path leaks, CWE sinks, and ready-to-lock `architecture_boundaries` with **zero repository writes**. Run it on Day 0 or whenever you want a codebase report card.
 - **Ratchet-by-Default Drop-In (`nomos init`):** Starts in safe **Ratchet mode** (`strict_mode: false`, compact `~18`-line `nomos.yaml`, auto-locked `nomos.baseline.json` when Day-0 debt exists) so **zero existing legacy files fail** and clean repos stay smooth (`nomos` itself holds `0/100 Grade A` under `strict_mode: true`). Auto-detects installed agents across repo, `$PATH`, and `$HOME` without dumping unused IDE folders, writes a compact `~13`-line `AGENTS.md` block, and wires native lifecycle + Git hooks (`nomos --help` for daily commands; `nomos --help-agent` for agent RPCs). Promote anytime with `nomos init --strict`.
 - **Visible Saves & Guided Graduation (`nomos status`):** Hooks stay silent on clean edits and surface real saves at natural checkpoints. `post-commit` prints a 1-line Shield Receipt on your first verified commit or whenever shortcuts are caught or lessons distilled. `nomos status` renders your **Shield Scorecard** (blocked shortcuts, verified commits, distilled lessons, baseline anchor) plus a 4-rung graduation ladder (`Stealth` -> `Branch Guard` -> `CI PR Proofs` -> `Strict / Worktrees`).
 - **Zero-Footprint Stealth Trial (`nomos init --local`):** Registers generated configs and hooks in `.git/info/exclude` instead of `.gitignore`, leaving `git status` 100% clean while you evaluate solo; promote anytime with `nomos init`.
