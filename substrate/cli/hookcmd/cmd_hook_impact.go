@@ -16,7 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 var (
@@ -189,12 +189,12 @@ func evaluateFirstHotspotReadHint(p *shellguard.HookPayload, tr *HookSessionTrac
 }
 
 func buildHotspotSymbolOutline(rel string, data []byte) string {
-	lang := treesitter.DetectLanguage(filepath.Base(rel))
-	funcs, err := treesitter.ExtractFunctions(lang, rel, data)
+	lang := polyast.DetectLanguage(filepath.Base(rel))
+	funcs, err := polyast.ExtractFunctions(lang, rel, data)
 	if err != nil || len(funcs) == 0 {
 		return ""
 	}
-	filtered := make([]treesitter.FunctionMetric, 0, len(funcs))
+	filtered := make([]polyast.FunctionMetric, 0, len(funcs))
 	for _, fn := range funcs {
 		if fn.Name != "" && (len(funcs) <= 14 || fn.LOC >= 8) {
 			filtered = append(filtered, fn)
@@ -218,7 +218,7 @@ func buildHotspotSymbolOutline(rel string, data []byte) string {
 	return strings.Join(items, ", ")
 }
 
-func formatFuncSpanItem(fn treesitter.FunctionMetric) string {
+func formatFuncSpanItem(fn polyast.FunctionMetric) string {
 	end := max(fn.Line, fn.Line+fn.LOC-1)
 	return fmt.Sprintf("%s:L%d-%d", fn.Name, fn.Line, end)
 }

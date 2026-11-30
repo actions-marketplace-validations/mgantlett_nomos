@@ -1,6 +1,6 @@
 // Package cli implements temporary-index working-tree SHA hashing, receipt reuse,
 // and Pull Request proof / diff micro-mutation verification dispatch.
-// @intent intent.md task_lifecycle_cli_spec.md nomos_intent_traceability_spec.md tree_sitter_ast_gate_spec.md
+// @intent intent.md task_lifecycle_cli_spec.md nomos_intent_traceability_spec.md polyglot_ast_gate_spec.md
 package cli
 
 import (
@@ -50,7 +50,7 @@ func bindVerifyPRFlags(cmd *cobra.Command, prFlags *verifyPRFlags) {
 	cmd.Flags().BoolVar(&prFlags.updateBenchBaseline, "update-bench-baseline", false, "Execute benchmark_ratchet command and refresh baseline metric file")
 	cmd.Flags().StringVar(&prFlags.prOutput, "pr-output", "", "Optional file path to write rendered Pull Request proof receipt")
 	// @intent nomos_intent_traceability_spec.md
-	// @intent tree_sitter_ast_gate_spec.md
+	// @intent polyglot_ast_gate_spec.md
 	cmd.Flags().BoolVar(&prFlags.mutateDiff, "mutate-diff", false, "Probe modified Go, TypeScript/JS, and Python functions with zero-token AST micro-mutants")
 	cmd.Flags().StringVar(&prFlags.baseRef, "base-ref", "", "Git base reference for PR receipt and diff micro-mutation comparison")
 }

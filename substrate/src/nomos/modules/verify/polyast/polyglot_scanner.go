@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"fmt"
@@ -26,18 +26,10 @@ var langScannerMap = map[string]func(string, []byte) ([]FunctionMetric, error){
 // ExtractFunctions parses source code according to language semantics and extracts function metrics.
 func ExtractFunctions(lang, filePath string, content []byte) ([]FunctionMetric, error) {
 	if scanner, ok := langScannerMap[lang]; ok {
-		if _, err := ValidateFunctionSCMContract(lang); err != nil {
-			return nil, err
-		}
 		return scanner(filePath, content)
 	}
 	switch lang {
-	case "markdown", "yaml":
-		return []FunctionMetric{}, nil
-	case "html", "css":
-		if _, err := LoadSCMQuery(lang); err != nil {
-			return nil, err
-		}
+	case "markdown", "yaml", "html", "css":
 		return []FunctionMetric{}, nil
 	default:
 		return nil, fmt.Errorf("unsupported language: %s", lang)

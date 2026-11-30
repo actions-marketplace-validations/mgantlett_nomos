@@ -17,7 +17,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/wiredrift"
 )
 
@@ -46,7 +46,7 @@ var (
 )
 
 type scanAccumulator struct {
-	thresholds     treesitter.EngineThresholds
+	thresholds     polyast.EngineThresholds
 	nonTestSources map[string][]byte
 	testSources    map[string][]byte
 	dirFileCounts  map[string]int
@@ -74,7 +74,7 @@ type fileEvalMetrics struct {
 	workarounds  int
 }
 
-// ScanRepository executes a read-only 11-language structural scan of targetDir without writing files or touching SQLite (@intent tree_sitter_ast_gate_spec.md #XrayReport).
+// ScanRepository executes a read-only 11-language structural scan of targetDir without writing files or touching SQLite (@intent polyglot_ast_gate_spec.md #XrayReport).
 func ScanRepository(targetDir string, opts XrayScanOptions) (*XrayReport, error) {
 	start := time.Now()
 	absRoot, err := resolveValidScanDir(targetDir)
@@ -151,8 +151,8 @@ func newScanAccumulator(absRoot string, opts XrayScanOptions) *scanAccumulator {
 	}
 }
 
-func resolveScanThresholds(absRoot string, opts XrayScanOptions) treesitter.EngineThresholds {
-	th := treesitter.DefaultEngineThresholds()
+func resolveScanThresholds(absRoot string, opts XrayScanOptions) polyast.EngineThresholds {
+	th := polyast.DefaultEngineThresholds()
 	if cfg, err := config.LoadConfig(filepath.Join(absRoot, constants.FileNomosYAML)); err == nil && cfg != nil {
 		ct := cfg.Governance.QualityGates.Thresholds
 		if ct.MaxFileLOC > 0 {
@@ -227,12 +227,12 @@ func shouldSkipDir(name string) bool {
 	return ignoredScanDirs[lower]
 }
 
-func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, thresholds treesitter.EngineThresholds) (fileEvalMetrics, int) {
-	funcs, err := treesitter.ExtractFunctions(lang, relSlash, data)
+func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, thresholds polyast.EngineThresholds) (fileEvalMetrics, int) {
+	funcs, err := polyast.ExtractFunctions(lang, relSlash, data)
 	if err != nil {
 		funcs = nil
 	}
-	eval := treesitter.BuildEvaluationReport(relSlash, loc, funcs, thresholds)
+	eval := polyast.BuildEvaluationReport(relSlash, loc, funcs, thresholds)
 	cds := 0
 	if len(eval.Files) > 0 {
 		cds = eval.Files[0].CDS
@@ -293,9 +293,11 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 		acc.nonTestSources, verify.DefaultXrayMagicStringThreshold,
 	)
 	applyBoundaryDriftFindings(wiredrift.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
-	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, nonTestSourcePaths(acc.nonTestSources)))
+	sourcePaths := nonTestSourcePaths(acc.nonTestSources)
+	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, sourcePaths))
 	acc.report.NeverCoverage = ScanNeverCoverage(absRoot)
 	acc.report.InstructionDrift = ScanInstructionDrift(absRoot, nil, nil)
+	acc.report.DependencyLeverage = ScanDependencyLeverage(absRoot, sourcePaths)
 	acc.report.BaselineEnvelope.ObservedInstructionDrift = intPtr(instructionDriftTotal(acc.report.InstructionDrift))
 	acc.report.BaselineEnvelope.ObservedUntrackedWorkarounds = intPtr(acc.report.UntrackedWorkarounds)
 	applyTopologyMetrics(absRoot, acc)

@@ -17,7 +17,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 const (
@@ -322,7 +322,7 @@ func evaluateContainerAntiShimInMemory(resolved, baseCwd string) string {
 	if err != nil || len(data) == 0 {
 		return ""
 	}
-	engine, engErr := treesitter.GetDefaultEngine()
+	engine, engErr := polyast.GetDefaultEngine()
 	if engErr != nil || engine == nil {
 		return ""
 	}

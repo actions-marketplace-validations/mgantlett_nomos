@@ -1,5 +1,5 @@
 // Package xray audits prohibitive governance prose against active deterministic sensors.
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 package xray
 
 import (
@@ -152,7 +152,7 @@ var neverSensorMatchers = []neverSensorMatcher{
 }
 
 // ScanNeverCoverage audits prohibitive rules in repository governance prose against active deterministic sensors.
-// @intent tree_sitter_ast_gate_spec.md #XrayNeverCoverage
+// @intent polyglot_ast_gate_spec.md #XrayNeverCoverage
 func ScanNeverCoverage(rootDir string) *XrayNeverCoverage {
 	absRoot, err := resolveValidScanDir(rootDir)
 	if err != nil {

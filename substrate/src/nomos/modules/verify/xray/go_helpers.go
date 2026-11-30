@@ -11,7 +11,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 var explicitCSharpStubRe = regexp.MustCompile(`=>\s*throw\s+new\s+NotImplementedException\b`)
@@ -38,7 +38,7 @@ func countExplicitPolyglotStubs(lang string, data []byte) int {
 
 func countSkippedTests(lang string, data []byte) int {
 	if lang != "go" {
-		return len(treesitter.DetectSkippedTests(lang, data))
+		return len(polyast.DetectSkippedTests(lang, data))
 	}
 	return countMatchingGoFuncs(data, isUnconditionalGoSkipFunc)
 }
@@ -78,7 +78,7 @@ func isUnconditionalGoSkipFunc(fn *ast.FuncDecl) bool {
 	return sel.Sel.Name == "Skip" || sel.Sel.Name == "Skipf" || sel.Sel.Name == "SkipNow"
 }
 
-// ScanInstructionDrift audits agent instruction and skill files in rootDir and returns an XrayInstructionDrift summary (@intent tree_sitter_ast_gate_spec.md #XrayInstructionDrift).
+// ScanInstructionDrift audits agent instruction and skill files in rootDir and returns an XrayInstructionDrift summary (@intent polyglot_ast_gate_spec.md #XrayInstructionDrift).
 func ScanInstructionDrift(rootDir string, _ []string, _ map[string]map[string]bool) *XrayInstructionDrift {
 	sum := sensorsummary.ScanRepoInstructionDrift(rootDir)
 	if sum == nil {

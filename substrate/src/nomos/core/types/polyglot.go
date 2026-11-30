@@ -233,31 +233,6 @@ func isPathExcluded(patterns []string, cleanPath string) bool {
 	return false
 }
 
-// TreeSitterQueryConfig binds an AST query pattern to a finding rule.
-type TreeSitterQueryConfig struct {
-	Language      SupportedLanguage `json:"language"`
-	QueryPattern  string            `json:"query_pattern"`
-	TargetRule    FindingRule       `json:"target_rule"`
-	CaptureSymbol string            `json:"capture_symbol,omitempty"`
-}
-
-// Validate verifies query configuration syntax.
-func (tsq *TreeSitterQueryConfig) Validate() error {
-	if tsq == nil {
-		return fmt.Errorf("tree sitter query config cannot be nil")
-	}
-	if !IsValidLanguage(tsq.Language) {
-		return fmt.Errorf("unsupported language %q", tsq.Language)
-	}
-	if strings.TrimSpace(tsq.QueryPattern) == "" {
-		return fmt.Errorf("query pattern cannot be empty")
-	}
-	if !IsValidFindingRule(tsq.TargetRule) {
-		return fmt.Errorf("unsupported finding rule %q", tsq.TargetRule)
-	}
-	return nil
-}
-
 // PolyglotASTFinding represents a concrete AST violation discovered during static analysis.
 type PolyglotASTFinding struct {
 	File     string      `json:"file"`
@@ -306,34 +281,6 @@ func (psr *PolyglotScanReport) Validate() error {
 	for i, finding := range psr.Findings {
 		if err := finding.Validate(); err != nil {
 			return fmt.Errorf("invalid finding at index %d: %w", i, err)
-		}
-	}
-	return nil
-}
-
-// TreeSitterWasmConfig defines WebAssembly runtime and language bindings for Tree-sitter.
-type TreeSitterWasmConfig struct {
-	EngineName         string              `json:"engine_name"`
-	Runtime            string              `json:"runtime"`
-	PureGo             bool                `json:"pure_go"`
-	SupportedLanguages []SupportedLanguage `json:"supported_languages"`
-	QueryRoots         []string            `json:"query_roots,omitempty"`
-}
-
-// Validate checks TreeSitterWasmConfig schema invariants.
-func (c *TreeSitterWasmConfig) Validate() error {
-	if c == nil {
-		return fmt.Errorf("treesitter wasm config cannot be nil")
-	}
-	if strings.TrimSpace(c.EngineName) == "" {
-		return fmt.Errorf("engine_name cannot be empty")
-	}
-	if c.Runtime != "wazero" {
-		return fmt.Errorf("unsupported runtime %q (must be wazero)", c.Runtime)
-	}
-	for i, lang := range c.SupportedLanguages {
-		if !IsValidLanguage(lang) {
-			return fmt.Errorf("invalid supported language at index %d: %q", i, lang)
 		}
 	}
 	return nil

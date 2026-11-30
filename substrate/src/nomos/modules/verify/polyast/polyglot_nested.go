@@ -1,5 +1,5 @@
 // Package treesitter provides shared nested-function masking and multi-line signature joining.
-package treesitter
+package polyast
 
 import "strings"
 

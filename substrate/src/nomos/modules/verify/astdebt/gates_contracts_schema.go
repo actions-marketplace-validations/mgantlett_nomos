@@ -16,7 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 )
 
-// VerifyNomosSchemaArtifact executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// VerifyNomosSchemaArtifact executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func VerifyNomosSchemaArtifact(root string, data []byte) string {
 	selfHostedConfigGo := filepath.Join(root, "substrate", "src", "nomos", "core", "config", "config.go")
 	if _, err := os.Stat(selfHostedConfigGo); err != nil {

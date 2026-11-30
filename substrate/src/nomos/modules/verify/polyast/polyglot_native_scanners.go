@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"regexp"
@@ -22,7 +22,7 @@ type braceScanSpec struct {
 }
 
 func scanBraceLanguage(filePath string, content []byte, spec braceScanSpec) ([]FunctionMetric, error) {
-	if err := validateBraceLanguageSyntax(spec.langName, filePath, content); err != nil {
+	if err := ValidateBraceSyntax(spec.langName, filePath, content); err != nil {
 		return nil, err
 	}
 	origLines := strings.Split(string(content), "\n")
@@ -33,13 +33,6 @@ func scanBraceLanguage(filePath string, content []byte, spec braceScanSpec) ([]F
 		metrics = append(metrics, buildBraceFuncMetric(spec, filePath, origLines, cleanLines, spans, sp))
 	}
 	return metrics, nil
-}
-
-func validateBraceLanguageSyntax(langName, filePath string, content []byte) error {
-	if langName == langJava || langName == langCSharp {
-		return ValidateManagedWasmSyntax(langName, filePath, content)
-	}
-	return ValidateBraceSyntax(langName, filePath, content)
 }
 
 func buildBraceFuncMetric(spec braceScanSpec, filePath string, origLines, cleanLines []string, spans []funcSpan, sp funcSpan) FunctionMetric {

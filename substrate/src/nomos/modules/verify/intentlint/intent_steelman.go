@@ -7,7 +7,7 @@
 // @intent nomos_intent_traceability_spec.md
 // @intent software_physics_engine_spec.md
 // @intent task_lifecycle_cli_spec.md
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 package intentlint
 
 import (

@@ -45,7 +45,7 @@ func IsUpstreamSurgicalRatchet(ctx *vscope.VerifyContext) bool {
 	return cfg != nil && cfg.Governance.QualityGates.EffectiveRatchetMode() == config.RatchetModeUpstream
 }
 
-// EvaluateUpstreamSurgicalViolations blocks collateral baseline function extractions and mismatched copyright emails (@intent tree_sitter_ast_gate_spec.md #QualityGatesConfig).
+// EvaluateUpstreamSurgicalViolations blocks collateral baseline function extractions and mismatched copyright emails (@intent polyglot_ast_gate_spec.md #QualityGatesConfig).
 func EvaluateUpstreamSurgicalViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric) []string {
 	if !IsUpstreamSurgicalRatchet(ctx) {
 		return nil
@@ -178,7 +178,7 @@ func isCommentHeaderLine(line string) bool {
 	return strings.HasPrefix(line, "//") || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "*")
 }
 
-// CheckGoSwitchDefaultOrder flags Go switch or type-switch blocks whose default clause precedes trailing case clauses (@intent tree_sitter_ast_gate_spec.md #GateEvaluationReport).
+// CheckGoSwitchDefaultOrder flags Go switch or type-switch blocks whose default clause precedes trailing case clauses (@intent polyglot_ast_gate_spec.md #GateEvaluationReport).
 func CheckGoSwitchDefaultOrder(node *ast.File, fset *token.FileSet, relPath string) []string {
 	if node == nil || fset == nil {
 		return nil

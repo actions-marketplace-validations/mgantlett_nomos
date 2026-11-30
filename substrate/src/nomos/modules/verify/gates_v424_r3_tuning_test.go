@@ -11,7 +11,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -65,7 +65,7 @@ func TestR3Tuning_PyTernaryCogAndPolyglotCC10(t *testing.T) {
 	}
 	b.WriteString("    return 99\n")
 
-	engine, err := treesitter.NewTreeSitterEngine(context.Background())
+	engine, err := polyast.NewPolyglotASTEngine(context.Background())
 	if err != nil {
 		t.Fatalf("engine init: %v", err)
 	}

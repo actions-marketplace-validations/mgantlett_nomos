@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"go/ast"
@@ -21,7 +21,7 @@ var (
 	identWordRe        = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 )
 
-// ExtractExportedSymbols extracts sorted public/exported type and function symbols for a source language (@intent tree_sitter_ast_gate_spec.md #WazeroTreeSitterEngine).
+// ExtractExportedSymbols extracts sorted public/exported type and function symbols for a source language (@intent polyglot_ast_gate_spec.md #PolyglotASTEngine).
 func ExtractExportedSymbols(lang string, content []byte) []string {
 	switch lang {
 	case langJava, langCSharp:
@@ -129,7 +129,7 @@ func sortedSymbolKeys(seen map[string]bool) []string {
 	return out
 }
 
-func isManagedConstantReturnStub(lang, filePath, header string, cleanBody, origBody []string) bool {
+func isManagedConstantReturnStub(_ string, filePath, header string, cleanBody, origBody []string) bool {
 	if isManagedTestFilePath(filePath) {
 		return false
 	}
@@ -138,7 +138,7 @@ func isManagedConstantReturnStub(lang, filePath, header string, cleanBody, origB
 		return false
 	}
 	cleanInner, ok := extractBraceInner(cleanBody)
-	if !ok || countManagedSemicolons(lang, cleanInner) != 1 || hasManagedControlFlow(cleanInner) {
+	if !ok || strings.Count(cleanInner, ";") != 1 || hasManagedControlFlow(cleanInner) {
 		return false
 	}
 	expr, isRet := extractSingleReturnExpr(cleanInner)
@@ -249,15 +249,6 @@ func extractBraceInner(lines []string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(joined[first+1 : last]), true
-}
-
-func countManagedSemicolons(lang, cleanInner string) int {
-	if eng := peekDefaultEngine(); eng != nil {
-		if cnt, handled := eng.callManagedByteScanner(lang, "count_semicolons", cleanInner); handled {
-			return int(cnt)
-		}
-	}
-	return strings.Count(cleanInner, ";")
 }
 
 func hasManagedControlFlow(cleanInner string) bool {

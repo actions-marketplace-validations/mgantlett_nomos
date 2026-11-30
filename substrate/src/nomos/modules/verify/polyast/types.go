@@ -1,15 +1,7 @@
-// Package treesitter provides deterministic polyglot AST verification and Cognitive Debt Scoring (CDS)
-// using pure-Go Tree-sitter query extraction and the wazero WebAssembly runtime (Law 2 Non-Verbal Proof).
-package treesitter
-
-import (
-	"embed"
-	"fmt"
-	"strings"
-)
-
-//go:embed queries/*
-var QueryFS embed.FS
+// Package polyast provides deterministic pure-Go polyglot AST verification and Cognitive Debt Scoring (CDS)
+// across 11 programming languages without CGo or WebAssembly runtimes (Law 2 Non-Verbal Proof).
+// @intent polyglot_ast_gate_spec.md
+package polyast
 
 // FunctionMetric captures per-function complexity and line count metrics.
 type FunctionMetric struct {
@@ -43,7 +35,7 @@ type GateEvaluationReport struct {
 	Passed          bool             `json:"pass"`
 }
 
-// EngineThresholds holds DoD thresholds for polyglot evaluation.
+// EngineThresholds holds DoD thresholds for polyglot evaluation (#EngineThresholds).
 type EngineThresholds struct {
 	MaxComplexity       int
 	MaxFuncLOC          int
@@ -65,6 +57,7 @@ func DefaultEngineThresholds() EngineThresholds {
 
 // CalculateCDS computes the mathematical Cognitive Debt Score for a file:
 // CDS(S) = sum(max(0, M(F) - 10) * 2.0 + max(0, LOC(F) - 30) * 0.5) + max(0, 100 - Density) * 0.2
+// @intent polyglot_ast_gate_spec.md #PolyglotASTEngine
 func CalculateCDS(functions []FunctionMetric, density int) int {
 	var debt float64
 	for _, fn := range functions {
@@ -79,30 +72,4 @@ func CalculateCDS(functions []FunctionMetric, density int) int {
 		debt += float64(100-density) * 0.2
 	}
 	return int(debt)
-}
-
-// ValidateQueryFS verifies that all required language queries are embedded and syntactically valid.
-func ValidateQueryFS() error {
-	langs := []string{
-		"go",
-		"typescript",
-		"python",
-		"ruby",
-		"svelte",
-		"rust",
-		"c",
-		"cpp",
-		"java",
-		"kotlin",
-		"csharp",
-		"html",
-		"css",
-	}
-	for _, lang := range langs {
-		spec, err := LoadSCMQuery(lang)
-		if err != nil || spec == nil || len(strings.TrimSpace(spec.RawSource)) == 0 {
-			return fmt.Errorf("missing or invalid embedded query for %s: %w", lang, err)
-		}
-	}
-	return nil
 }

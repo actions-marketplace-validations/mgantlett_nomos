@@ -1,5 +1,5 @@
 // Package sensorsummary implements stale path, script, and scoped symbol drift detection across agent instruction and skill files (Law 4 & Law 7).
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 package sensorsummary
 
 import (

@@ -180,7 +180,7 @@ func evaluateSingleRatchetedFunc(ctx *vscope.VerifyContext, root string, fn astd
 	return adj, adj.Complexity > effMax || adj.LOC > maxLOC
 }
 
-// EvaluatePackageFanOutViolations enforces MaxPackageFiles per directory with brownfield ratcheting (@intent tree_sitter_ast_gate_spec.md #Thresholds).
+// EvaluatePackageFanOutViolations enforces MaxPackageFiles per directory with brownfield ratcheting (@intent polyglot_ast_gate_spec.md #Thresholds).
 func EvaluatePackageFanOutViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, thresh astdebt.Thresholds) []string {
 	maxFiles := thresh.MaxPackageFiles
 	if maxFiles <= 0 {

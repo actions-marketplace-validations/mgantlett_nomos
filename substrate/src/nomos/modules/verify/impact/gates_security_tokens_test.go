@@ -142,3 +142,15 @@ func TestIsProhibitedEnvFileName(t *testing.T) {
 		t.Fatal("expected .env.example and README.md to be permitted")
 	}
 }
+
+func TestScanLockedDependencyMutations_PureGoModPruningAllowed(t *testing.T) {
+	headMod := "module example.com/demo\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/acme/keep v1.0.0\n\tgithub.com/acme/drop v1.2.0\n)\n"
+	prunedMod := "module example.com/demo\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/acme/keep v1.0.0\n)\n"
+	addedMod := "module example.com/demo\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/acme/keep v1.0.0\n\tgithub.com/acme/evil v0.1.0\n)\n"
+	if !isStrictLineSubsetWithPreservedHeader(headMod, prunedMod, true) {
+		t.Fatal("expected pure dependency pruning in go.mod to pass strict subset check")
+	}
+	if isStrictLineSubsetWithPreservedHeader(headMod, addedMod, true) {
+		t.Fatal("expected added dependency in go.mod to fail strict subset check")
+	}
+}

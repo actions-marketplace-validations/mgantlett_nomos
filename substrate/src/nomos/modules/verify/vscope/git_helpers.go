@@ -167,7 +167,7 @@ func collectUncommittedPolyglotFiles(dir string, modified map[string]bool) {
 	}
 }
 
-// ResolveRenamedBaselinePath maps a moved file path back to its baseline path using git diff -M50% (@intent intent.md tree_sitter_ast_gate_spec.md).
+// ResolveRenamedBaselinePath maps a moved file path back to its baseline path using git diff -M50% (@intent intent.md polyglot_ast_gate_spec.md).
 func ResolveRenamedBaselinePath(ctx *VerifyContext, gitRoot, baseRef, currentRelSlash string) string {
 	if gitRoot == "" || baseRef == "" || currentRelSlash == "" {
 		return ""

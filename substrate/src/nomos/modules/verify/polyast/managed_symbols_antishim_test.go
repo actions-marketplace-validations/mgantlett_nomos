@@ -1,10 +1,10 @@
-package treesitter_test
+package polyast_test
 
 import (
 	"reflect"
 	"testing"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // TestExtractExportedSymbols_ManagedAndPolyglot verifies TC-POLY-006 symbol scanning.
@@ -19,7 +19,7 @@ public class OrderService {
 	public static String formatReceipt(String id) { return id; }
 }
 `
-	gotJava := treesitter.ExtractExportedSymbols("java", []byte(javaSrc))
+	gotJava := polyast.ExtractExportedSymbols("java", []byte(javaSrc))
 	wantJava := []string{"OrderService", "calculateFee", "formatReceipt"}
 	if !reflect.DeepEqual(gotJava, wantJava) {
 		t.Fatalf("ExtractExportedSymbols(java) = %v, want %v", gotJava, wantJava)
@@ -34,18 +34,18 @@ public class OrderController {
 	public string GetTag(string code) => code;
 }
 `
-	gotCS := treesitter.ExtractExportedSymbols("csharp", []byte(csSrc))
+	gotCS := polyast.ExtractExportedSymbols("csharp", []byte(csSrc))
 	wantCS := []string{"GetTag", "IOrderClock", "OrderController", "SubmitAsync"}
 	if !reflect.DeepEqual(gotCS, wantCS) {
 		t.Fatalf("ExtractExportedSymbols(csharp) = %v, want %v", gotCS, wantCS)
 	}
 
-	gotTS := treesitter.ExtractExportedSymbols("typescript", []byte("export class Client {}\nexport function load() { return 1; }\n"))
+	gotTS := polyast.ExtractExportedSymbols("typescript", []byte("export class Client {}\nexport function load() { return 1; }\n"))
 	if !reflect.DeepEqual(gotTS, []string{"Client", "load"}) {
 		t.Fatalf("ExtractExportedSymbols(typescript) = %v", gotTS)
 	}
 
-	gotGo := treesitter.ExtractExportedSymbols("go", []byte("package p\ntype Ledger struct{}\nfunc Run() {}\nfunc hidden() {}\n"))
+	gotGo := polyast.ExtractExportedSymbols("go", []byte("package p\ntype Ledger struct{}\nfunc Run() {}\nfunc hidden() {}\n"))
 	if !reflect.DeepEqual(gotGo, []string{"Ledger", "Run"}) {
 		t.Fatalf("ExtractExportedSymbols(go) = %v", gotGo)
 	}

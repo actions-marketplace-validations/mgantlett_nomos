@@ -239,7 +239,7 @@ func resolveGoTargetDir(root string) string {
 // DefaultXrayMagicStringThreshold matches MagicStringDuplicationGate's statutory ceiling (Cell 5.1, Law 5).
 const DefaultXrayMagicStringThreshold = 10
 
-// CountFileUncheckedErrors counts swallowed or discarded error results in a single non-test source file (@intent tree_sitter_ast_gate_spec.md #XrayReport).
+// CountFileUncheckedErrors counts swallowed or discarded error results in a single non-test source file (@intent polyglot_ast_gate_spec.md #XrayReport).
 func CountFileUncheckedErrors(relSlash string, data []byte) int {
 	if len(data) == 0 {
 		return 0
@@ -258,7 +258,7 @@ func CountFileUncheckedErrors(relSlash string, data []byte) int {
 	return len(astdebt.CheckPolyglotUncheckedErrors(ext, relSlash, data))
 }
 
-// SplitFileSecretAndPathLeaks returns separate counts of credential secret tokens and hardcoded host-path literals in a single source file (@intent tree_sitter_ast_gate_spec.md #XrayReport).
+// SplitFileSecretAndPathLeaks returns separate counts of credential secret tokens and hardcoded host-path literals in a single source file (@intent polyglot_ast_gate_spec.md #XrayReport).
 func SplitFileSecretAndPathLeaks(relSlash string, data []byte) (int, int) {
 	if len(data) == 0 {
 		return 0, 0
@@ -274,7 +274,7 @@ func SplitFileSecretAndPathLeaks(relSlash string, data []byte) (int, int) {
 	return secretTokens, pathLeaks
 }
 
-// CountFileSecretAndPathLeaks counts hardcoded secret tokens and workstation path literals in a single source file (@intent tree_sitter_ast_gate_spec.md #XrayReport).
+// CountFileSecretAndPathLeaks counts hardcoded secret tokens and workstation path literals in a single source file (@intent polyglot_ast_gate_spec.md #XrayReport).
 func CountFileSecretAndPathLeaks(relSlash string, data []byte) int {
 	secretTokens, pathLeaks := SplitFileSecretAndPathLeaks(relSlash, data)
 	return secretTokens + pathLeaks
@@ -329,7 +329,7 @@ func countPolyglotLinePathLiterals(text string, patterns []string) int {
 	return hits
 }
 
-// CountCorpusMagicStringGroups counts package-scoped repeated string literal clusters exceeding maxDup (@intent tree_sitter_ast_gate_spec.md #XrayReport).
+// CountCorpusMagicStringGroups counts package-scoped repeated string literal clusters exceeding maxDup (@intent polyglot_ast_gate_spec.md #XrayReport).
 func CountCorpusMagicStringGroups(sources map[string][]byte, maxDup int) int {
 	if len(sources) == 0 {
 		return 0

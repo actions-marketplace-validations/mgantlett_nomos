@@ -1,7 +1,7 @@
 // Package prproof implements zero-token diff AST micro-mutation probing and
 // tamper-evident Pull Request proof receipts (Law 2, Law 4, Law 7).
 // @intent nomos_intent_traceability_spec.md
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 package prproof
 
 // PRProofSchemaVersion identifies the wire schema version for PRProofReceipt payloads.

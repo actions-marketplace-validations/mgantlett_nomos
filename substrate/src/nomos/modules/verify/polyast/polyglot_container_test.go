@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"context"
@@ -9,13 +9,13 @@ import (
 
 func hermeticPolyglotFixtureFiles() map[string]string {
 	return map[string]string{
-		"main.go":      "package main\n\n// RunExecution handles the lifecycle loop.\nfunc RunExecution(enabled bool) error {\n\tif enabled {\n\t\treturn nil\n\t}\n\treturn nil\n}\n",
-		"service.ts":   "// Service client interface\nexport class ServiceClient {\n\tasync fetchResource(id: string): Promise<string> {\n\t\tif (!id) {\n\t\t\tthrow new Error(\"missing id\");\n\t\t}\n\t\treturn \"ok\";\n\t}\n}\n",
-		"helper.js":    "/** Compute metric score */\nfunction computeScore(values) {\n\tlet total = 0;\n\tfor (let i = 0; i < values.length; i++) {\n\t\tif (values[i] > 0) total += values[i];\n\t}\n\treturn total;\n}\n",
-		"App.svelte":   "<script lang=\"ts\">\n  let count = 0;\n  function handleClick() {\n    if (count < 100) count += 1;\n  }\n</script>\n\n<main>\n  <h1>Counter</h1>\n  <button on:click={handleClick}>Clicks: {count}</button>\n</main>\n",
-		"analyzer.py":  "\"\"\"Analyzer worker module.\"\"\"\n\ndef analyze_payload(payload):\n    if not payload:\n        return None\n    for entry in payload:\n        if entry.get(\"valid\"):\n            return entry\n    return None\n",
-		"SPEC.md":      "# Specification Header\n## Core Invariants\n### Gate 1: Tree-sitter AST Verification\nVerification outline content.\n",
-		"config.yaml":  "version: \"4.0\"\nruntime:\n  engine: \"wazero\"\n  pure_go: true\n",
+		"main.go":       "package main\n\n// RunExecution handles the lifecycle loop.\nfunc RunExecution(enabled bool) error {\n\tif enabled {\n\t\treturn nil\n\t}\n\treturn nil\n}\n",
+		"service.ts":    "// Service client interface\nexport class ServiceClient {\n\tasync fetchResource(id: string): Promise<string> {\n\t\tif (!id) {\n\t\t\tthrow new Error(\"missing id\");\n\t\t}\n\t\treturn \"ok\";\n\t}\n}\n",
+		"helper.js":     "/** Compute metric score */\nfunction computeScore(values) {\n\tlet total = 0;\n\tfor (let i = 0; i < values.length; i++) {\n\t\tif (values[i] > 0) total += values[i];\n\t}\n\treturn total;\n}\n",
+		"App.svelte":    "<script lang=\"ts\">\n  let count = 0;\n  function handleClick() {\n    if (count < 100) count += 1;\n  }\n</script>\n\n<main>\n  <h1>Counter</h1>\n  <button on:click={handleClick}>Clicks: {count}</button>\n</main>\n",
+		"analyzer.py":   "\"\"\"Analyzer worker module.\"\"\"\n\ndef analyze_payload(payload):\n    if not payload:\n        return None\n    for entry in payload:\n        if entry.get(\"valid\"):\n            return entry\n    return None\n",
+		"SPEC.md":       "# Specification Header\n## Core Invariants\n### Gate 1: Pure-Go Polyglot AST Verification\nVerification outline content.\n",
+		"config.yaml":   "version: \"4.0\"\nruntime:\n  engine: \"polyast\"\n  pure_go: true\n",
 		"worker.rs":    "/// Process worker event payload\npub fn process_event(payload: bool) -> bool {\n\tif payload {\n\t\treturn true;\n\t}\n\tfalse\n}\n",
 		"native.c":     "/** Calculate checksum value */\nint calculate_checksum(int val) {\n\tif (val > 0) {\n\t\treturn val * 2;\n\t}\n\treturn 0;\n}\n",
 		"engine.cpp":   "/** Execute task handler */\nint handle_task(int code) {\n\tif (code == 1) {\n\t\treturn 100;\n\t}\n\treturn 0;\n}\n",
@@ -61,16 +61,13 @@ func assertPolyglotContainerReport(t *testing.T, ext string, rep *GateEvaluation
 	}
 }
 
-// TestPolyglotAST_HermeticWorkspace validates the pure-Go Wazero WebAssembly
-// Tree-sitter AST engine against a hermetic multi-language workspace.
+// TestPolyglotAST_HermeticWorkspace validates the pure-Go polyglot AST engine
+// against a hermetic multi-language workspace.
 func TestPolyglotAST_HermeticWorkspace(t *testing.T) {
 	ctx := context.Background()
 	engine, err := GetDefaultEngine()
 	if err != nil {
-		t.Fatalf("failed to acquire default wazero treesitter engine: %v", err)
-	}
-	if err := engine.ExecuteWasmVerify(ctx); err != nil {
-		t.Fatalf("wazero wasm runtime verification failed: %v", err)
+		t.Fatalf("failed to acquire default polyast engine: %v", err)
 	}
 
 	containerDir := t.TempDir()

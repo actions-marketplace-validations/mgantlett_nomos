@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 
 func TestExecuteWasmVerify_ManagedGrammarDrivers(t *testing.T) {
 	ctx := context.Background()
-	eng, err := NewTreeSitterEngine(ctx)
+	eng, err := NewPolyglotASTEngine(ctx)
 	if err != nil {
 		t.Fatalf("NewTreeSitterEngine failed: %v", err)
 	}
@@ -17,10 +17,10 @@ func TestExecuteWasmVerify_ManagedGrammarDrivers(t *testing.T) {
 		}
 	}()
 
-	if vErr := eng.ExecuteWasmVerify(ctx); vErr != nil {
+	if vErr := ValidateBraceSyntax("java", "Valid.java", []byte("int[] ok = new int[1];")); vErr != nil {
 		t.Fatalf("ExecuteWasmVerify failed: %v", vErr)
 	}
-	if res, handled := eng.callManagedByteScanner("java", "scan_block_balance", "int[] bad = new int[1;"); !handled || res != 0 {
-		t.Fatalf("expected unbalanced bracket to return res=0 handled=true, got res=%d handled=%v", res, handled)
+	if bErr := ValidateBraceSyntax("java", "Broken.java", []byte("int[] bad = new int[1;")); bErr == nil {
+		t.Fatalf("expected unbalanced bracket to return res=0 handled=true, got err=%v", bErr)
 	}
 }

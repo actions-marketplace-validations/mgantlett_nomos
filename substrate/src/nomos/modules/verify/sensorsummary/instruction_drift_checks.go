@@ -1,5 +1,5 @@
 // Package sensorsummary implements line-level path, script, glob, and symbol verification for agent instruction files.
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 package sensorsummary
 
 import (
@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 var (
@@ -202,8 +202,8 @@ func loadFileSymbolsCached(relFile string, ctx *repoDriftContext) map[string]boo
 		ctx.symbolCache[relFile] = syms
 		return syms
 	}
-	if lang := treesitter.DetectLanguage(relFile); lang != "" {
-		if funcs, fErr := treesitter.ExtractFunctions(lang, relFile, raw); fErr == nil {
+	if lang := polyast.DetectLanguage(relFile); lang != "" {
+		if funcs, fErr := polyast.ExtractFunctions(lang, relFile, raw); fErr == nil {
 			for _, fn := range funcs {
 				syms[fn.Name] = true
 			}

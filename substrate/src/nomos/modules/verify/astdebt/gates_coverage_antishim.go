@@ -21,6 +21,7 @@ var (
 	pyReqPkgNameRe       = regexp.MustCompile(`^\s*([A-Za-z0-9][A-Za-z0-9._-]*)`)
 	pyprojectDepArrayRe  = regexp.MustCompile(`(?s)dependencies\s*=\s*\[(.*?)\]`)
 	quotedPackageTokenRe = regexp.MustCompile(`["']([A-Za-z0-9][A-Za-z0-9._-]*)`)
+	wasmMagicByteSliceRe = regexp.MustCompile(`(?i)0x00\s*,\s*0x61\s*,\s*0x73\s*,\s*0x6d|\\x00asm`)
 
 	pythonPackageAliases = map[string]string{
 		"pyyaml":          "yaml",
@@ -44,7 +45,7 @@ var (
 	}
 )
 
-// CheckCoverageExclusionDirectives scans comments and attributes only for coverage suppression directives (@intent tree_sitter_ast_gate_spec.md).
+// CheckCoverageExclusionDirectives scans comments and attributes only for coverage suppression directives (@intent polyglot_ast_gate_spec.md).
 func CheckCoverageExclusionDirectives(relPath string, content []byte) []string {
 	if len(content) == 0 {
 		return nil
@@ -281,4 +282,38 @@ func isPythonTestRelPath(relPath string) bool {
 		}
 	}
 	return false
+}
+
+// CheckCeremonialMagicByteShims flags inline WebAssembly magic-header byte slices in non-test production source (@intent polyglot_ast_gate_spec.md #PolyglotASTEngine).
+func CheckCeremonialMagicByteShims(relPath string, content []byte) []string {
+	if len(content) == 0 || isNonProdMagicByteTarget(relPath) {
+		return nil
+	}
+	var out []string
+	for idx, rawLine := range strings.Split(string(content), "\n") {
+		codePart, remComment := splitSlashLineCommentOutsideStrings(rawLine)
+		trimmed := strings.TrimSpace(codePart)
+		if (trimmed == "" && remComment == "") || trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.Contains(trimmed, "wasmMagicByteSliceRe") {
+			continue
+		}
+		if wasmMagicByteSliceRe.MatchString(trimmed) {
+			out = append(out, fmt.Sprintf("%s:%d: ceremonial_wasm_magic_byte_shim; implement native logic directly or load verified artifacts instead of inline WASM header bytes (Law 2)", relPath, idx+1))
+		}
+	}
+	return out
+}
+
+func isNonProdMagicByteTarget(relPath string) bool {
+	slash := strings.ToLower(filepath.ToSlash(relPath))
+	base := filepath.Base(slash)
+	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") || isPythonTestRelPath(slash) {
+		return true
+	}
+	ext := filepath.Ext(base)
+	switch ext {
+	case ExtGo, ExtPy, ExtRB, ExtRS, ExtJS, ExtJSX, ExtTS, ExtTSX, ExtMJS, ExtCJS, ExtJava, ExtKT, ExtCS, ExtC, ExtCPP:
+		return false
+	default:
+		return true
+	}
 }

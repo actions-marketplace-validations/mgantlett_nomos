@@ -159,22 +159,13 @@ func TestPolyglotScanReportValidation(t *testing.T) {
 	}
 }
 
-func TestTreeSitterWasmConfigValidation(t *testing.T) {
-	cfg := &TreeSitterWasmConfig{
-		EngineName:         "treesitter_wasm_wazero",
-		Runtime:            "wazero",
-		PureGo:             true,
-		SupportedLanguages: []SupportedLanguage{LanguageGo, LanguageTypeScript, LanguageSvelte},
+func TestSupportedLanguageAndRuleValidation(t *testing.T) {
+	for _, lang := range []SupportedLanguage{LanguageGo, LanguageTypeScript, LanguageSvelte, LanguagePython} {
+		if !IsValidLanguage(lang) {
+			t.Fatalf("expected %q to be valid language", lang)
+		}
 	}
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("expected clean validation, got: %v", err)
-	}
-
-	invalidRuntime := &TreeSitterWasmConfig{
-		EngineName: "test",
-		Runtime:    "v8",
-	}
-	if err := invalidRuntime.Validate(); err == nil {
-		t.Errorf("expected error for non-wazero runtime")
+	if IsValidLanguage("cobol") {
+		t.Error("expected cobol to be invalid language")
 	}
 }

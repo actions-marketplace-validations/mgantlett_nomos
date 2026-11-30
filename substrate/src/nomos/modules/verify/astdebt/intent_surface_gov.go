@@ -15,7 +15,7 @@ import (
 // requiredCobraFields lists the mandatory self-documenting contract fields for every static CLI command.
 var requiredCobraFields = []string{"Use", "Short", "Long", "Example"}
 
-// ScanCobraAliasesInDir executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// ScanCobraAliasesInDir executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func ScanCobraAliasesInDir(cliDir string) ([]string, error) {
 	fset := token.NewFileSet()
 	var aliases []string

@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // AntiShimDTO defines the AST shape extracted by the Go substrate (#AntiShimDTO).
@@ -346,7 +346,7 @@ func scanPolyglotAntiShim(path, relPath string) []string {
 	if err != nil {
 		return nil
 	}
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return nil
 	}
@@ -371,5 +371,6 @@ func scanCoverageAndImportFallbackViolations(root, relPath string, raw []byte) [
 		return nil
 	}
 	out := astdebt.CheckCoverageExclusionDirectives(relPath, raw)
-	return append(out, astdebt.CheckManifestImportFallbacks(root, relPath, raw)...)
+	out = append(out, astdebt.CheckManifestImportFallbacks(root, relPath, raw)...)
+	return append(out, astdebt.CheckCeremonialMagicByteShims(relPath, raw)...)
 }

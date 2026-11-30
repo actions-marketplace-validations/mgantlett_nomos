@@ -9,11 +9,11 @@ import (
 )
 
 const (
-	// MaxFunctionCognitiveComplexity defines the statutory upper bound on Python/Ruby indent-language cognitive complexity (@intent tree_sitter_ast_gate_spec.md).
+	// MaxFunctionCognitiveComplexity defines the statutory upper bound on Python/Ruby indent-language cognitive complexity (@intent polyglot_ast_gate_spec.md).
 	MaxFunctionCognitiveComplexity = 10
-	// MaxBraceCognitiveComplexity defines the statutory upper bound on brace-language cognitive complexity (@intent tree_sitter_ast_gate_spec.md).
+	// MaxBraceCognitiveComplexity defines the statutory upper bound on brace-language cognitive complexity (@intent polyglot_ast_gate_spec.md).
 	MaxBraceCognitiveComplexity = 15
-	// MaxPolyglotCyclomaticComplexity defines the default statutory upper bound on Python/Ruby indent-language cyclomatic complexity (@intent tree_sitter_ast_gate_spec.md).
+	// MaxPolyglotCyclomaticComplexity defines the default statutory upper bound on Python/Ruby indent-language cyclomatic complexity (@intent polyglot_ast_gate_spec.md).
 	MaxPolyglotCyclomaticComplexity = 10
 )
 
@@ -31,7 +31,7 @@ func isIndentComplexityExt(filePath string) bool {
 	return ext == ExtPy || ext == ExtRB || ext == ExtRake
 }
 
-// DefaultMaxCognitiveComplexity returns 10 for Python/Ruby indent languages and 15 for brace languages (@intent tree_sitter_ast_gate_spec.md).
+// DefaultMaxCognitiveComplexity returns 10 for Python/Ruby indent languages and 15 for brace languages (@intent polyglot_ast_gate_spec.md).
 func DefaultMaxCognitiveComplexity(filePath string) int {
 	if isIndentComplexityExt(filePath) {
 		return MaxFunctionCognitiveComplexity
@@ -39,7 +39,7 @@ func DefaultMaxCognitiveComplexity(filePath string) int {
 	return MaxBraceCognitiveComplexity
 }
 
-// EffectiveMaxComplexity returns MaxPolyglotCyclomaticComplexity (10) for Python/Ruby indent files when configured equals Go default (15) (@intent tree_sitter_ast_gate_spec.md).
+// EffectiveMaxComplexity returns MaxPolyglotCyclomaticComplexity (10) for Python/Ruby indent files when configured equals Go default (15) (@intent polyglot_ast_gate_spec.md).
 func EffectiveMaxComplexity(filePath string, configured int) int {
 	def := DefaultThresholds().MaxComplexity
 	if configured <= 0 {
@@ -51,7 +51,7 @@ func EffectiveMaxComplexity(filePath string, configured int) int {
 	return MaxPolyglotCyclomaticComplexity
 }
 
-// EvaluatePolyglotCognitiveViolations flags non-test polyglot functions whose nesting-weighted cognitive complexity exceeds maxCog (@intent tree_sitter_ast_gate_spec.md).
+// EvaluatePolyglotCognitiveViolations flags non-test polyglot functions whose nesting-weighted cognitive complexity exceeds maxCog (@intent polyglot_ast_gate_spec.md).
 func EvaluatePolyglotCognitiveViolations(relPath string, src []byte, maxCog int) []string {
 	if len(src) == 0 || !isCognitiveCheckableFile(relPath) {
 		return nil
@@ -71,7 +71,7 @@ func EvaluatePolyglotCognitiveViolations(relPath string, src []byte, maxCog int)
 	return out
 }
 
-// MaxFileCognitiveComplexity returns the highest per-function cognitive complexity in a polyglot source file (@intent tree_sitter_ast_gate_spec.md).
+// MaxFileCognitiveComplexity returns the highest per-function cognitive complexity in a polyglot source file (@intent polyglot_ast_gate_spec.md).
 func MaxFileCognitiveComplexity(relPath string, src []byte) int {
 	if len(src) == 0 || !isCognitiveCheckableFile(relPath) {
 		return 0

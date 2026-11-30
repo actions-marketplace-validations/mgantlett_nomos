@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"context"
@@ -6,19 +6,23 @@ import (
 	"testing"
 )
 
-func newTestTreeSitterEngine(t *testing.T) (context.Context, *WazeroTreeSitterEngine) {
+func newTestPolyglotEngine(t *testing.T) (context.Context, *PolyglotASTEngine) {
 	t.Helper()
 	ctx := context.Background()
-	engine, err := NewTreeSitterEngine(ctx)
+	engine, err := NewPolyglotASTEngine(ctx)
 	if err != nil {
-		t.Fatalf("failed to initialize treesitter engine: %v", err)
+		t.Fatalf("failed to initialize polyast engine: %v", err)
 	}
-	t.Cleanup(func() { engine.Close(ctx) })
+	t.Cleanup(func() {
+		if cErr := engine.Close(ctx); cErr != nil {
+			t.Errorf("unexpected close error: %v", cErr)
+		}
+	})
 	return ctx, engine
 }
 
 func TestTreeSitterEngine_CoreLanguageVectors(t *testing.T) {
-	ctx, engine := newTestTreeSitterEngine(t)
+	ctx, engine := newTestPolyglotEngine(t)
 
 	t.Run("VEC-TS-01 Go Valid Doc and Branch", func(t *testing.T) {
 		src := []byte("// Exec runs task\nfunc Exec() error {\n\tif err := step(); err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}")
@@ -61,8 +65,8 @@ func TestTreeSitterEngine_CoreLanguageVectors(t *testing.T) {
 	})
 }
 
-func TestTreeSitterEngine_StructuralAndWasmVectors(t *testing.T) {
-	ctx, engine := newTestTreeSitterEngine(t)
+func TestTreeSitterEngine_StructuralAndManagedVectors(t *testing.T) {
+	ctx, engine := newTestPolyglotEngine(t)
 
 	t.Run("VEC-TS-05 Go Complexity Exceeded", func(t *testing.T) {
 		var b strings.Builder
@@ -105,18 +109,33 @@ func TestTreeSitterEngine_StructuralAndWasmVectors(t *testing.T) {
 		}
 	})
 
-	t.Run("VEC-TS-10 Wazero WebAssembly Runtime Wire", func(t *testing.T) {
-		if engine.Runtime() == nil || engine.Module() == nil || engine.CompiledModule() == nil {
-			t.Fatalf("expected non-nil wazero runtime and wasm modules")
-		}
-		if err := engine.ExecuteWasmVerify(ctx); err != nil {
-			t.Errorf("wasm verify execution failed: %v", err)
-		}
+	t.Run("VEC-POLY-005 Pure-Go Java and CSharp Delimiter and Constant-Return AntiShim", func(t *testing.T) {
+		assertPureGoJavaAndCSharpContracts(t, ctx)
 	})
 }
 
+// @verifies TC-POLY-005
+// @verifies TC-TS-10
+func assertPureGoJavaAndCSharpContracts(t *testing.T, ctx context.Context) {
+	t.Helper()
+	javaStub := []byte("public class Svc {\n\tpublic String lookup(String id) {\n\t\treturn null;\n\t}\n}\n")
+	if rep, err := EvaluateJavaAST(ctx, "Svc.java", javaStub); err != nil || rep.Passed || len(rep.EmptyBlocks) != 1 {
+		t.Fatalf("expected Java parameterized constant-return stub to fail: err=%v rep=%+v", err, rep)
+	}
+	csStub := []byte("public class Repo {\n\tpublic int Count(string key) {\n\t\treturn 0;\n\t}\n}\n")
+	if rep, err := EvaluateCSharpAST(ctx, "Repo.cs", csStub); err != nil || rep.Passed || len(rep.EmptyBlocks) != 1 {
+		t.Fatalf("expected C# parameterized constant-return stub to fail: err=%v rep=%+v", err, rep)
+	}
+	if _, err := EvaluateJavaAST(ctx, "Broken.java", []byte("public class Broken { int[] a = new int[1; }")); err == nil {
+		t.Fatal("expected unbalanced bracket in Java to fail closed")
+	}
+	if _, err := EvaluateCSharpAST(ctx, "Broken.cs", []byte("public class Broken { void Run() { } } }")); err == nil {
+		t.Fatal("expected unbalanced closing brace in C# to fail closed")
+	}
+}
+
 func TestTreeSitterEngine_PolyglotShimAndSkipVectors(t *testing.T) {
-	ctx, engine := newTestTreeSitterEngine(t)
+	ctx, engine := newTestPolyglotEngine(t)
 
 	t.Run("VEC-TS-09 Svelte and Template Literal Isolation", func(t *testing.T) {
 		svelteSrc := []byte("<script lang=\"ts\">\n  let count = 0;\n  function increment() {\n    if (count < 10) count++;\n  }\n</script>\n\n<button on:click={increment}>{count}</button>")
@@ -169,7 +188,7 @@ func TestTreeSitterEngine_PolyglotShimAndSkipVectors(t *testing.T) {
 }
 
 func TestTreeSitterEngine_RubyAndSingletonVectors(t *testing.T) {
-	ctx, engine := newTestTreeSitterEngine(t)
+	ctx, engine := newTestPolyglotEngine(t)
 
 	railsModel := []byte(`class Order < ApplicationRecord
   # Compute settled cents when valid

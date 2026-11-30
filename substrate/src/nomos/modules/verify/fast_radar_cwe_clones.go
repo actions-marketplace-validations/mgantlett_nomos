@@ -39,7 +39,7 @@ var (
 
 // DetectPolyglotCWESinks scans a non-test source file for CWE-89 dynamic SQL injection
 // and CWE-22 unconfined base-directory path traversal sinks.
-// @intent intent.md tree_sitter_ast_gate_spec.md
+// @intent intent.md polyglot_ast_gate_spec.md
 func DetectPolyglotCWESinks(relFile string, data []byte) []string {
 	slashRel := filepath.ToSlash(relFile)
 	if isCWESkippedFile(slashRel) {

@@ -54,7 +54,7 @@ var cobraDirectFlagMethods = map[string]bool{
 	"StringSlice": true,
 }
 
-// ParseGoSurfaceFingerprint executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// ParseGoSurfaceFingerprint executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func ParseGoSurfaceFingerprint(src []byte) GoSurfaceFingerprint {
 	return ParseGoSurfaceFingerprintForPath("", src)
 }
@@ -283,7 +283,7 @@ func extractStringLiteral(expr ast.Expr) (string, bool) {
 	return val, true
 }
 
-// MergeSymmetricDiff executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// MergeSymmetricDiff executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func MergeSymmetricDiff(dst, base, curr map[string]bool) {
 	for k := range curr {
 		if !base[k] {

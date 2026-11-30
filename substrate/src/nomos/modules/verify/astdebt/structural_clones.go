@@ -17,7 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // DefaultMinCloneLines defines the minimum function LOC required to evaluate Type-2 structural clones.
@@ -82,7 +82,7 @@ func extractFileCloneCandidates(relPath string, src []byte, minLines int) []clon
 	if strings.HasSuffix(relPath, ExtGo) {
 		return extractGoCloneCandidates(relPath, src, minLines)
 	}
-	lang := treesitter.DetectLanguage(relPath)
+	lang := polyast.DetectLanguage(relPath)
 	if polyglotCloneLangs[lang] {
 		return extractPolyglotCloneCandidates(lang, relPath, src, minLines)
 	}
@@ -166,7 +166,7 @@ func goNodeStructuralTag(n ast.Node) string {
 
 // extractPolyglotCloneCandidates hashes normalized cross-file and sibling intra-file polyglot functions.
 func extractPolyglotCloneCandidates(lang, relPath string, src []byte, minLines int) []cloneBlockCandidate {
-	funcs, err := treesitter.ExtractFunctions(lang, relPath, src)
+	funcs, err := polyast.ExtractFunctions(lang, relPath, src)
 	if err != nil || len(funcs) == 0 {
 		return nil
 	}
@@ -185,7 +185,7 @@ func extractPolyglotCloneCandidates(lang, relPath string, src []byte, minLines i
 }
 
 // buildPolyglotFuncCloneCandidate builds a cross-file or intra-file hash candidate for fn.
-func buildPolyglotFuncCloneCandidate(lang, relPath string, fn treesitter.FunctionMetric, lines []string, crossMin int, siblingEnabled bool) (cloneBlockCandidate, bool) {
+func buildPolyglotFuncCloneCandidate(lang, relPath string, fn polyast.FunctionMetric, lines []string, crossMin int, siblingEnabled bool) (cloneBlockCandidate, bool) {
 	startIdx, endIdx := fn.Line-1, fn.Line-1+fn.LOC
 	if startIdx < 0 || endIdx > len(lines) {
 		return cloneBlockCandidate{}, false
@@ -316,7 +316,7 @@ func EnrichFileLOCViolations(root string, metrics []FileMetric, thresh Threshold
 }
 
 // EnrichComplexityViolations appends AST seam cut-lines and parameter arity checks to complexity violations.
-// @intent software_physics_engine_spec.md tree_sitter_ast_gate_spec.md #FunctionMetric
+// @intent software_physics_engine_spec.md polyglot_ast_gate_spec.md #FunctionMetric
 func EnrichComplexityViolations(root string, funcs []FunctionMetric, thresh Thresholds, checkParams bool) []string {
 	var violations []string
 	seenFiles := make(map[string][]byte)

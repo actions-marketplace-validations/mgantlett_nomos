@@ -15,7 +15,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 type scanCandidate struct {
@@ -69,7 +69,7 @@ func buildWalkCandidate(absRoot, path string, d fs.DirEntry) (scanCandidate, boo
 	if isBundledArtifactFileName(d.Name()) {
 		return scanCandidate{}, false
 	}
-	lang := treesitter.DetectLanguage(d.Name())
+	lang := polyast.DetectLanguage(d.Name())
 	if !codeLanguages[lang] || !isReadableRegularFile(d) {
 		return scanCandidate{}, false
 	}
@@ -99,7 +99,7 @@ func tryCollectGitCandidates(absRoot string) ([]scanCandidate, bool) {
 	return buildFilteredCandidates(absRoot, paths), true
 }
 
-func evaluateCandidatesParallel(candidates []scanCandidate, thresholds treesitter.EngineThresholds) []scannedFileOutcome {
+func evaluateCandidatesParallel(candidates []scanCandidate, thresholds polyast.EngineThresholds) []scannedFileOutcome {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -124,7 +124,7 @@ func evaluateCandidatesParallel(candidates []scanCandidate, thresholds treesitte
 	return results
 }
 
-func evaluateSingleCandidate(cand scanCandidate, thresholds treesitter.EngineThresholds) scannedFileOutcome {
+func evaluateSingleCandidate(cand scanCandidate, thresholds polyast.EngineThresholds) scannedFileOutcome {
 	if !cand.prevalidated && !isScannableRegularPath(cand.absPath) {
 		return scannedFileOutcome{}
 	}

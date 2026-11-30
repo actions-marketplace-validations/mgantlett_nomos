@@ -39,7 +39,7 @@ type spineWalker struct {
 	visiting map[string]bool
 }
 
-// EvaluateUnreachedFilesGate scans rootDir and returns violations when unreached files exceed baselineUnreached (@intent tree_sitter_ast_gate_spec.md #XrayTopologyGraph).
+// EvaluateUnreachedFilesGate scans rootDir and returns violations when unreached files exceed baselineUnreached (@intent polyglot_ast_gate_spec.md #XrayTopologyGraph).
 func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string, error) {
 	rep, err := ScanRepository(rootDir, DefaultScanOptions())
 	if err != nil {

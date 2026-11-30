@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -119,7 +119,7 @@ func CollectPolyglotComplexity(path, rel string, out *[]astdebt.FunctionMetric) 
 
 // CollectPolyglotComplexityFromBytes extracts Tree-sitter function metrics from in-memory source bytes.
 func CollectPolyglotComplexityFromBytes(path, rel string, content []byte, out *[]astdebt.FunctionMetric) {
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return
 	}

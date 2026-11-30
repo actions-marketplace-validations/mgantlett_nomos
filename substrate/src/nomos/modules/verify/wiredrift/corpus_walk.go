@@ -20,7 +20,7 @@ var skippedContractDirs = map[string]bool{
 	".svelte-kit": true, "testdata": true, "__tests__": true, "tests": true, "test": true,
 }
 
-// VerifyCorpusWireBoundary scans root for untyped DTO escapes and phantom wire keys, scoping failures to modifiedRel when non-empty (@intent tree_sitter_ast_gate_spec.md #BoundaryDriftFinding).
+// VerifyCorpusWireBoundary scans root for untyped DTO escapes and phantom wire keys, scoping failures to modifiedRel when non-empty (@intent polyglot_ast_gate_spec.md #BoundaryDriftFinding).
 func VerifyCorpusWireBoundary(root string, modifiedRel ...string) string {
 	sources := collectContractCorpusSources(root)
 	findings := filterFindingsByScope(ScanCorpusBoundaryWireDrift(sources), modifiedRel)

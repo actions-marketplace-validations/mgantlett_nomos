@@ -16,7 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mtpo"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 var (
@@ -206,13 +206,13 @@ func validatePolyglotSyntaxInMemory(resolved, ext string) string {
 	var sErr error
 	switch ext {
 	case ".py":
-		sErr = treesitter.ValidatePythonSyntax(base, data)
+		sErr = polyast.ValidatePythonSyntax(base, data)
 	case ".rs":
-		sErr = treesitter.ValidateBraceSyntax("rust", base, data)
+		sErr = polyast.ValidateBraceSyntax("rust", base, data)
 	case ".ts", ".tsx":
-		sErr = treesitter.ValidateBraceSyntax("typescript", base, data)
+		sErr = polyast.ValidateBraceSyntax("typescript", base, data)
 	default:
-		sErr = treesitter.ValidateBraceSyntax("javascript", base, data)
+		sErr = polyast.ValidateBraceSyntax("javascript", base, data)
 	}
 	if sErr != nil {
 		return fmt.Sprintf("🚨 [Nomos AST Radar] %s: %s", base, sErr.Error())

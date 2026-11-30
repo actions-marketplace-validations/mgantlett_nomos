@@ -16,7 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -239,7 +239,7 @@ func countPolyglotDocstrings(path, rel string) (int, int, []string) {
 	if err != nil {
 		return 0, 0, nil
 	}
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return 0, 0, nil
 	}

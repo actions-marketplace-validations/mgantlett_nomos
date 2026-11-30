@@ -19,7 +19,7 @@ var (
 )
 
 // SummarizeFileArityAndNesting computes per-file maximum parameter arity, maximum control-flow nesting depth,
-// and counts of functions breaching maxParams or maxNesting (@intent tree_sitter_ast_gate_spec.md #XrayReport).
+// and counts of functions breaching maxParams or maxNesting (@intent polyglot_ast_gate_spec.md #XrayReport).
 func SummarizeFileArityAndNesting(relPath string, src []byte, maxParams, maxNesting int) (int, int, int, int) {
 	if len(src) == 0 {
 		return 0, 0, 0, 0

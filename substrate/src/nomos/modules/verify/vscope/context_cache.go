@@ -145,7 +145,7 @@ func memoizedStringSlice(ctx *VerifyContext, fullKey string, loader func() []str
 	return memoizedKeyedValue(ctx, func(m *verifyContextMemo) map[string][]string { return m.slicesByKey }, fullKey, loader)
 }
 
-// MemoizedRenameMap caches git rename mappings per gitRoot and baseRef for ctx (@intent intent.md tree_sitter_ast_gate_spec.md).
+// MemoizedRenameMap caches git rename mappings per gitRoot and baseRef for ctx (@intent intent.md polyglot_ast_gate_spec.md).
 func MemoizedRenameMap(ctx *VerifyContext, key string, loader func() map[string]string) map[string]string {
 	return memoizedKeyedValue(ctx, func(m *verifyContextMemo) map[string]map[string]string { return m.renameMaps }, key, loader)
 }

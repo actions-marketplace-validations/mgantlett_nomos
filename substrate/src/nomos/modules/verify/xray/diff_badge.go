@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 const xrayPortalURL = "https://sophialabs.ca/xray"
@@ -65,7 +65,7 @@ func buildFilteredCandidates(absRoot string, relPaths []string) []scanCandidate 
 		if hasSkippedDirSegment(relSlash) || isBundledArtifactFileName(base) || isBundledAssetRelPath(relSlash) {
 			continue
 		}
-		lang := treesitter.DetectLanguage(base)
+		lang := polyast.DetectLanguage(base)
 		if !codeLanguages[lang] {
 			continue
 		}

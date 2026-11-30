@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 const (
@@ -148,8 +148,8 @@ func classifyDeadPyWrapper(fn pyFuncBlock, retLine string, bodyFossil bool) wrap
 
 // scanPolyglotFileWrappers enforces zero-caller and multi-caller wrapper ceilings for brace/Ruby modules.
 func scanPolyglotFileWrappers(relPath string, src []byte, corpusCounts map[string]int) []string {
-	lang := treesitter.DetectLanguage(relPath)
-	funcs, err := treesitter.ExtractFunctions(lang, relPath, src)
+	lang := polyast.DetectLanguage(relPath)
+	funcs, err := polyast.ExtractFunctions(lang, relPath, src)
 	if err != nil || len(funcs) == 0 {
 		return nil
 	}
@@ -204,7 +204,7 @@ func isBracePassThroughCall(retStmt string) bool {
 }
 
 // extractPolyglotSingleReturn extracts a single-expression body from short Ruby or brace functions.
-func extractPolyglotSingleReturn(lang string, fn treesitter.FunctionMetric, lines []string) (string, []string, bool) {
+func extractPolyglotSingleReturn(lang string, fn polyast.FunctionMetric, lines []string) (string, []string, bool) {
 	startIdx := fn.Line - 1
 	endIdx := startIdx + fn.LOC - 1
 	if startIdx < 0 || endIdx >= len(lines) || fn.LOC > 5 || hasPrecedingAttributeOrGetter(lines, startIdx) {

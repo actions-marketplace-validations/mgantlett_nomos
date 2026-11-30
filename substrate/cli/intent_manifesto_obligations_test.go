@@ -4,7 +4,7 @@
 // @intent nomos_hermetic_worktree_spec.md
 // @intent task_lifecycle_cli_spec.md
 // @intent nomos_intent_traceability_spec.md
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 // @intent mneme_memory_spec.md
 // @intent nomos_controlled_technical_english_spec.md
 // @intent software_physics_engine_spec.md
@@ -30,7 +30,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/telemetry"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // TestIntentCharter_PlaneAndCanonicalSingularity verifies Pure 2-Plane and Canonical Singularity task key invariants.
@@ -152,10 +152,10 @@ func TestDomainSpecs_TaskMemoryAndPhysicsObligations(t *testing.T) {
 	if err := task.ValidateTaskKey("FEAT-101"); err == nil {
 		t.Fatal("expected FEAT-101 to fail ValidateTaskKey")
 	}
-	if err := treesitter.ValidateQueryFS(); err != nil {
-		t.Fatalf("expected embedded Tree-sitter QueryFS to validate cleanly: %v", err)
+	if eng, err := polyast.GetDefaultEngine(); err != nil || eng == nil {
+		t.Fatalf("expected pure-Go PolyglotASTEngine to initialize cleanly: %v", err)
 	}
-	if cds := treesitter.CalculateCDS([]treesitter.FunctionMetric{{Complexity: 12, LOC: 20, Documented: true}}, 100); cds < 0 {
+	if cds := polyast.CalculateCDS([]polyast.FunctionMetric{{Complexity: 12, LOC: 20, Documented: true}}, 100); cds < 0 {
 		t.Fatalf("expected non-negative CDS score, got %d", cds)
 	}
 	if err := mem.ValidateAdvisoryWriteKind("pitfall"); err == nil {

@@ -1,4 +1,4 @@
-package treesitter_test
+package polyast_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -42,16 +42,16 @@ func TestManagedWasmDrivers_ConstantReturnAntiShim(t *testing.T) {
 	}
 }
 
-func evalManagedByLang(t *testing.T, ctx context.Context, lang, file, src string) *treesitter.GateEvaluationReport {
+func evalManagedByLang(t *testing.T, ctx context.Context, lang, file, src string) *polyast.GateEvaluationReport {
 	t.Helper()
 	var (
-		rep *treesitter.GateEvaluationReport
+		rep *polyast.GateEvaluationReport
 		err error
 	)
 	if lang == "java" {
-		rep, err = treesitter.EvaluateJavaWasm(ctx, file, []byte(src))
+		rep, err = polyast.EvaluateJavaAST(ctx, file, []byte(src))
 	} else {
-		rep, err = treesitter.EvaluateCSharpWasm(ctx, file, []byte(src))
+		rep, err = polyast.EvaluateCSharpAST(ctx, file, []byte(src))
 	}
 	if err != nil {
 		t.Fatalf("eval %s failed: %v", file, err)
@@ -75,16 +75,14 @@ func assertAntiShimGateRejectsManaged(t *testing.T, rel, src string) {
 	}
 }
 
-// TestManagedWasmDrivers_LegitAndSyntaxErrors verifies valid Java/C# logic, grammar IDs, and syntax fail-closed.
+// TestManagedWasmDrivers_LegitAndSyntaxErrors verifies valid Java/C# logic and delimiter syntax fail-closed.
 // @verifies TC-POLY-005
 func TestManagedWasmDrivers_LegitAndSyntaxErrors(t *testing.T) {
 	ctx := context.Background()
-	eng, err := treesitter.GetDefaultEngine()
-	if err != nil {
+	eng, err := polyast.GetDefaultEngine()
+	if err != nil || eng == nil {
 		t.Fatalf("GetDefaultEngine failed: %v", err)
 	}
-	assertGrammarID(t, eng, "java", 1)
-	assertGrammarID(t, eng, "csharp", 2)
 
 	passCases := []struct {
 		lang string
@@ -106,21 +104,13 @@ func TestManagedWasmDrivers_LegitAndSyntaxErrors(t *testing.T) {
 	assertHighComplexityRejected(t, ctx)
 }
 
-func assertGrammarID(t *testing.T, eng *treesitter.WazeroTreeSitterEngine, lang string, want int) {
-	t.Helper()
-	got, err := eng.ManagedGrammarID(lang)
-	if err != nil || got != want {
-		t.Fatalf("grammar_id(%s) = %d (err=%v), want %d", lang, got, err, want)
-	}
-}
-
 func assertManagedSyntaxRejected(t *testing.T, ctx context.Context, lang, file, src string) {
 	t.Helper()
 	var err error
 	if lang == "java" {
-		_, err = treesitter.EvaluateJavaWasm(ctx, file, []byte(src))
+		_, err = polyast.EvaluateJavaAST(ctx, file, []byte(src))
 	} else {
-		_, err = treesitter.EvaluateCSharpWasm(ctx, file, []byte(src))
+		_, err = polyast.EvaluateCSharpAST(ctx, file, []byte(src))
 	}
 	if err == nil {
 		t.Fatalf("expected %s syntax error in %s to fail closed", lang, file)
@@ -135,7 +125,7 @@ func assertHighComplexityRejected(t *testing.T, ctx context.Context) {
 		cs.WriteString("\t\tif (x > 0) { x++; }\n")
 	}
 	cs.WriteString("\t\tforeach (var n in items) { x += n; }\n\t\treturn x;\n\t}\n}\n")
-	rep, err := treesitter.EvaluateCSharpWasm(ctx, "ComplexSvc.cs", []byte(cs.String()))
+	rep, err := polyast.EvaluateCSharpAST(ctx, "ComplexSvc.cs", []byte(cs.String()))
 	if err != nil || rep.Passed || len(rep.Functions) != 1 || rep.Functions[0].Complexity <= 15 {
 		t.Fatalf("expected high complexity C# failure, got err=%v rep=%+v", err, rep)
 	}

@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // FileMetric records lines of code and cognitive debt score for a file (#FileMetric).
@@ -46,7 +46,7 @@ type Thresholds struct {
 	MaxPackageFiles           int     `json:"max_package_files"`
 }
 
-// DefaultThresholds returns canonical statutory quality gate thresholds (@intent tree_sitter_ast_gate_spec.md #Thresholds).
+// DefaultThresholds returns canonical statutory quality gate thresholds (@intent polyglot_ast_gate_spec.md #Thresholds).
 func DefaultThresholds() Thresholds {
 	return Thresholds{
 		MinCoverage:               55.0,
@@ -174,7 +174,7 @@ func AnalyzeFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*Fil
 	if strings.HasSuffix(filePath, ".go") {
 		return analyzeGoFileDebt(filePath, src, maxComp, maxFuncLOC)
 	}
-	lang := treesitter.DetectLanguage(filePath)
+	lang := polyast.DetectLanguage(filePath)
 	if lang != "" {
 		return analyzePolyglotFileDebt(lang, filePath, src, maxComp, maxFuncLOC)
 	}
@@ -211,7 +211,7 @@ func analyzeGoFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*F
 }
 
 func analyzePolyglotFileDebt(lang, filePath string, src []byte, maxComp, maxFuncLOC int) (*FileDebtReport, error) {
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "failed initializing treesitter engine: %v", err)
 	}
@@ -287,7 +287,7 @@ func CloneLangFamily(relPath string) string {
 	if strings.HasSuffix(relPath, ExtGo) {
 		return "go"
 	}
-	lang := treesitter.DetectLanguage(relPath)
+	lang := polyast.DetectLanguage(relPath)
 	if polyglotCloneLangs[lang] {
 		return lang
 	}
@@ -295,7 +295,7 @@ func CloneLangFamily(relPath string) string {
 }
 
 // DetectFocusedCorpusClones matches net-new clone hashes in focusSources against unmodified corpus siblings.
-// @intent tree_sitter_ast_gate_spec.md #CloneGroup
+// @intent polyglot_ast_gate_spec.md #CloneGroup
 func DetectFocusedCorpusClones(focusSources, baseSources map[string][]byte, minLines int, walkSiblingCorpus func(langs map[string]bool, visit func(relPath string, src []byte))) []CloneGroup {
 	if minLines <= 0 {
 		minLines = DefaultMinCloneLines

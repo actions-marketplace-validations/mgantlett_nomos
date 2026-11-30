@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"context"
@@ -11,11 +11,15 @@ import (
 // are sensitive to synthetic faults (empty blocks, complexity spikes, LOC overruns, syntax corruption).
 func TestASTMutationTesting_FaultInjection(t *testing.T) {
 	ctx := context.Background()
-	engine, err := NewTreeSitterEngine(ctx)
+	engine, err := NewPolyglotASTEngine(ctx)
 	if err != nil {
-		t.Fatalf("failed to initialize treesitter engine: %v", err)
+		t.Fatalf("failed to initialize polyast engine: %v", err)
 	}
-	defer engine.Close(ctx)
+	defer func() {
+		if cErr := engine.Close(ctx); cErr != nil {
+			t.Errorf("close failed: %v", cErr)
+		}
+	}()
 
 	t.Run("Fault-1: Empty Block Injection Rejection", func(t *testing.T) {
 		languages := []struct {

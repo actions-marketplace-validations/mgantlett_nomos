@@ -34,7 +34,7 @@ var (
 )
 
 // DetectPolyglotDesignSlop detects dead pass-through wrappers, 1-line wrapper fragmentation,
-// inline type-guard ladders, consecutive same-variable if-chains, and anti-slop idioms across polyglot source files (@intent tree_sitter_ast_gate_spec.md).
+// inline type-guard ladders, consecutive same-variable if-chains, and anti-slop idioms across polyglot source files (@intent polyglot_ast_gate_spec.md).
 func DetectPolyglotDesignSlop(root string, sources map[string][]byte) []string {
 	return detectPolyglotDesignSlopWithLimit(root, sources, maxDesignSlopCorpusFiles)
 }
@@ -76,7 +76,7 @@ func evaluateSingleFileDesignSlop(root, relPath string, src []byte, corpusCounts
 	return append(out, scanPolyglotIdiomAndControlFlowSlop(root, relPath, text)...)
 }
 
-// EvaluatePolyglotNestingViolations flags non-Go functions exceeding maxNesting control-flow depth (@intent tree_sitter_ast_gate_spec.md).
+// EvaluatePolyglotNestingViolations flags non-Go functions exceeding maxNesting control-flow depth (@intent polyglot_ast_gate_spec.md).
 func EvaluatePolyglotNestingViolations(relPath string, src []byte, maxNesting int) []string {
 	if len(src) == 0 || strings.HasSuffix(relPath, ExtGo) || !isPolyglotNestingExt(filepath.Ext(relPath)) {
 		return nil

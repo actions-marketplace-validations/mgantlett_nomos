@@ -7,11 +7,11 @@ import (
 	"sort"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/wiredrift"
 )
 
-func summarizeFunctionBounds(funcs []treesitter.FunctionMetric, th treesitter.EngineThresholds) (int, int, int) {
+func summarizeFunctionBounds(funcs []polyast.FunctionMetric, th polyast.EngineThresholds) (int, int, int) {
 	maxComp, maxFnLOC, oversized := 0, 0, 0
 	for _, fn := range funcs {
 		if fn.Complexity > maxComp {
@@ -48,7 +48,7 @@ func updateBaselineEnvelope(env *XrayBaselineEnvelope, fm fileEvalMetrics) {
 	}
 }
 
-func buildHotspotCandidate(fm fileEvalMetrics, th treesitter.EngineThresholds) *XrayHotspot {
+func buildHotspotCandidate(fm fileEvalMetrics, th polyast.EngineThresholds) *XrayHotspot {
 	reasons := collectHotspotReasons(fm, th)
 	return &XrayHotspot{
 		File: fm.relSlash, Language: fm.lang, LOC: fm.loc, CDS: fm.cds,
@@ -60,7 +60,7 @@ func buildHotspotCandidate(fm fileEvalMetrics, th treesitter.EngineThresholds) *
 	}
 }
 
-func collectHotspotReasons(fm fileEvalMetrics, th treesitter.EngineThresholds) []string {
+func collectHotspotReasons(fm fileEvalMetrics, th polyast.EngineThresholds) []string {
 	var reasons []string
 	reasons = appendThresholdReason(reasons, "file_loc", fm.loc, th.MaxFileLOC)
 	reasons = appendThresholdReason(reasons, "complexity", fm.maxComp, th.MaxComplexity)

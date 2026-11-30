@@ -12,7 +12,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -284,10 +284,10 @@ func AuditArchitecturalEngines(root string) []ArchitecturalEngineDescriptor {
 			IsImplemented: vscope.DirExists(filepath.Join(root, "substrate", "src", "nomos", "core", "workspace")),
 		},
 		{
-			Name:          "Polyglot Tree-sitter WASM AST Gate Engine",
-			IntentSpec:    "tree_sitter_ast_gate_spec.md",
-			EnforcedBy:    "substrate/src/nomos/modules/verify/treesitter",
-			IsImplemented: checkWazeroImplemented(root) && vscope.DirExists(filepath.Join(root, "substrate", "src", "nomos", "modules", "verify", "treesitter")),
+			Name:          "Pure-Go Polyglot AST Gate Engine",
+			IntentSpec:    "polyglot_ast_gate_spec.md",
+			EnforcedBy:    "substrate/src/nomos/modules/verify/polyast",
+			IsImplemented: checkPolyastImplemented(root) && vscope.DirExists(filepath.Join(root, "substrate", "src", "nomos", "modules", "verify", "polyast")),
 		},
 		{
 			Name:          "DoD 7x3 Gate Matrix & Obligation Compiler Engine",
@@ -304,19 +304,12 @@ func AuditArchitecturalEngines(root string) []ArchitecturalEngineDescriptor {
 	}
 }
 
-func checkWazeroImplemented(root string) bool {
+func checkPolyastImplemented(root string) bool {
 	goModPath := filepath.Join(root, "substrate", "go.mod")
-	data, err := os.ReadFile(goModPath)
-	if err != nil {
+	if _, err := os.Stat(goModPath); err != nil {
 		return false
 	}
-	if !strings.Contains(string(data), "wazero") {
-		return false
-	}
-	engine, err := treesitter.GetDefaultEngine()
-	if err != nil || engine == nil {
-		return false
-	}
-	return engine.Module() != nil && engine.Runtime() != nil
+	engine, err := polyast.GetDefaultEngine()
+	return err == nil && engine != nil
 }
 

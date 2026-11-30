@@ -245,7 +245,7 @@ func TestValidateWorktreeIntentTwin_HardenedGovernanceSurface(t *testing.T) {
 		fileA := filepath.Join(repo, "substrate", "src", "nomos", "modules", "verify", "astdebt", "split_a.go")
 		fileB := filepath.Join(repo, "substrate", "src", "nomos", "modules", "verify", "astdebt", "split_b.go")
 		rootFile := filepath.Join(repo, "substrate", "cli", "root.go")
-		writeSurfaceTestFile(t, fileA, "package astdebt\n\n// CheckOne validates input (@intent tree_sitter_ast_gate_spec.md).\nfunc CheckOne() bool { return true }\n")
+		writeSurfaceTestFile(t, fileA, "package astdebt\n\n// CheckOne validates input (@intent polyglot_ast_gate_spec.md).\nfunc CheckOne() bool { return true }\n")
 		writeSurfaceTestFile(t, fileB, "package astdebt\n")
 		writeSurfaceTestFile(t, rootFile, "package cli\n\nvar RootCmdVersion = \"4.23.0\"\n")
 		runSurfaceGit(t, repo, "add", "-A")
@@ -253,7 +253,7 @@ func TestValidateWorktreeIntentTwin_HardenedGovernanceSurface(t *testing.T) {
 		runSurfaceGit(t, repo, "checkout", "-b", "feature/SUB-902")
 
 		writeSurfaceTestFile(t, fileA, "package astdebt\n")
-		writeSurfaceTestFile(t, fileB, "package astdebt\n\n// CheckOne validates input (@intent tree_sitter_ast_gate_spec.md).\nfunc CheckOne() bool { return true }\n")
+		writeSurfaceTestFile(t, fileB, "package astdebt\n\n// CheckOne validates input (@intent polyglot_ast_gate_spec.md).\nfunc CheckOne() bool { return true }\n")
 		writeSurfaceTestFile(t, rootFile, "package cli\n\nvar RootCmdVersion = \"4.24.0\"\n")
 		delta := InspectWorktreeNormativeSurface(repo)
 		if delta.HasChanges() {

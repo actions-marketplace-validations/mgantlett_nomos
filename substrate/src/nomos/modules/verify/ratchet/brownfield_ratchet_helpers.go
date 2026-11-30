@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -74,7 +74,7 @@ func evaluateSingleRatchetedCDS(m astdebt.FileMetric, absPath string, curSrc, ba
 	return PrescribeRatchetedCDSRecipe(m.Name, curSrc, baseBytes, thresh)
 }
 
-// PrescribeRatchetedCDSRecipe pinpoints the top offending function delta causing a brownfield dCDS breach (@intent intent.md software_physics_engine_spec.md tree_sitter_ast_gate_spec.md #FileDebtReport).
+// PrescribeRatchetedCDSRecipe pinpoints the top offending function delta causing a brownfield dCDS breach (@intent intent.md software_physics_engine_spec.md polyglot_ast_gate_spec.md #FileDebtReport).
 func PrescribeRatchetedCDSRecipe(relPath string, curSrc, baseSrc []byte, thresh astdebt.Thresholds) string {
 	curRep, cErr := astdebt.AnalyzeFileDebt(relPath, curSrc, thresh.MaxComplexity, thresh.MaxFuncLOC)
 	baseRep, bErr := astdebt.AnalyzeFileDebt(relPath, baseSrc, thresh.MaxComplexity, thresh.MaxFuncLOC)
@@ -242,7 +242,7 @@ func extractExportedDocMap(path string, content []byte) map[string]bool {
 		}
 		return res
 	}
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return res
 	}

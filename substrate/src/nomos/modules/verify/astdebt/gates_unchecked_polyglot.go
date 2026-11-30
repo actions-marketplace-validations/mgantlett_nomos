@@ -45,7 +45,7 @@ type pyExceptHeader struct {
 	tail      string
 }
 
-// CheckPolyglotUncheckedErrors executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// CheckPolyglotUncheckedErrors executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func CheckPolyglotUncheckedErrors(ext, relPath string, content []byte) []string {
 	text := string(content)
 	if IsJSFamilyExt(ext) {

@@ -110,7 +110,7 @@ func canonicalGoWorkDir(p string) string {
 	return filepath.Clean(abs)
 }
 
-// ParseGoWorkUseDirs executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// ParseGoWorkUseDirs executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func ParseGoWorkUseDirs(goWorkPath string) []string {
 	raw, err := os.ReadFile(goWorkPath)
 	if err != nil {

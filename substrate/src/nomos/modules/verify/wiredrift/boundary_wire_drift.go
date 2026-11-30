@@ -1,5 +1,5 @@
 // Package wiredrift implements deterministic polyglot AST sensors for untyped DTO boundary escapes and phantom wire keys.
-// @intent tree_sitter_ast_gate_spec.md #BoundaryDriftFinding
+// @intent polyglot_ast_gate_spec.md #BoundaryDriftFinding
 package wiredrift
 
 import (
@@ -51,7 +51,7 @@ var (
 	untypedCastAssignRe     = regexp.MustCompile(`\b(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*[^;\n]+\bas\s+(?:unknown\s+as\s+)?Record<\s*string\s*,\s*(?:any|unknown)\s*>`)
 )
 
-// ScanCorpusBoundaryWireDrift evaluates non-test Go, TypeScript/Svelte, and Python sources for DTO escapes and phantom wire keys (@intent tree_sitter_ast_gate_spec.md #BoundaryDriftFinding).
+// ScanCorpusBoundaryWireDrift evaluates non-test Go, TypeScript/Svelte, and Python sources for DTO escapes and phantom wire keys (@intent polyglot_ast_gate_spec.md #BoundaryDriftFinding).
 func ScanCorpusBoundaryWireDrift(sources map[string][]byte) []BoundaryDriftFinding {
 	if len(sources) == 0 {
 		return nil

@@ -21,7 +21,7 @@ var (
 )
 
 // EvaluateParameterArityViolations enforces the maximum parameter count per function to prevent low-cohesion splits.
-// @intent software_physics_engine_spec.md tree_sitter_ast_gate_spec.md #FunctionMetric
+// @intent software_physics_engine_spec.md polyglot_ast_gate_spec.md #FunctionMetric
 func EvaluateParameterArityViolations(relPath string, src []byte, maxParams int) []string {
 	if maxParams <= 0 || len(src) == 0 {
 		return nil

@@ -1,4 +1,4 @@
-package treesitter
+package polyast
 
 import (
 	"fmt"
@@ -11,33 +11,31 @@ var (
 	htmlRawTagRe  = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(script|style)>`)
 	htmlTagToken  = regexp.MustCompile(`(?is)</?([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>`)
 	pyDefCheckRe  = regexp.MustCompile(`(?m)^[ \t]*(?:async\s+)?def\s+\w+\s*\(`)
+	tsSkipRe      = regexp.MustCompile(`\b(?:it|test|describe)\.skip\s*\(`)
+	pySkipRe      = regexp.MustCompile(`@(?:pytest\.mark\.skip(?:if)?|unittest\.skip(?:If|Unless)?)\b`)
+	rbSkipRe      = regexp.MustCompile(`(?:^\s*(?:xit|xdescribe|xcontext)\b|^\s*skip\b)`)
+	rsSkipRe      = regexp.MustCompile(`#\s*\[\s*ignore\b`)
+	jvmSkipRe     = regexp.MustCompile(`@(?:Disabled|Ignore)\b`)
+	csharpSkipRe  = regexp.MustCompile(`\[\s*(?:Fact|Theory)\s*\([^]]*\bSkip\s*=|\[\s*Ignore\b`)
 )
 
-// ValidateBraceSyntax verifies balanced braces and parentheses outside comments and string literals.
+// ValidateBraceSyntax verifies balanced braces, parentheses, and brackets outside comments and string literals.
 func ValidateBraceSyntax(lang, filePath string, content []byte) error {
 	cleaned := stripCLikeLiterals(string(content), lang != langRust)
-	if eng := peekDefaultEngine(); eng != nil {
-		if ok, handled := eng.scanDelimiterBalanceWasm(cleaned); handled {
-			if !ok {
-				return fmt.Errorf("%s syntax error: unbalanced or unclosed delimiter in %s", lang, filePath)
-			}
-			return nil
-		}
-	}
-	braces, parens := 0, 0
+	braces, parens, brackets := 0, 0, 0
 	for _, ch := range cleaned {
-		braces, parens = stepBraceParen(ch, braces, parens)
-		if braces < 0 || parens < 0 {
+		braces, parens, brackets = stepDelimiters(ch, braces, parens, brackets)
+		if braces < 0 || parens < 0 || brackets < 0 {
 			return fmt.Errorf("%s syntax error: unexpected closing delimiter in %s", lang, filePath)
 		}
 	}
-	if braces != 0 || parens != 0 {
+	if braces != 0 || parens != 0 || brackets != 0 {
 		return fmt.Errorf("%s syntax error: unclosed block or delimiter in %s", lang, filePath)
 	}
 	return nil
 }
 
-func stepBraceParen(ch rune, braces, parens int) (int, int) {
+func stepDelimiters(ch rune, braces, parens, brackets int) (int, int, int) {
 	switch ch {
 	case '{':
 		braces++
@@ -47,8 +45,12 @@ func stepBraceParen(ch rune, braces, parens int) (int, int) {
 		parens++
 	case ')':
 		parens--
+	case '[':
+		brackets++
+	case ']':
+		brackets--
 	}
-	return braces, parens
+	return braces, parens, brackets
 }
 
 func stripCLikeLiterals(src string, singleQuoteStrings bool) string {
@@ -309,5 +311,51 @@ func isPairedHTMLContainer(name string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// DetectSkippedTests scans stripped source code for skipped or disabled test markers
+// to prevent test-skip reward hacking across polyglot test suites (Law 2).
+func DetectSkippedTests(lang string, content []byte) []string {
+	var cleaned string
+	switch lang {
+	case "python":
+		cleaned = stripPythonLiterals(string(content))
+	case "ruby":
+		cleaned = stripRubyLiterals(string(content))
+	default:
+		cleaned = stripCLikeLiterals(string(content), lang != "rust")
+	}
+
+	re := skipRegexForLang(lang)
+	if re == nil {
+		return nil
+	}
+
+	var findings []string
+	for idx, line := range strings.Split(cleaned, "\n") {
+		if m := re.FindString(line); m != "" {
+			findings = append(findings, fmt.Sprintf("line %d: %s", idx+1, strings.TrimSpace(m)))
+		}
+	}
+	return findings
+}
+
+func skipRegexForLang(lang string) *regexp.Regexp {
+	switch lang {
+	case "typescript", "svelte":
+		return tsSkipRe
+	case "python":
+		return pySkipRe
+	case "ruby":
+		return rbSkipRe
+	case "rust":
+		return rsSkipRe
+	case "java", "kotlin":
+		return jvmSkipRe
+	case "csharp":
+		return csharpSkipRe
+	default:
+		return nil
 	}
 }
