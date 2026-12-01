@@ -197,7 +197,7 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 		violations = append(violations, sensorsummary.ScanDeletedTestSuites(ctx, root, policy.approvedDeletions)...)
 	}
 	if ctx != nil && !ctx.IsBaseline {
-		violations = append(violations, sensorsummary.EvaluateInstructionDriftRatchet(root, cfg.Governance.QualityGates.StrictMode)...)
+		violations = append(violations, sensorsummary.EvaluateInstructionDriftScoped(ctx, root, cfg.Governance.QualityGates.StrictMode)...)
 	}
 	violations = append(violations, sensorsummary.ScanOrphanedFixtures(ctx, root)...)
 

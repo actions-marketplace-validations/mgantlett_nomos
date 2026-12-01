@@ -97,14 +97,7 @@ func (g *ContractParityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRe
 }
 
 func evaluateScopedContractWireDrift(ctx *vscope.VerifyContext, root string) string {
-	modified := vscope.GetModifiedFilesInScope(ctx, root)
-	if len(modified) > 0 {
-		return sensorsummary.VerifyCorpusWireBoundaryCached(ctx, root, modified...)
-	}
-	if ctx != nil && !ctx.Strict && vscope.FileExists(filepath.Join(root, "nomos.baseline.json")) {
-		return ""
-	}
-	return sensorsummary.VerifyCorpusWireBoundaryCached(ctx, root)
+	return sensorsummary.VerifyCorpusWireBoundaryScoped(ctx, root)
 }
 
 func resolveContractSchemaFiles(root string, configured []string) []string {

@@ -137,6 +137,22 @@ func VerifyCorpusWireBoundary(root string, modifiedRel ...string) string {
 	return VerifyCorpusWireBoundaryCached(nil, root, modifiedRel...)
 }
 
+// VerifyCorpusWireBoundaryScoped resolves vscope.ResolveDiffScope and runs VerifyCorpusWireBoundaryCached (@intent polyglot_ast_gate_spec.md #BoundaryDriftFinding).
+func VerifyCorpusWireBoundaryScoped(ctx *vscope.VerifyContext, root string) string {
+	scope, diffScoped := vscope.ResolveDiffScope(ctx, root, root)
+	if diffScoped {
+		if len(scope) == 0 {
+			return ""
+		}
+		modified := make([]string, 0, len(scope))
+		for rel := range scope {
+			modified = append(modified, rel)
+		}
+		return VerifyCorpusWireBoundaryCached(ctx, root, modified...)
+	}
+	return VerifyCorpusWireBoundaryCached(ctx, root)
+}
+
 // VerifyCorpusWireBoundaryCached scans root via MemoizedCorpusSourceMap for untyped DTO escapes and phantom wire keys.
 func VerifyCorpusWireBoundaryCached(ctx *vscope.VerifyContext, root string, modifiedRel ...string) string {
 	sources, err := vscope.MemoizedCorpusSourceMap(ctx, root)

@@ -49,8 +49,12 @@ func ScanPackageCohesionViolations(nonTestSources map[string][]byte) []PackageCo
 	return findings
 }
 
-// EvaluatePackageCohesionGate runs ScanPackageCohesionViolations over MemoizedCorpusSourceMap with brownfield diff ratcheting.
+// EvaluatePackageCohesionGate runs ScanPackageCohesionViolations over MemoizedCorpusSourceMap under vscope.ResolveDiffScope.
 func EvaluatePackageCohesionGate(ctx *vscope.VerifyContext, repoRoot, targetDir string) ([]string, error) {
+	scope, diffScoped := vscope.ResolveDiffScope(ctx, repoRoot, targetDir)
+	if diffScoped && !vscope.HasScopedExtension(scope, ".go") {
+		return nil, nil
+	}
 	sources, err := vscope.MemoizedCorpusSourceMap(ctx, targetDir)
 	if err != nil {
 		return nil, err
@@ -59,10 +63,9 @@ func EvaluatePackageCohesionGate(ctx *vscope.VerifyContext, repoRoot, targetDir 
 	if len(findings) == 0 {
 		return nil, nil
 	}
-	ratchetScope := resolveTaxonomyRatchetScope(ctx, repoRoot, targetDir)
 	var violations []string
 	for _, f := range findings {
-		if len(ratchetScope) > 0 && !ratchetScope[filepath.ToSlash(f.File)] {
+		if diffScoped && !scope[filepath.ToSlash(f.File)] {
 			continue
 		}
 		violations = append(violations, fmt.Sprintf("%s:%d: %s (%s)", f.File, f.Line, f.Kind, f.Detail))

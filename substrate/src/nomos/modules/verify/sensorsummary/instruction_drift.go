@@ -12,6 +12,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 const maxDriftFindings = 25
@@ -87,8 +88,17 @@ func ScanRepoInstructionDrift(rootDir string) *InstructionDriftSummary {
 
 // EvaluateInstructionDriftRatchet enforces zero net-new instruction drift in strict mode or against optional nomos.baseline.json bounds.
 func EvaluateInstructionDriftRatchet(rootDir string, strictMode bool) []string {
+	return EvaluateInstructionDriftScoped(nil, rootDir, strictMode)
+}
+
+// EvaluateInstructionDriftScoped evaluates instruction drift honoring vscope.ResolveDiffScope when active.
+func EvaluateInstructionDriftScoped(ctx *vscope.VerifyContext, rootDir string, strictMode bool) []string {
 	absRoot, err := filepath.Abs(strings.TrimSpace(rootDir))
 	if err != nil {
+		return nil
+	}
+	scope, diffScoped := vscope.ResolveDiffScope(ctx, absRoot, absRoot)
+	if diffScoped && len(scope) == 0 {
 		return nil
 	}
 	limit, enforce := resolveInstructionDriftCeiling(absRoot, strictMode)
@@ -101,9 +111,12 @@ func EvaluateInstructionDriftRatchet(rootDir string, strictMode bool) []string {
 	}
 	var out []string
 	for _, f := range sum.Findings {
+		if diffScoped && !scope[filepath.ToSlash(f.File)] && !scope[filepath.ToSlash(f.Target)] {
+			continue
+		}
 		out = append(out, fmt.Sprintf("%s:%d: stale_instruction_ref [%s -> %s] (%s)", f.File, f.Line, f.Kind, f.Target, f.Detail))
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && !diffScoped {
 		out = append(out, fmt.Sprintf("stale_instruction_refs=%d exceeds baseline %d", sum.TotalDrifted, limit))
 	}
 	return out

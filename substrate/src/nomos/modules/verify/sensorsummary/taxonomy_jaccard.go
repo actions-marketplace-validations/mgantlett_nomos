@@ -49,8 +49,12 @@ func ScanTaxonomyJaccardClusters(nonTestSources map[string][]byte) []TaxonomyJac
 	return clusterTaxonomySites(sites)
 }
 
-// EvaluateTaxonomyJaccardGate runs ScanTaxonomyJaccardClusters over MemoizedCorpusSourceMap and applies brownfield diff ratcheting.
+// EvaluateTaxonomyJaccardGate runs ScanTaxonomyJaccardClusters over MemoizedCorpusSourceMap under vscope.ResolveDiffScope.
 func EvaluateTaxonomyJaccardGate(ctx *vscope.VerifyContext, repoRoot, targetDir string) ([]string, error) {
+	scope, diffScoped := vscope.ResolveDiffScope(ctx, repoRoot, targetDir)
+	if diffScoped && !vscope.HasScopedExtension(scope, ".go") {
+		return nil, nil
+	}
 	sources, err := vscope.MemoizedCorpusSourceMap(ctx, targetDir)
 	if err != nil {
 		return nil, err
@@ -59,38 +63,14 @@ func EvaluateTaxonomyJaccardGate(ctx *vscope.VerifyContext, repoRoot, targetDir 
 	if len(clusters) == 0 {
 		return nil, nil
 	}
-	ratchetScope := resolveTaxonomyRatchetScope(ctx, repoRoot, targetDir)
 	var violations []string
 	for _, cl := range clusters {
-		if len(ratchetScope) > 0 && !clusterTouchesScope(cl, ratchetScope) {
+		if diffScoped && !clusterTouchesScope(cl, scope) {
 			continue
 		}
 		violations = append(violations, formatTaxonomyClusterViolation(cl))
 	}
 	return violations, nil
-}
-
-func resolveTaxonomyRatchetScope(ctx *vscope.VerifyContext, repoRoot, targetDir string) map[string]bool {
-	if ctx == nil || ctx.Strict {
-		return nil
-	}
-	cfg := vscope.ResolveVerifyConfig(ctx)
-	if strings.TrimSpace(cfg.Governance.QualityGates.RatchetMode) == "" {
-		return nil
-	}
-	modified := vscope.GetModifiedFilesInScope(ctx, repoRoot)
-	scope := make(map[string]bool, len(modified))
-	for _, m := range modified {
-		abs := m
-		if !filepath.IsAbs(abs) {
-			abs = filepath.Join(repoRoot, m)
-		}
-		if rel, err := filepath.Rel(targetDir, abs); err == nil && !strings.HasPrefix(rel, "..") {
-			scope[filepath.ToSlash(rel)] = true
-		}
-		scope[filepath.ToSlash(m)] = true
-	}
-	return scope
 }
 
 func clusterTouchesScope(cl TaxonomyJaccardCluster, scope map[string]bool) bool {

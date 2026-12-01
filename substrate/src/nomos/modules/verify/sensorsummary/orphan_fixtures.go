@@ -55,25 +55,22 @@ func ScanOrphanedFixtures(ctx *vscope.VerifyContext, root string) []string {
 }
 
 func collectCandidateFixtures(ctx *vscope.VerifyContext, root string) []string {
-	if ctx != nil && ctx.Strict {
+	if ctx != nil && ctx.IsBaseline && !ctx.Strict {
+		return nil
+	}
+	scope, diffScoped := vscope.ResolveDiffScope(ctx, root, root)
+	if !diffScoped {
 		return collectAllRepoFixtures(root)
 	}
-	if !vscope.IsWorktreeContext(ctx, root) {
+	if len(scope) == 0 {
 		return nil
 	}
-	modified := vscope.GetModifiedFilesInScope(ctx, root)
-	if len(modified) == 0 {
-		return nil
-	}
-	seen := make(map[string]bool)
 	var out []string
-	for _, m := range modified {
-		rel := normalizeFixtureRelPath(root, m)
-		if rel == "" || seen[rel] || !isCandidateFixtureRelPath(rel) {
+	for rel := range scope {
+		if !isCandidateFixtureRelPath(rel) {
 			continue
 		}
 		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && !fi.IsDir() {
-			seen[rel] = true
 			out = append(out, rel)
 		}
 	}
@@ -120,25 +117,6 @@ func shouldSkipFixtureWalkDir(path, root, name string) bool {
 		return true
 	}
 	return workspace.IsIgnoredScanDir(name)
-}
-
-func normalizeFixtureRelPath(root, raw string) string {
-	clean := strings.TrimSpace(raw)
-	if clean == "" {
-		return ""
-	}
-	if filepath.IsAbs(clean) {
-		rel, err := filepath.Rel(root, clean)
-		if err != nil {
-			return ""
-		}
-		clean = rel
-	}
-	slash := strings.TrimPrefix(filepath.ToSlash(clean), "./")
-	if strings.HasPrefix(slash, "../") {
-		return ""
-	}
-	return slash
 }
 
 func isCandidateFixtureRelPath(relSlash string) bool {

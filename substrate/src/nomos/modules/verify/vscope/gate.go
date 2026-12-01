@@ -286,7 +286,8 @@ func WalkTargetFiles(ctx *VerifyContext, root string, fn filepath.WalkFunc) erro
 
 	modified := GetModifiedFilesInScope(ctx, workDir)
 	if len(modified) == 0 {
-		if IsBrownfieldRatchetActive(ctx) && (HasGitMetadata(absWorkDir) || (ctx != nil && HasGitMetadata(ctx.RepoRoot))) {
+		if (ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff || IsBrownfieldRatchetActive(ctx)) &&
+			(HasGitMetadata(absWorkDir) || (ctx != nil && HasGitMetadata(ctx.RepoRoot))) {
 			return nil
 		}
 		return workspace.WalkWithExcludes(root, excludes, fn)
