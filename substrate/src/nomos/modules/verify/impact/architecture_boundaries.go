@@ -319,6 +319,7 @@ func CheckThresholdsDowngrade(trunkCfg, wtCfg *config.EcosystemConfig) string {
 		{"min_clone_lines", tt.MinCloneLines, wt.MinCloneLines, false},
 		{"max_magic_string_duplication", tt.MaxMagicStringDuplication, wt.MaxMagicStringDuplication, false},
 		{"max_package_files", tt.MaxPackageFiles, wt.MaxPackageFiles, false},
+		{"max_package_loc", tt.MaxPackageLOC, wt.MaxPackageLOC, false},
 		{"min_comment_density_pct", tt.MinCommentDensityPct, wt.MinCommentDensityPct, true},
 		{"min_test_coverage_pct", tt.MinTestCoveragePct, wt.MinTestCoveragePct, true},
 	}

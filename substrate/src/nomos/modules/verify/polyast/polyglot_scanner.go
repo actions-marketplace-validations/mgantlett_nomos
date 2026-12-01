@@ -114,7 +114,7 @@ func scanTypeScript(filePath string, content []byte, lineOffset int) ([]Function
 		return nil, err
 	}
 	lines := strings.Split(string(content), "\n")
-	cleanLines := strings.Split(stripCLikeLiterals(string(content), true), "\n")
+	cleanLines := strings.Split(StripCLikeLiterals(string(content), true), "\n")
 	spans, err := collectTSFuncSpans(cleanLines)
 	if err != nil {
 		return nil, err

@@ -85,6 +85,10 @@ func TestMaxPackageFilesDefaultAndSchema(t *testing.T) {
 	if maxPkg == nil || maxPkg.Type != "integer" || maxPkg.Minimum == nil || *maxPkg.Minimum != 1 || maxPkg.Default != float64(40) {
 		t.Fatalf("expected integer max_package_files schema node with min=1 and default=40, got %+v", maxPkg)
 	}
+	maxPkgLOC := parsed.Properties["governance"].Properties["quality_gates"].Properties["thresholds"].Properties["max_package_loc"]
+	if maxPkgLOC == nil || maxPkgLOC.Type != "integer" || maxPkgLOC.Minimum == nil || *maxPkgLOC.Minimum != 1 || maxPkgLOC.Default != float64(5000) {
+		t.Fatalf("expected integer max_package_loc schema node with min=1 and default=5000, got %+v", maxPkgLOC)
+	}
 }
 
 // @verifies TC-SSOT-07

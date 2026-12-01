@@ -109,6 +109,7 @@ var configFieldDescriptions = map[string]string{
 	"max_func_params":              "Maximum parameter count per function signature (statutory: 8).",
 	"max_magic_string_duplication": "Maximum repeated string literal occurrences per package.",
 	"max_package_files":            "Maximum non-test source files per package directory (statutory: 40).",
+	"max_package_loc":              "Maximum non-test source lines of code per package directory (statutory: 5000).",
 }
 
 // GenerateConfigJSONSchema synthesizes the deterministic Draft 2020-12 JSON Schema

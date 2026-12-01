@@ -3,6 +3,7 @@ package polygate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
@@ -47,5 +48,32 @@ func TestPolygateViolationEvaluatorsAndTDDHelpers(t *testing.T) {
 	hasGo, hasTest := InspectPackageFiles(dir)
 	if !hasGo || !hasTest {
 		t.Fatalf("expected coupled Go tests to pass InspectPackageFiles, got hasGo=%v hasTest=%v", hasGo, hasTest)
+	}
+}
+
+// @verifies TC-TS-30
+func TestEvaluatePackageFanOutViolationsEnforcesMaxPackageLOC(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "pkg", "heavy")
+	if err := os.MkdirAll(pkgDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	body := "package heavy\n" + strings.Repeat("var x = 1\n", 60)
+	if err := os.WriteFile(filepath.Join(pkgDir, "part_a.go"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "part_b.go"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	thresh := astdebt.DefaultThresholds()
+	thresh.MaxPackageLOC = 100
+	metrics := []astdebt.FileMetric{{Name: "pkg/heavy/part_a.go", LOC: 61}}
+	violations := EvaluatePackageFanOutViolations(nil, dir, metrics, thresh)
+	if len(violations) != 1 || !strings.Contains(violations[0], "non-test package LOC") || !strings.Contains(violations[0], "horizontal file sharding") {
+		t.Fatalf("expected MaxPackageLOC violation advising against horizontal file sharding, got %v", violations)
+	}
+	thresh.MaxPackageLOC = 200
+	if clean := EvaluatePackageFanOutViolations(nil, dir, metrics, thresh); len(clean) != 0 {
+		t.Fatalf("expected package within MaxPackageLOC=200 to pass, got %v", clean)
 	}
 }

@@ -461,6 +461,12 @@
                   "default": 40,
                   "minimum": 1
                 },
+                "max_package_loc": {
+                  "description": "Maximum non-test source lines of code per package directory (statutory: 5000).",
+                  "type": "integer",
+                  "default": 5000,
+                  "minimum": 1
+                },
                 "min_clone_lines": {
                   "description": "Minimum AST line span flagged as a structural Type-2 clone.",
                   "type": "integer",

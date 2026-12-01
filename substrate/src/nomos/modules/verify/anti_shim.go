@@ -363,5 +363,6 @@ func scanCoverageAndImportFallbackViolations(root, relPath string, raw []byte) [
 	}
 	out := astdebt.CheckCoverageExclusionDirectives(relPath, raw)
 	out = append(out, astdebt.CheckManifestImportFallbacks(root, relPath, raw)...)
-	return append(out, astdebt.CheckCeremonialMagicByteShims(relPath, raw)...)
+	out = append(out, astdebt.CheckCeremonialMagicByteShims(relPath, raw)...)
+	return append(out, sensorsummary.ScanInlineScriptGolf(relPath, raw)...)
 }

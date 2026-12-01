@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 var (
@@ -21,9 +23,8 @@ var (
 	pyLogicBugExceptions = makeWordSet("KeyError TypeError IndexError AttributeError NameError UnboundLocalError RecursionError ZeroDivisionError AssertionError NotImplementedError")
 	pyBoundaryExceptions = makeWordSet("OSError IOError FileNotFoundError PermissionError URLError HTTPError HTTPException TimeoutError YAMLError JSONDecodeError TomlDecodeError DatabaseError OperationalError Error")
 	pySilentFallbackSet  = map[string]bool{
-		"return": true, "return None": true, "return {}": true, "return []": true,
-		"return ()": true, "return False": true, `return ""`: true, "return ''": true,
-		"return set()": true, "return dict()": true, "return list()": true,
+		"return": true, "return None": true, "return {}": true, "return []": true, "return ()": true,
+		"return False": true, `return ""`: true, "return ''": true, "return set()": true, "return dict()": true, "return list()": true,
 	}
 	braceSilentRules = []struct {
 		re         *regexp.Regexp
@@ -37,11 +38,8 @@ var (
 )
 
 type pyExceptHeader struct {
-	startLine int
-	endIdx    int
-	indent    int
-	clause    string
-	tail      string
+	startLine, endIdx, indent int
+	clause, tail              string
 }
 
 // CheckPolyglotUncheckedErrors executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
@@ -74,11 +72,10 @@ func scanPythonExcepts(relPath, text string) []string {
 			continue
 		}
 		i = hdr.endIdx
-		if strings.Contains(hdr.tail, "#") {
-			continue
-		}
-		if msg := evaluatePythonExceptHandler(relPath, lines, hdr); msg != "" {
-			out = append(out, msg)
+		if !strings.Contains(hdr.tail, "#") {
+			if msg := evaluatePythonExceptHandler(relPath, lines, hdr); msg != "" {
+				out = append(out, msg)
+			}
 		}
 	}
 	return out
@@ -104,21 +101,16 @@ func parsePythonExceptHeaderAt(lines []string, idx int) (pyExceptHeader, bool) {
 	if multi := pyExceptMultiOpenRe.FindStringSubmatch(lines[idx]); len(multi) == 3 {
 		return collapseMultiLineExceptHeader(lines, idx, multi[1], multi[2])
 	}
-	single := pyExceptClauseRe.FindStringSubmatch(lines[idx])
-	if len(single) == 0 {
-		return pyExceptHeader{}, false
+	if single := pyExceptClauseRe.FindStringSubmatch(lines[idx]); len(single) == 4 {
+		return pyExceptHeader{startLine: idx + 1, endIdx: idx, indent: polyast.CountIndent(single[1]), clause: strings.TrimSpace(single[2]), tail: strings.TrimSpace(single[3])}, true
 	}
-	return pyExceptHeader{
-		startLine: idx + 1, endIdx: idx, indent: countLeadingIndentCols(single[1]),
-		clause: strings.TrimSpace(single[2]), tail: strings.TrimSpace(single[3]),
-	}, true
+	return pyExceptHeader{}, false
 }
 
 // collapseMultiLineExceptHeader joins parenthesized exception tuples spanning up to 16 lines.
 func collapseMultiLineExceptHeader(lines []string, idx int, rawIndent, firstSeg string) (pyExceptHeader, bool) {
-	depth := 1
+	depth, limit := 1, MinInt(len(lines), idx+17)
 	var parts []string
-	limit := MinInt(len(lines), idx+17)
 	for j := idx; j < limit; j++ {
 		seg := lines[j]
 		if j == idx {
@@ -132,18 +124,15 @@ func collapseMultiLineExceptHeader(lines []string, idx int, rawIndent, firstSeg 
 			continue
 		}
 		rest := seg[closeCol+1:]
-		colon := findColonOutsideHash(rest)
-		if colon < 0 {
+		colon, hash := strings.IndexByte(rest, ':'), strings.IndexByte(rest, '#')
+		if colon < 0 || (hash >= 0 && hash < colon) {
 			return pyExceptHeader{}, false
 		}
 		clause := "(" + strings.Join(parts, " ") + ")"
 		if alias := strings.TrimSpace(rest[:colon]); alias != "" {
 			clause += " " + alias
 		}
-		return pyExceptHeader{
-			startLine: idx + 1, endIdx: j, indent: countLeadingIndentCols(rawIndent),
-			clause: clause, tail: strings.TrimSpace(rest[colon+1:]),
-		}, true
+		return pyExceptHeader{startLine: idx + 1, endIdx: j, indent: polyast.CountIndent(rawIndent), clause: clause, tail: strings.TrimSpace(rest[colon+1:])}, true
 	}
 	return pyExceptHeader{}, false
 }
@@ -151,12 +140,12 @@ func collapseMultiLineExceptHeader(lines []string, idx int, rawIndent, firstSeg 
 // scanParenTupleLine strips inline # comments while tracking parenthesis nesting depth.
 func scanParenTupleLine(seg string, depth *int) (string, int) {
 	for i := 0; i < len(seg); i++ {
-		switch seg[i] {
-		case '#':
+		if seg[i] == '#' {
 			return seg[:i], -1
-		case '(':
+		}
+		if seg[i] == '(' {
 			*depth++
-		case ')':
+		} else if seg[i] == ')' {
 			*depth--
 			if *depth == 0 {
 				return seg[:i], i
@@ -164,19 +153,6 @@ func scanParenTupleLine(seg string, depth *int) (string, int) {
 		}
 	}
 	return seg, -1
-}
-
-// findColonOutsideHash finds the header-terminating colon before any trailing comment.
-func findColonOutsideHash(rest string) int {
-	for i := 0; i < len(rest); i++ {
-		if rest[i] == '#' {
-			return -1
-		}
-		if rest[i] == ':' {
-			return i
-		}
-	}
-	return -1
 }
 
 // parsePythonExceptTypes splits normalized exception class expressions from an except clause.
@@ -218,8 +194,7 @@ func checkBugMaskingExceptTuple(relPath string, lineNum int, types []string) str
 			logicCount++
 		}
 	}
-	otherCount := len(types) - logicCount
-	if (logicCount >= 1 && otherCount >= 1) || logicCount >= 4 {
+	if (logicCount >= 1 && len(types)-logicCount >= 1) || logicCount >= 4 {
 		return fmt.Sprintf("%s:%d: catch-all exception tuple (%d types) masks programming-bug exceptions; catch narrow boundary errors only", relPath, lineNum, len(types))
 	}
 	return ""
@@ -232,10 +207,7 @@ func isBroadOrMultiBoundaryCatch(clause string, types []string) bool {
 	}
 	for _, rawType := range types {
 		base := shortPythonExceptionName(rawType)
-		if base == "Exception" || base == "BaseException" {
-			return true
-		}
-		if len(types) > 1 && pyBoundaryExceptions[base] {
+		if base == "Exception" || base == "BaseException" || (len(types) > 1 && pyBoundaryExceptions[base]) {
 			return true
 		}
 	}
@@ -253,7 +225,7 @@ func collectUncommentedBlockStmts(lines []string, startIdx, headerIndent, maxStm
 		if strings.HasPrefix(trimmed, "#") {
 			return nil, false
 		}
-		if countLeadingIndentCols(lines[j]) <= headerIndent {
+		if polyast.CountIndent(lines[j]) <= headerIndent {
 			break
 		}
 		if strings.Contains(trimmed, "#") {
@@ -297,12 +269,10 @@ func isPythonSilentFallbackReturnBlock(lines []string, hdr pyExceptHeader) bool 
 func scanBraceSilentCatches(relPath, text string, checkPromises bool) []string {
 	var out []string
 	for _, rule := range braceSilentRules {
-		if rule.jsOnly && !checkPromises {
-			continue
-		}
-		for _, m := range rule.re.FindAllStringIndex(text, -1) {
-			line := strings.Count(text[:m[0]], "\n") + 1
-			out = append(out, fmt.Sprintf(rule.diagnostic, relPath, line))
+		if !rule.jsOnly || checkPromises {
+			for _, m := range rule.re.FindAllStringIndex(text, -1) {
+				out = append(out, fmt.Sprintf(rule.diagnostic, relPath, strings.Count(text[:m[0]], "\n")+1))
+			}
 		}
 	}
 	return out
@@ -348,7 +318,7 @@ func scanRubySilentRescues(relPath, text string) []string {
 		}
 		if rubyInlineRescueRe.MatchString(trimmed) {
 			out = append(out, fmt.Sprintf("%s:%d: silent inline rescue nil suppression", relPath, i+1))
-		} else if m := rubyRescueHeaderRe.FindStringSubmatch(raw); len(m) > 0 && isRubyEmptyRescueBlock(lines, i+1, countLeadingIndentCols(m[1])) {
+		} else if m := rubyRescueHeaderRe.FindStringSubmatch(raw); len(m) > 0 && isRubyEmptyRescueBlock(lines, i+1, polyast.CountIndent(m[1])) {
 			out = append(out, fmt.Sprintf("%s:%d: empty rescue block silently swallows exception", relPath, i+1))
 		}
 	}
@@ -365,7 +335,7 @@ func isRubyEmptyRescueBlock(lines []string, startIdx, rescueIndent int) bool {
 		if strings.Contains(trimmed, "#") {
 			return false
 		}
-		if countLeadingIndentCols(lines[j]) <= rescueIndent && (trimmed == "end" || strings.HasPrefix(trimmed, "ensure") || strings.HasPrefix(trimmed, "else") || strings.HasPrefix(trimmed, "rescue")) {
+		if polyast.CountIndent(lines[j]) <= rescueIndent && (trimmed == "end" || strings.HasPrefix(trimmed, "ensure") || strings.HasPrefix(trimmed, "else") || strings.HasPrefix(trimmed, "rescue")) {
 			return true
 		}
 		if trimmed != "nil" {

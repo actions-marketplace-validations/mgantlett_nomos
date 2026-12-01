@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -175,4 +176,63 @@ func recordCharLiteralMarker(lit *ast.BasicLit, fnName string, m *fileShellLexMa
 	case '>', '<':
 		m.redirOpCount++
 	}
+}
+
+const (
+	minInlineScriptLines     = 20
+	minInlineGolfedSemicolon = 3
+)
+
+// ScanInlineScriptGolf inspects raw backtick string literals (>= 20 lines) in non-test Go files
+// and flags semicolon-packed inline script golfing (@intent polyglot_ast_gate_spec.md #AntiShimGate).
+func ScanInlineScriptGolf(relPath string, src []byte) []string {
+	norm := filepath.ToSlash(relPath)
+	if len(src) == 0 || !strings.HasSuffix(norm, ".go") || strings.HasSuffix(norm, "_test.go") {
+		return nil
+	}
+	fset := token.NewFileSet()
+	node, err := parser.ParseFile(fset, norm, src, 0)
+	if err != nil || node == nil {
+		return nil
+	}
+	var out []string
+	ast.Inspect(node, func(n ast.Node) bool {
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING || len(lit.Value) < 2 || lit.Value[0] != '`' {
+			return true
+		}
+		raw := lit.Value[1 : len(lit.Value)-1]
+		lines := strings.Split(raw, "\n")
+		if len(lines) < minInlineScriptLines || !isInlineEvalScriptLiteral(raw) {
+			return true
+		}
+		if golfed := countInlineScriptSemicolonGolfLines(lines); golfed >= minInlineGolfedSemicolon {
+			out = append(out, fmt.Sprintf(
+				"%s:%d: inline_script_semicolon_golf (%d semicolon-packed lines in %d-line raw script literal; expand inline script statements onto readable lines instead of minifying to evade LOC caps)",
+				norm, fset.Position(lit.Pos()).Line, golfed, len(lines),
+			))
+		}
+		return true
+	})
+	return out
+}
+
+// isInlineEvalScriptLiteral reports whether raw contains an inline Python or shebang script signature.
+func isInlineEvalScriptLiteral(raw string) bool {
+	if strings.HasPrefix(strings.TrimSpace(raw), "#!/") {
+		return true
+	}
+	return strings.Contains(raw, "import ") && (strings.Contains(raw, "def ") || strings.Contains(raw, "sys.exit"))
+}
+
+// countInlineScriptSemicolonGolfLines counts script lines packing multiple statements with '; ' outside quotes/comments.
+func countInlineScriptSemicolonGolfLines(lines []string) int {
+	hits := 0
+	for _, rawLine := range lines {
+		cleaned := strings.ReplaceAll(strings.ReplaceAll(polyast.StripPythonLiterals(rawLine), "; then", ""), "; do", "")
+		if strings.Contains(cleaned, "; ") {
+			hits++
+		}
+	}
+	return hits
 }

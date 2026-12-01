@@ -151,7 +151,7 @@ func TestMaxFileLOCGate_AndFastRadar_BlockNetNewMicroFileInHighFanoutPackage(t *
 	}
 
 	microSrc := buildPaddedGoFile("crowded", "ExtraHelper", 30)
-	extraAbs := writeTestRepoFile(t, wtDir, "pkg/crowded/extra_helper.go", microSrc)
+	extraAbs := writeTestRepoFile(t, wtDir, "pkg/crowded/linux_mount.go", microSrc)
 
 	wtRes, wtErr := (&MaxFileLOCGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-101", Phase: "EDIT"})
 	if wtErr != nil {
@@ -176,7 +176,7 @@ func TestMaxFileLOCGate_AndFastRadar_BlockNetNewMicroFileInHighFanoutPackage(t *
 		t.Fatalf("expected EvaluateFastFileRadar breach for micro-file fragment, got %+v", radarRes.Breaches)
 	}
 
-	writeTestRepoFile(t, wtDir, "pkg/crowded/extra_helper.go", "//go:build linux\n\n"+microSrc)
+	writeTestRepoFile(t, wtDir, "pkg/crowded/linux_mount.go", "//go:build linux\n\n"+microSrc)
 	tagRes, tagErr := (&MaxFileLOCGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-101", Phase: "EDIT"})
 	if tagErr != nil {
 		t.Fatalf("MaxFileLOCGate build-tag error: %v", tagErr)

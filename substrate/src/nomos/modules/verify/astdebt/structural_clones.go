@@ -7,9 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -19,35 +17,47 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
-// DefaultMinCloneLines defines the minimum function LOC required to evaluate Type-2 structural clones.
-const DefaultMinCloneLines = 18
-
-type cloneBlockCandidate struct {
-	file      string
-	startLine int
-	endLine   int
-	loc       int
-	hash      string
-}
-
-var (
-	polyglotStringLitRe = regexp.MustCompile(`(?:"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*')`)
-	polyglotNumberLitRe = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
-	polyglotSelfCallRe  = regexp.MustCompile(`\b(?:self|this)\.[A-Za-z_][A-Za-z0-9_]*\(`)
-	polyglotSpaceRe     = regexp.MustCompile(`\s+`)
-	polyglotCloneLangs  = makeWordSet("typescript svelte python ruby rust c cpp java kotlin csharp")
+const (
+	// DefaultMinCloneLines defines the minimum function LOC required to evaluate Type-2 structural clones.
+	DefaultMinCloneLines  = 18
+	minNearCloneLines     = 26
+	minNearCloneStmtCount = 10
+	minNearCloneShared    = 10
+	minNearCloneJaccard   = 0.80
 )
 
-// DetectStructuralClones identifies Type-2 duplicated AST function structures across scanned source files.
+type cloneBlockCandidate struct {
+	file               string
+	startLine, endLine int
+	loc                int
+	hash               string
+}
+
+type goShingleCandidate struct {
+	file, funcName     string
+	startLine, endLine int
+	loc                int
+	exactHash          string
+	shingles           []string
+}
+
+// DetectStructuralClones identifies Type-2 exact and Type-3 shingle near-clone AST structures across scanned source files.
 // @intent: #CloneGroup
 func DetectStructuralClones(files map[string][]byte, minLines int) []CloneGroup {
 	if minLines <= 0 {
 		minLines = DefaultMinCloneLines
 	}
 	buckets := extractCloneBucketsParallel(sortedSourceKeys(files), files, minLines)
-	return buildCloneGroups(buckets)
+	return append(buildCloneGroups(buckets), detectNearCloneShinglesExcludingExact(files, buckets)...)
 }
 
+// DetectNearCloneShingles identifies Type-3 Go function near-clones sharing >= 10 statement trigrams and >= 0.80 Jaccard similarity (@intent polyglot_ast_gate_spec.md #CloneGroup).
+func DetectNearCloneShingles(files map[string][]byte) []CloneGroup {
+	buckets := extractCloneBucketsParallel(sortedSourceKeys(files), files, DefaultMinCloneLines)
+	return detectNearCloneShinglesExcludingExact(files, buckets)
+}
+
+// extractCloneBucketsParallel extracts Type-2 hash buckets across files using a worker pool.
 func extractCloneBucketsParallel(keys []string, files map[string][]byte, minLines int) map[string][]cloneBlockCandidate {
 	workers := min(max(runtime.GOMAXPROCS(0), 1), max(len(keys), 1))
 	results := make([][]cloneBlockCandidate, len(keys))
@@ -81,8 +91,7 @@ func extractFileCloneCandidates(relPath string, src []byte, minLines int) []clon
 	if strings.HasSuffix(relPath, ExtGo) {
 		return extractGoCloneCandidates(relPath, src, minLines)
 	}
-	lang := polyast.DetectLanguage(relPath)
-	if polyglotCloneLangs[lang] {
+	if lang := polyast.DetectLanguage(relPath); polyglotCloneLangs[lang] {
 		return extractPolyglotCloneCandidates(lang, relPath, src, minLines)
 	}
 	return nil
@@ -97,20 +106,13 @@ func extractGoCloneCandidates(relPath string, src []byte, minLines int) []cloneB
 	}
 	var out []cloneBlockCandidate
 	for _, decl := range node.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		start, end := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
-		loc := end - start + 1
-		if loc < minLines {
-			continue
-		}
-		if skel := buildGoASTSkeleton(fn.Body); len(skel) >= 24 {
-			out = append(out, cloneBlockCandidate{
-				file: filepath.ToSlash(relPath), startLine: start, endLine: end,
-				loc: loc, hash: hashSkeleton("go:" + skel),
-			})
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			start, end := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
+			if loc := end - start + 1; loc >= minLines {
+				if skel := buildGoASTSkeleton(fn.Body); len(skel) >= 24 {
+					out = append(out, cloneBlockCandidate{file: filepath.ToSlash(relPath), startLine: start, endLine: end, loc: loc, hash: hashSkeleton("go:" + skel)})
+				}
+			}
 		}
 	}
 	return out
@@ -120,13 +122,12 @@ func extractGoCloneCandidates(relPath string, src []byte, minLines int) []cloneB
 func buildGoASTSkeleton(body *ast.BlockStmt) string {
 	var tokens []string
 	ast.Inspect(body, func(n ast.Node) bool {
-		if n == nil {
-			return false
+		if n != nil {
+			if tag := goNodeStructuralTag(n); tag != "" {
+				tokens = append(tokens, tag)
+			}
 		}
-		if tag := goNodeStructuralTag(n); tag != "" {
-			tokens = append(tokens, tag)
-		}
-		return true
+		return n != nil
 	})
 	return strings.Join(tokens, ";")
 }
@@ -151,82 +152,130 @@ func goNodeStructuralTag(n ast.Node) string {
 	case *ast.BinaryExpr:
 		return fmt.Sprintf("BIN:%s", x.Op.String())
 	case *ast.CallExpr:
-		if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-			return fmt.Sprintf("CALL:.%s/%d", sel.Sel.Name, len(x.Args))
-		}
-		if ident, ok := x.Fun.(*ast.Ident); ok {
-			return fmt.Sprintf("CALL:%s/%d", ident.Name, len(x.Args))
-		}
-		return fmt.Sprintf("CALL:?/%d", len(x.Args))
+		return formatGoCallTag(x)
 	default:
 		return ""
 	}
 }
 
-// extractPolyglotCloneCandidates hashes normalized cross-file and sibling intra-file polyglot functions.
-func extractPolyglotCloneCandidates(lang, relPath string, src []byte, minLines int) []cloneBlockCandidate {
-	funcs, err := polyast.ExtractFunctions(lang, relPath, src)
-	if err != nil || len(funcs) == 0 {
-		return nil
+// formatGoCallTag formats a normalized callee/arity tag for a Go CallExpr.
+func formatGoCallTag(call *ast.CallExpr) string {
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		return fmt.Sprintf("CALL:.%s/%d", sel.Sel.Name, len(call.Args))
 	}
-	crossMin, siblingEnabled := minLines, false
-	if lang != "svelte" && minLines == DefaultMinCloneLines {
-		crossMin, siblingEnabled = 8, true
+	if ident, ok := call.Fun.(*ast.Ident); ok {
+		return fmt.Sprintf("CALL:%s/%d", ident.Name, len(call.Args))
 	}
-	lines := strings.Split(string(src), "\n")
-	var out []cloneBlockCandidate
-	for _, fn := range funcs {
-		if cand, ok := buildPolyglotFuncCloneCandidate(lang, relPath, fn, lines, crossMin, siblingEnabled); ok {
-			out = append(out, cand)
+	return fmt.Sprintf("CALL:?/%d", len(call.Args))
+}
+
+// detectNearCloneShinglesExcludingExact compares 3-statement shingles across Go functions not in the same exact bucket.
+func detectNearCloneShinglesExcludingExact(files map[string][]byte, exactBuckets map[string][]cloneBlockCandidate) []CloneGroup {
+	var cands []goShingleCandidate
+	for _, rel := range sortedSourceKeys(files) {
+		if strings.HasSuffix(rel, ExtGo) {
+			cands = append(cands, extractGoShingleCandidates(rel, files[rel])...)
+		}
+	}
+	var groups []CloneGroup
+	for i := 0; i < len(cands); i++ {
+		for j := i + 1; j < len(cands); j++ {
+			if cg, ok := compareGoShinglePair(cands[i], cands[j], exactBuckets); ok {
+				groups = append(groups, cg)
+			}
+		}
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i].Hash < groups[j].Hash })
+	return groups
+}
+
+// collectNetNewFocusShingleFuncs extracts Go shingle candidates modified or added relative to baseSources.
+func collectNetNewFocusShingleFuncs(focusSources, baseSources map[string][]byte) []goShingleCandidate {
+	var out []goShingleCandidate
+	for _, rel := range sortedSourceKeys(focusSources) {
+		norm := filepath.ToSlash(rel)
+		if !strings.HasSuffix(norm, ExtGo) {
+			continue
+		}
+		baseSet := make(map[string]bool)
+		for _, bc := range extractGoShingleCandidates(norm, baseSources[norm]) {
+			baseSet[strings.Join(bc.shingles, "\x00")] = true
+		}
+		for _, cc := range extractGoShingleCandidates(norm, focusSources[rel]) {
+			if !baseSet[strings.Join(cc.shingles, "\x00")] {
+				out = append(out, cc)
+			}
 		}
 	}
 	return out
 }
 
-// buildPolyglotFuncCloneCandidate builds a cross-file or intra-file hash candidate for fn.
-func buildPolyglotFuncCloneCandidate(lang, relPath string, fn polyast.FunctionMetric, lines []string, crossMin int, siblingEnabled bool) (cloneBlockCandidate, bool) {
-	startIdx, endIdx := fn.Line-1, fn.Line-1+fn.LOC
-	if startIdx < 0 || endIdx > len(lines) {
-		return cloneBlockCandidate{}, false
-	}
-	canonRel := filepath.ToSlash(relPath)
-	if fn.LOC >= crossMin {
-		if skel, count := normalizePolyglotLines(lines[startIdx:endIdx], false); count > 0 && len(skel) >= 36 {
-			return cloneBlockCandidate{file: canonRel, startLine: fn.Line, endLine: fn.Line + fn.LOC - 1, loc: fn.LOC, hash: hashSkeleton(lang + ":" + skel)}, true
+// matchFocusAgainstSiblingShingles pairs modified Go shingle candidates against unmodified corpus siblings.
+func matchFocusAgainstSiblingShingles(focus, siblings []goShingleCandidate, exactBuckets map[string][]cloneBlockCandidate) []CloneGroup {
+	var groups []CloneGroup
+	for _, f := range focus {
+		for _, s := range siblings {
+			if f.file != s.file || f.startLine != s.startLine {
+				if cg, ok := compareGoShinglePair(f, s, exactBuckets); ok {
+					groups = append(groups, cg)
+				}
+			}
 		}
 	}
-	if siblingEnabled && fn.LOC >= 5 {
-		if skel, count := normalizePolyglotLines(lines[startIdx:endIdx], true); count >= 4 && len(skel) >= 26 {
-			return cloneBlockCandidate{file: canonRel, startLine: fn.Line, endLine: fn.Line + fn.LOC - 1, loc: fn.LOC, hash: hashSkeleton("intra:" + lang + ":" + canonRel + ":" + skel)}, true
-		}
-	}
-	return cloneBlockCandidate{}, false
+	sort.Slice(groups, func(i, j int) bool { return groups[i].Hash < groups[j].Hash })
+	return groups
 }
 
-// normalizePolyglotLines alpha-normalizes literals and self/this calls across function body lines.
-func normalizePolyglotLines(lines []string, normSelf bool) (string, int) {
-	if len(lines) <= 1 {
-		return "", 0
+// extractGoShingleCandidates builds sorted 3-statement AST shingle sets for Go functions >= 26 LOC.
+func extractGoShingleCandidates(relPath string, src []byte) []goShingleCandidate {
+	if len(src) == 0 {
+		return nil
 	}
-	var cleaned []string
-	inDoc := ""
-	for i := 1; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if trimmed == "" || trimmed == "{" || trimmed == "}" || strings.HasPrefix(trimmed, "//") {
+	fset := token.NewFileSet()
+	node, err := parser.ParseFile(fset, relPath, src, 0)
+	if err != nil {
+		return nil
+	}
+	canon := filepath.ToSlash(relPath)
+	var out []goShingleCandidate
+	for _, decl := range node.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
 			continue
 		}
-		if skip, nextDoc := stepPyDocDelim(trimmed, inDoc, nil); skip {
-			inDoc = nextDoc
-			continue
+		start, end := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
+		if loc := end - start + 1; loc >= minNearCloneLines {
+			stmts := collectGoStmtShapeTokens(fn.Body)
+			if shingles := buildSortedStmtTrigrams(stmts); len(stmts) >= minNearCloneStmtCount && len(shingles) >= minNearCloneShared {
+				out = append(out, goShingleCandidate{file: canon, funcName: fn.Name.Name, startLine: start, endLine: end, loc: loc, exactHash: hashSkeleton("go:" + buildGoASTSkeleton(fn.Body)), shingles: shingles})
+			}
 		}
-		norm := polyglotStringLitRe.ReplaceAllString(trimmed, "$STR")
-		norm = polyglotNumberLitRe.ReplaceAllString(norm, "$NUM")
-		if normSelf {
-			norm = polyglotSelfCallRe.ReplaceAllString(norm, "$SELF.(")
-		}
-		cleaned = append(cleaned, polyglotSpaceRe.ReplaceAllString(norm, " "))
 	}
-	return strings.Join(cleaned, "|"), len(cleaned)
+	return out
+}
+
+// compareGoShinglePair evaluates Jaccard trigram similarity between two Go functions.
+func compareGoShinglePair(a, b goShingleCandidate, exactBuckets map[string][]cloneBlockCandidate) (CloneGroup, bool) {
+	if a.exactHash != "" && a.exactHash == b.exactHash && len(exactBuckets[a.exactHash]) >= 2 {
+		return CloneGroup{}, false
+	}
+	minLen, maxLen := min(len(a.shingles), len(b.shingles)), max(len(a.shingles), len(b.shingles))
+	if minLen < minNearCloneShared || float64(minLen)/float64(maxLen) < minNearCloneJaccard {
+		return CloneGroup{}, false
+	}
+	inter := countSortedIntersection(a.shingles, b.shingles)
+	if union := len(a.shingles) + len(b.shingles) - inter; inter < minNearCloneShared || float64(inter)/float64(union) < minNearCloneJaccard {
+		return CloneGroup{}, false
+	}
+	first, second := a, b
+	if b.file < a.file || (b.file == a.file && b.startLine < a.startLine) {
+		first, second = b, a
+	}
+	return CloneGroup{
+		Hash:        hashSkeleton(fmt.Sprintf("shingle:%s:%d:%s:%d", first.file, first.startLine, second.file, second.startLine)),
+		LineCount:   max(first.loc, second.loc),
+		Occurrences: []CloneOccurrence{{File: first.file, StartLine: first.startLine, EndLine: first.endLine}, {File: second.file, StartLine: second.startLine, EndLine: second.endLine}},
+	}, true
 }
 
 // hashSkeleton computes a short deterministic SHA-256 prefix digest of a normalized skeleton.
@@ -245,9 +294,7 @@ func buildCloneGroups(buckets map[string][]cloneBlockCandidate) []CloneGroup {
 		occs := make([]CloneOccurrence, 0, len(list))
 		maxLOC := 0
 		for _, item := range list {
-			if item.loc > maxLOC {
-				maxLOC = item.loc
-			}
+			maxLOC = max(maxLOC, item.loc)
 			occs = append(occs, CloneOccurrence{File: item.file, StartLine: item.startLine, EndLine: item.endLine})
 		}
 		groups = append(groups, CloneGroup{Hash: hash, LineCount: maxLOC, Occurrences: occs})
@@ -261,116 +308,13 @@ func buildCloneGroups(buckets map[string][]cloneBlockCandidate) []CloneGroup {
 func FormatCloneViolations(clones []CloneGroup) []string {
 	var violations []string
 	for _, cg := range clones {
-		if len(cg.Occurrences) < 2 {
-			continue
-		}
-		locs := make([]string, 0, len(cg.Occurrences))
-		for _, occ := range cg.Occurrences {
-			locs = append(locs, fmt.Sprintf("%s:%d-%d", occ.File, occ.StartLine, occ.EndLine))
-		}
-		violations = append(violations, fmt.Sprintf(
-			"structural AST clone [%s] (%d lines duplicated across %d locations: %s) -> [SEAM: consolidate duplicate logic into a single shared canonical function (Law 6)]",
-			cg.Hash[:8], cg.LineCount, len(cg.Occurrences), strings.Join(locs, ", "),
-		))
-	}
-	return violations
-}
-
-// EnrichCDSViolations appends file decomposition blueprints and structural clone diagnostics to CDS violations.
-// @intent: #FileDebtReport
-func EnrichCDSViolations(root string, metrics []FileMetric, sources map[string][]byte, thresh Thresholds, checkClones bool) []string {
-	var violations []string
-	for _, f := range metrics {
-		if f.CDS > thresh.MaxCDS {
-			msg := fmt.Sprintf("%s has cognitive debt %d (exceeds max %d)", f.Name, f.CDS, thresh.MaxCDS)
-			msg += PrescribeFileDecomposition(root, f.Name, sources[f.Name], f.LOC, f.CDS, thresh.MaxComplexity, thresh.MaxFuncLOC)
-			violations = append(violations, msg)
-		}
-	}
-	if checkClones && len(sources) > 0 {
-		minLines := thresh.MinCloneLines
-		if minLines <= 0 {
-			minLines = DefaultMinCloneLines
-		}
-		violations = append(violations, FormatCloneViolations(DetectStructuralClones(sources, minLines))...)
-		violations = append(violations, DetectPolyglotDesignSlop(root, sources)...)
-	}
-	return violations
-}
-
-// EnrichFileLOCViolations appends baseline deltas and top extraction candidate functions to LOC violations.
-// @intent: #FileMetric
-func EnrichFileLOCViolations(root string, metrics []FileMetric, thresh Thresholds) []string {
-	var violations []string
-	for _, f := range metrics {
-		if f.LOC > thresh.MaxFileLOC {
-			msg := fmt.Sprintf("%s has %d LOC (exceeds max %d)", f.Name, f.LOC, thresh.MaxFileLOC)
-			if src, err := os.ReadFile(filepath.Join(root, f.Name)); err == nil {
-				msg += PrescribeFileDecomposition(root, f.Name, src, f.LOC, 0, thresh.MaxComplexity, thresh.MaxFuncLOC)
+		if len(cg.Occurrences) >= 2 {
+			locs := make([]string, len(cg.Occurrences))
+			for i, occ := range cg.Occurrences {
+				locs[i] = fmt.Sprintf("%s:%d-%d", occ.File, occ.StartLine, occ.EndLine)
 			}
-			violations = append(violations, msg)
+			violations = append(violations, fmt.Sprintf("structural AST clone [%s] (%d lines duplicated across %d locations: %s) -> [SEAM: consolidate duplicate logic into a single shared canonical function (Law 6)]", cg.Hash[:8], cg.LineCount, len(cg.Occurrences), strings.Join(locs, ", ")))
 		}
 	}
 	return violations
-}
-
-// EnrichComplexityViolations appends AST seam cut-lines and parameter arity checks to complexity violations.
-// @intent software_physics_engine_spec.md polyglot_ast_gate_spec.md #FunctionMetric
-func EnrichComplexityViolations(root string, funcs []FunctionMetric, thresh Thresholds, checkParams bool) []string {
-	var violations []string
-	seenFiles := make(map[string][]byte)
-	endLines := make(map[string]map[string]int)
-	for _, fn := range funcs {
-		src := loadCachedSourceBytes(root, fn.File, seenFiles)
-		endLine := lookupFunctionEndLine(fn, src, thresh, endLines)
-		span := formatFileSpan(fn.File, fn.Line, endLine)
-		effMax := EffectiveMaxComplexity(fn.File, thresh.MaxComplexity)
-		if fn.Complexity > effMax {
-			violations = append(violations, formatComplexitySeamMsg(fn, src, span, fmt.Sprintf("cyclomatic complexity %d exceeds max %d", fn.Complexity, effMax), fmt.Sprintf("extract >=%d branch(es)", fn.Complexity-effMax)))
-		}
-		if fn.LOC > thresh.MaxFuncLOC {
-			violations = append(violations, formatComplexitySeamMsg(fn, src, span, fmt.Sprintf("LOC %d exceeds max %d", fn.LOC, thresh.MaxFuncLOC), fmt.Sprintf("extract >=%d line(s)", fn.LOC-thresh.MaxFuncLOC)))
-		}
-	}
-	if checkParams {
-		maxParams := thresh.MaxFuncParams
-		if maxParams <= 0 {
-			maxParams = MaxFunctionParams
-		}
-		for rel, src := range seenFiles {
-			violations = append(violations, EvaluateParameterArityViolations(rel, src, maxParams)...)
-			violations = append(violations, EvaluatePolyglotNestingViolations(rel, src, MaxFunctionNesting)...)
-			violations = append(violations, EvaluatePolyglotCognitiveViolations(rel, src, DefaultMaxCognitiveComplexity(rel))...)
-		}
-	}
-	return violations
-}
-
-// formatComplexitySeamMsg appends seam blueprints and 1-turn extraction recipe onto a complexity/LOC violation.
-func formatComplexitySeamMsg(fn FunctionMetric, src []byte, span, reason, recipeDelta string) string {
-	seams := append(PrescribeFunctionSeams(fn.File, src, fn.Name, fn.Line), fmt.Sprintf("[1-TURN RECIPE: %s from %s (%s) into helper %sStep()]", recipeDelta, fn.Name, span, fn.Name))
-	return fmt.Sprintf("%s (%s) %s -> %s", span, fn.Name, reason, strings.Join(seams, " "))
-}
-
-// lookupFunctionEndLine caches analyzed file end lines to render exact fn span ranges.
-func lookupFunctionEndLine(fn FunctionMetric, src []byte, thresh Thresholds, cache map[string]map[string]int) int {
-	byName, ok := cache[fn.File]
-	if !ok {
-		byName = make(map[string]int)
-		if rep, err := AnalyzeFileDebt(fn.File, src, thresh.MaxComplexity, thresh.MaxFuncLOC); err == nil && rep != nil {
-			for _, df := range rep.Functions {
-				if df.EndLine > byName[df.Name] {
-					byName[df.Name] = df.EndLine
-				}
-			}
-		}
-		cache[fn.File] = byName
-	}
-	if end := byName[fn.Name]; end >= fn.Line {
-		return end
-	}
-	if fn.LOC > 0 {
-		return fn.Line + fn.LOC - 1
-	}
-	return fn.Line
 }

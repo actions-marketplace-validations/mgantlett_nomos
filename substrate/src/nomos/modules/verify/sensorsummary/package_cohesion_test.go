@@ -39,3 +39,23 @@ func TestNomosSubstrateZeroPackageCohesionViolations(t *testing.T) {
 		t.Fatalf("expected 0 package cohesion violations in nomos substrate, found %d", len(findings))
 	}
 }
+
+// @verifies TC-TS-30
+func TestScanPackageCohesionViolationsRejectsDumpShardFilenames(t *testing.T) {
+	sources := map[string][]byte{
+		"pkg/auth/token_validator.go": []byte("package auth\nfunc Validate() bool { return true }\n"),
+		"pkg/auth/auth_helpers.go":    []byte("package auth\nfunc trimTok(s string) string { return s }\n"),
+		"pkg/auth/common.go":          []byte("package auth\nconst DefaultIssuer = \"nomos\"\n"),
+		"pkg/auth/parse_utils.go":     []byte("package auth\nfunc parsePart() int { return 1 }\n"),
+		"pkg/auth/wire_extra.go":      []byte("package auth\nfunc extraWire() int { return 2 }\n"),
+	}
+	findings := ScanPackageCohesionViolations(sources)
+	if len(findings) != 4 {
+		t.Fatalf("expected 4 dump_shard_filename findings while cohesive token_validator.go passes, got %+v", findings)
+	}
+	for _, f := range findings {
+		if f.Kind != "dump_shard_filename" {
+			t.Fatalf("expected kind dump_shard_filename, got %+v", f)
+		}
+	}
+}

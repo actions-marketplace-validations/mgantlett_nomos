@@ -34,7 +34,7 @@ func ExtractExportedSymbols(lang string, content []byte) []string {
 }
 
 func extractManagedExportedSymbols(lang string, content []byte) []string {
-	cleaned := stripCLikeLiterals(string(content), true)
+	cleaned := StripCLikeLiterals(string(content), true)
 	seen := make(map[string]bool)
 	typeRe, methodRe := javaPublicTypeRe, javaMethodRegex
 	if lang == langCSharp {
@@ -98,13 +98,13 @@ func extractRegexExportedSymbols(lang string, content []byte) []string {
 	cleaned := string(content)
 	switch lang {
 	case "typescript", "svelte":
-		cleaned = stripCLikeLiterals(cleaned, true)
+		cleaned = StripCLikeLiterals(cleaned, true)
 		re = tsExportSymbolRe
 	case "rust":
-		cleaned = stripCLikeLiterals(cleaned, false)
+		cleaned = StripCLikeLiterals(cleaned, false)
 		re = rustExportSymbolRe
 	case "python":
-		cleaned = stripPythonLiterals(cleaned)
+		cleaned = StripPythonLiterals(cleaned)
 		re = pyExportSymbolRe
 	case "ruby":
 		cleaned = stripRubyLiterals(cleaned)

@@ -23,43 +23,23 @@ type GoSurfaceFingerprint struct {
 	GovTokens  map[string]bool
 }
 
-var cobraFlagVarMethods = map[string]int{
-	"StringVar":      1,
-	"StringVarP":     1,
-	"BoolVar":        1,
-	"BoolVarP":       1,
-	"IntVar":         1,
-	"IntVarP":        1,
-	"Int64Var":       1,
-	"Int64VarP":      1,
-	"UintVar":        1,
-	"UintVarP":       1,
-	"Float64Var":     1,
-	"Float64VarP":    1,
-	"DurationVar":    1,
-	"DurationVarP":   1,
-	"StringSliceVar": 1,
-	"StringArrayVar": 1,
-	"CountVar":       1,
-	"CountVarP":      1,
-}
-
-var cobraDirectFlagMethods = map[string]bool{
-	"String":      true,
-	"StringP":     true,
-	"Bool":        true,
-	"BoolP":       true,
-	"Int":         true,
-	"IntP":        true,
-	"Duration":    true,
-	"StringSlice": true,
-}
+var (
+	cobraFlagVarMethods    = makeWordSet("StringVar StringVarP BoolVar BoolVarP IntVar IntVarP Int64Var Int64VarP UintVar UintVarP Float64Var Float64VarP DurationVar DurationVarP StringSliceVar StringArrayVar CountVar CountVarP")
+	cobraDirectFlagMethods = makeWordSet("String StringP Bool BoolP Int IntP Duration StringSlice")
+	cobraFlagSetAccessors  = makeWordSet("Flags PersistentFlags LocalFlags")
+	sqlMutationPrefixRe    = regexp.MustCompile(`(?i)^\s*(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+` + "`?" + `([A-Za-z_][A-Za-z0-9_]*)`)
+	webBlockCommentRe      = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	webLineCommentRe       = regexp.MustCompile(`(?m)//.*$`)
+	webExportValRe         = regexp.MustCompile(`(?m)^\s*export\s+(?:(?:async\s+)?function|const|let|var|class|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
+	webExportTypeRe        = regexp.MustCompile(`(?m)^\s*export\s+(?:interface|type)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
+)
 
 // ParseGoSurfaceFingerprint executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func ParseGoSurfaceFingerprint(src []byte) GoSurfaceFingerprint {
 	return ParseGoSurfaceFingerprintForPath("", src)
 }
 
+// inspectGenDeclSurface collects YAML/JSON struct tags, exported types, and governance constants.
 func inspectGenDeclSurface(gd *ast.GenDecl, pkgScope string, fp *GoSurfaceFingerprint) {
 	for _, spec := range gd.Specs {
 		switch s := spec.(type) {
@@ -84,6 +64,7 @@ func inspectGenDeclSurface(gd *ast.GenDecl, pkgScope string, fp *GoSurfaceFinger
 	}
 }
 
+// collectStructTaggedFields records tagged Go struct fields under prefix+typeName.
 func collectStructTaggedFields(pkgScope, typeName string, st *ast.StructType, tagKey, prefix string, out map[string]bool) {
 	if st == nil || st.Fields == nil {
 		return
@@ -96,23 +77,15 @@ func collectStructTaggedFields(pkgScope, typeName string, st *ast.StructType, ta
 		if f.Tag == nil {
 			continue
 		}
-		rawTag, err := strconv.Unquote(f.Tag.Value)
-		if err != nil {
-			continue
+		if rawTag, err := strconv.Unquote(f.Tag.Value); err == nil {
+			if fieldName := strings.TrimSpace(strings.Split(reflect.StructTag(rawTag).Get(tagKey), ",")[0]); fieldName != "" && fieldName != "-" {
+				out[prefix+scopedType+"."+fieldName] = true
+			}
 		}
-		tagVal := reflect.StructTag(rawTag).Get(tagKey)
-		if tagVal == "" {
-			continue
-		}
-		fieldName := strings.TrimSpace(strings.Split(tagVal, ",")[0])
-		if fieldName == "" || fieldName == "-" {
-			continue
-		}
-		out[prefix+scopedType+"."+fieldName] = true
 	}
 }
 
-// collectConstThresholdSpec records exported Go consts and unexported numeric/duration/boolean/iota thresholds while skipping private prose strings.
+// collectConstThresholdSpec records exported Go consts and unexported non-string thresholds.
 func collectConstThresholdSpec(pkgScope string, vs *ast.ValueSpec, out map[string]bool) {
 	if vs == nil {
 		return
@@ -123,19 +96,13 @@ func collectConstThresholdSpec(pkgScope string, vs *ast.ValueSpec, out map[strin
 		}
 		valSig := "iota"
 		if i < len(vs.Values) {
-			if !nameIdent.IsExported() && isPlainStringConstExpr(vs.Values[i]) {
+			if lit, isLit := vs.Values[i].(*ast.BasicLit); !nameIdent.IsExported() && isLit && lit.Kind == token.STRING {
 				continue
 			}
 			valSig = formatConstExprCompact(vs.Values[i])
 		}
 		out["gov_const:"+pkgScope+"."+nameIdent.Name+"="+valSig] = true
 	}
-}
-
-// isPlainStringConstExpr reports whether expr is a bare Go string literal rather than a numeric, duration, or boolean threshold.
-func isPlainStringConstExpr(expr ast.Expr) bool {
-	lit, ok := expr.(*ast.BasicLit)
-	return ok && lit.Kind == token.STRING
 }
 
 // formatConstExprCompact renders a deterministic single-line Go AST constant value signature.
@@ -145,13 +112,8 @@ func formatConstExprCompact(expr ast.Expr) string {
 		return "?"
 	}
 	compact := strings.Join(strings.Fields(buf.String()), "")
-	if len(compact) > 48 {
-		compact = compact[:48]
-	}
-	return compact
+	return compact[:min(len(compact), 48)]
 }
-
-var sqlMutationPrefixRe = regexp.MustCompile(`(?i)^\s*(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+` + "`?" + `([A-Za-z_][A-Za-z0-9_]*)`)
 
 // extractSQLMutationToken fingerprints SQLite DDL/DML statements so unexported persistence mutations require INT twins.
 func extractSQLMutationToken(pkgScope, literalVal string) string {
@@ -160,128 +122,97 @@ func extractSQLMutationToken(pkgScope, literalVal string) string {
 		return ""
 	}
 	verb := strings.Join(strings.Fields(strings.ToUpper(m[1])), "_")
-	table := strings.ToLower(m[2])
 	h := fnv.New32a()
 	if _, err := h.Write([]byte(strings.Join(strings.Fields(strings.ToLower(literalVal)), " "))); err != nil {
 		return ""
 	}
-	return fmt.Sprintf("sql_dml:%s:%s:%s:%08x", pkgScope, verb, table, h.Sum32())
+	return fmt.Sprintf("sql_dml:%s:%s:%s:%08x", pkgScope, verb, strings.ToLower(m[2]), h.Sum32())
 }
 
 // collectGovernanceValueSpec extracts compiled commit schema regex literals from package var blocks.
 func collectGovernanceValueSpec(vs *ast.ValueSpec, out map[string]bool) {
 	for i, nameIdent := range vs.Names {
-		if nameIdent.Name != "goldenSubjectSchema" || i >= len(vs.Values) {
-			continue
-		}
-		call, ok := vs.Values[i].(*ast.CallExpr)
-		if !ok || len(call.Args) == 0 {
-			continue
-		}
-		if pat, ok := extractStringLiteral(call.Args[0]); ok && pat != "" {
-			out["commit_schema:"+pat] = true
+		if nameIdent.Name == "goldenSubjectSchema" && i < len(vs.Values) {
+			if call, ok := vs.Values[i].(*ast.CallExpr); ok && len(call.Args) > 0 {
+				if pat, ok := extractStringLiteral(call.Args[0]); ok && pat != "" {
+					out["commit_schema:"+pat] = true
+				}
+			}
 		}
 	}
 }
 
+// inspectCobraCommandLit records primary CLI command names from cobra.Command composite literals.
 func inspectCobraCommandLit(lit *ast.CompositeLit, cliOut map[string]bool) {
 	if !isCobraCommandType(lit.Type) {
 		return
 	}
 	for _, elt := range lit.Elts {
-		if cmdName := extractUseKeyValue(elt); cmdName != "" {
-			cliOut["cmd:"+cmdName] = true
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if keyIdent, isIdent := kv.Key.(*ast.Ident); isIdent && keyIdent.Name == "Use" {
+			if useVal, okLit := extractStringLiteral(kv.Value); okLit {
+				if fields := strings.Fields(useVal); len(fields) > 0 {
+					cliOut["cmd:"+fields[0]] = true
+				}
+			}
 		}
 	}
 }
 
-func extractUseKeyValue(expr ast.Expr) string {
-	kv, ok := expr.(*ast.KeyValueExpr)
-	if !ok {
-		return ""
-	}
-	keyIdent, ok := kv.Key.(*ast.Ident)
-	if !ok || keyIdent.Name != "Use" {
-		return ""
-	}
-	useVal, ok := extractStringLiteral(kv.Value)
-	if !ok {
-		return ""
-	}
-	fields := strings.Fields(useVal)
-	if len(fields) == 0 {
-		return ""
-	}
-	return fields[0]
-}
-
+// inspectSurfaceCallExpr records RegisterGate IDs and Cobra flag registrations.
 func inspectSurfaceCallExpr(call *ast.CallExpr, fp *GoSurfaceFingerprint) {
-	if probeID := extractRegisterGateCall(call); probeID != "" {
-		fp.GovTokens["gate:"+probeID] = true
-		return
+	if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "RegisterGate" && len(call.Args) > 0 {
+		if probeID, okLit := extractStringLiteral(call.Args[0]); okLit && probeID != "" {
+			fp.GovTokens["gate:"+probeID] = true
+			return
+		}
 	}
 	if flagName := extractCobraFlagCall(call); flagName != "" {
 		fp.CLITokens["--"+flagName] = true
 	}
 }
 
-func extractRegisterGateCall(call *ast.CallExpr) string {
-	ident, ok := call.Fun.(*ast.Ident)
-	if !ok || ident.Name != "RegisterGate" || len(call.Args) == 0 {
-		return ""
-	}
-	if probeID, ok := extractStringLiteral(call.Args[0]); ok {
-		return probeID
-	}
-	return ""
-}
-
+// extractCobraFlagCall extracts a CLI flag name from Cobra FlagSet registration calls.
 func extractCobraFlagCall(call *ast.CallExpr) string {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel == nil {
 		return ""
 	}
-	if argIdx, isVar := cobraFlagVarMethods[sel.Sel.Name]; isVar && len(call.Args) > argIdx {
-		if name, ok := extractStringLiteral(call.Args[argIdx]); ok {
+	if cobraFlagVarMethods[sel.Sel.Name] && len(call.Args) > 1 {
+		if name, okLit := extractStringLiteral(call.Args[1]); okLit {
 			return name
 		}
 		return ""
 	}
 	if cobraDirectFlagMethods[sel.Sel.Name] && isFlagSetChain(sel.X) && len(call.Args) > 0 {
-		if name, ok := extractStringLiteral(call.Args[0]); ok {
+		if name, okLit := extractStringLiteral(call.Args[0]); okLit {
 			return name
 		}
 	}
 	return ""
 }
 
+// isFlagSetChain reports whether expr invokes Flags(), PersistentFlags(), or LocalFlags().
 func isFlagSetChain(expr ast.Expr) bool {
 	call, ok := expr.(*ast.CallExpr)
 	if !ok {
 		return false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel == nil {
-		return false
-	}
-	switch sel.Sel.Name {
-	case "Flags", "PersistentFlags", "LocalFlags":
-		return true
-	default:
-		return false
-	}
+	return ok && sel.Sel != nil && cobraFlagSetAccessors[sel.Sel.Name]
 }
 
+// extractStringLiteral unquotes a Go string BasicLit.
 func extractStringLiteral(expr ast.Expr) (string, bool) {
 	lit, ok := expr.(*ast.BasicLit)
 	if !ok || lit.Kind != token.STRING {
 		return "", false
 	}
 	val, err := strconv.Unquote(lit.Value)
-	if err != nil {
-		return "", false
-	}
-	return val, true
+	return val, err == nil
 }
 
 // MergeSymmetricDiff executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
@@ -298,29 +229,14 @@ func MergeSymmetricDiff(dst, base, curr map[string]bool) {
 	}
 }
 
-var (
-	webBlockCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	webLineCommentRe  = regexp.MustCompile(`(?m)//.*$`)
-	webExportValRe    = regexp.MustCompile(`(?m)^\s*export\s+(?:(?:async\s+)?function|const|let|var|class|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
-	webExportTypeRe   = regexp.MustCompile(`(?m)^\s*export\s+(?:interface|type)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
-)
-
 // IsNonTestWebSourcePath reports whether relPath is a non-test TypeScript, JavaScript, or Svelte source file (@intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta).
 func IsNonTestWebSourcePath(relPath string) bool {
 	norm := strings.ToLower(filepath.ToSlash(strings.TrimSpace(relPath)))
-	if norm == "" || isExcludedWebSurfacePath(norm) {
+	if norm == "" || workspace.HasIgnoredPathSegment(norm) || workspace.IsPolyglotTestPath(norm) || workspace.IsTypeDeclarationFile(norm) || strings.HasPrefix(norm, "dist/") || strings.HasPrefix(norm, "build/") {
 		return false
 	}
 	ext := filepath.Ext(norm)
 	return ext != ".tsx" && ext != ".jsx" && ext != ".cjs" && workspace.IsWebScriptOrSvelteExt(norm)
-}
-
-// isExcludedWebSurfacePath filters build outputs, type stubs, and test suites from web surface fingerprinting.
-func isExcludedWebSurfacePath(lowerSlash string) bool {
-	if workspace.HasIgnoredPathSegment(lowerSlash) || workspace.IsPolyglotTestPath(lowerSlash) || workspace.IsTypeDeclarationFile(lowerSlash) {
-		return true
-	}
-	return strings.HasPrefix(lowerSlash, "dist/") || strings.HasPrefix(lowerSlash, "build/")
 }
 
 // ParseWebSurfaceFingerprintForPath extracts directory-scoped TS/JS exports and Svelte component tokens (@intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta).
@@ -330,33 +246,21 @@ func ParseWebSurfaceFingerprintForPath(relPath string, src []byte) map[string]bo
 		return out
 	}
 	norm := filepath.ToSlash(strings.TrimSpace(relPath))
-	dirScope := filepath.ToSlash(filepath.Dir(filepath.FromSlash(norm)))
-	dirScope = strings.TrimPrefix(dirScope, "./")
+	dirScope := strings.TrimPrefix(filepath.ToSlash(filepath.Dir(filepath.FromSlash(norm))), "./")
 	if dirScope == "" || dirScope == "." {
 		dirScope = "root"
 	}
 	if strings.HasSuffix(strings.ToLower(norm), ".svelte") {
-		compName := strings.TrimSuffix(filepath.Base(norm), filepath.Ext(norm))
-		if compName != "" {
+		if compName := strings.TrimSuffix(filepath.Base(norm), filepath.Ext(norm)); compName != "" {
 			out["svelte_component:"+dirScope+":"+compName] = true
 		}
 	}
-	clean := stripWebComments(string(src))
+	clean := webLineCommentRe.ReplaceAllString(webBlockCommentRe.ReplaceAllString(string(src), ""), "")
 	for _, m := range webExportValRe.FindAllStringSubmatch(clean, -1) {
-		if len(m) > 1 {
-			out["export_ts:"+dirScope+"."+m[1]] = true
-		}
+		out["export_ts:"+dirScope+"."+m[1]] = true
 	}
 	for _, m := range webExportTypeRe.FindAllStringSubmatch(clean, -1) {
-		if len(m) > 1 {
-			out["export_type_ts:"+dirScope+"."+m[1]] = true
-		}
+		out["export_type_ts:"+dirScope+"."+m[1]] = true
 	}
 	return out
-}
-
-// stripWebComments removes JS/TS block and line comments prior to lexical export matching.
-func stripWebComments(src string) string {
-	noBlock := webBlockCommentRe.ReplaceAllString(src, "")
-	return webLineCommentRe.ReplaceAllString(noBlock, "")
 }

@@ -34,12 +34,13 @@ type parsedPkgFile struct {
 	refs     map[string]bool
 }
 
-// ScanPackageCohesionViolations inspects non-test Go sources for cloned cross-package docstrings
-// and zero-edge command spillover files (@intent polyglot_ast_gate_spec.md).
+// ScanPackageCohesionViolations inspects non-test Go sources for cloned cross-package docstrings,
+// zero-edge command spillover files, and generic dump-shard filenames (@intent polyglot_ast_gate_spec.md).
 func ScanPackageCohesionViolations(nonTestSources map[string][]byte) []PackageCohesionFinding {
 	byDir := parseGoPackagesForCohesion(nonTestSources)
 	findings := append([]PackageCohesionFinding(nil), findDuplicatePackageDocstrings(byDir)...)
 	findings = append(findings, findOrphanSpilloverFiles(byDir)...)
+	findings = append(findings, findDumpShardFilenames(nonTestSources)...)
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].File != findings[j].File {
 			return findings[i].File < findings[j].File
@@ -320,4 +321,39 @@ func sortedMapStringKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+var (
+	dumpShardExactBases = map[string]bool{"common.go": true, "helpers.go": true, "utils.go": true, "misc.go": true}
+	dumpShardSuffixes   = []string{"_helpers.go", "_helper.go", "_utils.go", "_util.go", "_common.go", "_misc.go", "_extra.go"}
+)
+
+// findDumpShardFilenames flags non-test Go files using generic helper/util/common/misc/extra shard basenames.
+func findDumpShardFilenames(nonTestSources map[string][]byte) []PackageCohesionFinding {
+	var out []PackageCohesionFinding
+	for _, rel := range sortedGoProductionPaths(nonTestSources) {
+		base := strings.ToLower(path.Base(rel))
+		if isDumpShardGoBasename(base) {
+			out = append(out, PackageCohesionFinding{
+				File:   rel,
+				Line:   1,
+				Kind:   "dump_shard_filename",
+				Detail: fmt.Sprintf("dump_shard_filename: %s uses generic dump-drawer shard naming; rename after a cohesive domain noun or fold into an existing file", path.Base(rel)),
+			})
+		}
+	}
+	return out
+}
+
+// isDumpShardGoBasename reports whether lowerBase matches a banned non-test Go dump-shard filename.
+func isDumpShardGoBasename(lowerBase string) bool {
+	if dumpShardExactBases[lowerBase] {
+		return true
+	}
+	for _, sfx := range dumpShardSuffixes {
+		if strings.HasSuffix(lowerBase, sfx) {
+			return true
+		}
+	}
+	return false
 }

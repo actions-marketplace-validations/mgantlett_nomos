@@ -327,3 +327,72 @@ func hasCSharpTestSDK(csprojPath string) bool {
 	return strings.Contains(lower, "microsoft.net.test.sdk") || strings.Contains(lower, "xunit") ||
 		strings.Contains(lower, "nunit") || strings.Contains(lower, "mstest")
 }
+
+// evaluateSingleDirPackageLOC enforces MaxPackageLOC across non-test source files in relDir with brownfield ratcheting.
+func evaluateSingleDirPackageLOC(ctx *vscope.VerifyContext, root, relDir string, maxPkgLOC int) string {
+	absDir := filepath.Join(root, filepath.FromSlash(relDir))
+	curLOC := sumDirNonTestSourceLOC(absDir)
+	if curLOC <= maxPkgLOC {
+		return ""
+	}
+	ratchet := vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && !ctx.Strict && !ctx.AllFiles && vscope.IsWorktreeContext(ctx, root))
+	if ratchet {
+		if baseLOC, ok := sumBaselineDirSourceLOC(ctx, root, absDir); ok {
+			ceil := MaxInt(maxPkgLOC, baseLOC)
+			if curLOC <= ceil {
+				return ""
+			}
+			return fmt.Sprintf("%s has %d non-test package LOC (exceeds brownfield ceiling %d, max %d) -> [1-TURN RECIPE: reduce >=%d LOC in %s via intra-package refactoring/deduplication rather than horizontal file sharding]",
+				relDir, curLOC, ceil, maxPkgLOC, curLOC-ceil, relDir)
+		}
+	}
+	return fmt.Sprintf("%s has %d non-test package LOC (exceeds max %d) -> [1-TURN RECIPE: reduce >=%d LOC in %s via intra-package refactoring/deduplication rather than horizontal file sharding]",
+		relDir, curLOC, maxPkgLOC, curLOC-maxPkgLOC, relDir)
+}
+
+// sumDirNonTestSourceLOC sums line counts of non-test source files directly inside absDir.
+func sumDirNonTestSourceLOC(absDir string) int {
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return 0
+	}
+	total := 0
+	for _, e := range entries {
+		full := filepath.Join(absDir, e.Name())
+		if !e.IsDir() && IsPolyglotTargetFile(full) {
+			if raw, rErr := os.ReadFile(full); rErr == nil {
+				total += CountBytesLines(raw)
+			}
+		}
+	}
+	return total
+}
+
+// sumBaselineDirSourceLOC sums baseline git revision line counts of non-test source files in absDir.
+func sumBaselineDirSourceLOC(ctx *vscope.VerifyContext, fallbackRoot, absDir string) (int, bool) {
+	gitRoot, baseRef, relSlash, ok := resolveBaselineGitRel(ctx, fallbackRoot, absDir)
+	if !ok {
+		return 0, false
+	}
+	treeSpec := baseRef
+	if relSlash != "." {
+		treeSpec = baseRef + ":" + relSlash
+	}
+	out, err := workspace.RunSafeGit(gitRoot, "ls-tree", "--name-only", treeSpec)
+	if err != nil {
+		return 0, false
+	}
+	total := 0
+	for _, name := range NonEmptyLines(string(out)) {
+		if IsPolyglotTargetFile(filepath.Join(absDir, name)) {
+			fileSpec := baseRef + ":" + name
+			if relSlash != "." {
+				fileSpec = baseRef + ":" + relSlash + "/" + name
+			}
+			if raw, sErr := workspace.RunSafeGit(gitRoot, "show", fileSpec); sErr == nil {
+				total += CountBytesLines(raw)
+			}
+		}
+	}
+	return total, true
+}

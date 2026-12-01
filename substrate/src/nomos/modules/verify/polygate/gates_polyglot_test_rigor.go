@@ -59,8 +59,8 @@ func ResolveThresholds(ctx *vscope.VerifyContext) astdebt.Thresholds {
 		return out
 	}
 	ct := cfg.Governance.QualityGates.Thresholds
-	dsts := []*int{&out.MaxFileLOC, &out.MaxFuncLOC, &out.MaxComplexity, &out.MaxCDS, &out.MinCloneLines, &out.MaxFuncParams, &out.MaxMagicStringDuplication, &out.MaxPackageFiles}
-	vals := []int{ct.MaxFileLOC, ct.MaxFuncLOC, ct.MaxCyclomaticComplexity, ct.MaxCognitiveDebtScore, ct.MinCloneLines, ct.MaxFuncParams, ct.MaxMagicStringDuplication, ct.MaxPackageFiles}
+	dsts := []*int{&out.MaxFileLOC, &out.MaxFuncLOC, &out.MaxComplexity, &out.MaxCDS, &out.MinCloneLines, &out.MaxFuncParams, &out.MaxMagicStringDuplication, &out.MaxPackageFiles, &out.MaxPackageLOC}
+	vals := []int{ct.MaxFileLOC, ct.MaxFuncLOC, ct.MaxCyclomaticComplexity, ct.MaxCognitiveDebtScore, ct.MinCloneLines, ct.MaxFuncParams, ct.MaxMagicStringDuplication, ct.MaxPackageFiles, ct.MaxPackageLOC}
 	for i, v := range vals {
 		if v > 0 {
 			*dsts[i] = v

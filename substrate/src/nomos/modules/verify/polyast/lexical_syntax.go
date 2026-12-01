@@ -21,7 +21,7 @@ var (
 
 // ValidateBraceSyntax verifies balanced braces, parentheses, and brackets outside comments and string literals.
 func ValidateBraceSyntax(lang, filePath string, content []byte) error {
-	cleaned := stripCLikeLiterals(string(content), lang != langRust)
+	cleaned := StripCLikeLiterals(string(content), lang != langRust)
 	braces, parens, brackets := 0, 0, 0
 	for _, ch := range cleaned {
 		braces, parens, brackets = stepDelimiters(ch, braces, parens, brackets)
@@ -53,7 +53,8 @@ func stepDelimiters(ch rune, braces, parens, brackets int) (int, int, int) {
 	return braces, parens, brackets
 }
 
-func stripCLikeLiterals(src string, singleQuoteStrings bool) string {
+// StripCLikeLiterals strips C/JS-style comments, regexes, and string literals while preserving line numbers.
+func StripCLikeLiterals(src string, singleQuoteStrings bool) string {
 	var out strings.Builder
 	out.Grow(len(src))
 	for i := 0; i < len(src); i++ {
@@ -167,7 +168,7 @@ func advanceUntilQuoteClose(src string, i int, quote byte) int {
 
 // ValidatePythonSyntax checks balanced delimiters and complete function headers in Python source.
 func ValidatePythonSyntax(filePath string, content []byte) error {
-	cleaned := stripPythonLiterals(string(content))
+	cleaned := StripPythonLiterals(string(content))
 	if err := checkBalancedDelimiters("python", cleaned, filePath); err != nil {
 		return err
 	}
@@ -223,7 +224,8 @@ func hasValidPySignatureEnd(tail string) bool {
 	return false
 }
 
-func stripPythonLiterals(src string) string {
+// StripPythonLiterals strips Python # comments and single/triple-quoted string literals while preserving line numbers.
+func StripPythonLiterals(src string) string {
 	var out strings.Builder
 	out.Grow(len(src))
 	for i := 0; i < len(src); i++ {
@@ -327,11 +329,11 @@ func DetectSkippedTests(lang string, content []byte) []string {
 	var cleaned string
 	switch lang {
 	case "python":
-		cleaned = stripPythonLiterals(string(content))
+		cleaned = StripPythonLiterals(string(content))
 	case "ruby":
 		cleaned = stripRubyLiterals(string(content))
 	default:
-		cleaned = stripCLikeLiterals(string(content), lang != "rust")
+		cleaned = StripCLikeLiterals(string(content), lang != "rust")
 	}
 
 	re := skipRegexForLang(lang)

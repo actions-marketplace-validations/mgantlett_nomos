@@ -26,7 +26,7 @@ func scanBraceLanguage(filePath string, content []byte, spec braceScanSpec) ([]F
 		return nil, err
 	}
 	origLines := strings.Split(string(content), "\n")
-	cleanLines := strings.Split(stripCLikeLiterals(string(content), spec.langName != "rust"), "\n")
+	cleanLines := strings.Split(StripCLikeLiterals(string(content), spec.langName != "rust"), "\n")
 	spans := collectBraceFuncSpans(cleanLines, spec.funcRegex)
 	metrics := make([]FunctionMetric, 0, len(spans))
 	for _, sp := range spans {

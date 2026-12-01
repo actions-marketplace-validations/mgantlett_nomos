@@ -208,11 +208,14 @@ func isPolyglotEntrypointOrFrameworkFile(path, ext string) bool {
 	return false
 }
 
-// EvaluatePackageFanOutViolations enforces MaxPackageFiles per directory with brownfield ratcheting (@intent polyglot_ast_gate_spec.md #Thresholds).
+// EvaluatePackageFanOutViolations enforces MaxPackageFiles and MaxPackageLOC per directory with brownfield ratcheting (@intent polyglot_ast_gate_spec.md #Thresholds).
 func EvaluatePackageFanOutViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, thresh astdebt.Thresholds) []string {
-	maxFiles := thresh.MaxPackageFiles
+	maxFiles, maxPkgLOC := thresh.MaxPackageFiles, thresh.MaxPackageLOC
 	if maxFiles <= 0 {
 		maxFiles = astdebt.DefaultThresholds().MaxPackageFiles
+	}
+	if maxPkgLOC <= 0 {
+		maxPkgLOC = astdebt.DefaultThresholds().MaxPackageLOC
 	}
 	seen := make(map[string]bool, len(metrics))
 	for _, m := range metrics {
@@ -221,6 +224,9 @@ func EvaluatePackageFanOutViolations(ctx *vscope.VerifyContext, root string, met
 	var violations []string
 	for _, relDir := range SortedSetKeys(seen) {
 		if v := evaluateSingleDirFanOut(ctx, root, relDir, maxFiles); v != "" {
+			violations = append(violations, v)
+		}
+		if v := evaluateSingleDirPackageLOC(ctx, root, relDir, maxPkgLOC); v != "" {
 			violations = append(violations, v)
 		}
 	}
