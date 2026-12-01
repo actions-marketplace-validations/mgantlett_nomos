@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.39.0] - 2026-12-01
+
+> Refactor astdebt below 4.7k LOC, eliminate all *_helpers.go shards, and arm MaxPackageLOC + Type-3 shingle + inline-eval gates; Add first-class OpenCode v2 plugin support with context, tool, and idle synthetic hooks; Deduplicate gate-classifier; Add intra-package cohesion and docstring singularity gate and re-home CLI and verify splinters (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `intent/`, `nomos hook`, `nomos verify`, `nomos cli`, `capbac`.
+
+### Intent & Specifications (`nomos.yaml`, `intent/`)
+- **Lock `max_package_loc` to 5000 in root `nomos.yaml` (`INT-2424`)**.
+- **Restore --codex and --windsurf CLI flag tokens in `task_lifecycle_cli_spec.md` (`INT-2410`)**: Retain --vscode, --codex, and --windsurf CLI flag tokens in `task_lifecycle_cli_spec.md`.
+
+### CLI, Distribution & Hooks (`nomos hook`)
+- **Dynamically resolve plain object default export under OpenCode v2 runtime while preserving v1 function exports (`INT-2432`, `SUB-4120`)**: Detect `@opencode/plugin` host module at load time so OpenCode v2 receives a plain {id, setup} object default export (passing Effect Schema) while OpenCode 1.x sees only callable function exports.
+- **Attach OpenCode v2 id and setup onto callable NomosGovernancePlugin default export (`INT-2425`, `SUB-4113`)**: Export only callable function exports from `nomos.ts` with attached v2 id and setup so OpenCode 1.19.6 and v2 both pass cleanroom probes.
+- **Replace any type-escapes and compress `nomos.ts.tmpl` under 385 LOC (`INT-2423`, `SUB-4112`)**: Eliminate TypeScript any escapes in `nomos.ts.tmpl` and keep rendered `.opencode/plugins/nomos.ts` under 385 LOC.
+- **Add first-class OpenCode v2 plugin support with context, tool, and idle synthetic hooks (`INT-2423`, `SUB-4110`)**.
+
+### Verification & Quality Gates (`nomos verify`, `nomos cli`, `capbac`)
+- **Centralize vscope gate outcome helpers and consolidate verify and cli below 5k LOC (`INT-2417`, `SUB-4102`)**: Consolidate verify and cli packages below 5,000 LOC with shared vscope gate helpers and unified verify receipt caching.
+- **Add canonical vscope.ResolveDiffScope SSoT, migrate repo-wide sensors, and enforce 42-gate `verify_scope=diff` meta-test (`INT-2415`, `SUB-4097`)**: Add vscope.ResolveDiffScope, migrate taxonomy_jaccard/orphan_fixtures/primitive_shadowing/package_cohesion/boundary_wire_drift and any fall-open gates, and verify TestAllPipelineGatesHonorVerifyScopeDiff (`TC-TS-28`).
+- **Add intra-package cohesion and docstring singularity gate and re-home CLI and verify splinters (`INT-2411`, `SUB-4091`)**: Implement ScanPackageCohesionViolations in verify/sensorsummary wired into MaxFileLOCGate, fold 11 splinter packages into cohesive domain packages (cli/initcmd, cli/taskcmd, cli/inspectcmd, cli/hookcmd/shellguard, verify/polygate, verify/prproof, verify/sensorsummary), unify verify receipt caches, and deduplicate all package docstrings.
+- **Add ScanCorePrimitiveShadowing gate (`INT-2409`, `SUB-4090`)**: Add ScanCorePrimitiveShadowing gate, unify 5 POSIX shell lexers into core/capbac, and collapse IDE hook installers + 5 .sh scripts into AgentProviderSpec + `nomos-hook.sh`.
+- **Add Composite-Set Jaccard taxonomy sensor and unify workspace skip-dir and corpus cache (`INT-2408`, `SUB-4089`)**: Composite-Set Jaccard sensor detects >=3 production files sharing >=4 domain literals with Jaccard >= 0.50 and supports brownfield ratcheting.
+- **Support JS and TS regex literals in polyast delimiter stripping (`SUB-4086`)**: Strip JS and TS regex literals before delimiter balance scanning.
+- **Migrate treesitter to pure-Go polyast and add (`INT-2406`, `SUB-4083`)**: Github.com/tetratelabs/wazero and synthetic WASM/.scm files are completely removed and verify/treesitter is migrated to verify/polyast.
+
+### Task, Memory & Session (`nomos mem`, `session`)
+- **Deduplicate gate-classifier (`INT-2413`, `SUB-4094`)**: Compress intent/assets raster weight by ~90%, archive pre-v4.30 CHANGELOG entries, refresh `llms.txt/CAPABILITIES.md`, consolidate mem/session boilerplate, and enforce compiled doc-surface parity.
+
+### Release & Packaging (`nomos verify`, `nomos.yaml`, `session`)
+- **Refactor astdebt below 4.7k LOC, eliminate all *_helpers.go shards, and arm MaxPackageLOC + Type-3 shingle + inline-eval gates (`INT-2422`, `SUB-4109`)**: Refactor astdebt below 4,700 LOC and <= 14 files, eliminate all 6 remaining *_helpers.go files, and ship MaxPackageLOC, DetectNearCloneShingles (`TC-TS-29`), dump-shard ban (`TC-TS-30`), and ScanInlineScriptGolf (`TC-TS-31`) with 0 full-repo violations.
+- **Consolidate MCP/capabilities descriptors below 4.5k LOC and eliminate `brain_common.go` (`INT-2421`, `SUB-4108`)**: Consolidate inspectcmd MCP and capabilities files onto declarative tables below 4,500 LOC and <= 14 files, and rename/fold `session/brain_common.go`.
+- **Collapse polyglot toolchain runners, coverage evaluators, and ratchet helpers below 5k LOC (`INT-2420`, `SUB-4106`)**: Unify polyglot runner, coverage, and ratchet files onto PolyglotToolchainSpec, eliminate `brownfield_ratchet_helpers.go` and `common.go`, and drive polygate below 4,700 LOC and <= 14 files.
+- **Unify 8-vendor HookProtocolCodec, eliminate `cmd_hook_helpers.go`, and consolidate hookcmd below 5k LOC (`INT-2419`, `SUB-4105`)**: Unify 8-vendor hook envelope/response codec in shellguard, move hull helpers to handshake, eliminate `cmd_hook_helpers.go`, and drive hookcmd below 4,800 LOC and <= 15 files.
+- **Add NOMOS_CONTAINER_SANDBOX parity (`INT-2416`, `SUB-4101`)**: Declarative SandboxPolicy.DeniedPackages replaces hardcoded game-solver list; NOMOS_CONTAINER_SANDBOX=1 env parity across hooks and OpenCode plugin; <5ms pure-Go Container Runtime Handshake on uninitialized containers; container-scoped HookSessionTrace, 12/20/22 Read-Spiral, unredirected & guard, Exit 137/124 diagnostics, and 2-strike Stop gate with <45s/>=90% budget safety valve.
+- **Block external game solver installs (`INT-2412`, `SUB-4092`)**: Block external game solver installs and cap runaway Bash timeouts against remaining budget.
+- **Prune unused wazero dependency from substrate go.mod and go.sum (`SUB-4085`)**: Prune unused tetratelabs/wazero module from substrate go.mod.
+
+---
+
 ## [v4.38.0] - 2026-11-30
 
 > Add Instruction/Skill Drift Scanner, Workaround & Chesterton's-Fence Comment Hygiene, and 3-Step Tonight Ramp; Honor `go_build_tags` during substrate binary; Add fail-closed test-deletion approval gate and PR Proof surfacing; Auto-seal touched `spec_digests` on late-arriving INT twin sync when SUB twin is already DONE (Apache 2.0)
