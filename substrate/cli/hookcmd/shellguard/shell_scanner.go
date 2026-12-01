@@ -50,7 +50,7 @@ func ExtractLeadingExeAndArgs(seg string) (string, string, []string) {
 	for idx < len(fields) {
 		rawExe := fields[idx]
 		base := strings.ToLower(filepath.Base(rawExe))
-		if base == "env" || base == "command" || base == "nohup" || base == "sudo" {
+		if base != "timeout" && capbac.IsShellWrapperBinary(base) {
 			idx++
 			for idx < len(fields) && (strings.HasPrefix(fields[idx], "-") || isShellEnvAssignmentToken(fields[idx])) {
 				idx++
@@ -209,7 +209,7 @@ func extractHeredocHeaderExe(line string) string {
 			continue
 		}
 		base := strings.ToLower(filepath.Base(tok))
-		if base == "env" || base == "command" || base == "nohup" || base == "sudo" {
+		if base != "timeout" && capbac.IsShellWrapperBinary(base) {
 			continue
 		}
 		return base

@@ -12,7 +12,6 @@ import (
 )
 
 var (
-	readOnlyTools       = shellguard.ReadOnlyTools
 	geminiSpecificTools = map[string]bool{
 		"run_shell_command": true, "write_file": true, "replace": true,
 		"list_directory": true, "search_file_content": true, "google_web_search": true,

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 // trapFileAndCeilingPatterns compile Trap diagnostic matchers for source paths and LOC/file-count ceilings.
@@ -105,13 +107,7 @@ func checkOpenCoreHealedPkgCountTrap(repoRoot, trap string) (bool, bool) {
 
 // isOpenCoreTestFilename identifies unit-test filenames excluded from non-test package file counts.
 func isOpenCoreTestFilename(name string) bool {
-	lower := strings.ToLower(name)
-	for _, suffix := range []string{"_test.go", ".test.ts", ".spec.ts", ".test.js", ".spec.js"} {
-		if strings.HasSuffix(lower, suffix) {
-			return true
-		}
-	}
-	return strings.HasPrefix(lower, "test_") && strings.HasSuffix(lower, ".py")
+	return workspace.IsTestFileName(name)
 }
 
 // allOpenCoreCitedTrapFilesAbsent returns true when >=1 directory-anchored Trap file is cited under an existing top-level dir and none exist.

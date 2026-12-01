@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 )
 
@@ -31,14 +32,27 @@ var (
 	hullCargoDepSecRe = regexp.MustCompile(`(?ms)^\[dependencies\]\s*\n(.*?)(?:^\[|\z)`)
 	hullCargoKeyRe    = regexp.MustCompile(`^\s*([A-Za-z0-9_-]+)\s*=`)
 	hullSymbolDefRe   = regexp.MustCompile(`^(?:def|class|export\s+(?:async\s+)?function|export\s+class|pub\s+(?:async\s+)?fn|fn)\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	hullSkipDirs      = map[string]bool{
-		".git": true, ".venv": true, "venv": true, "node_modules": true,
-		"vendor": true, "worktrees": true, "substrate": true, "intent": true,
-		"__pycache__": true, ".tmp": true,
-		"testdata": true, "fixtures": true, "examples": true, "samples": true, "files": true, "assets": true,
+	hullExtraSkipDirs = map[string]bool{
+		"substrate": true, "intent": true, "testdata": true, "fixtures": true,
+		"examples": true, "samples": true, "files": true, "assets": true,
 	}
-	hullSourceExts = map[string]bool{".py": true, ".ts": true, ".js": true, ".rs": true}
 )
+
+func isHullSkippedDir(name string) bool {
+	return hullExtraSkipDirs[name] || workspace.IsIgnoredScanDir(name)
+}
+
+func isHullSourceExt(ext string) bool {
+	if ext == ".tsx" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs" || ext == ".pyi" {
+		return false
+	}
+	switch workspace.LanguageByExt(ext) {
+	case "python", "typescript", "rust":
+		return true
+	default:
+		return false
+	}
+}
 
 // BrownfieldKV represents a single label-value line in brownfield handshake banners.
 type BrownfieldKV struct {
@@ -280,7 +294,7 @@ func visitHullFileEntry(cleanRoot, path string, d fs.DirEntry, err error, files 
 		return nil
 	}
 	if d.IsDir() {
-		if path != cleanRoot && hullSkipDirs[d.Name()] {
+		if path != cleanRoot && isHullSkippedDir(d.Name()) {
 			return filepath.SkipDir
 		}
 		return nil
@@ -290,7 +304,7 @@ func visitHullFileEntry(cleanRoot, path string, d fs.DirEntry, err error, files 
 		return nil
 	}
 	slash := filepath.ToSlash(rel)
-	if !hullSourceExts[strings.ToLower(filepath.Ext(slash))] || isHullTestFile(slash) {
+	if !isHullSourceExt(strings.ToLower(filepath.Ext(slash))) || isHullTestFile(slash) {
 		return nil
 	}
 	*files = append(*files, slash)

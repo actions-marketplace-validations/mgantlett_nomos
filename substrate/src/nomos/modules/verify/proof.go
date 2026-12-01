@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 )
@@ -99,7 +100,7 @@ func findCodebaseGoFiles(root string) []string {
 		}
 		if info.IsDir() {
 			name := info.Name()
-			if strings.HasPrefix(name, ".") || name == "worktrees" || name == "vendor" || name == "node_modules" || name == "venv" || name == "site-packages" || name == "__pycache__" {
+			if strings.HasPrefix(name, ".") || workspace.IsIgnoredScanDir(name) {
 				return filepath.SkipDir
 			}
 			return nil

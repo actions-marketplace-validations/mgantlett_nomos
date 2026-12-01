@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 var (
@@ -223,19 +224,21 @@ func extractGoASTImports(fullPath string) []string {
 }
 
 func extractLexicalImportsByExt(ext, src string) []string {
-	switch ext {
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte":
+	if workspace.IsWebScriptOrSvelteExt(ext) {
 		return collectRegexCaptures(src, esFromImportRe, esCallImportRe)
-	case ".py":
-		return collectRegexCaptures(src, pyFromImportRe, pyBareImportRe)
-	case ".rs":
-		return collectRegexCaptures(src, rustUseRe)
-	case ".java", ".kt", ".kts", ".cs":
-		return collectRegexCaptures(src, jvmDotImportRe)
-	case ".rb":
-		return collectRegexCaptures(src, rubyRequireRe)
-	case ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp":
+	}
+	if workspace.IsCFamilyExt(ext) {
 		return collectRegexCaptures(src, cIncludeImportRe)
+	}
+	switch workspace.LanguageByExt(ext) {
+	case "python":
+		return collectRegexCaptures(src, pyFromImportRe, pyBareImportRe)
+	case "rust":
+		return collectRegexCaptures(src, rustUseRe)
+	case "java", "kotlin", "csharp":
+		return collectRegexCaptures(src, jvmDotImportRe)
+	case "ruby":
+		return collectRegexCaptures(src, rubyRequireRe)
 	default:
 		return nil
 	}

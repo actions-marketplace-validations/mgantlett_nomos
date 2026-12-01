@@ -185,16 +185,19 @@ func isPostToolTargetInScope(resolved, hermeticDir string) bool {
 
 func validateStructuredFileInMemory(resolved string) string {
 	ext := strings.ToLower(filepath.Ext(resolved))
-	switch ext {
-	case ".go":
+	if ext == ".go" {
 		return validateGoSyntaxInMemory(resolved)
-	case ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs":
-		return validatePolyglotSyntaxInMemory(resolved, ext)
-	case ".json", ".jsonl":
-		return validateJSONFileInMemory(resolved, ext)
-	default:
-		return ""
 	}
+	if ext == ".json" || ext == ".jsonl" {
+		return validateJSONFileInMemory(resolved, ext)
+	}
+	if !workspace.IsTypeDeclarationFile(resolved) {
+		switch workspace.LanguageByExt(resolved) {
+		case "python", "typescript", "rust":
+			return validatePolyglotSyntaxInMemory(resolved, ext)
+		}
+	}
+	return ""
 }
 
 func validatePolyglotSyntaxInMemory(resolved, ext string) string {

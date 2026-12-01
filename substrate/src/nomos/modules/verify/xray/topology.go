@@ -6,6 +6,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -276,7 +278,7 @@ func capSortedNodes(nodes []XrayTopologyNode, limit int) []XrayTopologyNode {
 func compactTopologyLabel(relSlash string) string {
 	base := path.Base(relSlash)
 	stem := strings.TrimSuffix(base, path.Ext(base))
-	if stem == "index" || stem == "main" || stem == "mod" || stem == "lib" || strings.HasPrefix(stem, "+") {
+	if workspace.IsBarrelOrEntryStem(stem) || strings.HasPrefix(stem, "+") {
 		parent := path.Base(path.Dir(relSlash))
 		if parent != "." && parent != "/" && parent != "" {
 			return parent + "/" + stem

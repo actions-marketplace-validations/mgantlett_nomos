@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
@@ -50,22 +51,21 @@ func isExemptSuppressionFile(relPath string) bool {
 }
 
 func isSuppressionTargetExt(ext string) bool {
-	switch ext {
-	case ".go", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".py", ".rs":
-		return true
-	default:
-		return false
-	}
+	lang := workspace.LanguageByExt(ext)
+	return workspace.IsCorePolyglotLanguage(lang) || lang == "svelte"
 }
 
 func detectLineSuppressionEscape(ext, line string) string {
-	switch ext {
-	case ".go":
+	if ext == ".go" {
 		return detectGoSuppression(line)
-	case ".ts", ".tsx", ".mts", ".cts", ".svelte":
+	}
+	if workspace.IsTypeScriptOnlyExt(ext) || ext == ".svelte" {
 		return detectTSOrJSSuppression(line, true)
-	case ".js", ".jsx", ".mjs", ".cjs":
+	}
+	if workspace.IsJSFamilyExt(ext) {
 		return detectTSOrJSSuppression(line, false)
+	}
+	switch ext {
 	case ".py":
 		return detectPythonSuppression(line)
 	case ".rs":

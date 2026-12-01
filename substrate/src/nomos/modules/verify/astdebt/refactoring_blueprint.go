@@ -372,7 +372,7 @@ func computeGitBaselineDelta(root, relPath string, currentLOC, currentCDS, maxCo
 
 // resolveGitDefaultMergeBase finds the merge-base commit hash against trunk branch candidates.
 func resolveGitDefaultMergeBase(root string) string {
-	for _, ref := range []string{"main", "origin/main", "master", "origin/master"} {
+	for _, ref := range workspace.DefaultBaseBranchRefs() {
 		if out, err := workspace.RunSafeGit(root, "merge-base", "HEAD", ref); err == nil {
 			if sha := strings.TrimSpace(string(out)); sha != "" {
 				return sha

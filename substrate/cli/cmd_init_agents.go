@@ -17,6 +17,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -246,8 +247,7 @@ func writeAmbientHookBundle(rootDir string) error {
 	if mErr := scaffoldOrMergeHookManifestFile(manifestPath, manifestBytes); mErr != nil {
 		return mErr
 	}
-	scripts := []string{"session-start.sh", "worktree-guard.sh", "nomos-build-guard.sh", "post-edit-radar.sh", "stop-guard.sh"}
-	for _, name := range scripts {
+	for _, name := range workspace.AmbientHookScriptNames() {
 		if wErr := writeHookBundleScript(scriptsDir, name); wErr != nil {
 			return wErr
 		}

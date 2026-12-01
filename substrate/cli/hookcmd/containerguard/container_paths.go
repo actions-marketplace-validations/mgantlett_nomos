@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -198,7 +199,7 @@ func collectWorkspaceEscapingSymlinks(baseCwd string, roots []string) []workspac
 }
 
 func isSkippedWorkspaceWalkDir(name string) bool {
-	return name == ".git" || name == "node_modules" || name == ".venv" || name == "venv" || name == "__pycache__"
+	return workspace.IsIgnoredScanDir(name)
 }
 
 func isEscapingProtectedOrStateSymlink(target, cleanBase string, roots []string) bool {

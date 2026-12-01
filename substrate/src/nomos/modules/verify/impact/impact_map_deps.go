@@ -40,7 +40,7 @@ func countPolyglotStemImporters(root, targetRel string) int {
 func listPolyglotStemImporters(root, targetRel string) []string {
 	targetExt := strings.ToLower(filepath.Ext(targetRel))
 	stem := strings.TrimSuffix(filepath.Base(targetRel), filepath.Ext(targetRel))
-	if len(stem) < 2 || ignoredPolyglotStems[stem] {
+	if len(stem) < 2 || workspace.IsBarrelOrEntryStem(stem) {
 		return nil
 	}
 	spec := polyglotTargetSpec{
@@ -346,39 +346,22 @@ func HasInlineRustTestModule(absPath string) bool {
 
 // IsSkippableSecurityDir executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsSkippableSecurityDir(name string) bool {
-	skip := map[string]bool{
-		".git": true, "node_modules": true, ".tmp": true, "worktrees": true,
-		"vendor": true, ".venv": true, "venv": true, "site-packages": true, "dist": true, "__pycache__": true,
-		".svelte-kit": true, ".next": true, ".nuxt": true, ".output": true,
-		".turbo": true, ".parcel-cache": true, ".vitepress": true,
-	}
-	return skip[name]
+	return name != "build" && workspace.IsIgnoredScanDir(name)
 }
 
 // IsSkippedObligationDir executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsSkippedObligationDir(name string) bool {
-	switch name {
-	case ".git", "node_modules", "worktrees", "vendor", ".venv", "venv", "site-packages", "__pycache__", ".svelte-kit", "dist", "build", "intent":
-		return true
-	default:
-		return false
-	}
+	return name == "intent" || workspace.IsIgnoredScanDir(name)
 }
 
 // IsVerificationSuiteFile executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsVerificationSuiteFile(name string) bool {
 	lower := strings.ToLower(name)
-	for _, suffix := range []string{
-		"_test.go", "_test.py", "_test.rs", "_spec.rb", "_test.rb",
-		"test.java", "tests.java", "test.kt", "tests.kt", "spec.kt",
-		"test.cs", "tests.cs", "_test.c", "_test.cc", "_test.cpp", "_test.cxx",
-	} {
-		if strings.HasSuffix(lower, suffix) {
-			return true
-		}
+	if workspace.IsTestFileName(lower) || strings.HasPrefix(lower, "spec_") {
+		return true
 	}
-	for _, prefix := range []string{"test_", "spec_"} {
-		if strings.HasPrefix(lower, prefix) {
+	for _, suffix := range []string{"tests.kt", "spec.kt", "_test.c", "_test.cc", "_test.cpp", "_test.cxx"} {
+		if strings.HasSuffix(lower, suffix) {
 			return true
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -30,14 +31,6 @@ var broadSearchToolNames = map[string]bool{
 
 var broadSearchShellPrefixes = []string{
 	"git grep", "grep ", "rg ", "find ",
-}
-
-var exploratoryReadToolNames = map[string]bool{
-	"read": true, "read_file": true, "view_file": true,
-	"view_file_outline": true, "view_code_item": true,
-	"grep": true, "grep_search": true, "search_file_content": true,
-	"glob": true, "find_by_name": true,
-	"list_dir": true, "list_directory": true, "list": true, "ls": true, "lsp": true,
 }
 
 var readOnlyShellPrefixes = []string{
@@ -241,8 +234,7 @@ func isPacingSourceMutation(p *shellguard.HookPayload) bool {
 
 func isExploratoryReadCall(p *shellguard.HookPayload) bool {
 	if p.CommandLine == "" {
-		name := strings.ToLower(strings.TrimSpace(p.ToolName))
-		return exploratoryReadToolNames[name]
+		return capbac.IsExploratoryReadOrSearchTool(p.ToolName)
 	}
 	if isRecognizedTestCommand(p.CommandLine) {
 		return false

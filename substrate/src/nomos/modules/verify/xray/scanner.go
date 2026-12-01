@@ -13,6 +13,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
@@ -24,21 +25,6 @@ import (
 const maxScannableFileBytes = 1024 * 1024
 
 var (
-	codeLanguages = map[string]bool{
-		"go": true, "typescript": true, "svelte": true, "python": true,
-		"ruby": true, "rust": true, "c": true, "cpp": true,
-		"java": true, "kotlin": true, "csharp": true,
-	}
-	ignoredScanDirs = map[string]bool{
-		".git": true, ".hg": true, ".svn": true, ".tmp": true,
-		"worktrees": true, "node_modules": true, "vendor": true,
-		"vendors": true, "third_party": true, "third-party": true, "3rdparty": true,
-		".venv": true, "venv": true, "env": true, "site-packages": true, "dist": true,
-		"webdist": true, "build": true, "out": true, "target": true,
-		"__pycache__": true, ".tox": true, ".mypy_cache": true,
-		".pytest_cache": true, ".ruff_cache": true, ".next": true,
-		".svelte-kit": true, "coverage": true, "testdata": true,
-	}
 	explicitPyStubRe    = regexp.MustCompile(`(?m)^\s*raise\s+NotImplementedError\b`)
 	explicitRustStubRe  = regexp.MustCompile(`(?m)^\s*(?:todo|unimplemented)!\s*\(`)
 	explicitTSStubRe    = regexp.MustCompile(`(?im)^\s*throw\s+new\s+Error\s*\(\s*["']not\s+implemented`)
@@ -221,10 +207,10 @@ func shouldSkipDir(name string) bool {
 		return true
 	}
 	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, "build.") || strings.HasPrefix(lower, "dist.") || strings.HasPrefix(lower, "out.") || lower == "_app" {
+	if strings.HasPrefix(lower, "build.") || strings.HasPrefix(lower, "dist.") || strings.HasPrefix(lower, "out.") || lower == "testdata" || lower == "env" {
 		return true
 	}
-	return ignoredScanDirs[lower]
+	return workspace.IsIgnoredScanDir(name)
 }
 
 func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, thresholds polyast.EngineThresholds) (fileEvalMetrics, int) {
@@ -291,7 +277,7 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 
 	acc.report.MagicStringGroups = verify.CountCorpusMagicStringGroups(
 		acc.nonTestSources, verify.DefaultXrayMagicStringThreshold,
-	)
+	) + len(sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources))
 	applyBoundaryDriftFindings(wiredrift.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
 	sourcePaths := nonTestSourcePaths(acc.nonTestSources)
 	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, sourcePaths))

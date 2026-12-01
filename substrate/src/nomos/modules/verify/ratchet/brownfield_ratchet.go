@@ -42,7 +42,7 @@ func resolveGitTreeRootForPath(ctx *vscope.VerifyContext, fallbackRoot, absFile 
 }
 
 func resolveBaselineCommitRef(ctx *vscope.VerifyContext, gitRoot string) string {
-	refs := []string{"main", "origin/main", "master", "origin/master"}
+	refs := workspace.DefaultBaseBranchRefs()
 	if cfg := vscope.ResolveVerifyConfig(ctx); cfg != nil && strings.TrimSpace(cfg.DefaultBranch) != "" {
 		refs = append([]string{strings.TrimSpace(cfg.DefaultBranch)}, refs...)
 	}

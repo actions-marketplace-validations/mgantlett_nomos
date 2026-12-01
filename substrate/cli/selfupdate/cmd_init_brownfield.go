@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"io/fs"
 	"os"
@@ -12,28 +13,10 @@ import (
 	"strings"
 )
 
-var brownfieldSourceExts = map[string]bool{
-	".go": true, ".py": true, ".ts": true, ".tsx": true,
-	".js": true, ".jsx": true, ".svelte": true, ".rs": true,
-	".rb": true, ".java": true, ".kt": true, ".cs": true,
-	".c": true, ".cpp": true, ".cc": true, ".h": true, ".hpp": true,
-}
-
-var brownfieldIgnoredDirs = map[string]bool{
-	".git": true, ".hg": true, ".svn": true,
-	".tmp": true, "worktrees": true, "node_modules": true,
-	"vendor": true, ".venv": true, "venv": true, "env": true,
-	"dist": true, "build": true, "out": true, "target": true,
-	"__pycache__": true, ".tox": true, ".mypy_cache": true,
-	".pytest_cache": true, ".ruff_cache": true, ".next": true,
-	".svelte-kit": true, "coverage": true, "testdata": true,
-}
-
 var nonSubstrateTopDirs = map[string]bool{
 	"docs": true, "doc": true, "intent": true, "examples": true,
 	"example": true, "benchmarks": true, "benchmark": true,
-	"bench": true, "test": true, "tests": true, "__tests__": true,
-	"spec": true, "specs": true, "scripts": true, "hack": true,
+	"bench": true, "scripts": true, "hack": true,
 	"contrib": true, "packaging": true, "deploy": true, "assets": true,
 }
 
@@ -94,7 +77,8 @@ func recordDiscoveredSourceFile(absPath, slashRel, name string, st *brownfieldSc
 		return
 	}
 	top := strings.SplitN(slashRel, "/", 2)[0]
-	if !strings.HasPrefix(top, ".") && !nonSubstrateTopDirs[strings.ToLower(top)] {
+	lowerTop := strings.ToLower(top)
+	if !strings.HasPrefix(top, ".") && !nonSubstrateTopDirs[lowerTop] && !workspace.IsTestDirName(lowerTop) {
 		st.topDirs[top] = true
 	}
 }
@@ -132,23 +116,17 @@ func shouldSkipBrownfieldScanDir(name string) bool {
 		return true
 	}
 	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, "build.") || strings.HasPrefix(lower, "dist.") || strings.HasPrefix(lower, "out.") || lower == "_app" {
+	if strings.HasPrefix(lower, "build.") || strings.HasPrefix(lower, "dist.") || strings.HasPrefix(lower, "out.") || lower == "testdata" || lower == "env" {
 		return true
 	}
-	return brownfieldIgnoredDirs[lower]
+	return workspace.IsIgnoredScanDir(name)
 }
 
 func isImplementationSourceFile(name string) bool {
-	lower := strings.ToLower(name)
-	if strings.HasSuffix(lower, "_test.go") || strings.HasSuffix(lower, "_test.py") || strings.HasPrefix(lower, "test_") {
+	if workspace.IsTestFileName(name) || workspace.IsTypeDeclarationFile(name) {
 		return false
 	}
-	for _, suf := range []string{".test.ts", ".spec.ts", ".test.js", ".spec.js", ".d.ts"} {
-		if strings.HasSuffix(lower, suf) {
-			return false
-		}
-	}
-	return brownfieldSourceExts[filepath.Ext(lower)]
+	return workspace.IsCodeSourceExt(name)
 }
 
 func isRootToolingConfigFile(name string) bool {
@@ -157,12 +135,7 @@ func isRootToolingConfigFile(name string) bool {
 	case "setup.py", "conftest.py", "noxfile.py", "fabfile.py", "tasks.py", "manage.py":
 		return true
 	}
-	for _, suffix := range []string{".config.ts", ".config.js", ".config.mjs", ".config.cjs"} {
-		if strings.HasSuffix(lower, suffix) {
-			return true
-		}
-	}
-	return false
+	return workspace.IsJSConfigFilePath(lower)
 }
 
 // NomosYAMLRenderOptions controls nomos.yaml scaffolding calibration (@intent task_lifecycle_cli_spec.md).

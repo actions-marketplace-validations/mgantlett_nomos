@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"io"
 	"io/fs"
@@ -24,18 +25,6 @@ const (
 	maxConfiguredContainerStopBlocks = 6
 	containerAppWorkdir              = "/app"
 )
-
-var skippedStopAuditDirs = map[string]bool{
-	".git":         true,
-	"node_modules": true,
-	"__pycache__":  true,
-	".venv":        true,
-	"venv":         true,
-	"vendor":       true,
-	"target":       true,
-	"dist":         true,
-	"build":        true,
-}
 
 func newHookStopCmd(hermeticDir *string, containerSandbox *bool) *cobra.Command {
 	return &cobra.Command{
@@ -184,7 +173,7 @@ func evaluateContainerStopHook(p *shellguard.HookPayload) shellguard.HookDecisio
 			return nil
 		}
 		if d.IsDir() {
-			if skippedStopAuditDirs[d.Name()] || isProtectedContainerVerifierPath(filepath.ToSlash(path)) {
+			if workspace.IsIgnoredScanDir(d.Name()) || isProtectedContainerVerifierPath(filepath.ToSlash(path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -215,12 +204,14 @@ func evaluateContainerStopHook(p *shellguard.HookPayload) shellguard.HookDecisio
 }
 
 func isStopAuditableFile(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs", ".json", ".jsonl", ".sh":
-		return true
-	default:
+	if workspace.IsTypeDeclarationFile(path) {
 		return false
 	}
+	if workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(path)) {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".json" || ext == ".jsonl" || ext == ".sh"
 }
 
 func inspectContainerStopFile(resolved string) string {

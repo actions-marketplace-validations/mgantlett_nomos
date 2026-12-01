@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 )
 
 var (
@@ -124,7 +126,7 @@ func SkipCommandPrefixes(words []string) int {
 	i := 0
 	for i < len(words) {
 		w := words[i]
-		if w == "sudo" || w == "env" || w == "nohup" || w == "command" {
+		if w != "timeout" && capbac.IsShellWrapperBinary(w) {
 			i++
 			continue
 		}

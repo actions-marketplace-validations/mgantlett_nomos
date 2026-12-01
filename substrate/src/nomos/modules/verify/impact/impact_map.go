@@ -361,10 +361,6 @@ func readGoModModulePath(goModPath string) string {
 	return ""
 }
 
-var ignoredPolyglotStems = map[string]bool{
-	"index": true, "main": true, "__init__": true, "mod": true, "lib": true,
-}
-
 // LimitSlice executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func LimitSlice(items []string, max int) []string {
 	if len(items) <= max {

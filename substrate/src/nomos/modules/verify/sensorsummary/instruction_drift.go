@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const maxDriftFindings = 25
@@ -187,8 +188,7 @@ func walkInstructionSubtree(absRoot, startDir string, addIfFile func(string)) {
 
 func shouldSkipInstructionWalkDir(name string) bool {
 	low := strings.ToLower(name)
-	switch low {
-	case ".git", ".tmp", "worktrees", "node_modules", "vendor", "third_party", "dist", "build", "target", ".venv", "venv", "testdata", ".svelte-kit":
+	if low == "testdata" || workspace.IsIgnoredScanDir(name) {
 		return true
 	}
 	return strings.HasPrefix(name, ".") && low != ".claude" && low != ".cursor" && name != constants.DirAgents

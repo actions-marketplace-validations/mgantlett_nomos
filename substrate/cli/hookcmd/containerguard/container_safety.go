@@ -261,7 +261,7 @@ func EvaluateUntrustedCarrierAdvisory(p *shellguard.HookPayload) string {
 		return ""
 	}
 	toolLower := strings.ToLower(strings.TrimSpace(p.ToolName))
-	if !shellguard.ReadOnlyTools[toolLower] && !capbac.IsMCPToolName(toolLower) {
+	if !shellguard.IsReadOnlyTool(toolLower) && !capbac.IsMCPToolName(toolLower) {
 		return ""
 	}
 	sample := p.ToolResponseText

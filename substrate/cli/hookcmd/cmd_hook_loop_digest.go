@@ -93,7 +93,7 @@ func computeWorkspaceMtimeDigest(rootDir string) string {
 			return nil
 		}
 		if d.IsDir() {
-			if skippedStopAuditDirs[d.Name()] || d.Name() == "worktrees" || d.Name() == ".tmp" {
+			if workspace.IsIgnoredScanDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

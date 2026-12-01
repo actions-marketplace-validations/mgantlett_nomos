@@ -15,6 +15,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -254,7 +255,7 @@ type MagicStringDuplicationGate struct{}
 // Name returns the canonical display name.
 func (g *MagicStringDuplicationGate) Name() string { return "Magic String Duplication Gate" }
 
-// Evaluate scans AST for string literals repeated > 2 times within packages.
+// Evaluate scans AST for string literals repeated > 2 times within packages and cross-file Jaccard taxonomy sets.
 func (g *MagicStringDuplicationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	root := resolveArchRoot(ctx)
 	targetDir := ratchet.FindSubstrateSrc(root)
@@ -265,6 +266,26 @@ func (g *MagicStringDuplicationGate) Evaluate(ctx *vscope.VerifyContext) (*vscop
 		}, nil
 	}
 
+	duplicates, err := collectMagicStringDuplicates(ctx, root, targetDir)
+	if err != nil {
+		return nil, err
+	}
+	if len(duplicates) > 0 {
+		return &vscope.GateResult{
+			GateName: g.Name(), ProbeID: "magic_string_duplication", Law: 5, Ring: RingSyntactic,
+			Passed:  false,
+			Message: fmt.Sprintf("detected %d magic string duplications:\n    - %s", len(duplicates), strings.Join(duplicates, "\n    - ")),
+			Remedy:  "extract duplicated strings or cross-file taxonomy sets into canonical SSoT helpers",
+		}, nil
+	}
+
+	return &vscope.GateResult{
+		GateName: g.Name(), ProbeID: "magic_string_duplication", Law: 5, Ring: RingSyntactic,
+		Passed: true, Message: "zero magic string duplications detected",
+	}, nil
+}
+
+func collectMagicStringDuplicates(ctx *vscope.VerifyContext, root, targetDir string) ([]string, error) {
 	counts := make(map[string]map[string]int)
 	baseCounts := make(map[string]map[string]int)
 	fset := token.NewFileSet()
@@ -282,31 +303,24 @@ func (g *MagicStringDuplicationGate) Evaluate(ctx *vscope.VerifyContext) (*vscop
 	}); wErr != nil {
 		return nil, wErr
 	}
+	duplicates := filterPackageMagicStringDuplicates(counts, baseCounts, ratchet.ResolveThresholds(ctx).MaxMagicStringDuplication)
+	jaccardViolations, jErr := sensorsummary.EvaluateTaxonomyJaccardGate(ctx, root, targetDir)
+	if jErr != nil {
+		return nil, jErr
+	}
+	return append(duplicates, jaccardViolations...), nil
+}
 
-	maxDup := ratchet.ResolveThresholds(ctx).MaxMagicStringDuplication
+func filterPackageMagicStringDuplicates(counts, baseCounts map[string]map[string]int, maxDup int) []string {
 	var duplicates []string
 	for pkg, m := range counts {
 		for str, cnt := range m {
-			ceil := ratchet.MaxInt(maxDup, baseCounts[pkg][str])
-			if cnt > ceil {
+			if cnt > ratchet.MaxInt(maxDup, baseCounts[pkg][str]) {
 				duplicates = append(duplicates, fmt.Sprintf("%s: %q repeated %d times", pkg, str, cnt))
 			}
 		}
 	}
-
-	if len(duplicates) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "magic_string_duplication", Law: 5, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d magic string duplications:\n    - %s", len(duplicates), strings.Join(duplicates, "\n    - ")),
-			Remedy:  "extract duplicated strings into domain constants",
-		}, nil
-	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "magic_string_duplication", Law: 5, Ring: RingSyntactic,
-		Passed: true, Message: "zero magic string duplications detected",
-	}, nil
+	return duplicates
 }
 
 func resolveArchRoot(ctx *vscope.VerifyContext) string {

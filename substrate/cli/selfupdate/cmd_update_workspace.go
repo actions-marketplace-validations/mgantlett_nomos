@@ -16,13 +16,7 @@ import (
 
 const schemaRawPrefix = "https://raw.githubusercontent.com/mgantlett/nomos/v"
 
-var managedHookScriptNames = []string{
-	"session-start.sh",
-	"worktree-guard.sh",
-	"nomos-build-guard.sh",
-	"post-edit-radar.sh",
-	"stop-guard.sh",
-}
+var managedHookScriptNames = workspace.AmbientHookScriptNames()
 
 // DetectWorkspaceContractDrift inspects a Nomos-governed repository for managed template or schema tag drift.
 // @intent task_lifecycle_cli_spec.md #UpdateReport

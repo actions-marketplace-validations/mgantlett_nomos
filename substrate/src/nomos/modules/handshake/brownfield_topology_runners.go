@@ -7,17 +7,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 var bundledAssetHashRe = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.(?:js|mjs|cjs)$`)
 
-var skippedTopologyDirs = map[string]bool{
-	".git": true, ".hg": true, ".svn": true, ".tmp": true,
-	"worktrees": true, "node_modules": true, "vendor": true,
-	".venv": true, "venv": true, "env": true, "__pycache__": true,
-	"dist": true, "build": true, "out": true, "target": true,
-	"static": true, "public": true, "assets": true, "generated": true, "bundles": true,
-	"coverage": true, "testdata": true, ".agents": true, ".opencode": true,
+var extraTopologyAssetDirs = map[string]bool{
+	"static": true, "public": true, "assets": true, "generated": true, "bundles": true, "testdata": true, "env": true,
 }
 
 var nonPackageTopDirs = map[string]bool{
@@ -25,11 +22,6 @@ var nonPackageTopDirs = map[string]bool{
 	"benchmarks": true, "benchmark": true, "bench": true, "scripts": true,
 	"hack": true, "contrib": true, "packaging": true, "deploy": true,
 	"assets": true, "intent": true, "typings": true, "types": true,
-	"test": true, "tests": true, "__tests__": true, "spec": true, "specs": true,
-}
-
-var dedicatedTestDirs = map[string]bool{
-	"test": true, "tests": true, "__tests__": true, "spec": true, "specs": true,
 }
 
 func isSkippedTopologyDir(name string) bool {
@@ -40,16 +32,16 @@ func isSkippedTopologyDir(name string) bool {
 	if strings.HasPrefix(lower, "_") && lower != "__tests__" {
 		return true
 	}
-	return skippedTopologyDirs[lower]
+	return workspace.IsIgnoredScanDir(name) || extraTopologyAssetDirs[lower]
 }
 
 func isNonPackageTopDir(name string) bool {
 	clean := strings.TrimLeft(strings.ToLower(name), "_")
-	return nonPackageTopDirs[clean]
+	return nonPackageTopDirs[clean] || workspace.IsTestDirName(clean)
 }
 
 func isDedicatedTestDir(name string) bool {
-	return dedicatedTestDirs[strings.ToLower(name)]
+	return workspace.IsTestDirName(name)
 }
 
 // isBundledOrMinifiedAsset returns true for minified or content-hashed JS artifacts.
@@ -61,63 +53,38 @@ func isBundledOrMinifiedAsset(name string) bool {
 	return bundledAssetHashRe.MatchString(name)
 }
 
-// topologyLanguageByExt maps canonical source file extensions to brownfield language keys.
-var topologyLanguageByExt = map[string]string{
-	".go":     "go",
-	".py":     "python",
-	".ts":     "typescript",
-	".tsx":    "typescript",
-	".js":     "javascript",
-	".jsx":    "javascript",
-	".mjs":    "javascript",
-	".cjs":    "javascript",
-	".svelte": "svelte",
-	".rs":     "rust",
-	".rb":     "ruby",
-	".c":      "cpp",
-	".cc":     "cpp",
-	".cpp":    "cpp",
-	".cxx":    "cpp",
-	".h":      "cpp",
-	".hpp":    "cpp",
-	".java":   "java",
-	".kt":     "kotlin",
-	".kts":    "kotlin",
-	".cs":     "csharp",
-}
-
 // classifyTopologyLanguage resolves the source language for a file name, excluding generated bundles and type declarations.
 func classifyTopologyLanguage(name string) string {
 	lower := strings.ToLower(name)
-	if strings.HasSuffix(lower, ".d.ts") || strings.HasSuffix(lower, ".test-d.ts") || isBundledOrMinifiedAsset(name) {
+	if workspace.IsTypeDeclarationFile(lower) || strings.HasSuffix(lower, ".test-d.ts") || isBundledOrMinifiedAsset(name) {
 		return ""
 	}
-	return topologyLanguageByExt[filepath.Ext(lower)]
+	switch filepath.Ext(lower) {
+	case ".js", ".jsx", ".mjs", ".cjs":
+		return "javascript"
+	}
+	lang := workspace.LanguageByExt(lower)
+	if lang == "c" {
+		return "cpp"
+	}
+	if !workspace.IsCodeLanguage(lang) {
+		return ""
+	}
+	return lang
 }
 
 func isTopologyTestFile(slashRel, name string) bool {
-	lower := strings.ToLower(name)
 	segs := strings.Split(strings.ToLower(slashRel), "/")
 	for i := 0; i < len(segs)-1; i++ {
 		seg := segs[i]
-		if dedicatedTestDirs[seg] || strings.HasSuffix(seg, "-test") || strings.HasSuffix(seg, "_test") {
+		if workspace.IsTestDirName(seg) || strings.HasSuffix(seg, "-test") || strings.HasSuffix(seg, "_test") {
 			return true
 		}
 	}
-	if strings.HasPrefix(lower, "test_") {
+	if strings.HasPrefix(strings.ToLower(name), "test_") {
 		return true
 	}
-	for _, suf := range []string{
-		"_test.go", "_test.py", "_spec.rb", "_test.rb", "_test.rs",
-		".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx",
-		".test.js", ".spec.js", ".test.mjs", ".test.cjs",
-		"test.java", "tests.java", "test.kt", "tests.cs", "test.cs",
-	} {
-		if strings.HasSuffix(lower, suf) {
-			return true
-		}
-	}
-	return false
+	return workspace.IsTestFileName(name)
 }
 
 func isBuildOrConfigScript(name string) bool {
@@ -126,12 +93,7 @@ func isBuildOrConfigScript(name string) bool {
 	case "setup.py", "conftest.py", "noxfile.py", "tasks.py", "fabfile.py":
 		return true
 	}
-	for _, suf := range []string{".config.js", ".config.ts", ".config.mjs", ".config.cjs"} {
-		if strings.HasSuffix(lower, suf) {
-			return true
-		}
-	}
-	return false
+	return workspace.IsJSConfigFilePath(lower)
 }
 
 func isSharedUtilityFilename(name string) bool {

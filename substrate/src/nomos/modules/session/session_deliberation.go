@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 )
 
 // DeliberationMetrics quantifies reasoning verbosity, read streaks, and deliberation-to-mutation ratios (#DeliberationMetrics).
@@ -24,19 +26,6 @@ type DeliberationMetrics struct {
 
 type fullThinkingRecord struct {
 	Thinking string `json:"thinking"`
-}
-
-var sessionReadTools = map[string]bool{
-	"read_file":          true,
-	"read":               true,
-	"grep_search":        true,
-	"grep":               true,
-	"find_by_name":       true,
-	"glob":               true,
-	"list_dir":           true,
-	"ls":                 true,
-	"view_file_outline":  true,
-	"view_code_item":     true,
 }
 
 var sessionMutatingTools = map[string]bool{
@@ -77,7 +66,7 @@ func updateDeliberationToolCounters(ev SessionEvent, readStreak int, dm *Deliber
 		dm.MutationCallCount++
 		return 0
 	}
-	if sessionReadTools[lowerTool] || isReadOnlyShellDetail(lowerTool, ev.Detail) {
+	if capbac.IsExploratoryReadOrSearchTool(lowerTool) || isReadOnlyShellDetail(lowerTool, ev.Detail) {
 		readStreak++
 		if readStreak > dm.MaxReadStreak {
 			dm.MaxReadStreak = readStreak

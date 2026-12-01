@@ -12,13 +12,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 var (
 	excuseMarkerRe = regexp.MustCompile(`(?i)\b(WORKAROUND|HACK|FIXME|XXX)\b(?:\s*\([^)]*\))?\s*[:\-]`)
 	fenceGuardRe   = regexp.MustCompile(`(?i)\b(WORKAROUND|HACK|SAFETY|INVARIANT)\b(?:\s*\([^)]*\))?\s*[:\-]`)
 	trackingRefRe  = regexp.MustCompile(`(?:#\d+\b|\b[A-Z]{2,10}-\d+\b|https?://\S+)`)
-	testFileExts   = []string{"_test.go", ".test.ts", ".spec.ts", ".test.js", "_test.py"}
 )
 
 type quoteScanState struct {
@@ -81,28 +82,14 @@ func ScanChestertonsFenceStripping(relPath string, baseSrc, curSrc []byte) []str
 
 func isTestOrFixtureFile(relPath string) bool {
 	slash := strings.ToLower(filepath.ToSlash(relPath))
-	if strings.Contains(slash, "/testdata/") || strings.Contains(slash, "/__tests__/") || strings.HasPrefix(slash, "testdata/") {
+	if strings.Contains(slash, "/testdata/") || strings.HasPrefix(slash, "testdata/") {
 		return true
 	}
-	base := filepath.Base(slash)
-	if strings.HasPrefix(base, "test_") {
-		return true
-	}
-	for _, suf := range testFileExts {
-		if strings.HasSuffix(base, suf) {
-			return true
-		}
-	}
-	return false
+	return workspace.IsPolyglotTestPath(slash)
 }
 
 func isScannableCodeExt(ext string) bool {
-	switch ext {
-	case ".go", ".ts", ".tsx", ".js", ".jsx", ".svelte", ".py", ".rs", ".rb", ".java", ".kt", ".cs", ".c", ".cc", ".cpp", ".h", ".hpp":
-		return true
-	default:
-		return false
-	}
+	return workspace.IsCodeSourceExt(ext)
 }
 
 func usesHashComments(ext string) bool {

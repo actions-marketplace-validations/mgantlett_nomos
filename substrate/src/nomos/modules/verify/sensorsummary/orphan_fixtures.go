@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -119,7 +120,7 @@ func shouldSkipFixtureWalkDir(path, root, name string) bool {
 	if strings.HasPrefix(low, ".") && low != ".github" {
 		return true
 	}
-	return low == "worktrees" || low == "node_modules" || low == "vendor" || low == "dist" || low == "build" || low == "__pycache__" || low == ".venv" || low == "venv"
+	return workspace.IsIgnoredScanDir(name)
 }
 
 func normalizeFixtureRelPath(root, raw string) string {
@@ -172,8 +173,7 @@ func isConsumerTestOrBuildFile(relSlash string) bool {
 }
 
 func isEmbedCapableSourceFile(relSlash string) bool {
-	ext := strings.ToLower(filepath.Ext(relSlash))
-	return ext == ".go" || ext == ".rs" || ext == ".ts" || ext == ".js" || ext == ".py"
+	return workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(relSlash))
 }
 
 func buildFixtureConsumerCorpus(root string, candidates []string) fixtureConsumerCorpus {

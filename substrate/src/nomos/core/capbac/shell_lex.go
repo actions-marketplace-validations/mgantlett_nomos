@@ -190,7 +190,6 @@ func stepBraceExpansion(ch, prev byte, depth int, hasComma bool) (int, bool, boo
 }
 
 var (
-	shellWrapperBins       = map[string]bool{"env": true, "command": true, "nohup": true, "nice": true, "sudo": true, "exec": true, "timeout": true}
 	shellWrapperValueFlags = map[string]bool{"-u": true, "--unset": true, "-C": true, "--chdir": true, "-S": true, "-n": true, "-k": true, "-s": true}
 	gitGlobalValueFlags    = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--exec-path": true, "--config-env": true}
 )

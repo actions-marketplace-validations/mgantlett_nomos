@@ -12,15 +12,10 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
-var canonicalHookBundleScripts = []string{
-	"session-start.sh",
-	"worktree-guard.sh",
-	"nomos-build-guard.sh",
-	"post-edit-radar.sh",
-	"stop-guard.sh",
-}
+var canonicalHookBundleScripts = workspace.AmbientHookScriptNames()
 
 func detectAdapterAndStealthDrift(repoRoot string) []string {
 	var drifted []string

@@ -8,17 +8,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
-var (
-	sourceExtsTry = []string{
-		"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte",
-		".py", ".rs", ".rb", ".go", ".h", ".hpp", ".c", ".cpp", ".cc",
-		"/index.ts", "/index.tsx", "/index.js", "/index.mjs", "/mod.ts",
-		"/__init__.py", "/mod.rs", "/lib.rs",
-	}
-)
+var sourceExtsTry = workspace.RelativeImportProbeSuffixes()
 
 type topologyIndexMaps struct {
 	fileSet     map[string]bool
@@ -186,7 +180,7 @@ func addSamePackageAndHeaderPeers(rel string, idx *topologyIndexMaps, edgeSet ma
 		return
 	}
 	stem := strings.TrimSuffix(rel, path.Ext(rel))
-	for _, implExt := range []string{".c", ".cpp", ".cc", ".cxx"} {
+	for _, implExt := range workspace.CImplementationExts() {
 		if idx.fileSet[stem+implExt] {
 			edgeSet[stem+implExt] = true
 		}

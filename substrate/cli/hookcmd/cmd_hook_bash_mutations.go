@@ -28,10 +28,8 @@ var (
 		">", "tee ", "sed ", "perl ", "cat ", "python", "node", "ruby",
 		"cp ", "mv ", "patch", "apply", "touch ", "sh ", "bash ", "gofmt", "ruff", "black",
 	}
-	shellSkippedDirNames = map[string]bool{
-		constants.DirGit: true, constants.DirNomosHome: true, constants.DirTmp: true, ".claude": true,
-		".evaluation_tests": true, ".venv": true, "venv": true, "node_modules": true,
-		"__pycache__": true, "vendor": true,
+	shellExtraSkippedDirs = map[string]bool{
+		constants.DirNomosHome: true, ".claude": true, ".evaluation_tests": true,
 	}
 	shellSkippedRelFiles = map[string]bool{
 		constants.FileNomosYAML: true, constants.FileNomosBaselineJSON: true,
@@ -166,7 +164,7 @@ func listShallowWorkspaceFiles(wsRoot string) []string {
 		}
 		slashRel := filepath.ToSlash(rel)
 		if d.IsDir() {
-			if shellSkippedDirNames[d.Name()] || strings.Count(slashRel, "/") >= maxFallbackWalkDepth {
+			if isSkippedShellDirName(d.Name()) || strings.Count(slashRel, "/") >= maxFallbackWalkDepth {
 				return filepath.SkipDir
 			}
 			return nil
@@ -180,11 +178,18 @@ func listShallowWorkspaceFiles(wsRoot string) []string {
 	return files
 }
 
+func isSkippedShellDirName(name string) bool {
+	return shellExtraSkippedDirs[name] || workspace.IsIgnoredScanDir(name)
+}
+
 func isSkippedShellRelPath(slashRel string) bool {
 	if slashRel == "" || shellSkippedRelFiles[slashRel] {
 		return true
 	}
-	for dirTok := range shellSkippedDirNames {
+	if workspace.HasIgnoredPathSegment(slashRel) {
+		return true
+	}
+	for dirTok := range shellExtraSkippedDirs {
 		if strings.HasPrefix(slashRel, dirTok+"/") || strings.Contains(slashRel, "/"+dirTok+"/") {
 			return true
 		}

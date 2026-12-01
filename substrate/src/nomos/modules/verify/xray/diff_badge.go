@@ -66,7 +66,7 @@ func buildFilteredCandidates(absRoot string, relPaths []string) []scanCandidate 
 			continue
 		}
 		lang := polyast.DetectLanguage(base)
-		if !codeLanguages[lang] {
+		if !workspace.IsCodeLanguage(lang) {
 			continue
 		}
 		cands = append(cands, scanCandidate{

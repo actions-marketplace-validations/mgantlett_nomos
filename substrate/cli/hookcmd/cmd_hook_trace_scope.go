@@ -3,6 +3,8 @@ package hookcmd
 
 import (
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -10,16 +12,20 @@ import (
 
 const maxAutomatedTestWalkFiles = 256
 
-var behavioralTestSkipDirs = map[string]bool{
-	".git": true, ".venv": true, "venv": true, "node_modules": true,
-	"__pycache__": true, "vendor": true, ".nomos": true, "worktrees": true,
-	".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true,
+func isBehavioralTestSkipDir(name string) bool {
+	return name == constants.DirNomosHome || workspace.IsIgnoredScanDir(name)
 }
 
-var executableSourceExts = map[string]bool{
-	".py": true, ".js": true, ".ts": true, ".tsx": true, ".jsx": true,
-	".mjs": true, ".cjs": true, ".rb": true, ".rake": true, ".rs": true,
-	".java": true, ".kt": true, ".kts": true, ".cs": true,
+func isBehavioralExecExt(pathOrExt string) bool {
+	ext := strings.ToLower(filepath.Ext(pathOrExt))
+	if ext == "" && strings.HasPrefix(pathOrExt, ".") {
+		ext = strings.ToLower(pathOrExt)
+	}
+	if ext == ".rake" {
+		return true
+	}
+	lang := workspace.LanguageByExt(ext)
+	return lang != "" && lang != "go" && lang != "c" && lang != "cpp" && workspace.IsCodeLanguage(lang)
 }
 
 func appendUniqueBounded(items []string, candidate string, limit int) []string {
@@ -90,7 +96,7 @@ func isExecutableSourceRelPath(rel string) bool {
 	if slash == "" || strings.HasPrefix(slash, ".tmp/") || isAutomatedTestRelPath(slash) {
 		return false
 	}
-	return executableSourceExts[filepath.Ext(slash)]
+	return isBehavioralExecExt(slash)
 }
 
 func anyExecutableSourceRel(rels []string) bool {
@@ -118,21 +124,11 @@ func anyExecutableSourceAbs(wsRoot string, absPaths []string) bool {
 }
 
 func isAutomatedTestRelPath(lowerSlash string) bool {
-	base := filepath.Base(lowerSlash)
-	if strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py") {
+	if workspace.IsPolyglotTestPath(lowerSlash) {
 		return true
 	}
-	for _, sfx := range []string{"_test.go", "_test.py", "_test.rb", "_test.rs", ".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", "test.java", "tests.java", "test.cs", "tests.cs"} {
-		if strings.HasSuffix(base, sfx) {
-			return true
-		}
-	}
-	for _, dirTok := range []string{"tests/", "test/", "__tests__/", "spec/", ".tmp/tests/", ".tmp/test/"} {
-		if strings.HasPrefix(lowerSlash, dirTok) || strings.Contains(lowerSlash, "/"+dirTok) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(lowerSlash, ".tmp/tests/") || strings.HasPrefix(lowerSlash, ".tmp/test/") ||
+		strings.Contains(lowerSlash, "/.tmp/tests/") || strings.Contains(lowerSlash, "/.tmp/test/")
 }
 
 func hasWorkspaceAutomatedTests(wsRoot string) bool {
@@ -140,7 +136,8 @@ func hasWorkspaceAutomatedTests(wsRoot string) bool {
 		return false
 	}
 	cleanRoot := filepath.Clean(wsRoot)
-	for _, sub := range []string{filepath.Join(".tmp", "tests"), filepath.Join(".tmp", "test"), "tests", "test", "__tests__", "spec"} {
+	subs := append([]string{filepath.Join(".tmp", "tests"), filepath.Join(".tmp", "test")}, workspace.TestDirNames()...)
+	for _, sub := range subs {
 		if dirContainsTestSource(filepath.Join(cleanRoot, sub)) {
 			return true
 		}
@@ -155,12 +152,12 @@ func dirContainsTestSource(dir string) bool {
 			return nil
 		}
 		if d.IsDir() {
-			if behavioralTestSkipDirs[d.Name()] {
+			if isBehavioralTestSkipDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if executableSourceExts[strings.ToLower(filepath.Ext(d.Name()))] || strings.HasSuffix(strings.ToLower(d.Name()), "_test.go") {
+		if isBehavioralExecExt(d.Name()) || strings.HasSuffix(strings.ToLower(d.Name()), "_test.go") {
 			found = true
 			return fs.SkipAll
 		}
@@ -177,7 +174,7 @@ func walkRootForAutomatedTests(cleanRoot string) bool {
 			return nil
 		}
 		if d.IsDir() {
-			if path != cleanRoot && (behavioralTestSkipDirs[d.Name()] || d.Name() == ".tmp") {
+			if path != cleanRoot && (isBehavioralTestSkipDir(d.Name()) || d.Name() == ".tmp") {
 				return filepath.SkipDir
 			}
 			return nil

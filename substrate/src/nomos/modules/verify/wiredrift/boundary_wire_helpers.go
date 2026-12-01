@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func collectDeclaredWireKeys(rel string, data []byte, wireKeys, quotedSnake map[string]bool) {
@@ -24,7 +26,7 @@ func collectDeclaredWireKeys(rel string, data []byte, wireKeys, quotedSnake map[
 		collectGoJSONTags(data, wireKeys)
 		return
 	}
-	if ext == ".ts" || ext == ".tsx" || ext == ".svelte" || ext == ".py" {
+	if workspace.IsTypeScriptOnlyExt(ext) || ext == ".svelte" || ext == ".py" {
 		for _, m := range snakeFieldDeclRe.FindAllStringSubmatch(text, -1) {
 			wireKeys[m[1]] = true
 		}
@@ -223,12 +225,7 @@ func scanPyUntypedDTOEscapes(rel, text string, fields map[string]bool) []Boundar
 }
 
 func isPhantomWireConsumerExt(ext string) bool {
-	switch ext {
-	case ".ts", ".tsx", ".js", ".svelte", ".py":
-		return true
-	default:
-		return false
-	}
+	return workspace.IsWebScriptOrSvelteExt(ext) || ext == ".py"
 }
 
 func scanFilePhantomWireKeys(rel string, data []byte, wireKeys, quotedSnake, untypedDTOFields map[string]bool) []BoundaryDriftFinding {

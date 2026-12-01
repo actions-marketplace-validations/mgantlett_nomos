@@ -70,7 +70,7 @@ func buildWalkCandidate(absRoot, path string, d fs.DirEntry) (scanCandidate, boo
 		return scanCandidate{}, false
 	}
 	lang := polyast.DetectLanguage(d.Name())
-	if !codeLanguages[lang] || !isReadableRegularFile(d) {
+	if !workspace.IsCodeLanguage(lang) || !isReadableRegularFile(d) {
 		return scanCandidate{}, false
 	}
 	rel, err := filepath.Rel(absRoot, path)

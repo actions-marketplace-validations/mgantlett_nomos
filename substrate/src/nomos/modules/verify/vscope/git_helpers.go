@@ -32,20 +32,10 @@ func IsExcludedPolyglotDir(clean string) bool {
 
 // IsJSTestOrDeclFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
 func IsJSTestOrDeclFile(path string) bool {
-	lower := strings.ToLower(path)
-	if strings.HasSuffix(lower, ".d.ts") {
+	if workspace.IsTypeDeclarationFile(path) {
 		return true
 	}
-	for _, suf := range []string{
-		".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx",
-		".test.js", ".spec.js", ".test.jsx", ".spec.jsx",
-		".test.mjs", ".spec.mjs", ".test.cjs", ".spec.cjs",
-	} {
-		if strings.HasSuffix(lower, suf) {
-			return true
-		}
-	}
-	return false
+	return workspace.IsJSFamilyExt(path) && workspace.IsTestFileName(path)
 }
 
 // IsRubyTestFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).

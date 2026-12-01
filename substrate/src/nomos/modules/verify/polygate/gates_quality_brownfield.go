@@ -56,13 +56,10 @@ func isSkippedTDDDirName(name string, skipCmdDir bool) bool {
 	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 		return true
 	}
-	switch name {
-	case "testdata", "vendor", "node_modules", "venv", "site-packages", "__pycache__":
+	if name == "testdata" || workspace.IsIgnoredScanDir(name) {
 		return true
-	case "cmd":
-		return skipCmdDir
 	}
-	return false
+	return name == "cmd" && skipCmdDir
 }
 
 func shouldScopeTDDToModifiedPackages(ctx *vscope.VerifyContext, root string) bool {
@@ -210,7 +207,7 @@ func hasRepositoryPolyglotTests(root string) bool {
 	if HasScratchPolyglotTests(root) {
 		return true
 	}
-	for _, d := range []string{"tests", "test", "__tests__", "spec"} {
+	for _, d := range workspace.TestDirNames() {
 		if fi, err := os.Stat(filepath.Join(root, d)); err == nil && fi.IsDir() {
 			return true
 		}

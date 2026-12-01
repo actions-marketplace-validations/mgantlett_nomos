@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 // GoSurfaceFingerprint captures CLI command/flag, YAML struct tag, and governance token sets (#GoSurfaceFingerprint).
@@ -310,27 +312,16 @@ func IsNonTestWebSourcePath(relPath string) bool {
 	if norm == "" || isExcludedWebSurfacePath(norm) {
 		return false
 	}
-	for _, ext := range []string{".ts", ".js", ".mjs", ".svelte"} {
-		if strings.HasSuffix(norm, ext) {
-			return true
-		}
-	}
-	return false
+	ext := filepath.Ext(norm)
+	return ext != ".tsx" && ext != ".jsx" && ext != ".cjs" && workspace.IsWebScriptOrSvelteExt(norm)
 }
 
 // isExcludedWebSurfacePath filters build outputs, type stubs, and test suites from web surface fingerprinting.
 func isExcludedWebSurfacePath(lowerSlash string) bool {
-	for _, seg := range []string{"node_modules/", ".svelte-kit/", "/__tests__/", "dist/", "build/"} {
-		if strings.Contains(lowerSlash, seg) {
-			return true
-		}
+	if workspace.HasIgnoredPathSegment(lowerSlash) || workspace.IsPolyglotTestPath(lowerSlash) || workspace.IsTypeDeclarationFile(lowerSlash) {
+		return true
 	}
-	for _, suf := range []string{".d.ts", ".test.ts", ".spec.ts", ".test.js", ".spec.js"} {
-		if strings.HasSuffix(lowerSlash, suf) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(lowerSlash, "dist/") || strings.HasPrefix(lowerSlash, "build/")
 }
 
 // ParseWebSurfaceFingerprintForPath extracts directory-scoped TS/JS exports and Svelte component tokens (@intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta).

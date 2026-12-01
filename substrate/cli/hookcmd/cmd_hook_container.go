@@ -213,12 +213,7 @@ func isWorkspaceTestPath(resolved, baseCwd string) bool {
 		return true
 	}
 	baseName := filepath.Base(lower)
-	for _, suffix := range []string{"_test.py", "_test.go", ".test.ts", ".spec.ts", ".test.js", ".spec.js", "_test.rb", "_spec.rb"} {
-		if strings.HasSuffix(baseName, suffix) {
-			return true
-		}
-	}
-	return strings.HasPrefix(baseName, "test_")
+	return workspace.IsTestFileName(baseName) || strings.HasPrefix(baseName, "test_")
 }
 
 func isMutatingWorkspaceTestShellCmd(cmdLine, baseCwd string) bool {
@@ -309,13 +304,7 @@ func EvaluateContainerPostToolHook(p *shellguard.HookPayload) string {
 }
 
 func evaluateContainerAntiShimInMemory(resolved, baseCwd string) string {
-	if isWorkspaceTestPath(resolved, baseCwd) {
-		return ""
-	}
-	ext := strings.ToLower(filepath.Ext(resolved))
-	switch ext {
-	case ".py", ".go", ".ts", ".tsx", ".js", ".jsx", ".rs", ".rb", ".c":
-	default:
+	if isWorkspaceTestPath(resolved, baseCwd) || !isContainerAntiShimTarget(resolved) {
 		return ""
 	}
 	data, err := os.ReadFile(resolved)
@@ -333,6 +322,17 @@ func evaluateContainerAntiShimInMemory(resolved, baseCwd string) string {
 		return ""
 	}
 	return fmt.Sprintf("🚨 [Nomos Anti-Shim Radar] %s: placeholder/empty block detected (%s)", filepath.Base(resolved), rep.EmptyBlocks[0])
+}
+
+func isContainerAntiShimTarget(resolved string) bool {
+	if workspace.IsTypeDeclarationFile(resolved) {
+		return false
+	}
+	lang := workspace.LanguageByExt(resolved)
+	if workspace.IsCorePolyglotLanguage(lang) || lang == "ruby" {
+		return true
+	}
+	return strings.ToLower(filepath.Ext(resolved)) == ".c"
 }
 
 func validateContainerFileVerifierClean(resolved string) string {

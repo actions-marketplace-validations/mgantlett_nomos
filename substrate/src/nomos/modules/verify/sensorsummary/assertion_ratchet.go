@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
@@ -71,16 +72,10 @@ func ScanAssertionWeakeningWithApprovals(relPath string, baseSrc, curSrc []byte,
 
 func isAssertionRatchetTarget(relPath string) bool {
 	base := filepath.Base(relPath)
-	if !impact.IsVerificationSuiteFile(base) {
+	if !impact.IsVerificationSuiteFile(base) || workspace.IsTypeDeclarationFile(base) {
 		return false
 	}
-	ext := strings.ToLower(filepath.Ext(base))
-	switch ext {
-	case ".go", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs":
-		return true
-	default:
-		return false
-	}
+	return workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(base))
 }
 
 func scanGoAssertionWeakening(relPath string, baseSrc, curSrc []byte, approvals []string) []string {

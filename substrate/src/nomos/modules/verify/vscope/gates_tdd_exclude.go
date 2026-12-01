@@ -7,11 +7,8 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
-
-var nonLogicConfigSuffixes = []string{
-	".config.ts", ".config.js", ".config.mjs", ".config.cjs", ".config.mts", ".config.cts",
-}
 
 // ResolveEffectiveVerifyScope executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
 func ResolveEffectiveVerifyScope(ctx *VerifyContext) string {
@@ -27,12 +24,7 @@ func ResolveEffectiveVerifyScope(ctx *VerifyContext) string {
 
 // IsNonLogicToolConfigFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
 func IsNonLogicToolConfigFile(lowerName string) bool {
-	for _, suf := range nonLogicConfigSuffixes {
-		if strings.HasSuffix(lowerName, suf) {
-			return true
-		}
-	}
-	return false
+	return lowerName != "tsconfig.json" && workspace.IsJSConfigFilePath(lowerName)
 }
 
 // IsTDDExcludedRel executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).

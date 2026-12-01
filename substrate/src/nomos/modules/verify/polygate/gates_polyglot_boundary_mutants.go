@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -323,18 +325,13 @@ func copyWorkspaceForMutants(srcRoot, dstRoot string) error {
 	})
 }
 
-var skipMutantCopyDirs = map[string]bool{
-	".git": true, ".venv": true, "venv": true, "node_modules": true,
-	"__pycache__": true, "worktrees": true, ".nomos": true,
-}
-
 func copyMutantEntry(srcRoot, dstRoot, path string, d fs.DirEntry, err error) error {
 	if err != nil || d == nil {
 		return nil
 	}
 	name := d.Name()
 	if d.IsDir() {
-		if path != srcRoot && skipMutantCopyDirs[name] {
+		if path != srcRoot && name != constants.DirTmp && (name == constants.DirNomosHome || workspace.IsIgnoredScanDir(name)) {
 			return filepath.SkipDir
 		}
 		return nil

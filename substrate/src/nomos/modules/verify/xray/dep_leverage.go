@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 var (
@@ -195,13 +197,13 @@ func isTestPathForLeverage(relSlash string) bool {
 
 func extractExternalImportsForFile(absRoot, relSlash string) (string, []string) {
 	fullPath := filepath.Join(absRoot, filepath.FromSlash(relSlash))
-	ext := strings.ToLower(filepath.Ext(relSlash))
-	switch ext {
-	case ".go":
-		return "go", extractGoFileImports(fullPath)
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte":
+	if workspace.IsWebScriptOrSvelteExt(relSlash) {
 		return "npm", extractJSFileImports(fullPath)
-	case ".rs":
+	}
+	switch workspace.LanguageByExt(relSlash) {
+	case "go":
+		return "go", extractGoFileImports(fullPath)
+	case "rust":
 		return "cargo", extractRustFileImports(fullPath)
 	default:
 		return "", nil

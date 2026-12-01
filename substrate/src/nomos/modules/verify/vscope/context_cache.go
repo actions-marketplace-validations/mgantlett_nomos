@@ -43,6 +43,7 @@ type verifyContextMemo struct {
 	parsedGoByKey    map[string]ParsedGoEntry
 	readBytesByPath  map[string]readBytesEntry
 	walkFilesByKey   map[string]walkFilesEntry
+	sourceMapsByKey  map[string]sourceMapEntry
 	keyLocks         map[string]*sync.Mutex
 }
 
@@ -59,6 +60,7 @@ func BeginVerifyContextCache(ctx *VerifyContext) {
 		parsedGoByKey:   make(map[string]ParsedGoEntry),
 		readBytesByPath: make(map[string]readBytesEntry),
 		walkFilesByKey:  make(map[string]walkFilesEntry),
+		sourceMapsByKey: make(map[string]sourceMapEntry),
 		keyLocks:        make(map[string]*sync.Mutex),
 	})
 }

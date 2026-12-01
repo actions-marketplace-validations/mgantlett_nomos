@@ -188,7 +188,7 @@ func resolveDeletionBaseRef(ctx *vscope.VerifyContext, gitDir string) string {
 	if ctx != nil && strings.TrimSpace(ctx.CommitRange) != "" {
 		return strings.TrimSpace(ctx.CommitRange)
 	}
-	for _, candidate := range []string{"main", "master", "origin/main", "origin/master"} {
+	for _, candidate := range workspace.DefaultBaseBranchRefs() {
 		out, err := workspace.RunSafeGit(gitDir, "merge-base", "HEAD", candidate)
 		if err == nil {
 			sha := strings.TrimSpace(string(out))

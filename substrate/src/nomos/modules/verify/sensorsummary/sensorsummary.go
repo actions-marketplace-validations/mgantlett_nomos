@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -30,13 +31,6 @@ var unindexedCodeExts = map[string]bool{
 	".r": true, ".zig": true, ".dart": true, ".sol": true,
 	".tf": true, ".hcl": true, ".gleam": true, ".clj": true,
 	".hs": true, ".ml": true, ".pl": true, ".groovy": true,
-}
-
-var excludedScanDirs = map[string]bool{
-	".git": true, "worktrees": true, "node_modules": true, "vendor": true,
-	"dist": true, "build": true, ".svelte-kit": true, ".venv": true,
-	"venv": true, "__pycache__": true, "testdata": true, "fixtures": true,
-	"target": true, ".next": true, ".nuxt": true, ".tmp": true,
 }
 
 var canonicalProbeSensors = map[string]string{
@@ -168,7 +162,8 @@ func shouldSkipScanDir(path, root, name string) bool {
 	if strings.HasPrefix(name, ".") && name != ".github" {
 		return true
 	}
-	return excludedScanDirs[strings.ToLower(name)]
+	lower := strings.ToLower(name)
+	return lower == "testdata" || lower == "fixtures" || workspace.IsIgnoredScanDir(name)
 }
 
 func sortedKeys(m map[string]bool) []string {

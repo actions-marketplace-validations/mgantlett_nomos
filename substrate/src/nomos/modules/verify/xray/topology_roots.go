@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
@@ -22,7 +23,6 @@ var (
 	}
 	rustEntryBases = map[string]bool{"main.rs": true, "lib.rs": true, "build.rs": true}
 	webHookBases   = map[string]bool{"service-worker.ts": true, "service-worker.js": true, "middleware.ts": true}
-	extLangMap     = map[string]string{".go": "go", ".svelte": "svelte", ".py": "python", ".rs": "rust"}
 )
 
 func buildTopologyGraphState(in topologyBuildInput) *topologyGraphState {
@@ -231,8 +231,8 @@ func languageForTopologyFile(relSlash string, hotspots map[string]*XrayHotspot) 
 	if hs := hotspots[relSlash]; hs != nil && hs.Language != "" {
 		return hs.Language
 	}
-	if mapped, ok := extLangMap[strings.ToLower(path.Ext(relSlash))]; ok {
-		return mapped
+	if lang := workspace.LanguageByExt(relSlash); lang != "" {
+		return lang
 	}
 	return "typescript"
 }

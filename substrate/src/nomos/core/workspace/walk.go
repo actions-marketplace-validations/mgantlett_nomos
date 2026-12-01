@@ -10,40 +10,9 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 )
 
-var defaultIntermediateDirs = []string{
-	"Intermediate",
-	"Saved",
-	"DerivedDataCache",
-	"Binaries",
-	"node_modules",
-	"target",
-	".build",
-	"build",
-	"dist",
-	"vendor",
-	".git",
-	".tmp",
-	".svelte-kit",
-	".vitepress",
-	"cache",
-	".venv",
-	"venv",
-	"site-packages",
-	"__pycache__",
-	".pytest_cache",
-	".mypy_cache",
-	".ruff_cache",
-	".tox",
-}
-
 // IsDefaultIntermediateDir checks if a directory name matches standard engine or dependency build trees.
 func IsDefaultIntermediateDir(name string) bool {
-	for _, d := range defaultIntermediateDirs {
-		if name == d {
-			return true
-		}
-	}
-	return false
+	return canonicalIntermediateDirs[name] || canonicalIntermediateDirs[strings.ToLower(name)]
 }
 
 // IsDefaultGeneratedFile checks if a file name matches standard compiler reflection or generated artifacts.

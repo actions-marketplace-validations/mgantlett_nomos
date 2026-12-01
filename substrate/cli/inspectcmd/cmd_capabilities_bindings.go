@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 // findNearestHeading returns the closest Markdown heading preceding needle in markdown.
@@ -156,12 +158,10 @@ func buildTCNormalizedMatchers(tcIDs []string) []string {
 
 // isScannableCodeAsset reports whether relSlash is a Go or polyglot source/test file.
 func isScannableCodeAsset(relSlash string) bool {
-	for _, ext := range []string{".go", ".ts", ".tsx", ".js", ".py", ".rs"} {
-		if strings.HasSuffix(relSlash, ext) {
-			return true
-		}
+	if workspace.IsTypeDeclarationFile(relSlash) {
+		return false
 	}
-	return false
+	return workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(relSlash))
 }
 
 // isTestAssetPath reports whether relSlash follows unit test naming conventions.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
@@ -371,7 +372,7 @@ func isSkippedPyCoverageRel(rel string) bool {
 		if part == "" || part == "." {
 			continue
 		}
-		if strings.HasPrefix(part, ".") || part == "venv" || part == "node_modules" || part == "site-packages" || part == "__pycache__" || part == "worktrees" {
+		if strings.HasPrefix(part, ".") || workspace.IsIgnoredScanDir(part) {
 			return true
 		}
 	}

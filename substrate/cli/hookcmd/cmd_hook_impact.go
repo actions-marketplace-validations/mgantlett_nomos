@@ -301,11 +301,13 @@ func monorepoPairedTestRelCandidates(dir, stem, ext string) []string {
 			cands = append(cands, joinClean("tests", sub, "test_"+stem+".py"))
 		}
 		return cands
-	case ".ts", ".tsx", ".js", ".jsx":
-		return []string{joinClean(dir, stem+".test"+ext), joinClean(dir, stem+".spec"+ext), joinClean(dir, "__tests__", stem+".test"+ext)}
-	case ".rs":
-		return []string{joinClean(dir, "tests.rs"), joinClean(dir, stem+"_test.rs")}
 	default:
+		if workspace.IsJSFamilyExt(ext) && ext != ".mjs" && ext != ".cjs" {
+			return []string{joinClean(dir, stem+".test"+ext), joinClean(dir, stem+".spec"+ext), joinClean(dir, "__tests__", stem+".test"+ext)}
+		}
+		if ext == ".rs" {
+			return []string{joinClean(dir, "tests.rs"), joinClean(dir, stem+"_test.rs")}
+		}
 		return nil
 	}
 }
