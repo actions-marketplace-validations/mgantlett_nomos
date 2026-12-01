@@ -1,4 +1,3 @@
-// Package mem implements the Nomos Mneme episodic and vector memory system.
 package mem
 
 import (

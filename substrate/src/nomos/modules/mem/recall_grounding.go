@@ -1,4 +1,3 @@
-// Package mem implements read-time filesystem and Git drift grounding for recalled Mneme memories.
 // @intent mneme_memory_spec.md #RecallGuardrail
 package mem
 

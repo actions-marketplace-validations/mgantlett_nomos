@@ -1,16 +1,14 @@
-// Package mem implements automatic deduplication, compaction, and buffer hygiene for Nomos Mneme.
 package mem
 
 import (
 	"database/sql"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 )
 
 const (
@@ -253,4 +251,72 @@ func SweepStaleTrapBuffers(repoRoot string, maxAge time.Duration) int {
 		}
 	}
 	return removed
+}
+
+func withDefaultStore(fn func(*Store) error) error {
+	store, err := NewStore("")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cErr := store.Close(); cErr != nil {
+			return
+		}
+	}()
+	return fn(store)
+}
+
+const initTopologyTopic = "init-topology"
+
+// SeedRepositoryArchitectureBaseline idempotently persists a Day-0 KindArchitecture memory
+// for repoRoot and supersedes stale init-topology entries when topology evolves (@intent task_lifecycle_cli_spec.md #Memory).
+func SeedRepositoryArchitectureBaseline(repoRoot, summary string) error {
+	cleanRoot := filepath.Clean(strings.TrimSpace(repoRoot))
+	cleanSummary := strings.TrimSpace(summary)
+	if cleanRoot == "" || cleanSummary == "" {
+		return nil
+	}
+	if shouldSkipEphemeralTempSeed(cleanRoot) {
+		return nil
+	}
+	repoID := strings.ToLower(filepath.Base(cleanRoot))
+	if repoID == "" || repoID == "." {
+		return nil
+	}
+
+	return withDefaultStore(func(store *Store) error {
+		rec := &Memory{
+			RepoID:  repoID,
+			Kind:    KindArchitecture,
+			Topic:   initTopologyTopic,
+			Content: cleanSummary,
+			TaskID:  "INIT",
+			Status:  StatusActive,
+		}
+		if err := store.Save(rec); err != nil {
+			return err
+		}
+		if rec.ID > 0 {
+			store.supersedeOlderTopicArchitecture(repoID, initTopologyTopic, rec.ID)
+		}
+		return nil
+	})
+}
+
+func shouldSkipEphemeralTempSeed(cleanRoot string) bool {
+	if strings.TrimSpace(os.Getenv("NOMOS_HOME")) != "" {
+		return false
+	}
+	tmpDir := filepath.Clean(os.TempDir())
+	return tmpDir != "" && strings.HasPrefix(cleanRoot, tmpDir+string(filepath.Separator))
+}
+
+func (s *Store) supersedeOlderTopicArchitecture(repoID, topic string, newestID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	query := `UPDATE memories SET status = 'superseded', superseded_by = ?
+	          WHERE kind = 'architecture' AND status = 'active' AND lower(repo_id) = lower(?) AND lower(topic) = lower(?) AND id != ?`
+	if _, err := s.db.Exec(query, newestID, strings.TrimSpace(repoID), strings.TrimSpace(topic), newestID); err != nil {
+		return
+	}
 }

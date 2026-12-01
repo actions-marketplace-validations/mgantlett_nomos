@@ -1,4 +1,3 @@
-// Package mem implements episodic gate-trap distillation (Nomos Learn) in Nomos Mneme.
 package mem
 
 import (

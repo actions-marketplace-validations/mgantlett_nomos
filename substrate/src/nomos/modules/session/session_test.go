@@ -246,5 +246,3 @@ func TestScanFullTranscriptMetrics(t *testing.T) {
 		t.Errorf("expected 5 tools, got %d", tools)
 	}
 }
-
-

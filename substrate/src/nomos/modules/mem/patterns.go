@@ -1,4 +1,3 @@
-// Package mem implements positive-path verified pattern distillation and Tier B graduation surfacing.
 package mem
 
 import (

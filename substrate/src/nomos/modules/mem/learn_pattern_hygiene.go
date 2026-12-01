@@ -1,4 +1,3 @@
-// Package mem implements filesystem-grounded pattern scope and file-blueprint pruning for Nomos Mneme.
 package mem
 
 import (

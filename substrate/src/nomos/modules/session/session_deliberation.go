@@ -1,5 +1,3 @@
-// Package session implements polymorphic Tier 1 transcript discovery, Sentinel
-// governance scoring, and deliberation verbosity telemetry.
 package session
 
 import (
@@ -162,4 +160,3 @@ func scanFullTranscriptThinkingBytes(fullPath string) (int, int, bool) {
 	}
 	return totalBytes, totalSteps, totalSteps > 0
 }
-

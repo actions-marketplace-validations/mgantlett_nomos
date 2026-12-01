@@ -175,7 +175,7 @@ func (p *ProviderOpenCode) scanSessionMessages(root, sessionID string) (int, int
 	toolCalls := 0
 	firstPrompt := ""
 
-const openCodeExtJSON = ".json"
+	const openCodeExtJSON = ".json"
 
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), openCodeExtJSON) {

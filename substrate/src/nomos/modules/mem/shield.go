@@ -1,4 +1,3 @@
-// Package mem implements repo-scoped Shield telemetry persistence in Nomos Mneme.
 // @intent mneme_memory_spec.md #ShieldSummary
 package mem
 

@@ -1,4 +1,4 @@
-// Package mem implements the Nomos Mneme episodic and vector memory system.
+// Package mem implements Nomos Mneme pure-Go SQLite episodic memory, subword recall, and pitfall distillation.
 package mem
 
 import (
@@ -73,14 +73,14 @@ const (
 
 // Memory represents a single knowledge item indexed in Nomos Mneme (#Memory).
 type Memory struct {
-	ID          int          `json:"id"`
-	RepoID      string       `json:"repo_id,omitempty"`
-	Kind        MemoryKind   `json:"kind"`
-	Topic       string       `json:"topic"`
-	Content     string       `json:"content"`
-	TaskID      string       `json:"task_id"`
-	Embedding   []float32    `json:"embedding,omitempty"`
-	CreatedAt   time.Time    `json:"created_at"`
+	ID           int          `json:"id"`
+	RepoID       string       `json:"repo_id,omitempty"`
+	Kind         MemoryKind   `json:"kind"`
+	Topic        string       `json:"topic"`
+	Content      string       `json:"content"`
+	TaskID       string       `json:"task_id"`
+	Embedding    []float32    `json:"embedding,omitempty"`
+	CreatedAt    time.Time    `json:"created_at"`
 	Status       MemoryStatus `json:"status"`
 	SupersededBy int          `json:"superseded_by,omitempty"`
 	AccessCount  int          `json:"access_count"`

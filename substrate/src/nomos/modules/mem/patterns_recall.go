@@ -1,4 +1,3 @@
-// Package mem implements positive-path verified pattern distillation and Tier B graduation surfacing.
 package mem
 
 import (
@@ -289,4 +288,3 @@ func isActiveHotScopeCandidate(m *Memory, repoID, cleanDir string) bool {
 	}
 	return strings.EqualFold(extractScopeFromPitfallTopic(m.Topic), cleanDir)
 }
-

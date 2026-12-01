@@ -101,4 +101,3 @@ func TestRecallRepoPatterns_DayZeroArchitectureFallback(t *testing.T) {
 		t.Fatalf("expected cold-start fallback to recall Day-0 architecture baseline, got: %v", got)
 	}
 }
-

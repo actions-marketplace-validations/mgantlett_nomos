@@ -1,4 +1,3 @@
-// Package mem consolidates multi-scope convention pitfalls and legacy habit patterns into scrubbed repository axioms.
 package mem
 
 import (

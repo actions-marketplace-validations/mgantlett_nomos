@@ -1,5 +1,3 @@
-// Package session discovers, parses, and evaluates Tier 1 coding agent session transcripts
-// across supported IDE and CLI providers (@intent nomos_hermetic_worktree_spec.md).
 package session
 
 import (

@@ -1,4 +1,3 @@
-// Package mem implements per-task reinforcement deduplication and symbol-delta pitfall synthesis.
 package mem
 
 import (
@@ -333,5 +332,3 @@ func bestMatchingCommittedFile(repoRoot, revertedRel string, committedFiles []st
 	}
 	return filepath.Base(committedFiles[0])
 }
-
-

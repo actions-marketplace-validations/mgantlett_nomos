@@ -21,12 +21,17 @@ fi
 
 REPO_SLUG="${GITHUB_REPOSITORY:-mgantlett/nomos}"
 
+CHANGELOG_FILES=("CHANGELOG.md")
+if [ -f "docs/CHANGELOG_ARCHIVE.md" ]; then
+  CHANGELOG_FILES+=("docs/CHANGELOG_ARCHIVE.md")
+fi
+
 extract_section() {
   awk -v tag="[$1]" '
     index($0, "## " tag) == 1 { flag=1; next }
-    flag && /^## \[/ { exit }
+    flag && (/^## \[/ || /^## Historical Releases/) { exit }
     flag && $0 != "---" { print }
-  ' CHANGELOG.md
+  ' "${CHANGELOG_FILES[@]}"
 }
 
 trim_markdown() {
@@ -64,9 +69,9 @@ group_commit_ledger() {
         }
         if (scope ~ /^(intent|spec|specs)$/) {
           bucket = 1
-        } else if (scope ~ /^(cli|install|update|handshake|hook|hooks|hookcmd|inspectcmd|init|mcp|ui)$/) {
+        } else if (scope ~ /^(cli|install|update|handshake|hook|hooks|hookcmd|inspectcmd|init|initcmd|taskcmd|mcp|ui)$/) {
           bucket = 2
-        } else if (scope ~ /^(verify|ncte|treesitter|capbac|physics|ast|astdebt|xray|sarif|vscope)$/) {
+        } else if (scope ~ /^(verify|ncte|treesitter|polyast|polygate|prproof|sensorsummary|capbac|physics|ast|astdebt|xray|sarif|vscope)$/) {
           bucket = 3
         } else if (scope ~ /^(config|workspace|storage|constants|types)$/) {
           bucket = 4
