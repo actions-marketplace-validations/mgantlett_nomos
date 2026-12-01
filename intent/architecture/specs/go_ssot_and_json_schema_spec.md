@@ -78,6 +78,7 @@ flowchart LR
 ### 4.3 `IntentTraceabilityGate` (`Cell 4.1 (intent_traceability)` - `intent_schema_helpers.go`)
 - Enforces `@intent` docstring traceability across exported Go functions (`>= 50%` density on modified files).
 - Resolves `@intent #<TypeName>` tokens against `substrate/` `type <TypeName>` AST declarations (`go/parser`) and `<name>_spec.md` references against `intent/` specs, rejecting dangling anchors.
+- `RenderCanonicalLLMsTxt` and `VerifyDocSurfaceParity` verify `llms.txt` byte parity and `CAPABILITIES.md` count/ID parity against compiled `CapabilitiesCatalog` metadata.
 
 ---
 
@@ -295,6 +296,7 @@ type SourceRootResolver interface {
 | `TC-ROOT-02` | `SourceRootResolver.Resolve` | File path matching `ExcludePatterns` (`vendor/**`) | **PASS** (Resolves `IsExcluded == true` for excluded tree) |
 | `TC-ROOT-03` | `SourceRootConfig.Validate` | Source root configured with unsupported language identifier | **FAIL** (`Validate()` rejects unknown `SupportedLanguage`) |
 | `TC-ROOT-04` | `PolyglotWorkspaceManifest` | Manifest with duplicate or escaping `../` root paths | **FAIL** (`Validate()` rejects path traversal and duplicate roots) |
+| `TC-SSOT-08` | `VerifyDocSurfaceParity` | `llms.txt` or `CAPABILITIES.md` drifts from compiled `CapabilitiesCatalog` | **FAIL** (Rejects count, capability ID, or `llms.txt` parity drift) |
 
 ---
 

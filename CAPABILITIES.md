@@ -78,7 +78,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 | **02** | [Hermetic Worktree and CapBAC Security Engine](#engine-02-hermetic-worktree-and-capbac-security-engine) | [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) | `core/workspace`, `core/capbac`, `cli/hookcmd` |
 | **03** | [SQLite Persistence and Task Lifecycle Engine](#engine-03-sqlite-persistence-and-task-lifecycle-engine) | [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) | `core/storage`, `modules/task`, `cli/taskcmd` |
 | **04** | [DoD 7x3 Gate Matrix and Obligation Compiler](#engine-04-dod-7x3-gate-matrix-and-obligation-compiler) | [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) | `modules/verify`, `intentlint`, `sensorsummary`, `prproof` |
-| **05** | [Pure-Go Polyglot AST and X-Ray Engine](#engine-05-pure-go-polyglot-ast-and-x-ray-engine) | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) | `modules/verify/polyast`, `xray`, `ratchet` |
+| **05** | [Pure-Go Polyglot AST and X-Ray Engine](#engine-05-pure-go-polyglot-ast-and-x-ray-engine) | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) | `modules/verify/polyast`, `xray`, `polygate`, `astdebt` |
 | **06** | [Nomos Mneme Receipt-Gated Memory Engine](#engine-06-nomos-mneme-receipt-gated-memory-engine) | [`mneme_memory_spec.md`](intent/architecture/specs/mneme_memory_spec.md) | `modules/mem` |
 | **07** | [NCTE-100 Controlled English and JIT Handshake](#engine-07-ncte-100-controlled-english-and-jit-handshake) | [`nomos_controlled_technical_english_spec.md`](intent/architecture/specs/nomos_controlled_technical_english_spec.md) | `modules/ncte`, `modules/handshake` |
 | **08** | [Software Physics and Sentinel PRM Engine](#engine-08-software-physics-and-sentinel-prm-engine) | [`software_physics_engine_spec.md`](intent/architecture/specs/software_physics_engine_spec.md) | `cli`, `modules/mtpo`, `modules/session`, `modules/telemetry` |
@@ -120,7 +120,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 - **Subsystem Connections:** Invoked by Git `pre-commit`/`pre-push` hooks, `nomos task review | sync` (**Engine 03**), `action.yml` CI gates, and `nomos_verify_impact` in `nomos mcp`.
 
 ### Engine 05: Pure-Go Polyglot AST and X-Ray Engine
-- **Spec Charter & Code Roots:** [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · `substrate/src/nomos/modules/verify/polyast`, `xray`, `ratchet`, `astdebt`
+- **Spec Charter & Code Roots:** [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · `substrate/src/nomos/modules/verify/polyast`, `xray`, `polygate`, `astdebt`
 - **Purpose:** Delivers zero-CGO (`CGO_ENABLED=0`) pure-Go structural AST scanning, ceremonial magic-byte & anti-shim return-path verification, Type-2 clone detection, manifest dependency leverage telemetry, and Day-0 brownfield ratcheting across **11 languages** (Go via `go/ast` plus comment- and string-aware structural scanners for TS/JS, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, and C#).
 - **Key Mechanics & Formulas:**
   - **Cyclomatic Complexity & Cognitive Debt Score (`CDS`):**

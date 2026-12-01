@@ -49,7 +49,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 ## Core Capabilities (100% Local Static Go Binary)
 
 - **Default Invisible Branch Guard (`isolation_mode: "branch"`):** Blocks direct commits on `main` and config tampering while plain `git commit` on `feat/*` branches runs 42 AST gates and distills lessons automatically.
-- **42 Polyglot Anti-Reward-Hacking AST Quality Gates (`nomos verify`):** Evaluates 42 compiled Go, Tree-sitter `.scm`, and WASM gates across 11 languages (Go, TypeScript/Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#) in ~460ms (~24ms single-file) with zero LLM judge tokens.
+- **42 Polyglot Anti-Reward-Hacking AST Quality Gates (`nomos verify`):** Evaluates 42 compiled pure-Go polyglot AST gates across 11 languages (Go, TypeScript/Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#) in ~460ms (~24ms single-file) with zero LLM judge tokens.
 - **~4ms Pre-Tool Security Airlock & Loop Breaker (`nomos hook`):** Blocks credential reads (`~/.ssh`, `~/.aws`, `~/.kube`), cloud metadata SSRF, unverified "tests pass" claims, and 3-strike tool loops.
 - **Diff-Scoped Mutation Proofs (`nomos verify --pr --mutate-diff`):** Mutates newly added conditionals and return values across Go, TypeScript/JS, and Python to reject tautological unit tests before merge.
 - **Receipt-Gated Episodic Memory (`nomos mem` / `nomos mcp`):** Persists verified `pitfall` and `pattern` lessons in pure-Go SQLite WAL (`mneme.db`) with `<50ms` recall and read-only JSON-RPC 2.0 MCP exposure.
