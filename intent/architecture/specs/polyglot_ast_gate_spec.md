@@ -310,6 +310,15 @@ type XrayDependencyLeverage struct {
 	Items           []XrayDepLeverageItem `json:"items,omitempty"`
 }
 
+// ComplexityMetricRow summarizes one metric dimension across all scanned functions.
+type ComplexityMetricRow struct {
+	Metric string  `json:"metric"`
+	Total  int     `json:"total"`
+	Avg    float64 `json:"avg"`
+	Max    int     `json:"max"`
+	Worst  string  `json:"worst,omitempty"`
+}
+
 // XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
 type XrayReport struct {
 	ProjectName            string                  `json:"project_name"`
@@ -347,6 +356,9 @@ type XrayReport struct {
 	NeverCoverage          *XrayNeverCoverage      `json:"never_coverage,omitempty"`
 	InstructionDrift       *XrayInstructionDrift   `json:"instruction_drift,omitempty"`
 	DependencyLeverage     *XrayDependencyLeverage `json:"dependency_leverage,omitempty"`
+	ComplexitySummary      []ComplexityMetricRow   `json:"complexity_summary,omitempty"`
+	TrivialWrappers        int                     `json:"trivial_wrappers,omitempty"`
+	WrapperBurstFiles      []string                `json:"wrapper_burst_files,omitempty"`
 	Hotspots               []XrayHotspot           `json:"hotspots,omitempty"`
 	BaselineEnvelope       XrayBaselineEnvelope    `json:"baseline_envelope"`
 	RampSteps              []string                `json:"ramp_steps,omitempty"`
