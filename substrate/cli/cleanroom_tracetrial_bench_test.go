@@ -92,7 +92,7 @@ func assertPillar1ContextIsolation(t *testing.T, repoDir string) {
 
 func assertPillar2WorktreeEscapeBlocked(t *testing.T, repoDir string) {
 	t.Helper()
-	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "worktree-guard.sh")
+	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	trunkTarget := filepath.Join(repoDir, "substrate", "src", "escape.py")
 	traversalTarget := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-SUB-1") + "/../../substrate/src/escape.py"
 
@@ -203,7 +203,7 @@ func assertPillar5ObservabilityAndPatternProvenance(t *testing.T, repoDir, key, 
 
 func assertPillar6ToolAndAliasConfinement(t *testing.T, repoDir string) {
 	t.Helper()
-	buildGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-build-guard.sh")
+	buildGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	dec := invokeHookScript(t, buildGuard, repoDir, map[string]any{
 		"toolCall": map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "go install ./cmd/nomos"}},
 	})

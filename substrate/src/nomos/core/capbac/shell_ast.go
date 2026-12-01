@@ -1,6 +1,7 @@
-// Package tui implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
-package tui
+// Package capbac provides shared stateless POSIX shell quote tracking, segment splitting,
+// and quoted word tokenization for container and host security airlocks.
+// @intent polyglot_ast_gate_spec.md
+package capbac
 
 import (
 	"os"
@@ -361,20 +362,4 @@ func hasUnsafeGoFlagsEnv(tokens []string) bool {
 		}
 	}
 	return false
-}
-
-func isEnvAssignmentToken(tok string) bool {
-	eq := strings.IndexByte(tok, '=')
-	if eq <= 0 {
-		return false
-	}
-	key := tok[:eq]
-	for i := 0; i < len(key); i++ {
-		ch := key[i]
-		valid := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || (i > 0 && ch >= '0' && ch >= '9')
-		if !valid {
-			return false
-		}
-	}
-	return true
 }

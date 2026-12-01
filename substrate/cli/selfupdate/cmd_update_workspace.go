@@ -101,6 +101,11 @@ func hasAmbientHookScriptsDrift(repoRoot string) bool {
 		return false
 	}
 	scriptsDir := filepath.Join(repoRoot, tui.AgentsDirToken, "scripts")
+	for _, legacy := range workspace.LegacyAmbientHookScriptNames() {
+		if _, err := os.Stat(filepath.Join(scriptsDir, legacy)); err == nil {
+			return true
+		}
+	}
 	for _, name := range managedHookScriptNames {
 		expected, tErr := tui.ReadEmbeddedTemplate("templates/hooks/scripts/" + name)
 		if tErr != nil {

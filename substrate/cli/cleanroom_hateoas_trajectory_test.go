@@ -180,7 +180,7 @@ func assertIdleHandshakeAndStatusAffordances(t *testing.T) {
 
 func verifyTmpScratchGuardExemption(t *testing.T, repoDir string) {
 	t.Helper()
-	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "worktree-guard.sh")
+	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	tmpWalk := filepath.Join(repoDir, ".tmp", "walkthrough-SUB-1.md")
 	trunkSrc := filepath.Join(repoDir, "substrate", "src", "checkout.py")
 

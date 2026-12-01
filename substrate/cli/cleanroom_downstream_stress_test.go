@@ -28,8 +28,8 @@ func TestCleanroomDownstreamVectors_AmbientHookPayloadsAndTraversal(t *testing.T
 		t.Fatalf("executeInit failed: %v", err)
 	}
 
-	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "worktree-guard.sh")
-	buildGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-build-guard.sh")
+	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
+	buildGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	wtFile := filepath.Join(repoDir, "worktrees", "cdv-hooks-repo-SUB-1", "src", "app.py")
 	trunkFile := filepath.Join(repoDir, "substrate", "src", "app.py")
 	traversalFile := filepath.Join(repoDir, "worktrees", "cdv-hooks-repo-SUB-1") + "/../../substrate/src/app.py"

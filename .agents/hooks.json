@@ -2,7 +2,7 @@
   "anti-phantom-stop-gate": {
     "Stop": [
       {
-        "command": "./scripts/stop-guard.sh",
+        "command": "./scripts/nomos-hook.sh stop",
         "timeout": 10,
         "type": "command"
       }
@@ -12,7 +12,7 @@
   "post-edit-ast-radar": {
     "PostInvocation": [
       {
-        "command": "./scripts/post-edit-radar.sh",
+        "command": "./scripts/nomos-hook.sh post-tool",
         "timeout": 5,
         "type": "command"
       }
@@ -21,7 +21,7 @@
       {
         "hooks": [
           {
-            "command": "./scripts/post-edit-radar.sh",
+            "command": "./scripts/nomos-hook.sh post-tool",
             "timeout": 5,
             "type": "command"
           }
@@ -36,7 +36,7 @@
       {
         "hooks": [
           {
-            "command": "./scripts/nomos-build-guard.sh",
+            "command": "./scripts/nomos-hook.sh pre-tool",
             "timeout": 10,
             "type": "command"
           }
@@ -49,7 +49,7 @@
   "session-handshake": {
     "SessionStart": [
       {
-        "command": "./scripts/session-start.sh",
+        "command": "./scripts/nomos-hook.sh session-start",
         "timeout": 10,
         "type": "command"
       }
@@ -61,7 +61,7 @@
       {
         "hooks": [
           {
-            "command": "./scripts/worktree-guard.sh",
+            "command": "./scripts/nomos-hook.sh pre-tool",
             "timeout": 10,
             "type": "command"
           }

@@ -31,22 +31,13 @@ func detectAdapterAndStealthDrift(repoRoot string) []string {
 }
 
 func detectJSONProviderManifestDrift(repoRoot string) []string {
-	specs := []struct {
-		dir, file string
-		tmpl      []byte
-	}{
-		{claudeDirToken, settingsFileName, tui.DefaultClaudeSettingsHooksJSON()},
-		{hookcmd.CursorDirToken, hookcmd.HooksFileName, hookcmd.DefaultCursorHooksJSON()},
-		{geminiDirToken, settingsFileName, DefaultGeminiSettingsHooksJSON()},
-		{tui.CodexDirToken, tui.HooksFileName, tui.DefaultCodexHooksJSON()},
-		{tui.WindsurfDirToken, tui.HooksFileName, tui.DefaultWindsurfHooksJSON()},
-		{filepath.Join(tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken), tui.VSCodeHooksFileName, tui.DefaultVSCodeHooksJSON()},
-	}
 	var drifted []string
-	for _, sp := range specs {
-		target := filepath.Join(repoRoot, sp.dir, sp.file)
-		if hasJSONManifestDrift(target, sp.tmpl) {
-			drifted = append(drifted, filepath.ToSlash(filepath.Join(sp.dir, sp.file)))
+	for _, sp := range jsonAgentProviders() {
+		target := sp.ResolvePath(false, repoRoot)
+		if hasJSONManifestDrift(target, sp.Template()) {
+			if rel, err := filepath.Rel(repoRoot, target); err == nil {
+				drifted = append(drifted, filepath.ToSlash(rel))
+			}
 		}
 	}
 	return drifted
@@ -94,6 +85,12 @@ func detectAntigravityBundleDrift(repoRoot string) []string {
 		}
 	}
 	scriptsDir := filepath.Join(repoRoot, hookcmd.AgentsDirToken, "scripts")
+	for _, legacy := range workspace.LegacyAmbientHookScriptNames() {
+		if fileExists(filepath.Join(scriptsDir, legacy)) {
+			drifted = append(drifted, filepath.ToSlash(filepath.Join(hookcmd.AgentsDirToken, "scripts")))
+			return drifted
+		}
+	}
 	for _, name := range canonicalHookBundleScripts {
 		expected, tErr := initTemplates.ReadFile("templates/hooks/scripts/" + name)
 		if tErr != nil {

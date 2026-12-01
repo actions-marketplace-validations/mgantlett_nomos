@@ -4,11 +4,10 @@
 package shellguard
 
 import (
-	"regexp"
 	"strings"
-)
 
-var shellRedirTargetRe = regexp.MustCompile(`(?:^|[^<])(?:[0-9&])?>[>|]?\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))`)
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
+)
 
 // ExtractShellMutationTargets parses shell redirections and in-place file mutation commands
 // to return candidate file paths modified by cmdLine.
@@ -29,7 +28,7 @@ func ExtractShellMutationTargets(cmdLine string) []string {
 		}
 	}
 	for _, inv := range ExtractAllContainerCommandInvocations(cleaned) {
-		appendUnique(extractRedirectionTargets(inv.Raw))
+		appendUnique(capbac.ExtractUnquotedRedirectTargets(inv.Raw))
 		appendUnique(extractCommandMutationTargets(inv.Exe, inv.Args))
 	}
 	return out
@@ -44,64 +43,6 @@ func cleanShellTargetToken(raw string) string {
 		return ""
 	}
 	return tok
-}
-
-func extractRedirectionTargets(seg string) []string {
-	unquoted := maskQuotedShellStrings(seg)
-	matches := shellRedirTargetRe.FindAllStringSubmatch(unquoted, -1)
-	if len(matches) == 0 {
-		return nil
-	}
-	var out []string
-	for _, m := range matches {
-		if target := firstNonEmptyGroup(m[1], m[2], m[3]); target != "" {
-			out = append(out, target)
-		}
-	}
-	return out
-}
-
-func maskQuotedShellStrings(seg string) string {
-	var b strings.Builder
-	b.Grow(len(seg))
-	var quote byte
-	for i := 0; i < len(seg); i++ {
-		ch := seg[i]
-		if quote != 0 {
-			if ch == '\\' && quote != '\'' && i+1 < len(seg) {
-				b.WriteByte(ch)
-				i++
-				b.WriteByte(seg[i])
-				continue
-			}
-			if ch == quote {
-				quote = 0
-				b.WriteByte(ch)
-				continue
-			}
-			if ch == '>' || ch == '<' {
-				b.WriteByte(' ')
-				continue
-			}
-			b.WriteByte(ch)
-			continue
-		}
-		if ch == '\'' || ch == '"' {
-			quote = ch
-		}
-		b.WriteByte(ch)
-	}
-	return b.String()
-}
-
-func firstNonEmptyGroup(a, b, c string) string {
-	if a != "" {
-		return a
-	}
-	if b != "" {
-		return b
-	}
-	return c
 }
 
 func extractCommandMutationTargets(exe string, args []string) []string {

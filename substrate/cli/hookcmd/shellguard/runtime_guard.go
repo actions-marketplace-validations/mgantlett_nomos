@@ -65,7 +65,7 @@ func EvaluateBinaryReadGuard(p *HookPayload, sandboxMode bool) HookDecision {
 
 // EvaluateInteractiveCommandGuard blocks foreground interactive editors, pagers, and unbounded follow commands.
 func EvaluateInteractiveCommandGuard(cmdLine string) HookDecision {
-	for _, seg := range splitUnquotedChainSegments(cmdLine) {
+	for _, seg := range capbac.SplitUnquotedChainClauses(cmdLine) {
 		trimmed := strings.TrimSpace(seg)
 		if trimmed == "" || isBackgroundSegment(trimmed) {
 			continue
@@ -85,7 +85,7 @@ func isBackgroundSegment(seg string) bool {
 }
 
 func detectHangingForegroundSegment(seg string) string {
-	pipes := splitUnquotedPipes(seg)
+	pipes := capbac.SplitUnquotedPipes(seg)
 	if len(pipes) == 0 {
 		return ""
 	}
@@ -191,85 +191,4 @@ func pipesIntoHead(downstream []string) bool {
 		}
 	}
 	return false
-}
-
-func splitUnquotedChainSegments(cmdLine string) []string {
-	var segments []string
-	var cur strings.Builder
-	var quote byte
-	for i := 0; i < len(cmdLine); i++ {
-		nextQuote, wasQuoted := advanceQuoteState(cmdLine, i, quote)
-		quote = nextQuote
-		if wasQuoted || quote != 0 {
-			cur.WriteByte(cmdLine[i])
-			continue
-		}
-		if sepWidth := chainSeparatorWidth(cmdLine, i); sepWidth > 0 {
-			segments = append(segments, cur.String())
-			cur.Reset()
-			i += sepWidth - 1
-			continue
-		}
-		cur.WriteByte(cmdLine[i])
-	}
-	if cur.Len() > 0 {
-		segments = append(segments, cur.String())
-	}
-	return segments
-}
-
-func splitUnquotedPipes(seg string) []string {
-	var parts []string
-	var cur strings.Builder
-	var quote byte
-	for i := 0; i < len(seg); i++ {
-		nextQuote, wasQuoted := advanceQuoteState(seg, i, quote)
-		quote = nextQuote
-		if wasQuoted || quote != 0 {
-			cur.WriteByte(seg[i])
-			continue
-		}
-		if seg[i] == '|' {
-			parts = append(parts, cur.String())
-			cur.Reset()
-			continue
-		}
-		cur.WriteByte(seg[i])
-	}
-	if cur.Len() > 0 {
-		parts = append(parts, cur.String())
-	}
-	return parts
-}
-
-func advanceQuoteState(src string, i int, quote byte) (byte, bool) {
-	ch := src[i]
-	if quote != 0 {
-		if ch == quote && isUnescapedQuote(src, i, quote) {
-			return 0, true
-		}
-		return quote, true
-	}
-	if ch == '\'' || ch == '"' {
-		return ch, false
-	}
-	return 0, false
-}
-
-func isUnescapedQuote(src string, i int, quote byte) bool {
-	if quote == '\'' || i == 0 {
-		return true
-	}
-	return src[i-1] != '\\'
-}
-
-func chainSeparatorWidth(src string, i int) int {
-	ch := src[i]
-	if ch == ';' || ch == '\n' {
-		return 1
-	}
-	if (ch == '&' || ch == '|') && i+1 < len(src) && src[i+1] == ch {
-		return 2
-	}
-	return 0
 }

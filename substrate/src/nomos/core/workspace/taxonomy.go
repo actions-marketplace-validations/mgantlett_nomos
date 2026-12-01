@@ -285,6 +285,11 @@ func DefaultBaseBranchRefs() []string {
 
 // AmbientHookScriptNames returns the canonical ambient IDE hook wrapper filenames managed by Nomos.
 func AmbientHookScriptNames() []string {
+	return []string{"nomos-hook.sh"}
+}
+
+// LegacyAmbientHookScriptNames returns retired per-event ambient hook script filenames pruned on sync.
+func LegacyAmbientHookScriptNames() []string {
 	return []string{
 		"session-start.sh",
 		"worktree-guard.sh",

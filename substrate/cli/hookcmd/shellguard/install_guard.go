@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -24,21 +24,21 @@ func isForbiddenNomosGoInstallAtDepth(cmdLine, baseCwd, hermeticDir string, dept
 	if depth > maxShellGuardRecursionDepth || !strings.Contains(cmdLine, "go") {
 		return false
 	}
-	segments, subs := tui.ParseShellCommandSegments(cmdLine)
+	segments, subs := capbac.ParseShellCommandSegments(cmdLine)
 	cwd := ResolveInitialEvalDir(baseCwd)
 
 	for _, seg := range segments {
-		if nextCwd, ok := tui.MatchCdCommand(seg, cwd); ok {
+		if nextCwd, ok := capbac.MatchCdCommand(seg, cwd); ok {
 			cwd = nextCwd
 			continue
 		}
-		if subScript, ok := tui.MatchShellDashC(seg); ok {
+		if subScript, ok := capbac.MatchShellDashC(seg); ok {
 			if isForbiddenNomosGoInstallAtDepth(subScript, cwd, hermeticDir, depth+1) {
 				return true
 			}
 			continue
 		}
-		inv, ok := tui.MatchGoInstallCommand(seg)
+		inv, ok := capbac.MatchGoInstallCommand(seg)
 		if !ok {
 			continue
 		}
@@ -155,7 +155,7 @@ func extractModuleDirective(content string) string {
 	return ""
 }
 
-func isPermittedCleanMainGoInstall(inv tui.GoInstallInvocation, cwd, hermeticDir string) bool {
+func isPermittedCleanMainGoInstall(inv capbac.GoInstallInvocation, cwd, hermeticDir string) bool {
 	if hermeticDir != "" || inv.HasUnsafeFlag || strings.TrimSpace(cwd) == "" {
 		return false
 	}

@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -194,26 +192,18 @@ func scaffoldAmbientHooksForSelection(dir string, agents []string) error {
 }
 
 func scaffoldSingleAgentHooks(dir, agent string) error {
-	switch agent {
-	case agentAgy:
+	if agent == agentAgy {
 		return writeAmbientHookBundle(filepath.Join(dir, hookcmd.AgentsDirToken))
-	case agentClaude:
-		return writeMergedJSONManifest(filepath.Join(dir, claudeDirToken, settingsFileName), tui.DefaultClaudeSettingsHooksJSON())
-	case agentGemini:
-		return writeMergedJSONManifest(filepath.Join(dir, geminiDirToken, settingsFileName), DefaultGeminiSettingsHooksJSON())
-	case agentCursor:
-		return writeMergedJSONManifest(filepath.Join(dir, hookcmd.CursorDirToken, hookcmd.HooksFileName), hookcmd.DefaultCursorHooksJSON())
-	case agentOpenCode:
-		return selfupdate.ScaffoldOpenCodePlugin(dir)
-	case agentVSCode:
-		return writeMergedJSONManifest(tui.ResolveVSCodeManifestPath(false, dir), tui.DefaultVSCodeHooksJSON())
-	case agentCodex:
-		return writeMergedJSONManifest(tui.ResolveCodexManifestPath(false, dir), tui.DefaultCodexHooksJSON())
-	case agentWindsurf:
-		return writeMergedJSONManifest(tui.ResolveWindsurfManifestPath(false, dir), tui.DefaultWindsurfHooksJSON())
-	default:
-		return nil
 	}
+	if agent == agentOpenCode {
+		return selfupdate.ScaffoldOpenCodePlugin(dir)
+	}
+	for _, sp := range jsonAgentProviders() {
+		if sp.ID == agent {
+			return writeMergedJSONManifest(sp.ResolvePath(false, dir), sp.Template())
+		}
+	}
+	return nil
 }
 
 func pruneLegacyWorkflows(dir string) {
@@ -229,59 +219,6 @@ func pruneLegacyWorkflows(dir string) {
 			// best-effort directory prune
 		}
 	}
-}
-
-func writeAmbientHookBundle(rootDir string) error {
-	scriptsDir := filepath.Join(rootDir, "scripts")
-	if err := os.MkdirAll(scriptsDir, 0755); err != nil {
-		return err
-	}
-	manifestBytes, rErr := initTemplates.ReadFile("templates/hooks/hooks.json")
-	if rErr != nil {
-		return rErr
-	}
-	manifestPath := filepath.Join(rootDir, "hooks.json")
-	if rel, relErr := filepath.Rel(rootDir, manifestPath); relErr != nil || strings.HasPrefix(rel, "..") {
-		return fmt.Errorf("unconfined hook manifest path: %s", manifestPath)
-	}
-	if mErr := scaffoldOrMergeHookManifestFile(manifestPath, manifestBytes); mErr != nil {
-		return mErr
-	}
-	for _, name := range workspace.AmbientHookScriptNames() {
-		if wErr := writeHookBundleScript(scriptsDir, name); wErr != nil {
-			return wErr
-		}
-	}
-	return nil
-}
-
-func writeHookBundleScript(scriptsDir, name string) error {
-	targetPath := filepath.Join(scriptsDir, name)
-	tmplBytes, err := initTemplates.ReadFile("templates/hooks/scripts/" + name)
-	if err != nil {
-		return err
-	}
-	normalized := bytes.ReplaceAll(tmplBytes, []byte("\r\n"), []byte("\n"))
-	if err := os.WriteFile(targetPath, normalized, 0755); err != nil {
-		return err
-	}
-	return os.Chmod(targetPath, 0755)
-}
-
-func scaffoldOrMergeHookManifestFile(targetPath string, templateBytes []byte) error {
-	normalizedTemplate := bytes.ReplaceAll(templateBytes, []byte("\r\n"), []byte("\n"))
-	existingBytes, err := os.ReadFile(targetPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return os.WriteFile(targetPath, normalizedTemplate, 0644)
-		}
-		return err
-	}
-	mergedBytes, mErr := tui.MergeHookManifest(existingBytes, normalizedTemplate)
-	if mErr != nil {
-		return mErr
-	}
-	return os.WriteFile(targetPath, mergedBytes, 0644)
 }
 
 func summaryWriter(opts InitOptions) io.Writer {

@@ -230,7 +230,7 @@ func TestDiscoverParityAssets(t *testing.T) {
 	writeTestFile(t, tempDir, "AGENTS.md", []byte("# Nomos Protocol"))
 	writeTestFile(t, tempDir, "nomos.schema.json", []byte(`{"type":"object"}`))
 	writeTestFile(t, tempDir, filepath.Join(".agents", "hooks.json"), []byte(`{"session-handshake":{}}`))
-	writeTestFile(t, tempDir, filepath.Join(".agents", "scripts", "session-start.sh"), []byte("#!/usr/bin/env bash\necho {}\n"))
+	writeTestFile(t, tempDir, filepath.Join(".agents", "scripts", "nomos-hook.sh"), []byte("#!/usr/bin/env bash\necho {}\n"))
 
 	assets, err := DiscoverParityAssets(tempDir)
 	if err != nil {

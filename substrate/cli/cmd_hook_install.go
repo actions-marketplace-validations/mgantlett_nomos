@@ -3,11 +3,13 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
 	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +28,24 @@ const (
 type HookInstallReceipt struct {
 	Scope   string   `json:"scope"`
 	Targets []string `json:"targets"`
+}
+
+// AgentProviderSpec declaratively binds an agent provider ID to its manifest path resolver and JSON template (@intent task_lifecycle_cli_spec.md).
+type AgentProviderSpec struct {
+	ID          string
+	ResolvePath func(userScope bool, baseDir string) string
+	Template    func() []byte
+}
+
+func jsonAgentProviders() []AgentProviderSpec {
+	return []AgentProviderSpec{
+		{ID: agentClaude, ResolvePath: resolveClaudeManifestPath, Template: tui.DefaultClaudeSettingsHooksJSON},
+		{ID: agentGemini, ResolvePath: resolveGeminiManifestPath, Template: DefaultGeminiSettingsHooksJSON},
+		{ID: agentCursor, ResolvePath: hookcmd.ResolveCursorManifestPath, Template: hookcmd.DefaultCursorHooksJSON},
+		{ID: agentVSCode, ResolvePath: tui.ResolveVSCodeManifestPath, Template: tui.DefaultVSCodeHooksJSON},
+		{ID: agentCodex, ResolvePath: tui.ResolveCodexManifestPath, Template: tui.DefaultCodexHooksJSON},
+		{ID: agentWindsurf, ResolvePath: tui.ResolveWindsurfManifestPath, Template: tui.DefaultWindsurfHooksJSON},
+	}
 }
 
 // DefaultGeminiSettingsHooksJSON returns the canonical Gemini CLI settings.json hook structure.
@@ -145,27 +165,20 @@ func executeHookInstall(f hookInstallFlags) (*HookInstallReceipt, error) {
 }
 
 func installCoreHookProviders(userScope bool, baseDir string, sel selectedHookProviders) ([]string, error) {
-	jsonTargets := []struct {
-		enabled bool
-		path    string
-		tmpl    []byte
-	}{
-		{sel.claude, resolveClaudeManifestPath(userScope, baseDir), tui.DefaultClaudeSettingsHooksJSON()},
-		{sel.gemini, resolveGeminiManifestPath(userScope, baseDir), DefaultGeminiSettingsHooksJSON()},
-		{sel.cursor, hookcmd.ResolveCursorManifestPath(userScope, baseDir), hookcmd.DefaultCursorHooksJSON()},
-		{sel.vscode, tui.ResolveVSCodeManifestPath(userScope, baseDir), tui.DefaultVSCodeHooksJSON()},
-		{sel.codex, tui.ResolveCodexManifestPath(userScope, baseDir), tui.DefaultCodexHooksJSON()},
-		{sel.windsurf, tui.ResolveWindsurfManifestPath(userScope, baseDir), tui.DefaultWindsurfHooksJSON()},
+	enabledByID := map[string]bool{
+		agentClaude: sel.claude, agentGemini: sel.gemini, agentCursor: sel.cursor,
+		agentVSCode: sel.vscode, agentCodex: sel.codex, agentWindsurf: sel.windsurf,
 	}
 	var installed []string
-	for _, jt := range jsonTargets {
-		if !jt.enabled {
+	for _, sp := range jsonAgentProviders() {
+		if !enabledByID[sp.ID] {
 			continue
 		}
-		if err := writeMergedJSONManifest(jt.path, jt.tmpl); err != nil {
+		target := sp.ResolvePath(userScope, baseDir)
+		if err := writeMergedJSONManifest(target, sp.Template()); err != nil {
 			return nil, err
 		}
-		installed = append(installed, jt.path)
+		installed = append(installed, target)
 	}
 	if sel.opencode {
 		p := resolveOpenCodePluginPath(userScope, baseDir)
@@ -274,4 +287,86 @@ func writeMergedOpenCodePlugin(targetPath string) error {
 	}
 	merged := selfupdate.MergeOpenCodePluginContent(existingBytes, tmplBytes)
 	return os.WriteFile(absTarget, merged, 0644)
+}
+
+func writeAmbientHookBundle(rootDir string) error {
+	scriptsDir := filepath.Join(rootDir, "scripts")
+	if err := os.MkdirAll(scriptsDir, 0755); err != nil {
+		return err
+	}
+	manifestBytes, rErr := initTemplates.ReadFile("templates/hooks/hooks.json")
+	if rErr != nil {
+		return rErr
+	}
+	manifestPath := filepath.Join(rootDir, "hooks.json")
+	if rel, relErr := filepath.Rel(rootDir, manifestPath); relErr != nil || strings.HasPrefix(rel, "..") {
+		return fmt.Errorf("unconfined hook manifest path: %s", manifestPath)
+	}
+	rewriteLegacyHooksManifestCommands(manifestPath)
+	if mErr := scaffoldOrMergeHookManifestFile(manifestPath, manifestBytes); mErr != nil {
+		return mErr
+	}
+	pruneLegacyAmbientScripts(scriptsDir)
+	for _, name := range workspace.AmbientHookScriptNames() {
+		if wErr := writeHookBundleScript(scriptsDir, name); wErr != nil {
+			return wErr
+		}
+	}
+	return nil
+}
+
+func pruneLegacyAmbientScripts(scriptsDir string) {
+	for _, legacy := range workspace.LegacyAmbientHookScriptNames() {
+		if err := os.Remove(filepath.Join(scriptsDir, legacy)); err != nil && !os.IsNotExist(err) {
+			// best-effort legacy script prune
+		}
+	}
+}
+
+func rewriteLegacyHooksManifestCommands(manifestPath string) {
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return
+	}
+	updated := strings.NewReplacer(
+		`"./scripts/stop-guard.sh"`, `"./scripts/nomos-hook.sh stop"`,
+		`"./scripts/post-edit-radar.sh"`, `"./scripts/nomos-hook.sh post-tool"`,
+		`"./scripts/nomos-build-guard.sh"`, `"./scripts/nomos-hook.sh pre-tool"`,
+		`"./scripts/worktree-guard.sh"`, `"./scripts/nomos-hook.sh pre-tool"`,
+		`"./scripts/session-start.sh"`, `"./scripts/nomos-hook.sh session-start"`,
+	).Replace(string(raw))
+	if updated != string(raw) {
+		if wErr := os.WriteFile(manifestPath, []byte(updated), 0644); wErr != nil {
+			// best-effort legacy command rewrite
+		}
+	}
+}
+
+func writeHookBundleScript(scriptsDir, name string) error {
+	targetPath := filepath.Join(scriptsDir, name)
+	tmplBytes, err := initTemplates.ReadFile("templates/hooks/scripts/" + name)
+	if err != nil {
+		return err
+	}
+	normalized := bytes.ReplaceAll(tmplBytes, []byte("\r\n"), []byte("\n"))
+	if err := os.WriteFile(targetPath, normalized, 0755); err != nil {
+		return err
+	}
+	return os.Chmod(targetPath, 0755)
+}
+
+func scaffoldOrMergeHookManifestFile(targetPath string, templateBytes []byte) error {
+	normalizedTemplate := bytes.ReplaceAll(templateBytes, []byte("\r\n"), []byte("\n"))
+	existingBytes, err := os.ReadFile(targetPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return os.WriteFile(targetPath, normalizedTemplate, 0644)
+		}
+		return err
+	}
+	mergedBytes, mErr := tui.MergeHookManifest(existingBytes, normalizedTemplate)
+	if mErr != nil {
+		return mErr
+	}
+	return os.WriteFile(targetPath, mergedBytes, 0644)
 }

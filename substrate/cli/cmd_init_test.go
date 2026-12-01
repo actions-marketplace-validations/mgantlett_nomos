@@ -196,7 +196,7 @@ func assertScaffoldedHooks(t *testing.T, dir string) {
 		t.Errorf("expected session-handshake hook in hooks.json, got: %s", string(manifestBytes))
 	}
 
-	for _, sc := range []string{"session-start.sh", "worktree-guard.sh", "nomos-build-guard.sh", "post-edit-radar.sh"} {
+	for _, sc := range []string{"nomos-hook.sh"} {
 		p := filepath.Join(agentsDir, "scripts", sc)
 		fi, err := os.Stat(p)
 		if err != nil {

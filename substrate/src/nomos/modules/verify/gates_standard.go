@@ -14,6 +14,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -75,6 +76,11 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 
 	violations := ratchet.EvaluateRatchetedCDSViolations(ctx, root, metrics, sources, thresh)
 	violations = append(violations, evaluateCrossCorpusCloneViolations(ctx, root, sources, thresh)...)
+	if targetDir := ratchet.FindSubstrateSrc(root); targetDir != "" {
+		if shadowViolations, sErr := sensorsummary.EvaluateCorePrimitiveShadowingGate(ctx, root, targetDir); sErr == nil {
+			violations = append(violations, shadowViolations...)
+		}
+	}
 	if len(violations) > 0 {
 		return &vscope.GateResult{
 			GateName: g.Name(), Passed: false,
