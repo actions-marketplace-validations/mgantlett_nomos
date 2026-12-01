@@ -160,7 +160,7 @@ func ExtractExportedSymbols(lang string, content []byte) []string
 ```
 
 ### 4.3 Canonical 7x3 Matrix Sensor Bindings
-The Pure-Go Polyglot AST Engine directly underpins eight automated sensor probes in `substrate/src/nomos/modules/verify/matrix.go`:
+The Pure-Go Polyglot AST Engine directly underpins nine automated sensor probes in `substrate/src/nomos/modules/verify/matrix.go`:
 
 1. **`Cell 2.1 (anti_shim)`**: Detects empty AST blocks, stub bodies, constant-return shims, coverage pragmas, and ceremonial magic-byte slices (`CheckCeremonialMagicByteShims`).
 2. **`Cell 2.1 (docstrings)`**: Evaluates docstring adjacency across exported functions.
@@ -170,6 +170,7 @@ The Pure-Go Polyglot AST Engine directly underpins eight automated sensor probes
 6. **`Cell 5.1 (magic_strings)`**: Scans string literal AST nodes across Go, TypeScript, and Svelte for unconfigured localhost ports or URLs.
 7. **`FastFileRadar (CWE-22)`**: Flags unconfined dynamic subpath reads under `base_dir`/`baseDir`, ignores constant literal subpaths, and emits language-specific 1-turn confinement recipes.
 8. **`Cell 2.2 (go_toolchain)` (`corpus_command`)**: Executes declarative reference-corpus regression checks with `NOMOS_BASELINE_REF` and fails closed on non-zero exit status.
+9. **`Cell 5.1 (magic_string_duplication)`**: Rejects intra-package string repeats and cross-file Composite-Set Jaccard clusters ($|A \cap B| \ge 4$, $J \ge 0.50$, $\ge 3$ production files). `ScanTaxonomyJaccardClusters` extracts composite literals, multi-value `case` arms, and `||` equality chains over `vscope.MemoizedCorpusSourceMap` while honoring brownfield ratchets. `workspace.IsIgnoredScanDir` and `workspace.LanguageByExt` serve as the canonical directory-ignore and 11-language extension SSoT.
 
 ### 4.4 Zero-Init Brownfield X-Ray & Dependency Leverage Contract (`substrate/src/nomos/modules/verify/xray/types.go`)
 `nomos xray` and `nomos init --baseline` evaluate uninitialized polyglot repositories using `xray.ScanRepository` without mutating repository files or SQLite state:
@@ -408,6 +409,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-TS-22` | `python` | Cognitive > 10, `(val, err)` tuple return, empty Exceptions, bool if-return | Nesting-weighted score, tuple returns, empty classes | Cog > 10 and idiom breaches flagged | `FAIL` | Universal cognitive and Python anti-slop invariants enforced |
 | `TC-TS-23` | `polyglot` | Two-tier wrappers, sibling 5-line clones, helper guards, Go tuples outside Go, idioms | Wrapper counts, sibling hashes, idiom AST scans | Excess wrappers, clones, idioms blocked | `FAIL` | Polyglot wrapper caps, sibling clones, and idioms enforced |
 | `TC-TS-24` | `polyglot` | Four-plus `isinstance`/`typeof` return guards, quoted DDL, and `.venv` symlinks | Return guards, SQL quoting, intermediate paths | Sprawl flagged; quoted DDL and `.venv` pass | `FAIL` | Return-guard sprawl rejected while quoted DDL passes |
+| `TC-TS-25` | `go` | Three production files duplicating 5-element skip-dir sets ($|A \cap B| \ge 4$, $J \ge 0.50$) vs 1 SSoT in `core/workspace` | `ScanTaxonomyJaccardClusters` extracts composite, `case`, and `\|\|` literal sets | `1` cluster across `>= 3` files flagged; polymorphic `switch` arms pass | `FAIL` | `Cell 5.1 (magic_string_duplication)` blocks cross-file taxonomy drift |
 | `TC-XRAY-01` | `polyglot` | Uninitialized Go, Python, and TS fixture with clones and stubs | `xray.ScanRepository` aggregates polyglot metrics | Non-zero `HangoverScore` and `BaselineEnvelope` | `PASS` | Read-only scan writes zero files or SQLite rows |
 | `TC-XRAY-02` | `polyglot` | `XrayReport` serialized via JSON and Markdown formatters | Relative hotspot paths emitted | Zero host home-directory literals | `PASS` | Law 5 path scrubbing holds across `XrayReport` |
 | `TC-XRAY-03` | `polyglot` | Exported `*Result` DTO using `Record<string, unknown>` plus `r.top_hotspots` read | `ScanCorpusBoundaryWireDrift` flags drift | `UntypedBoundaryReads == 1`, `PhantomWireKeys == 1` | `FAIL` | Law 4 rejects untyped DTO escapes and phantom wire keys |
@@ -428,6 +430,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Pure-Go polyglot AST engine (`PolyglotASTEngine`, `EvaluateJavaAST`, `EvaluateCSharpAST`) | `substrate/src/nomos/modules/verify/polyast/engine.go`, `polyglot_scanner.go` | `Cell 2.1 (anti_shim / docstrings)`, `Cell 4.2 (contract_parity)` |
 | Polyglot design-slop, coverage, & ceremonial magic-byte anti-shim sensors | `substrate/src/nomos/modules/verify/astdebt/gates_design_slop.go`, `gates_coverage_antishim.go` | `Cell 1.1 (complexity)`, `Cell 2.1 (anti_shim)`, `Cell 7.2 (unchecked_errors)` |
 | Zero-init brownfield X-Ray & dependency leverage (`XrayReport`, `ScanDependencyLeverage`) | `substrate/src/nomos/modules/verify/xray/types.go`, `dep_leverage.go` | `Cell 1.1 (cognitive_debt)`, `Cell 4.2 (contract_parity)` |
+| Composite-Set Jaccard taxonomy sensor & corpus snapshot (`ScanTaxonomyJaccardClusters`, `MemoizedCorpusSourceMap`) | `substrate/src/nomos/modules/verify/sensorsummary/taxonomy_jaccard.go`, `vscope/corpus_snapshot.go`, `core/workspace/taxonomy.go` | `Cell 5.1 (magic_string_duplication)`, `Cell 4.1 (ssot)` |
 | Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
 
 Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.
