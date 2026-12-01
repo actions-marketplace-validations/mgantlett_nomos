@@ -1,5 +1,3 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
@@ -10,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
@@ -150,7 +148,7 @@ func scaffoldCIWorkflowsIfRequested(absDir string, opts InitOptions) ([]string, 
 	if !opts.CI {
 		return nil, nil
 	}
-	return selfupdate.ScaffoldCIWorkflows(absDir, detectDefaultBranch(absDir))
+	return initcmd.ScaffoldCIWorkflows(absDir, detectDefaultBranch(absDir))
 }
 
 func validateInitPreconditions(dir string, opts InitOptions) (string, error) {
@@ -216,11 +214,11 @@ func scaffoldGovernanceForOptions(absDir string, opts InitOptions, selectedAgent
 }
 
 func scaffoldProtocolAndHooksForOptions(absDir string, opts InitOptions, selectedAgents []string) error {
-	if err := selfupdate.ScaffoldAgentsConfigForMode(absDir, !opts.Worktrees); err != nil {
+	if err := initcmd.ScaffoldAgentsConfigForMode(absDir, !opts.Worktrees); err != nil {
 		return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding AGENTS.md: %v", err)
 	}
 	if containsAgent(selectedAgents, agentClaude) || fileExists(filepath.Join(absDir, "CLAUDE.md")) {
-		if err := selfupdate.ScaffoldClaudeConfig(absDir); err != nil {
+		if err := initcmd.ScaffoldClaudeConfig(absDir); err != nil {
 			return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding CLAUDE.md: %v", err)
 		}
 	}
@@ -240,7 +238,7 @@ func applyInitBoundaries(absDir string, opts InitOptions) error {
 	if err := clearLocalStealthExcludes(absDir); err != nil {
 		return err
 	}
-	if err := selfupdate.ScaffoldNomosBoundariesForMode(absDir, opts.Worktrees, false); err != nil {
+	if err := initcmd.ScaffoldNomosBoundariesForMode(absDir, opts.Worktrees, false); err != nil {
 		return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding workspace boundaries: %v", err)
 	}
 	return nil
@@ -261,7 +259,7 @@ func scaffoldNomosConfigForOptions(dir string, opts InitOptions, forceBrownfield
 	if err != nil {
 		return false, err
 	}
-	content := selfupdate.RenderScaffoldedNomosYAMLConfigured(dir, selfupdate.NomosYAMLRenderOptions{
+	content := initcmd.RenderScaffoldedNomosYAMLConfigured(dir, initcmd.NomosYAMLRenderOptions{
 		RawTemplate:     string(tmplBytes),
 		ProjectName:     filepath.Base(dir),
 		Branch:          detectDefaultBranch(dir),
@@ -276,10 +274,10 @@ func upgradeExistingNomosYAML(configPath, existing string, opts InitOptions) (bo
 	updated := existing
 	promotedStrict := false
 	if opts.Worktrees {
-		updated = selfupdate.ApplyIsolationMode(updated, config.IsolationModeWorktree)
+		updated = initcmd.ApplyIsolationMode(updated, config.IsolationModeWorktree)
 	}
 	if opts.Strict {
-		strictUpdated := selfupdate.ApplyStrictMode(updated, true)
+		strictUpdated := initcmd.ApplyStrictMode(updated, true)
 		if strictUpdated != updated {
 			promotedStrict = true
 			updated = strictUpdated

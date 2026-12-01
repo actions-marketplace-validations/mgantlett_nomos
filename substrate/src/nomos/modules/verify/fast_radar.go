@@ -1,4 +1,3 @@
-// Package verify implements the sub-15ms single-file AST and security early-warning radar.
 package verify
 
 import (
@@ -13,7 +12,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -61,8 +60,8 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 	evaluateFastDesignSlopAndHygiene(ctx, wtRoot, absPath, res.File, data, res)
 	warnPct := applyHotScopeRadarReflex(ctx, repoRoot, wtRoot, absPath, data, res)
 	evaluateFastASTBudgets(ctx, wtRoot, absPath, data, warnPct, res)
-	t := ratchet.ResolveThresholds(ctx)
-	if v := ratchet.EvaluateNetNewMicroFileViolation(ctx, wtRoot, absPath, t.MaxPackageFiles, t.MaxFileLOC, ratchet.CountBytesLines(data)); v != "" {
+	t := polygate.ResolveThresholds(ctx)
+	if v := polygate.EvaluateNetNewMicroFileViolation(ctx, wtRoot, absPath, t.MaxPackageFiles, t.MaxFileLOC, polygate.CountBytesLines(data)); v != "" {
 		res.Breaches = append(res.Breaches, v)
 	}
 	return res, nil
@@ -152,12 +151,12 @@ func evaluateFastForbiddenLiterals(ctx *vscope.VerifyContext, wtRoot, absPath st
 		return
 	}
 	hits := scanFileForLiterals(wtRoot, absPath, clean)
-	hits = ratchet.FilterRatchetedForbiddenLiterals(ctx, wtRoot, absPath, clean, hits, scanFileForLiterals)
+	hits = polygate.FilterRatchetedForbiddenLiterals(ctx, wtRoot, absPath, clean, hits, scanFileForLiterals)
 	res.Breaches = append(res.Breaches, hits...)
 }
 
 func evaluateFastASTBudgets(ctx *vscope.VerifyContext, wtRoot, absPath string, data []byte, warnPct int, res *FastFileRadarResult) {
-	t := ratchet.ResolveThresholds(ctx)
+	t := polygate.ResolveThresholds(ctx)
 	rep, err := astdebt.AnalyzeFileDebt(absPath, data, t.MaxComplexity, t.MaxFuncLOC)
 	if err != nil || rep == nil {
 		return
@@ -167,9 +166,9 @@ func evaluateFastASTBudgets(ctx *vscope.VerifyContext, wtRoot, absPath string, d
 	evaluateFastGoIdiomAndUpstreamChecks(ctx, wtRoot, absPath, data, res)
 
 	if vscope.IsBrownfieldRatchetActive(ctx) {
-		if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, wtRoot, absPath); ok {
+		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, wtRoot, absPath); ok {
 			if baseRep, bErr := astdebt.AnalyzeFileDebt(absPath, baseBytes, t.MaxComplexity, t.MaxFuncLOC); bErr == nil && baseRep != nil {
-				evaluateRatchetedFastBudgets(rep, baseRep, t, warnPct, ratchet.IsUpstreamSurgicalRatchet(ctx), res)
+				evaluateRatchetedFastBudgets(rep, baseRep, t, warnPct, polygate.IsUpstreamSurgicalRatchet(ctx), res)
 				enrichRatchetedCDSBreach(res, data, baseBytes, t)
 				return
 			}
@@ -191,20 +190,20 @@ func evaluateFastGoIdiomAndUpstreamChecks(ctx *vscope.VerifyContext, wtRoot, abs
 	if strings.HasSuffix(absPath, ".go") {
 		fset := token.NewFileSet()
 		if node, err := parser.ParseFile(fset, absPath, data, 0); err == nil {
-			cur := ratchet.CheckGoSwitchDefaultOrder(node, fset, res.File)
-			res.Breaches = append(res.Breaches, ratchet.FilterNetNewLineViolations(ctx, wtRoot, absPath, cur, func(baseBytes []byte) []string {
+			cur := polygate.CheckGoSwitchDefaultOrder(node, fset, res.File)
+			res.Breaches = append(res.Breaches, polygate.FilterNetNewLineViolations(ctx, wtRoot, absPath, cur, func(baseBytes []byte) []string {
 				bFset := token.NewFileSet()
 				bNode, bErr := parser.ParseFile(bFset, absPath, baseBytes, 0)
 				if bErr != nil {
 					return nil
 				}
-				return ratchet.CheckGoSwitchDefaultOrder(bNode, bFset, res.File)
+				return polygate.CheckGoSwitchDefaultOrder(bNode, bFset, res.File)
 			})...)
 		}
 	}
-	if ratchet.IsUpstreamSurgicalRatchet(ctx) {
-		if _, existed := ratchet.LoadBaselineFileBytes(ctx, wtRoot, absPath); !existed {
-			if v := ratchet.CheckNetNewCopyrightEmail(res.File, data, ratchet.ResolveGitAuthorEmail(ctx, wtRoot)); v != "" {
+	if polygate.IsUpstreamSurgicalRatchet(ctx) {
+		if _, existed := polygate.LoadBaselineFileBytes(ctx, wtRoot, absPath); !existed {
+			if v := polygate.CheckNetNewCopyrightEmail(res.File, data, polygate.ResolveGitAuthorEmail(ctx, wtRoot)); v != "" {
 				res.Breaches = append(res.Breaches, v)
 			}
 		}
@@ -218,7 +217,7 @@ func evaluateRatchetedFastBudgets(rep, baseRep *astdebt.FileDebtReport, t astdeb
 			checkRatchetedMetricWithPct("cognitive debt", rep.DebtScore, baseRep.DebtScore, t.MaxCDS, warnPct, res)
 		}
 	}
-	baseFns := ratchet.IndexBaselineFunctionDebts(baseRep.Functions)
+	baseFns := polygate.IndexBaselineFunctionDebts(baseRep.Functions)
 	effMaxComp := astdebt.EffectiveMaxComplexity(res.File, t.MaxComplexity)
 	for _, fn := range rep.Functions {
 		bfn, existed := baseFns[fn.Name]
@@ -236,7 +235,7 @@ func checkRatchetedMetricWithPct(label string, val, baseVal, limit, warnPct int,
 	if limit <= 0 {
 		return
 	}
-	ceil := ratchet.MaxInt(limit, baseVal)
+	ceil := polygate.MaxInt(limit, baseVal)
 	if val > ceil {
 		res.Breaches = append(res.Breaches, formatRatchetedBreachWithRecipe(res.File, label, val, ceil, baseVal))
 		return
@@ -262,7 +261,7 @@ func formatRatchetedBreachWithRecipe(relFile, label string, val, ceil, baseVal i
 func enrichRatchetedCDSBreach(res *FastFileRadarResult, curSrc, baseSrc []byte, t astdebt.Thresholds) {
 	for i, b := range res.Breaches {
 		if strings.HasPrefix(b, "cognitive debt ") {
-			res.Breaches[i] = ratchet.PrescribeRatchetedCDSRecipe(res.File, curSrc, baseSrc, t)
+			res.Breaches[i] = polygate.PrescribeRatchetedCDSRecipe(res.File, curSrc, baseSrc, t)
 			return
 		}
 	}
@@ -304,7 +303,7 @@ func resolveRadarPrimaryRoot(repoRoot, wtRoot string) string {
 }
 
 func evaluateFastHotScopeProbes(ctx *vscope.VerifyContext, absPath, relFile string, data []byte, res *FastFileRadarResult) {
-	maxParams := ratchet.ResolveThresholds(ctx).MaxFuncParams
+	maxParams := polygate.ResolveThresholds(ctx).MaxFuncParams
 	if maxParams <= 0 {
 		maxParams = astdebt.MaxFunctionParams
 	}

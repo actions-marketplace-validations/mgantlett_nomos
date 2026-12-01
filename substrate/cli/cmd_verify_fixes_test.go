@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/autofix"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
 )
 
 func TestVerifyCmd_FixesAndFixFlags(t *testing.T) {
@@ -27,7 +27,7 @@ func TestVerifyCmd_FixesAndFixFlags(t *testing.T) {
 		t.Logf("baseline verify --fixes exited non-zero as expected on uninitialized repo: %v", err)
 	}
 
-	var plan autofix.VerifyFixPlan
+	var plan prproof.VerifyFixPlan
 	if err := json.Unmarshal(jsonOut.Bytes(), &plan); err != nil {
 		t.Fatalf("expected valid VerifyFixPlan JSON from --fixes --json: %v\n%s", err, jsonOut.String())
 	}

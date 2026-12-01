@@ -1,4 +1,3 @@
-// Package hookcmd provides worktree-aware workspace digest resolution for the loop circuit-breaker.
 package hookcmd
 
 import (

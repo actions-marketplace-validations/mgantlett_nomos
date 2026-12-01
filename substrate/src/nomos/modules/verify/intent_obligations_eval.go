@@ -1,5 +1,3 @@
-// Package verify orchestrates configured obligation, contract signature, stale receipt,
-// and directional architecture boundary checks inside IntentTraceabilityGate.
 package verify
 
 import (

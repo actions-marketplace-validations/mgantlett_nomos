@@ -1,4 +1,3 @@
-// Package intentlint implements scoped spec_roots Steel-Man validation (Law 4 & Law 6).
 // @intent nomos_intent_traceability_spec.md #ContractsConfig
 package intentlint
 

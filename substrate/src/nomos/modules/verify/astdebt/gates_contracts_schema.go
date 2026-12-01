@@ -1,4 +1,3 @@
-// Package astdebt implements deterministic contract and schema parity verification.
 package astdebt
 
 import (

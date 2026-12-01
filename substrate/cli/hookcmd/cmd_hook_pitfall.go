@@ -1,4 +1,3 @@
-// Package hookcmd implements one-time JIT directory-scoped Mneme pitfall recall and scratch test placement hygiene.
 package hookcmd
 
 import (

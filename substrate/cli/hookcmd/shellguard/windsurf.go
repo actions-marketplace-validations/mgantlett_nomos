@@ -1,5 +1,3 @@
-// Package shellguard provides normalized PreToolUse hook payload types, POSIX shell
-// invocation scanners, headless hang/binary guards, and Windsurf Cascade hook adapters.
 // @intent task_lifecycle_cli_spec.md
 package shellguard
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 )
 
 // @verifies TC-INIT-12
@@ -22,7 +22,7 @@ func TestCodexAgentHooks_DetectScaffoldDriftAndApplyPatchPayload(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(homeDir, ".codex"))
 	t.Setenv("PATH", t.TempDir())
 
-	if err := os.MkdirAll(filepath.Join(homeDir, tui.CodexDirToken), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(homeDir, initcmd.CodexDirToken), 0755); err != nil {
 		t.Fatalf("mkdir ~/.codex: %v", err)
 	}
 	repoDir := t.TempDir()
@@ -39,7 +39,7 @@ func TestCodexAgentHooks_DetectScaffoldDriftAndApplyPatchPayload(t *testing.T) {
 
 func assertCodexManifestAndDrift(t *testing.T, repoDir string) {
 	t.Helper()
-	manifestPath := tui.ResolveCodexManifestPath(false, repoDir)
+	manifestPath := initcmd.ResolveCodexManifestPath(false, repoDir)
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatalf("read .codex/hooks.json: %v", err)
@@ -118,7 +118,7 @@ func TestWindsurfCascadeHooks_DetectScaffoldExitTwoDenyAndPostAdvisory(t *testin
 
 func assertWindsurfManifestAndDrift(t *testing.T, repoDir string) {
 	t.Helper()
-	manifestPath := tui.ResolveWindsurfManifestPath(false, repoDir)
+	manifestPath := initcmd.ResolveWindsurfManifestPath(false, repoDir)
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatalf("read .windsurf/hooks.json: %v", err)

@@ -1,5 +1,3 @@
-// Package intentlint implements executable TC-* obligation binding, bijective specification
-// struct signature AST parity, orphan test detection, and normative surjection (Law 2, Law 4, Law 7).
 package intentlint
 
 import (

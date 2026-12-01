@@ -1,4 +1,3 @@
-// Package verify implements anti-vacuity AST and in-memory gate integrity proofs.
 package verify
 
 import (
@@ -312,4 +311,3 @@ func checkPolyastImplemented(root string) bool {
 	engine, err := polyast.GetDefaultEngine()
 	return err == nil && engine != nil
 }
-

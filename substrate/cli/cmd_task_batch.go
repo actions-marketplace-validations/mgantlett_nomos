@@ -1,5 +1,3 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
@@ -12,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
@@ -49,7 +47,7 @@ atomic SQLite transaction, resolving symbolic $ref keys and rejecting DAG cycles
 					// closed
 				}
 			}()
-			effectiveProj := taskui.ResolveActiveTaskProject(project)
+			effectiveProj := taskcmd.ResolveActiveTaskProject(project)
 			res, err := task.ExecuteTaskBatch(store, raw, effectiveProj)
 			if err != nil {
 				return err
@@ -203,7 +201,7 @@ type pairedRecordBuildSpec struct {
 	title   string
 }
 
-func buildPairedRecordFromSpec(spec pairedRecordBuildSpec, opts taskPairOpts, ir *tui.ResolvedCardIR, deps []string) task.TaskRecord {
+func buildPairedRecordFromSpec(spec pairedRecordBuildSpec, opts taskPairOpts, ir *taskcmd.ResolvedCardIR, deps []string) task.TaskRecord {
 	return task.TaskRecord{
 		Key: spec.key, Plane: spec.plane, Project: spec.project, SchemaType: task.SchemaType(spec.plane),
 		Title: spec.title, Description: ir.Body, ScopePaths: ir.ScopePaths,

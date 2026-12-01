@@ -1,4 +1,3 @@
-// Package polygate implements polyglot statement coverage evaluation across LCOV, Cobertura/JaCoCo, SimpleCov, and Python trace.
 package polygate
 
 import (
@@ -17,8 +16,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -149,7 +146,7 @@ func EvaluatePolyglotCoverageGate(gateName string, ctx *vscope.VerifyContext, ro
 			Passed: true, Message: "no Go or polyglot coverage suite detected in scope",
 		}
 	}
-	configured := ratchet.ResolveThresholds(ctx).MinCoverage
+	configured := ResolveThresholds(ctx).MinCoverage
 	effThreshold := resolveEffectivePolyglotCoverageThreshold(ctx, root, configured, pct)
 	if pct < effThreshold {
 		return &vscope.GateResult{
@@ -173,7 +170,7 @@ func EvaluatePolyglotCoverageGate(gateName string, ctx *vscope.VerifyContext, ro
 }
 
 func resolveEffectivePolyglotCoverageThreshold(ctx *vscope.VerifyContext, root string, configured, curPct float64) float64 {
-	if curPct >= configured || !polyrun.IsBrownfieldGitScope(ctx, root) {
+	if curPct >= configured || !IsBrownfieldGitScope(ctx, root) {
 		return configured
 	}
 	if !vscope.IsWorktreeContext(ctx, root) {
@@ -202,7 +199,7 @@ func measureWorkspacePolyglotCoverage(ctx *vscope.VerifyContext, root string) (f
 }
 
 func runLivePolyglotCoverageProbes(ctx *vscope.VerifyContext, root string) (float64, string, string) {
-	if polyrun.HasPythonTests(root) {
+	if HasPythonTests(root) {
 		return runPythonStdlibCoverage(ctx, root)
 	}
 	if pct, src, fail := runNodeLiveV8Coverage(root); src != "" || fail != "" {
@@ -222,7 +219,7 @@ func discoverCoverageArtifact(root string) (float64, string, bool) {
 	}
 	for _, p := range lcovPaths {
 		if data, err := os.ReadFile(p); err == nil {
-			if pct, ok := polyrun.ParseLCOVCoverage(data); ok {
+			if pct, ok := ParseLCOVCoverage(data); ok {
 				return pct, "LCOV", true
 			}
 		}
@@ -237,7 +234,7 @@ func discoverCoverageArtifact(root string) (float64, string, bool) {
 	xmlPaths = append(xmlPaths, findTestResultsCobertura(filepath.Join(root, "TestResults"))...)
 	for _, p := range xmlPaths {
 		if data, err := os.ReadFile(p); err == nil {
-			if pct, ok := polyrun.ParseCoberturaCoverage(data); ok {
+			if pct, ok := ParseCoberturaCoverage(data); ok {
 				return pct, "Cobertura/XML", true
 			}
 		}
@@ -298,30 +295,30 @@ func ParseSimpleCovCoverage(content []byte) (float64, bool) {
 }
 
 func runPythonStdlibCoverage(ctx *vscope.VerifyContext, root string) (float64, string, string) {
-	pyBin, err := polyrun.ResolvePythonBinary(root, "python3")
+	pyBin, err := ResolvePythonBinary(root, "python3")
 	if err != nil {
 		return 0, "", ""
 	}
-	targets, shouldRun := polyrun.ResolveScopedPytestTargets(ctx, root)
+	targets, shouldRun := ResolveScopedPytestTargets(ctx, root)
 	if !shouldRun {
 		return 100.0, "Python(diff-scoped skip)", ""
 	}
 	cmdCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	env := []string{polyrun.EnvPyNoBytecodeKV, polyrun.EnvToolchainGateKV}
+	env := []string{EnvPyNoBytecodeKV, EnvToolchainGateKV}
 	if scopedFiles := resolveScopedPythonCoverageFiles(ctx, root); len(scopedFiles) > 0 {
 		env = append(env, "NOMOS_PY_TRACE_FILES="+strings.Join(scopedFiles, "\n"))
 	}
 	args := append([]string{"-B", "-c", pyStdlibTraceRunner, root}, targets...)
 	cmd := exec.CommandContext(cmdCtx, pyBin, args...)
 	cmd.Dir = root
-	cmd.Env = polyrun.SanitizedToolchainEnv(env...)
+	cmd.Env = SanitizedToolchainEnv(env...)
 	out, runErr := cmd.CombinedOutput()
 	outStr := string(out)
 	if runErr != nil {
 		if exitErr, ok := runErr.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
-			return 0, "", "Python coverage test execution failed: " + polyrun.TruncateToolchainOutput(outStr)
+			return 0, "", "Python coverage test execution failed: " + TruncateToolchainOutput(outStr)
 		}
 		return 0, "", ""
 	}

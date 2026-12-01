@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,7 +91,7 @@ func verifyTaskLifecycleAndSubdirResolution(t *testing.T, repoDir string) string
 	}
 
 	// Test shorthand plane normalization (--plane SUB) with 3-section card synthesis
-	card := tui.TaskCardFlags{
+	card := taskcmd.TaskCardFlags{
 		Scope:  "Implement refund handler in substrate/src/refund.go.",
 		AC:     []string{"Handle idempotent refund requests"},
 		Verify: "go test ./...",
@@ -208,7 +207,7 @@ func verifyAdversarialShimRejectedAndRootTaskCommit(t *testing.T, repoDir, wtPat
 	}
 
 	// Execute nomos task commit from repoRoot (without -d) to verify automatic worktree resolution
-	opts := &commitmsg.CommitCmdOptions{
+	opts := &taskcmd.CommitCmdOptions{
 		Summary:   "Implement refund processor",
 		Rationale: "Support idempotent customer refunds without duplicate settlement charges.",
 		Mechanics: "- Added process_refund with positive cents guard.",

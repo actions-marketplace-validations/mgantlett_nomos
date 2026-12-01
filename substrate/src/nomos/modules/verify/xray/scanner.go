@@ -17,9 +17,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/wiredrift"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 const maxScannableFileBytes = 1024 * 1024
@@ -41,14 +40,14 @@ type scanAccumulator struct {
 }
 
 type fileEvalMetrics struct {
-	relSlash   string
-	lang       string
-	loc        int
-	cds        int
-	maxComp    int
-	maxFnLOC   int
-	maxParams  int
-	maxNesting int
+	relSlash     string
+	lang         string
+	loc          int
+	cds          int
+	maxComp      int
+	maxFnLOC     int
+	maxParams    int
+	maxNesting   int
 	stubs        int
 	sinks        int
 	unchecked    int
@@ -278,7 +277,7 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	acc.report.MagicStringGroups = verify.CountCorpusMagicStringGroups(
 		acc.nonTestSources, verify.DefaultXrayMagicStringThreshold,
 	) + len(sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources))
-	applyBoundaryDriftFindings(wiredrift.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
+	applyBoundaryDriftFindings(sensorsummary.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
 	sourcePaths := nonTestSourcePaths(acc.nonTestSources)
 	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, sourcePaths))
 	acc.report.NeverCoverage = ScanNeverCoverage(absRoot)

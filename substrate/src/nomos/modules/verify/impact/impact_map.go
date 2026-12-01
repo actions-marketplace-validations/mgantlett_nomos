@@ -1,4 +1,3 @@
-// Package impact implements deterministic 1-hop AST blast-radius and impact mapping.
 package impact
 
 import (

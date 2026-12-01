@@ -1,4 +1,3 @@
-// Package sensorsummary implements untracked workaround comment counting and Chesterton's-fence diff stripping checks (Law 2 & Law 7).
 // @intent polyglot_ast_gate_spec.md
 package sensorsummary
 

@@ -1,4 +1,4 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
+// Package verify orchestrates the 7x3 Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (

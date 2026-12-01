@@ -1,4 +1,3 @@
-// Package inspectcmd provides Markdown section extraction and reverse workspace binding scanners for ContractSlice.
 // @intent software_physics_engine_spec.md #ContractSlice
 package inspectcmd
 

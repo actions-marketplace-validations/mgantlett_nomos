@@ -1,11 +1,10 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
 	"context"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"go/ast"
@@ -185,7 +184,7 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	var violations []string
 
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+		if walkErr != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, policy)...)
@@ -220,13 +219,13 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, po
 		relPath = path
 	}
 	fileViolations := collectLiveAntiShimViolations(ctx, root, path, relPath, policy.forbiddenShims, policy.forbidSuppressions)
-	filtered := ratchet.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
+	filtered := polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 		baseOut := scanCoverageAndImportFallbackViolations(root, relPath, baseBytes)
 		baseOut = append(baseOut, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, baseBytes)...)
 		if policy.forbidSuppressions {
 			baseOut = append(baseOut, sensorsummary.ScanSuppressionEscapes(relPath, baseBytes)...)
 		}
-		tempOut := ratchet.ScanTempBaselineViolations(path, baseBytes, func(tmpPath string) []string {
+		tempOut := polygate.ScanTempBaselineViolations(path, baseBytes, func(tmpPath string) []string {
 			out := scanCustomForbiddenShims(tmpPath, relPath, policy.forbiddenShims)
 			if !strings.HasSuffix(path, ".go") {
 				return append(out, scanPolyglotAntiShim(tmpPath, relPath)...)
@@ -236,7 +235,7 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, po
 		return append(baseOut, tempOut...)
 	})
 	if policy.forbidWeakening && ctx != nil && !ctx.IsBaseline {
-		if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, root, path); ok {
+		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, path); ok {
 			if curBytes, cErr := os.ReadFile(path); cErr == nil {
 				filtered = append(filtered, sensorsummary.ScanAssertionWeakeningWithApprovals(relPath, baseBytes, curBytes, policy.approvedDeletions)...)
 				filtered = append(filtered, sensorsummary.ScanChestertonsFenceStripping(relPath, baseBytes, curBytes)...)

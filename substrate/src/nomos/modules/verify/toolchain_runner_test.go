@@ -1,7 +1,7 @@
 package verify
 
 import (
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -47,9 +47,9 @@ func initGitTestRepo(t *testing.T) string {
 
 func TestSharedGoSuite_DeduplicatesAndCachesReceiptsAcrossLifecycle(t *testing.T) {
 	t.Setenv("NOMOS_HOME", t.TempDir())
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
-	t.Setenv(polyrun.EnvNoVerifyCache, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvNoVerifyCache, "")
 
 	repoDir := initGitTestRepo(t)
 	if out, err := workspace.SafeGitCommand(repoDir, "checkout", "-b", "feature/SUB-1").CombinedOutput(); err != nil {
@@ -109,8 +109,8 @@ func TestSharedGoSuite_DeduplicatesAndCachesReceiptsAcrossLifecycle(t *testing.T
 
 func TestSharedGoSuite_DiffScopesNonGoEditsInWorktree(t *testing.T) {
 	t.Setenv("NOMOS_HOME", t.TempDir())
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
 
 	repoDir := initGitTestRepo(t)
 	if out, err := workspace.SafeGitCommand(repoDir, "checkout", "-b", "feature/SUB-2").CombinedOutput(); err != nil {
@@ -144,7 +144,7 @@ func TestSharedGoSuite_DiffScopesNonGoEditsInWorktree(t *testing.T) {
 func TestTruncateToolchainOutput_AnchorsOnFailDiagnosticAfterLongStdout(t *testing.T) {
 	prefix := strings.Repeat("Initialized Nomos workspace in /tmp/cleanroom-test\n", 40)
 	tail := "--- FAIL: TestCleanroomLearn (0.04s)\n    learn_test.go:142: expected 0 graduation candidates\nFAIL\tgithub.com/mgantlett/nomos/substrate/cli\t0.81s"
-	got := polyrun.TruncateToolchainOutput(prefix + tail)
+	got := polygate.TruncateToolchainOutput(prefix + tail)
 	if !strings.HasPrefix(got, "--- FAIL: TestCleanroomLearn") {
 		t.Fatalf("expected truncateToolchainOutput to anchor on --- FAIL block, got %q", got)
 	}
@@ -152,9 +152,9 @@ func TestTruncateToolchainOutput_AnchorsOnFailDiagnosticAfterLongStdout(t *testi
 
 func TestSharedGoSuite_CanonicalizesRelativeWorktreeAndFastForwardTrunk(t *testing.T) {
 	t.Setenv("NOMOS_HOME", t.TempDir())
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
-	t.Setenv(polyrun.EnvNoVerifyCache, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvNoVerifyCache, "")
 
 	repoDir := initGitTestRepo(t)
 	wtDir := filepath.Join(repoDir, "worktrees", "test-SUB-3")
@@ -203,7 +203,7 @@ func TestSharedGoSuite_CanonicalizesRelativeWorktreeAndFastForwardTrunk(t *testi
 
 func TestParseAverageCoverage_CountsNoTestFilesAsZeroPercent(t *testing.T) {
 	onlyUntested := "?   \texample.com/untested\t[no test files]\n"
-	if got := polyrun.ParseAverageCoverage(onlyUntested); got != 0.0 {
+	if got := polygate.ParseAverageCoverage(onlyUntested); got != 0.0 {
 		t.Fatalf("expected 0.0%% for [no test files] package, got %.1f%%", got)
 	}
 	mixed := strings.Join([]string{
@@ -211,7 +211,7 @@ func TestParseAverageCoverage_CountsNoTestFilesAsZeroPercent(t *testing.T) {
 		"?   \texample.com/untested\t[no test files]",
 		"ok  \texample.com/consts\t0.004s\tcoverage: [no statements]",
 	}, "\n")
-	if got := polyrun.ParseAverageCoverage(mixed); got != 40.0 {
+	if got := polygate.ParseAverageCoverage(mixed); got != 40.0 {
 		t.Fatalf("expected 40.0%% across 80%% + 0%% (ignoring [no statements]), got %.1f%%", got)
 	}
 }
@@ -236,9 +236,9 @@ func TestSnapshotPackageScopeAndReverseImporterExpansion(t *testing.T) {
 	}
 
 	ctx := &vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: repoDir}
-	fullHash := polyrun.ComputeWorkspaceSnapshotDigestWithPackages(ctx, repoDir, subDir, []string{"./..."})
-	baseHash := polyrun.ComputeWorkspaceSnapshotDigest(ctx, repoDir, subDir)
-	narrowHash := polyrun.ComputeWorkspaceSnapshotDigestWithPackages(ctx, repoDir, subDir, []string{"./pkg/leaf"})
+	fullHash := polygate.ComputeWorkspaceSnapshotDigestWithPackages(ctx, repoDir, subDir, []string{"./..."})
+	baseHash := polygate.ComputeWorkspaceSnapshotDigest(ctx, repoDir, subDir)
+	narrowHash := polygate.ComputeWorkspaceSnapshotDigestWithPackages(ctx, repoDir, subDir, []string{"./pkg/leaf"})
 	if fullHash == "" || fullHash != baseHash {
 		t.Fatalf("expected default ./... hash parity: full=%q base=%q", fullHash, baseHash)
 	}
@@ -247,7 +247,7 @@ func TestSnapshotPackageScopeAndReverseImporterExpansion(t *testing.T) {
 	}
 
 	pkgSet := map[string]struct{}{"./pkg/leaf": {}}
-	polyrun.ExpandModifiedGoCallerPackages(repoDir, subDir, []string{"substrate/pkg/leaf/leaf.go"}, pkgSet)
+	polygate.ExpandModifiedGoCallerPackages(repoDir, subDir, []string{"substrate/pkg/leaf/leaf.go"}, pkgSet)
 	if _, ok := pkgSet["./pkg/caller"]; !ok {
 		t.Fatalf("expected 1-hop importer ./pkg/caller in pkgSet, got %v", pkgSet)
 	}

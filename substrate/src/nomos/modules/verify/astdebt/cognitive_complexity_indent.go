@@ -1,4 +1,3 @@
-// Package astdebt scores indent-based (Python/Ruby) per-function cognitive complexity and defines shared polyglot extension constants.
 package astdebt
 
 import (

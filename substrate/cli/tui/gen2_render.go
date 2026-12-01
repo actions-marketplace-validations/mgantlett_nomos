@@ -1,4 +1,3 @@
-// Package tui implements canonical Lipgloss terminal renderers for Gen-2 xray, prproof, and MTPO diagnostics.
 // @intent task_lifecycle_cli_spec.md
 package tui
 

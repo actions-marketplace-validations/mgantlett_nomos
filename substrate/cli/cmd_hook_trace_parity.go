@@ -1,4 +1,3 @@
-// Package cli implements deterministic Receipt-Trace Parity validation and atomic 2PC rollback guards.
 package cli
 
 import (

@@ -265,4 +265,3 @@ func isTSEmptyBody(bodyLines []string) bool {
 	body := strings.TrimSpace(joined)
 	return body == "{}" || body == ""
 }
-

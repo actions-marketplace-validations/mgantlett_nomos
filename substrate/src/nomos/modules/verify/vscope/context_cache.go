@@ -1,4 +1,3 @@
-// Package vscope provides scoped per-pipeline memoization for configuration and git file discovery.
 package vscope
 
 import (

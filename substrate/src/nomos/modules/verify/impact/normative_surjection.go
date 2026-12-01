@@ -1,4 +1,3 @@
-// Package impact provides orphaned test obligation and normative registry surjection AST checks.
 package impact
 
 import (

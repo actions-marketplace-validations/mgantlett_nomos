@@ -1,4 +1,3 @@
-// Package astdebt detects coverage-directive reward hacking and available-library fallback shims (Law 2 & Law 6).
 package astdebt
 
 import (

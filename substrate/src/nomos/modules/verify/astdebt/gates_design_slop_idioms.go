@@ -1,4 +1,3 @@
-// Package astdebt enforces Python anti-slop idiom checks and shared delimiter/tuple utilities (Law 2 & Law 6).
 package astdebt
 
 import (

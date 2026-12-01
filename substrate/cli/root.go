@@ -1,5 +1,4 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// Package cli wires root Cobra command dispatch, verification caching, and Day-0 workspace initialization.
 // @intent task_lifecycle_cli_spec.md
 package cli
 
@@ -10,12 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
-	"github.com/mgantlett/nomos/substrate/cli/mcpcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
@@ -56,7 +53,7 @@ Progressive guardrails between coding agents and Git: zero-write codebase X-Ray,
 			}
 		},
 	}
-	rootCmd.SetVersionTemplate(selfupdate.FormatVersionOutput())
+	rootCmd.SetVersionTemplate(initcmd.FormatVersionOutput())
 	rootCmd.Flags().BoolVar(&helpAgent, "help-agent", false, "Show internal agent lifecycle and RPC commands")
 
 	agentGroup, hiddenAgentCmds := registerSubcommands(rootCmd)
@@ -131,7 +128,7 @@ func Execute() (execErr error) {
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			diag.RecordSubstrateAnomaly(repoRoot, "", "nomos", diag.AnomalyKindPanic, "cli.Execute", fmt.Sprint(rec), 0)
+			inspectcmd.RecordSubstrateAnomaly(repoRoot, "", "nomos", inspectcmd.AnomalyKindPanic, "cli.Execute", fmt.Sprint(rec), 0)
 			execErr = types.NewNomosError(types.ErrCodeCore, "recovered internal substrate panic: %v", rec).
 				WithRemedy("run 'nomos issue' to inspect and export a scrubbed local diagnostic report")
 		}
@@ -170,7 +167,7 @@ func recordRootExecutionAnomaly(repoRoot string, err error) {
 	}
 	var nErr *types.NomosError
 	if errors.As(err, &nErr) && (nErr.Code == types.ErrCodeCore || nErr.Code == types.ErrCodeSubstrate) {
-		diag.RecordSubstrateAnomaly(repoRoot, "", "nomos", diag.AnomalyKindSubstrateError, nErr.Code, nErr.Description, 0)
+		inspectcmd.RecordSubstrateAnomaly(repoRoot, "", "nomos", inspectcmd.AnomalyKindSubstrateError, nErr.Code, nErr.Description, 0)
 	}
 }
 
@@ -184,7 +181,7 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	)
 
 	addCommandWithGroup(root, NewInitCmd(), "lifecycle")
-	addCommandWithGroup(root, diag.NewStatusCmd(), "lifecycle")
+	addCommandWithGroup(root, inspectcmd.NewStatusCmd(), "lifecycle")
 	addCommandWithGroup(root, NewTaskCmd(), "lifecycle")
 
 	addCommandWithGroup(root, NewVerifyCmd(), "quality")
@@ -197,7 +194,7 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	directiveCmd := inspectcmd.NewDirectiveCmd()
 	capabilitiesCmd := inspectcmd.NewCapabilitiesCmd()
 	sessionCmd := inspectcmd.NewSessionCmd()
-	mcpCmd := mcpcmd.NewMCPCmd(RootCmdVersion)
+	mcpCmd := inspectcmd.NewMCPCmd(RootCmdVersion)
 
 	addHiddenCommandWithGroup(root, handshakeCmd, "agent")
 	addHiddenCommandWithGroup(root, hookCmd, "agent")
@@ -207,9 +204,9 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	addHiddenCommandWithGroup(root, sessionCmd, "agent")
 	addHiddenCommandWithGroup(root, mcpCmd, "agent")
 
-	addCommandWithGroup(root, diag.NewIssueCmd(), "diagnostics")
-	addCommandWithGroup(root, selfupdate.NewUpdateCmd(), "diagnostics")
-	addCommandWithGroup(root, selfupdate.NewVersionCmd(), "diagnostics")
+	addCommandWithGroup(root, inspectcmd.NewIssueCmd(), "diagnostics")
+	addCommandWithGroup(root, initcmd.NewUpdateCmd(), "diagnostics")
+	addCommandWithGroup(root, initcmd.NewVersionCmd(), "diagnostics")
 
 	tui.DiscoverPlugins(root, resolveActiveProhibitedCommands())
 	return agentGroup, []*cobra.Command{physicsCmd, handshakeCmd, hookCmd, directiveCmd, capabilitiesCmd, sessionCmd, mcpCmd}
@@ -241,11 +238,11 @@ func addHiddenCommandWithGroup(root *cobra.Command, cmd *cobra.Command, groupID 
 const staleTrapSweepWindow = 7 * 24 * time.Hour
 
 func runAutomaticSubstrateMaintenance(repoRoot string, force bool) {
-	if iErr := tui.EnsureIDEBoundarySettings(repoRoot); iErr != nil {
+	if iErr := initcmd.EnsureIDEBoundarySettings(repoRoot); iErr != nil {
 		// best-effort IDE watcher boundary protection
 	}
 	if repoRoot != "" {
-		if _, pErr := taskui.PruneWorkspaceOrphans(repoRoot, false); pErr != nil {
+		if _, pErr := taskcmd.PruneWorkspaceOrphans(repoRoot, false); pErr != nil {
 			// best-effort orphan worktree sweep
 		}
 	}

@@ -1,4 +1,3 @@
-// Package polygate implements brownfield scoping for Go and polyglot TDD package discovery.
 package polygate
 
 import (
@@ -12,8 +11,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -45,7 +42,7 @@ func ResolveSubstrateTargetDirs(ctx *vscope.VerifyContext, root string) ([]strin
 			return dirs, true
 		}
 	}
-	fallback := ratchet.FindSubstrateSrc(root)
+	fallback := FindSubstrateSrc(root)
 	if fallback == "" {
 		return nil, false
 	}
@@ -122,7 +119,7 @@ func partitionModifiedTDDTargets(ctx *vscope.VerifyContext, root string, modifie
 	goDirs := make(map[string]struct{})
 	var polyFiles []string
 	for _, rel := range modified {
-		if !ratchet.IsPolyglotTargetFile(rel) || (!isPolyglotTestFilePath(rel) && vscope.IsTDDExcludedRel(ctx, root, rel)) {
+		if !IsPolyglotTargetFile(rel) || (!isPolyglotTestFilePath(rel) && vscope.IsTDDExcludedRel(ctx, root, rel)) {
 			continue
 		}
 		absDir := filepath.Dir(filepath.Join(root, rel))
@@ -145,7 +142,7 @@ func evaluateModifiedGoDirsTDD(ctx *vscope.VerifyContext, root string, goDirs ma
 	for dir := range goDirs {
 		hasGo, hasTest := InspectPackageFiles(dir)
 		if hasGo && (!hasTest || (diffMode && !hasModTest && !hasGoPairedTestsForModified(root, dir, modified))) {
-			untested = append(untested, ratchet.RelativeOrFullPath(root, dir))
+			untested = append(untested, RelativeOrFullPath(root, dir))
 		}
 	}
 	return untested
@@ -168,7 +165,7 @@ func hasPolyglotTestManifest(root string) bool {
 			return true
 		}
 	}
-	if projects, hasSDK := polyrun.FindCSharpProjects(root); len(projects) > 0 || hasSDK {
+	if projects, hasSDK := FindCSharpProjects(root); len(projects) > 0 || hasSDK {
 		return true
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "package.json")); err == nil {
@@ -241,7 +238,7 @@ func shouldInspectModifiedPkgDir(root, absDir string, excludes []string, skipCmd
 	if workspace.IsExcluded(absDir, true, fi.Name(), excludes) {
 		return false
 	}
-	rel := ratchet.RelativeOrFullPath(root, absDir)
+	rel := RelativeOrFullPath(root, absDir)
 	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
 		if part != "." && part != "" && isSkippedTDDDirName(part, skipCmd) {
 			return false
@@ -266,7 +263,7 @@ func walkUntestedPackages(ctx *vscope.VerifyContext, root, srcDir string, exclud
 		if root != "" && srcDir != root {
 			base = root
 		}
-		relDir := ratchet.RelativeOrFullPath(base, path)
+		relDir := RelativeOrFullPath(base, path)
 		if vscope.IsTDDExcludedRel(ctx, base, relDir) {
 			return nil
 		}

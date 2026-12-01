@@ -1,5 +1,4 @@
-// Package polyast provides deterministic pure-Go polyglot AST verification and Cognitive Debt Scoring (CDS)
-// across 11 programming languages without CGo or WebAssembly runtimes (Law 2 Non-Verbal Proof).
+// Package polyast provides pure-Go polyglot AST verification and Cognitive Debt Scoring across 11 languages.
 // @intent polyglot_ast_gate_spec.md
 package polyast
 

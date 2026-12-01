@@ -1,5 +1,3 @@
-// Package inspectcmd implements deterministic Cobra command dispatch, software physics telemetry,
-// session management, and terminal UI contracts for Nomos.
 package inspectcmd
 
 import (

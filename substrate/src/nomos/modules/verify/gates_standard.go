@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -13,7 +12,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -47,12 +45,12 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 	if root == "" {
 		root = ctx.RepoRoot
 	}
-	thresh := ratchet.ResolveThresholds(ctx)
+	thresh := polygate.ResolveThresholds(ctx)
 	var metrics []astdebt.FileMetric
 	sources := make(map[string][]byte)
 
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || !ratchet.IsPolyglotTargetFile(path) {
+		if walkErr != nil || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		content, rErr := os.ReadFile(path)
@@ -74,9 +72,9 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 		return nil, types.NewNomosError(types.ErrCodeCore, "cognitive debt walk failed: %v", err)
 	}
 
-	violations := ratchet.EvaluateRatchetedCDSViolations(ctx, root, metrics, sources, thresh)
+	violations := polygate.EvaluateRatchetedCDSViolations(ctx, root, metrics, sources, thresh)
 	violations = append(violations, evaluateCrossCorpusCloneViolations(ctx, root, sources, thresh)...)
-	if targetDir := ratchet.FindSubstrateSrc(root); targetDir != "" {
+	if targetDir := polygate.FindSubstrateSrc(root); targetDir != "" {
 		if shadowViolations, sErr := sensorsummary.EvaluateCorePrimitiveShadowingGate(ctx, root, targetDir); sErr == nil {
 			violations = append(violations, shadowViolations...)
 		}
@@ -92,7 +90,7 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 }
 
 func evaluateCrossCorpusCloneViolations(ctx *vscope.VerifyContext, root string, sources map[string][]byte, thresh astdebt.Thresholds) []string {
-	if len(sources) == 0 || (ctx != nil && ctx.AllFiles) || vscope.ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeRepo || ratchet.IsUpstreamSurgicalRatchet(ctx) {
+	if len(sources) == 0 || (ctx != nil && ctx.AllFiles) || vscope.ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeRepo || polygate.IsUpstreamSurgicalRatchet(ctx) {
 		return nil
 	}
 	absRoot, err := filepath.Abs(root)
@@ -108,7 +106,7 @@ func evaluateCrossCorpusCloneViolations(ctx *vscope.VerifyContext, root string, 
 	for rel := range sources {
 		norm := filepath.ToSlash(filepath.Clean(rel))
 		focusNorm[norm] = true
-		if b, ok := ratchet.LoadBaselineFileBytes(ctx, root, filepath.Join(root, rel)); ok {
+		if b, ok := polygate.LoadBaselineFileBytes(ctx, root, filepath.Join(root, rel)); ok {
 			baseSources[norm] = b
 		}
 	}
@@ -131,7 +129,7 @@ type corpusCloneWalkSpec struct {
 }
 
 func (s corpusCloneWalkSpec) visitPath(path string, info os.FileInfo, walkErr error) error {
-	if walkErr != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+	if walkErr != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 		return nil
 	}
 	rel, rErr := filepath.Rel(s.absRoot, path)
@@ -143,7 +141,7 @@ func (s corpusCloneWalkSpec) visitPath(path string, info os.FileInfo, walkErr er
 		return nil
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil || ratchet.CountBytesLines(raw) < s.minLines {
+	if err != nil || polygate.CountBytesLines(raw) < s.minLines {
 		return nil
 	}
 	s.visit(normRel, raw)
@@ -162,11 +160,11 @@ func (g *MaxFileLOCGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 	if root == "" {
 		root = ctx.RepoRoot
 	}
-	thresh := ratchet.ResolveThresholds(ctx)
+	thresh := polygate.ResolveThresholds(ctx)
 	var metrics []astdebt.FileMetric
 
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || !ratchet.IsPolyglotTargetFile(path) {
+		if walkErr != nil || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		lines := countFileLines(path)
@@ -181,9 +179,14 @@ func (g *MaxFileLOCGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 		return nil, types.NewNomosError(types.ErrCodeCore, "file loc walk failed: %v", err)
 	}
 
-	violations := astdebt.EnrichFileLOCViolations(root, ratchet.FilterRatchetedFileLOC(ctx, root, metrics, thresh), thresh)
-	violations = append(violations, ratchet.EvaluatePackageFanOutViolations(ctx, root, metrics, thresh)...)
-	violations = append(violations, ratchet.EvaluateUpstreamSurgicalViolations(ctx, root, metrics)...)
+	violations := astdebt.EnrichFileLOCViolations(root, polygate.FilterRatchetedFileLOC(ctx, root, metrics, thresh), thresh)
+	violations = append(violations, polygate.EvaluatePackageFanOutViolations(ctx, root, metrics, thresh)...)
+	violations = append(violations, polygate.EvaluateUpstreamSurgicalViolations(ctx, root, metrics)...)
+	if targetDir := polygate.FindSubstrateSrc(root); targetDir != "" {
+		if cohViolations, cErr := sensorsummary.EvaluatePackageCohesionGate(ctx, root, targetDir); cErr == nil {
+			violations = append(violations, cohViolations...)
+		}
+	}
 	if len(violations) > 0 {
 		return &vscope.GateResult{
 			GateName: g.Name(), Passed: false,
@@ -199,7 +202,7 @@ func countFileLines(path string) int {
 	if err != nil {
 		return 0
 	}
-	return ratchet.CountBytesLines(raw)
+	return polygate.CountBytesLines(raw)
 }
 
 // ComplexityGate verifies cyclomatic complexity and function LOC bounds.
@@ -214,11 +217,11 @@ func (g *ComplexityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 	if root == "" {
 		root = ctx.RepoRoot
 	}
-	thresh := ratchet.ResolveThresholds(ctx)
+	thresh := polygate.ResolveThresholds(ctx)
 	var funcMetrics []astdebt.FunctionMetric
 
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || !ratchet.IsPolyglotTargetFile(path) {
+		if walkErr != nil || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		rel, rErr := filepath.Rel(root, path)
@@ -226,24 +229,24 @@ func (g *ComplexityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 			rel = path
 		}
 		if !strings.HasSuffix(path, ".go") {
-			ratchet.CollectPolyglotComplexity(path, rel, &funcMetrics)
+			polygate.CollectPolyglotComplexity(path, rel, &funcMetrics)
 			return nil
 		}
 		fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0)
 		if pErr != nil || node == nil {
 			return nil
 		}
-		ratchet.CollectFunctionMetrics(node, fset, rel, &funcMetrics)
+		polygate.CollectFunctionMetrics(node, fset, rel, &funcMetrics)
 		return nil
 	})
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "complexity walk failed: %v", err)
 	}
 
-	ratchetedFuncs, checkArity := ratchet.FilterRatchetedComplexity(ctx, root, funcMetrics, thresh)
+	ratchetedFuncs, checkArity := polygate.FilterRatchetedComplexity(ctx, root, funcMetrics, thresh)
 	violations := astdebt.EnrichComplexityViolations(root, ratchetedFuncs, thresh, checkArity)
-	violations = append(violations, ratchet.EvaluateBrownfieldArityRatchet(ctx, root, funcMetrics, thresh)...)
-	violations = append(violations, ratchet.EvaluateGoSwitchIdiomViolations(ctx, root)...)
+	violations = append(violations, polygate.EvaluateBrownfieldArityRatchet(ctx, root, funcMetrics, thresh)...)
+	violations = append(violations, polygate.EvaluateGoSwitchIdiomViolations(ctx, root)...)
 	violations = append(violations, polygate.EvaluateTestComplexityViolations(ctx, root)...)
 	if len(violations) > 0 {
 		return &vscope.GateResult{

@@ -1,5 +1,3 @@
-// Package hookcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package hookcmd
 
 import (

@@ -1,4 +1,3 @@
-// Package astdebt enforces per-function polyglot Cognitive Complexity and cyclomatic complexity bounds (Law 2 & Law 6).
 package astdebt
 
 import (

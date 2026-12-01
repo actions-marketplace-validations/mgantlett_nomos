@@ -1,4 +1,3 @@
-// Package polygate implements zero-dependency live coverage probes for Node V8, Ruby stdlib Coverage, and .NET XPlat.
 package polygate
 
 import (
@@ -13,8 +12,6 @@ import (
 	"time"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -67,11 +64,11 @@ type v8RangeCov struct {
 }
 
 func runNodeLiveV8Coverage(root string) (float64, string, string) {
-	testFiles := polyrun.CollectJSTestFiles(root)
+	testFiles := CollectJSTestFiles(root)
 	if len(testFiles) == 0 {
 		return 0, "", ""
 	}
-	bin, args, ok := polyrun.ResolveJSTestCommand(root, testFiles)
+	bin, args, ok := ResolveJSTestCommand(root, testFiles)
 	if !ok {
 		return 0, "", ""
 	}
@@ -90,10 +87,10 @@ func runNodeLiveV8Coverage(root string) (float64, string, string) {
 
 	cmd := exec.CommandContext(cmdCtx, bin, args...)
 	cmd.Dir = root
-	cmd.Env = polyrun.SanitizedToolchainEnv("CI=true", "NODE_V8_COVERAGE="+covDir, polyrun.EnvToolchainGateKV)
+	cmd.Env = SanitizedToolchainEnv("CI=true", "NODE_V8_COVERAGE="+covDir, EnvToolchainGateKV)
 	out, runErr := cmd.CombinedOutput()
 	if runErr != nil {
-		return 0, "", "JS/TS coverage test execution failed: " + polyrun.TruncateToolchainOutput(string(out))
+		return 0, "", "JS/TS coverage test execution failed: " + TruncateToolchainOutput(string(out))
 	}
 	pct, parsed := parseNodeV8CoverageDir(root, covDir)
 	if !parsed {
@@ -193,7 +190,7 @@ func evaluateV8ByteHits(srcLen int, ranges []v8RangeCov) []bool {
 		widths[i] = srcLen + 1
 	}
 	for _, r := range ranges {
-		start := ratchet.MaxInt(0, r.StartOffset)
+		start := MaxInt(0, r.StartOffset)
 		end := astdebt.MinInt(srcLen, r.EndOffset)
 		span := end - start
 		if span <= 0 {
@@ -228,7 +225,7 @@ func isLineRangeHit(byteCovered []bool, start, end int) bool {
 
 func runRubyStdlibCoverage(root string) (float64, string, string) {
 	rubyBin, err := exec.LookPath("ruby")
-	if err != nil || polyrun.FileExistsInDir(root, "Gemfile.lock") {
+	if err != nil || FileExistsInDir(root, "Gemfile.lock") {
 		return 0, "", ""
 	}
 	testFiles := collectRubyUnitTestFiles(root)
@@ -241,7 +238,7 @@ func runRubyStdlibCoverage(root string) (float64, string, string) {
 	args := append([]string{"-e", rubyStdlibCoverageScript, root}, testFiles...)
 	cmd := exec.CommandContext(cmdCtx, rubyBin, args...)
 	cmd.Dir = root
-	cmd.Env = polyrun.SanitizedToolchainEnv(polyrun.EnvToolchainGateKV)
+	cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
 	out, runErr := cmd.CombinedOutput()
 	outStr := string(out)
 	if runErr != nil {
@@ -276,7 +273,7 @@ func collectRubyUnitTestFiles(root string) []string {
 }
 
 func runDotnetLiveCoverage(root string) (float64, string, string) {
-	projects, hasSDK := polyrun.FindCSharpProjects(root)
+	projects, hasSDK := FindCSharpProjects(root)
 	if len(projects) == 0 || !hasSDK {
 		return 0, "", ""
 	}
@@ -298,13 +295,13 @@ func runDotnetLiveCoverage(root string) (float64, string, string) {
 
 	cmd := exec.CommandContext(cmdCtx, dotnetBin, astdebt.DirTest, "--nologo", "-v", "q", "--collect:XPlat Code Coverage", "--results-directory", resDir)
 	cmd.Dir = root
-	cmd.Env = polyrun.SanitizedToolchainEnv(polyrun.EnvToolchainGateKV)
+	cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
 	if _, runErr := cmd.CombinedOutput(); runErr != nil {
 		return 0, "", ""
 	}
 	for _, xmlPath := range findTestResultsCobertura(resDir) {
 		if data, rErr := os.ReadFile(xmlPath); rErr == nil {
-			if pct, ok := polyrun.ParseCoberturaCoverage(data); ok {
+			if pct, ok := ParseCoberturaCoverage(data); ok {
 				return pct, "C#(XPlat)", ""
 			}
 		}

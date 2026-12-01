@@ -1,4 +1,3 @@
-// Package astdebt implements non-Python polyglot control-flow, Go-tuple hallucination, and collection/nullish slop checks (Law 2 & Law 6).
 package astdebt
 
 import (

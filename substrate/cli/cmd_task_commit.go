@@ -1,12 +1,10 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
@@ -25,7 +23,7 @@ import (
 )
 
 func newTaskCommitCmd() *cobra.Command {
-	opts := &commitmsg.CommitCmdOptions{}
+	opts := &taskcmd.CommitCmdOptions{}
 
 	cmd := &cobra.Command{
 		Use:     "commit [TASK_KEY]",
@@ -48,7 +46,7 @@ func newTaskCommitCmd() *cobra.Command {
 	return cmd
 }
 
-func runTaskCommitCmd(args []string, opts *commitmsg.CommitCmdOptions) error {
+func runTaskCommitCmd(args []string, opts *taskcmd.CommitCmdOptions) error {
 	taskKey, err := resolveTaskKeyForCommit(args, opts)
 	if err != nil {
 		return err
@@ -66,8 +64,8 @@ func runTaskCommitCmd(args []string, opts *commitmsg.CommitCmdOptions) error {
 		}
 	}
 
-	ctx := commitmsg.BuildCommitHydrationContext(taskKey, dir, opts)
-	msg := commitmsg.HydrateCommitMessage(ctx, opts)
+	ctx := taskcmd.BuildCommitHydrationContext(taskKey, dir, opts)
+	msg := taskcmd.HydrateCommitMessage(ctx, opts)
 	if twinErr := enforcePreCommitIntentTwinMode(dir, taskKey, msg); twinErr != nil {
 		return twinErr
 	}
@@ -113,7 +111,7 @@ func enforcePreCommitIntentTwinMode(dir, taskKey, commitMsg string) error {
 	return nil
 }
 
-func resolveCommitWorkingDir(taskKey string, opts *commitmsg.CommitCmdOptions) (string, error) {
+func resolveCommitWorkingDir(taskKey string, opts *taskcmd.CommitCmdOptions) (string, error) {
 	if opts != nil && opts.Dir != "" {
 		return opts.Dir, nil
 	}
@@ -133,7 +131,7 @@ func resolveCommitWorkingDir(taskKey string, opts *commitmsg.CommitCmdOptions) (
 	return dir, nil
 }
 
-func resolveTaskKeyForCommit(args []string, opts *commitmsg.CommitCmdOptions) (string, error) {
+func resolveTaskKeyForCommit(args []string, opts *taskcmd.CommitCmdOptions) (string, error) {
 	if len(args) > 0 {
 		key := strings.ToUpper(strings.TrimSpace(args[0]))
 		if err := task.ValidateTaskKey(key); err != nil {
@@ -172,13 +170,13 @@ func resolveTaskKeyForCommit(args []string, opts *commitmsg.CommitCmdOptions) (s
 	return "", types.NewNomosError(types.ErrCodeValidationFailed, "cannot resolve active task key; pass TASK_KEY explicitly or run inside a task worktree")
 }
 
-func formatCommitMessage(taskKey string, opts *commitmsg.CommitCmdOptions) string {
+func formatCommitMessage(taskKey string, opts *taskcmd.CommitCmdOptions) string {
 	var dir string
 	if opts != nil {
 		dir = opts.Dir
 	}
-	ctx := commitmsg.BuildCommitHydrationContext(taskKey, dir, opts)
-	return commitmsg.HydrateCommitMessage(ctx, opts)
+	ctx := taskcmd.BuildCommitHydrationContext(taskKey, dir, opts)
+	return taskcmd.HydrateCommitMessage(ctx, opts)
 }
 
 func executeGateCheckForTask(taskKey string) (*verify.PipelineReport, error) {
@@ -199,7 +197,7 @@ func executeGateCheckForTask(taskKey string) (*verify.PipelineReport, error) {
 	}
 	pipeline := verify.NewPipeline(verify.DefaultBaselineGates())
 	report, err := pipeline.Execute(ctx)
-	diag.RecordVerificationAnomalies(repoRoot, taskKey, "task-review", report, err)
+	inspectcmd.RecordVerificationAnomalies(repoRoot, taskKey, "task-review", report, err)
 	if err != nil {
 		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
 		return nil, err
@@ -375,14 +373,14 @@ func performAtomicSoftSquash(p taskBranchSquashParams, trunkSHA, headSHA, primar
 		restoreBranchSoftHead(p.wtPath, headSHA)
 		return types.NewNomosError(types.ErrCodeValidationFailed, "squashed task branch %s has an empty diff against trunk", p.taskKey)
 	}
-	opts := &commitmsg.CommitCmdOptions{
+	opts := &taskcmd.CommitCmdOptions{
 		Summary:         primarySubj,
 		Rationale:       strings.TrimSpace(p.rawWalkthrough),
 		WalkthroughFile: p.walkthroughPath,
 		Dir:             p.wtPath,
 		TaskRecord:      p.taskRecord,
 	}
-	msg := appendMissingTwinTrailers(commitmsg.HydrateCommitMessage(commitmsg.BuildCommitHydrationContext(p.taskKey, p.wtPath, opts), opts), extraTwins)
+	msg := appendMissingTwinTrailers(taskcmd.HydrateCommitMessage(taskcmd.BuildCommitHydrationContext(p.taskKey, p.wtPath, opts), opts), extraTwins)
 	cmd := workspace.SafeGitCommand(p.wtPath, "commit", "-m", msg)
 	cmd.Env = append(cmd.Env, "NOMOS_COMMIT_IN_PROGRESS=1")
 	if out, err := cmd.CombinedOutput(); err != nil {

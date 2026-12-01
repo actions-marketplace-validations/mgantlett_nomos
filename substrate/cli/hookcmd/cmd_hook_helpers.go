@@ -1,10 +1,7 @@
-// Package hookcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package hookcmd
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/containerguard"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"path/filepath"
 	"strings"
@@ -42,12 +39,14 @@ func EvaluatePreToolHookWithProfile(p *shellguard.HookPayload, hermeticDir strin
 			}
 			return evaluateShellWriteFenceGuard(p.CommandLine, cmdCwd)
 		},
-		func() shellguard.HookDecision { return containerguard.EvaluateOutboundEgressGuard(p, wsRoot) },
-		func() shellguard.HookDecision { return containerguard.EvaluateCredentialReadGuard(p, wsRoot) },
+		func() shellguard.HookDecision { return shellguard.EvaluateOutboundEgressGuard(p, wsRoot) },
+		func() shellguard.HookDecision { return shellguard.EvaluateCredentialReadGuard(p, wsRoot) },
 		func() shellguard.HookDecision { return evaluateMCPPreToolGuard(p, hermeticDir) },
 		func() shellguard.HookDecision { return evaluateTargetFilePreToolGuard(p, hermeticDir) },
 		func() shellguard.HookDecision { return evaluateCapabilityFlowGuard(p, hermeticDir) },
-		func() shellguard.HookDecision { return EvaluateLoopCircuitBreakerWithStrikes(p, hermeticDir, profile.LoopStrikes) },
+		func() shellguard.HookDecision {
+			return EvaluateLoopCircuitBreakerWithStrikes(p, hermeticDir, profile.LoopStrikes)
+		},
 	}
 	return runPreToolCheckChain(checks)
 }

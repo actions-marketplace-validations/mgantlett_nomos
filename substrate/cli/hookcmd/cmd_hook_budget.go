@@ -1,5 +1,3 @@
-// Package hookcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package hookcmd
 
 import (
@@ -7,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/containerguard"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
@@ -350,5 +347,5 @@ func evaluatePreToolBudgetTimeoutGuard(p *shellguard.HookPayload, hermeticDir st
 		return shellguard.AllowDecision()
 	}
 	st := loadBudgetState(path)
-	return containerguard.EvaluateBudgetTimeoutGuard(p, st.StartedUnix, budgetSec, nowUnix)
+	return shellguard.EvaluateBudgetTimeoutGuard(p, st.StartedUnix, budgetSec, nowUnix)
 }

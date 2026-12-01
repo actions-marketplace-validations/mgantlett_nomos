@@ -1,5 +1,3 @@
-// Package hookcmd implements per-worktree hook execution trace persistence and
-// deterministic Receipt-Trace Parity validation during atomic 2PC task sync.
 package hookcmd
 
 import (
@@ -8,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -349,6 +346,8 @@ func ClearHookSessionTrace(wtPath string) {
 // clearHookSessionTrace removes transient worktree hook trace state after 2PC release or abort.
 func clearHookSessionTrace(wtPath string) {
 	if path := resolveTraceStateFilePath(wtPath); path != "" {
-		tui.RemoveBestEffort(path)
+		if rErr := os.Remove(path); rErr != nil {
+			return
+		}
 	}
 }

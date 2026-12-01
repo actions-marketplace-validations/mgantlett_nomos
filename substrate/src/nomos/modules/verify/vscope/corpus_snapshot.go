@@ -1,4 +1,3 @@
-// Package vscope provides per-pipeline read-once non-test corpus source snapshot caching.
 package vscope
 
 import (

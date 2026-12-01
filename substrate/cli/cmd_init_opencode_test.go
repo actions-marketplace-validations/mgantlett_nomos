@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"os"
 	"os/exec"
@@ -56,13 +56,13 @@ func TestScaffoldOpenCodePlugin_PreservesUserPluginsAndIdempotentMerge(t *testin
 }
 
 func TestMergeOpenCodePluginContent_MarkersAndCustomCode(t *testing.T) {
-	tmpl, err := selfupdate.DefaultOpenCodePluginTS()
+	tmpl, err := initcmd.DefaultOpenCodePluginTS()
 	if err != nil {
 		t.Fatalf("DefaultOpenCodePluginTS: %v", err)
 	}
 
-	withCustomBanner := "// Team header\n" + selfupdate.OpenCodePluginStartMarker + "\n// old\n" + selfupdate.OpenCodePluginEndMarker + "\nexport const Extra = 1;\n"
-	merged := string(selfupdate.MergeOpenCodePluginContent([]byte(withCustomBanner), tmpl))
+	withCustomBanner := "// Team header\n" + initcmd.OpenCodePluginStartMarker + "\n// old\n" + initcmd.OpenCodePluginEndMarker + "\nexport const Extra = 1;\n"
+	merged := string(initcmd.MergeOpenCodePluginContent([]byte(withCustomBanner), tmpl))
 	if !strings.Contains(merged, "// Team header") || !strings.Contains(merged, "export const Extra = 1;") {
 		t.Fatalf("expected custom header and footer preserved, got:\n%s", merged)
 	}
@@ -71,7 +71,7 @@ func TestMergeOpenCodePluginContent_MarkersAndCustomCode(t *testing.T) {
 	}
 
 	unmarkedUserFile := "export const TeamAudit = async () => ({});\n"
-	appended := string(selfupdate.MergeOpenCodePluginContent([]byte(unmarkedUserFile), tmpl))
+	appended := string(initcmd.MergeOpenCodePluginContent([]byte(unmarkedUserFile), tmpl))
 	if !strings.Contains(appended, "TeamAudit") || !strings.Contains(appended, "NomosGovernancePlugin") {
 		t.Fatalf("expected unmarked file to retain user export alongside Nomos plugin, got:\n%s", appended)
 	}

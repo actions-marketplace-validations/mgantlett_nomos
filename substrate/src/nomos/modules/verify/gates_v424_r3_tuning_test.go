@@ -10,8 +10,8 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -128,7 +128,7 @@ func TestR3Tuning_TmpTestsRealpathCoverageAndPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := &vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir, Phase: "EDIT"}
-	targets, ok := polyrun.ResolveScopedPytestTargets(ctx, dir)
+	targets, ok := polygate.ResolveScopedPytestTargets(ctx, dir)
 	if !ok || len(targets) == 0 {
 		t.Fatalf("expected .tmp/tests paired target discovery, got ok=%v targets=%v", ok, targets)
 	}

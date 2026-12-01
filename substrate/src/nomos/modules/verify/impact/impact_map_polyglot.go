@@ -1,4 +1,3 @@
-// Package impact implements 11-language paired-test resolution for ImpactMap and TDDGate.
 package impact
 
 import (

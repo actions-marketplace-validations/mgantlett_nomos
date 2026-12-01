@@ -1,4 +1,3 @@
-// Package cli_test verifies Layer 0..3 Intent Charter and 8 Canonical Domain Spec obligations.
 // @intent intent.md
 // @intent go_ssot_and_json_schema_spec.md
 // @intent nomos_hermetic_worktree_spec.md

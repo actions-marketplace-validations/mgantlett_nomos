@@ -1,5 +1,4 @@
-// Package sensorsummary classifies gate sensor execution scopes, unindexed source extensions,
-// and diff-ratcheted orphaned testdata/example fixtures across verification reports.
+// Package sensorsummary aggregates gate sensor coverage and runs repo-wide structural anti-cheat scanners.
 // @intent nomos_intent_traceability_spec.md
 package sensorsummary
 

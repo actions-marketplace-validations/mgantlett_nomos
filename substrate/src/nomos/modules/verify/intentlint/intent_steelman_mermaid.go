@@ -1,4 +1,3 @@
-// Package verify provides deterministic Mermaid diagram syntax validation for Intent documents (Law 2 & Law 4).
 package intentlint
 
 import (

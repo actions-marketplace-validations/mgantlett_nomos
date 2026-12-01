@@ -1,10 +1,9 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"io/fs"
 	"os"
@@ -176,7 +175,7 @@ func scanIPLeaksScoped(ctx *vscope.VerifyContext, root string) ([]string, error)
 		if walkErr != nil || info == nil || info.IsDir() || impact.IsVerificationSuiteFile(info.Name()) || !vscope.IsSupportedPolyglotSourceFile(path) {
 			return nil
 		}
-		rel := ratchet.RelativeOrFullPath(root, path)
+		rel := polygate.RelativeOrFullPath(root, path)
 		for _, val := range impact.ExtractPolyglotFileImports(path) {
 			if isBannedImport(val) {
 				violations = append(violations, fmt.Sprintf("%s: imports %s", rel, val))

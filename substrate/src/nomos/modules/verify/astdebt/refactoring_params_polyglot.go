@@ -1,4 +1,3 @@
-// Package astdebt implements 11-language Go and polyglot parameter-arity analysis with balanced generics.
 package astdebt
 
 import (
@@ -12,10 +11,10 @@ import (
 )
 
 var (
-	pyFuncDeclStartRe  = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(`)
-	rbFuncDeclStartRe  = regexp.MustCompile(`(?m)^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)\s*\(`)
-	rsFuncDeclStartRe  = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(`)
-	jsFuncDeclStartRe  = regexp.MustCompile(`(?m)(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:<[^>]*>)?\s*\()`)
+	pyFuncDeclStartRe      = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(`)
+	rbFuncDeclStartRe      = regexp.MustCompile(`(?m)^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)\s*\(`)
+	rsFuncDeclStartRe      = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(`)
+	jsFuncDeclStartRe      = regexp.MustCompile(`(?m)(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:<[^>]*>)?\s*\()`)
 	cLikeMethodStartRe     = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|final|virtual|override|async|inline|constexpr|suspend|fun)\s+)*(?:[A-Za-z_][\w:<>,.?\[\]\s*&]*\s+)?([A-Za-z_]\w*)\s*\(`)
 	nonFuncControlKeywords = makeWordSet("if for while switch catch return sizeof alignof decltype synchronized lock using when match")
 )

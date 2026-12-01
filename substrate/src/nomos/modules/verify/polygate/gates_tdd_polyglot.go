@@ -1,4 +1,3 @@
-// Package polygate implements 11-language TDD paired-test verification across strict, ratchet, diff, and off modes.
 package polygate
 
 import (
@@ -13,7 +12,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -215,7 +213,7 @@ func satisfiesUnpairedPolyglotTDD(ctx *vscope.VerifyContext, root, absPath, mode
 	if mode == config.TDDModeStrict {
 		return !hasManifest && !hasRepoSuite
 	}
-	_, existedOnBaseline := ratchet.LoadBaselineFileBytes(ctx, root, absPath)
+	_, existedOnBaseline := LoadBaselineFileBytes(ctx, root, absPath)
 	if existedOnBaseline {
 		return hasRepoSuite || !hasManifest
 	}
@@ -242,11 +240,11 @@ func EvaluateTestComplexityViolations(ctx *vscope.VerifyContext, root string) []
 		}
 		if strings.HasSuffix(path, astdebt.ExtGo) {
 			if node, pErr := parser.ParseFile(fset, path, nil, 0); pErr == nil {
-				ratchet.CollectFunctionMetrics(node, fset, rel, &testFuncs)
+				CollectFunctionMetrics(node, fset, rel, &testFuncs)
 			}
 			return nil
 		}
-		ratchet.CollectPolyglotComplexity(path, rel, &testFuncs)
+		CollectPolyglotComplexity(path, rel, &testFuncs)
 		return nil
 	})
 	if walkErr != nil {
@@ -277,12 +275,12 @@ func filterRatchetedTestComplexity(ctx *vscope.VerifyContext, root string, funcs
 		baseMap, loaded := baseCache[fn.File]
 		if !loaded {
 			absPath := filepath.Join(root, fn.File)
-			if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, root, absPath); ok {
-				baseMap = ratchet.ParseBaselineFunctions(absPath, fn.File, baseBytes)
+			if baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath); ok {
+				baseMap = ParseBaselineFunctions(absPath, fn.File, baseBytes)
 			}
 			baseCache[fn.File] = baseMap
 		}
-		if baseMap != nil && fn.Complexity <= ratchet.MaxInt(maxTestComplexity, baseMap[fn.Name].Complexity) {
+		if baseMap != nil && fn.Complexity <= MaxInt(maxTestComplexity, baseMap[fn.Name].Complexity) {
 			continue
 		}
 		out = append(out, fn)

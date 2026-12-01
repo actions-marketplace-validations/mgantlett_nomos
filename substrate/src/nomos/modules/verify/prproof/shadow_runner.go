@@ -1,4 +1,3 @@
-// Package prproof executes shadow-workspace Go test runs and tar archive extraction.
 package prproof
 
 import (

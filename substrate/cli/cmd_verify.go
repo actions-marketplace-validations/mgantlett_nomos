@@ -1,12 +1,10 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
@@ -125,7 +123,7 @@ func runVerificationWithPR(out io.Writer, spec verifyRunSpec, prFlags verifyPRFl
 	}
 	pipeline := verify.NewPipeline(verify.DefaultBaselineGates())
 	report, err := pipeline.Execute(ctx)
-	diag.RecordVerificationAnomalies(repoRoot, activeTask, "verify", report, err)
+	inspectcmd.RecordVerificationAnomalies(repoRoot, activeTask, "verify", report, err)
 	syncVerifyCommandReceipt(repoRoot, targetDir, activeTask, spec.commitRange, baseline, spec.strict, report)
 	if err != nil {
 		return err

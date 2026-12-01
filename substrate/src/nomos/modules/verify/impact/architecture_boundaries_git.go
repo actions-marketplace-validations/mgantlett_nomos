@@ -1,5 +1,3 @@
-// Package impact resolves Git-tracked polyglot file lists and TS/Svelte path aliases
-// for architecture boundary discovery and enforcement (Law 4 & Law 7).
 package impact
 
 import (

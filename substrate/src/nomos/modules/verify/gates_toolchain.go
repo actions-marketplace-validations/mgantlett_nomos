@@ -4,8 +4,7 @@ import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"go/ast"
 	"go/parser"
@@ -36,7 +35,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 	var violations []string
 
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+		if walkErr != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") {
@@ -53,7 +52,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 		}
 		var fileViolations []string
 		checkUncheckedErrorsInFile(node, fset, rel, &fileViolations)
-		violations = append(violations, ratchet.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
+		violations = append(violations, polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 			baseFset := token.NewFileSet()
 			baseNode, bErr := parser.ParseFile(baseFset, path, baseBytes, 0)
 			if bErr != nil {
@@ -142,7 +141,7 @@ func evaluatePolyglotUncheckedFile(ctx *vscope.VerifyContext, root, path string)
 	}
 	rel = filepath.ToSlash(rel)
 	cur := astdebt.CheckPolyglotUncheckedErrors(ext, rel, raw)
-	return ratchet.FilterNetNewLineViolations(ctx, root, path, cur, func(baseBytes []byte) []string {
+	return polygate.FilterNetNewLineViolations(ctx, root, path, cur, func(baseBytes []byte) []string {
 		return astdebt.CheckPolyglotUncheckedErrors(ext, rel, baseBytes)
 	})
 }
@@ -155,7 +154,7 @@ func (g *GoToolchainGate) Name() string { return "Go Toolchain Gate" }
 
 // Evaluate executes Go and polyglot syntax and test toolchains.
 func (g *GoToolchainGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	if os.Getenv(polyrun.EnvInToolchainGate) == "1" {
+	if os.Getenv(polygate.EnvInToolchainGate) == "1" {
 		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "re-entrant toolchain execution bypassed"}, nil
 	}
 	root := ctx.WorktreePath
@@ -164,14 +163,14 @@ func (g *GoToolchainGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResul
 	}
 	targetDir := resolveGoTargetDir(root)
 	var stacks []string
-	var rec *polyrun.ToolchainSuiteReceipt
+	var rec *polygate.ToolchainSuiteReceipt
 	if targetDir != "" {
-		rec = polyrun.EvaluateSharedGoSuite(ctx, root, targetDir)
+		rec = polygate.EvaluateSharedGoSuite(ctx, root, targetDir)
 		if !rec.GoPassed {
 			return &vscope.GateResult{
 				GateName: g.Name(),
 				Passed:   false,
-				Message:  fmt.Sprintf("Go compilation/test failed: %s", polyrun.TruncateToolchainOutput(rec.GoOutput)),
+				Message:  fmt.Sprintf("Go compilation/test failed: %s", polygate.TruncateToolchainOutput(rec.GoOutput)),
 				Remedy:   "resolve Go compiler and test errors (GOWORK=off go test ./...)",
 			}, nil
 		}
@@ -183,12 +182,12 @@ func (g *GoToolchainGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResul
 		return polyFail, nil
 	}
 	stacks = append(stacks, polyStacks...)
-	if corpusLabel, corpusFail := ratchet.EvaluateCorpusOracle(g.Name(), ctx, root); corpusFail != nil {
+	if corpusLabel, corpusFail := polygate.EvaluateCorpusOracle(g.Name(), ctx, root); corpusFail != nil {
 		return corpusFail, nil
 	} else if corpusLabel != "" {
 		stacks = append(stacks, corpusLabel)
 	}
-	if benchLabel, benchFail := ratchet.EvaluateBenchmarkRatchet(g.Name(), ctx, root); benchFail != nil {
+	if benchLabel, benchFail := polygate.EvaluateBenchmarkRatchet(g.Name(), ctx, root); benchFail != nil {
 		return benchFail, nil
 	} else if benchLabel != "" {
 		stacks = append(stacks, benchLabel)
@@ -199,23 +198,23 @@ func (g *GoToolchainGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResul
 	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: fmt.Sprintf("verified toolchains: %s", strings.Join(stacks, ", "))}, nil
 }
 
-func evaluateOrReusePolyglotToolchains(ctx *vscope.VerifyContext, root string, rec *polyrun.ToolchainSuiteReceipt) ([]string, *vscope.GateResult) {
-	if rec != nil && rec.CacheHit && rec.PolyglotVerified && polyrun.CanUseToolchainReceiptCache(ctx) {
+func evaluateOrReusePolyglotToolchains(ctx *vscope.VerifyContext, root string, rec *polygate.ToolchainSuiteReceipt) ([]string, *vscope.GateResult) {
+	if rec != nil && rec.CacheHit && rec.PolyglotVerified && polygate.CanUseToolchainReceiptCache(ctx) {
 		return rec.PolyglotStacks, nil
 	}
-	polyStacks, polyFail := polyrun.EvaluatePolyglotToolchains(ctx, root)
+	polyStacks, polyFail := polygate.EvaluatePolyglotToolchains(ctx, root)
 	if polyFail != nil {
 		return nil, polyFail
 	}
 	if rec != nil && rec.GoPassed && !rec.GoSkippedNonGo && rec.SnapshotSHA256 != "" {
 		rec.PolyglotVerified = true
 		rec.PolyglotStacks = polyStacks
-		polyrun.TrySaveDiskReceipt(ctx, rec.SnapshotSHA256, rec)
+		polygate.TrySaveDiskReceipt(ctx, rec.SnapshotSHA256, rec)
 	}
 	return polyStacks, nil
 }
 
-func formatGoToolchainStackLabel(rec *polyrun.ToolchainSuiteReceipt) string {
+func formatGoToolchainStackLabel(rec *polygate.ToolchainSuiteReceipt) string {
 	if rec != nil && rec.GoSkippedNonGo {
 		return "Go(diff-scoped skip)"
 	}

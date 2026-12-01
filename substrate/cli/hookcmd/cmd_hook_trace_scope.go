@@ -1,4 +1,3 @@
-// Package hookcmd provides worktree root resolution, bounded slice helpers, and test-command classifiers.
 package hookcmd
 
 import (

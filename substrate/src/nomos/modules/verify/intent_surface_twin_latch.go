@@ -1,4 +1,3 @@
-// Package verify implements sticky worktree anti-evasion latches and pre-commit Twin preflight diagnostics.
 package verify
 
 import (

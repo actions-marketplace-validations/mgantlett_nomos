@@ -1,4 +1,3 @@
-// Package sensorsummary implements diff-ratcheted orphaned testdata and fixture hygiene checks.
 // @intent nomos_intent_traceability_spec.md
 package sensorsummary
 

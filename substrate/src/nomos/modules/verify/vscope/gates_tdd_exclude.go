@@ -1,4 +1,3 @@
-// Package vscope implements configurable verify_scope and tdd_exclude matching for TDDGate.
 package vscope
 
 import (

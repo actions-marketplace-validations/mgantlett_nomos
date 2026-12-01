@@ -1,4 +1,3 @@
-// Package hookcmd implements Branch Guard PreToolUse, Stop, and post-commit hook logic.
 package hookcmd
 
 import (

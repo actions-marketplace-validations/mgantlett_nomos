@@ -1,4 +1,3 @@
-// Package astdebt enforces polyglot dead pass-through and one-line wrapper fragmentation checks (Law 6).
 package astdebt
 
 import (

@@ -1,4 +1,3 @@
-// Package astdebt implements Go and polyglot function seam extraction and file decomposition blueprints.
 package astdebt
 
 import (

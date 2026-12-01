@@ -1,4 +1,3 @@
-// Package polygate enforces zero-baseline .tmp/tests/ steering and polyglot test-breadth rigor (Law 2).
 package polygate
 
 import (

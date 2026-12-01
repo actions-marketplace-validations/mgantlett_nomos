@@ -1,5 +1,3 @@
-// Package vscope implements pre-tag GoReleaser template validation, statutory semver
-// pin parity, and CHANGELOG.md sanitization airlock checks for Cell 3.3.
 package vscope
 
 import (
@@ -27,8 +25,8 @@ var (
 )
 
 type goreleaserAirlockManifest struct {
-	Version  int `yaml:"version"`
-	Builds   []struct {
+	Version int `yaml:"version"`
+	Builds  []struct {
 		ID      string   `yaml:"id"`
 		Ldflags []string `yaml:"ldflags"`
 	} `yaml:"builds"`
@@ -357,4 +355,3 @@ func detectChangelogHostPathLeak(text string) string {
 	}
 	return ""
 }
-

@@ -1,4 +1,3 @@
-// Package astdebt extracts scoped Go symbol, wire-schema, CLI command, and rule-literal governance tokens.
 package astdebt
 
 import (

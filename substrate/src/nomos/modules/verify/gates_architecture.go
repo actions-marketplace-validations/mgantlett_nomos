@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -13,8 +12,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -165,7 +162,7 @@ func (g *ZeroAliasGate) Name() string { return "CLI Zero-Alias & Deprecation Inv
 // Evaluate inspects CLI command tree to verify canonical singularity.
 func (g *ZeroAliasGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	root := resolveArchRoot(ctx)
-	cliDir := polyrun.ResolveNomosInternalCLIDir(ctx, root)
+	cliDir := polygate.ResolveNomosInternalCLIDir(ctx, root)
 	if cliDir == "" {
 		return &vscope.GateResult{
 			GateName: g.Name(), ProbeID: "zero_alias", Law: 6, Ring: RingDynamic,
@@ -225,7 +222,7 @@ func (g *MagicStringsGate) Name() string {
 // Evaluate checks source files for hardcoded network literals.
 func (g *MagicStringsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	root := resolveArchRoot(ctx)
-	targetDir := ratchet.FindSubstrateSrc(root)
+	targetDir := polygate.FindSubstrateSrc(root)
 	if targetDir == "" {
 		return &vscope.GateResult{
 			GateName: g.Name(), ProbeID: "magic_strings", Law: 5, Ring: RingSyntactic,
@@ -258,7 +255,7 @@ func (g *MagicStringDuplicationGate) Name() string { return "Magic String Duplic
 // Evaluate scans AST for string literals repeated > 2 times within packages and cross-file Jaccard taxonomy sets.
 func (g *MagicStringDuplicationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	root := resolveArchRoot(ctx)
-	targetDir := ratchet.FindSubstrateSrc(root)
+	targetDir := polygate.FindSubstrateSrc(root)
 	if targetDir == "" {
 		return &vscope.GateResult{
 			GateName: g.Name(), ProbeID: "magic_string_duplication", Law: 5, Ring: RingSyntactic,
@@ -290,10 +287,10 @@ func collectMagicStringDuplicates(ctx *vscope.VerifyContext, root, targetDir str
 	baseCounts := make(map[string]map[string]int)
 	fset := token.NewFileSet()
 	if wErr := vscope.WalkTargetFiles(ctx, targetDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+		if err != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
-		ratchet.CollectBaselineStringLiterals(ctx, targetDir, path, fset, baseCounts, collectPolyglotStringLiteralsFromBytes, collectGoStringLiteralsFromSrc)
+		polygate.CollectBaselineStringLiterals(ctx, targetDir, path, fset, baseCounts, collectPolyglotStringLiteralsFromBytes, collectGoStringLiteralsFromSrc)
 		if !strings.HasSuffix(path, ".go") {
 			collectPolyglotStringLiterals(path, counts)
 			return nil
@@ -303,7 +300,7 @@ func collectMagicStringDuplicates(ctx *vscope.VerifyContext, root, targetDir str
 	}); wErr != nil {
 		return nil, wErr
 	}
-	duplicates := filterPackageMagicStringDuplicates(counts, baseCounts, ratchet.ResolveThresholds(ctx).MaxMagicStringDuplication)
+	duplicates := filterPackageMagicStringDuplicates(counts, baseCounts, polygate.ResolveThresholds(ctx).MaxMagicStringDuplication)
 	jaccardViolations, jErr := sensorsummary.EvaluateTaxonomyJaccardGate(ctx, root, targetDir)
 	if jErr != nil {
 		return nil, jErr
@@ -315,7 +312,7 @@ func filterPackageMagicStringDuplicates(counts, baseCounts map[string]map[string
 	var duplicates []string
 	for pkg, m := range counts {
 		for str, cnt := range m {
-			if cnt > ratchet.MaxInt(maxDup, baseCounts[pkg][str]) {
+			if cnt > polygate.MaxInt(maxDup, baseCounts[pkg][str]) {
 				duplicates = append(duplicates, fmt.Sprintf("%s: %q repeated %d times", pkg, str, cnt))
 			}
 		}

@@ -1,4 +1,3 @@
-// Package impact detects runtime, wire, SQL, CLI flag, and non-AST coupling boundaries in modified files.
 // @intent software_physics_engine_spec.md #WorkspaceImpactReport
 package impact
 
@@ -109,10 +108,10 @@ func inspectFileIndirectBoundaries(fset *token.FileSet, absPath, cleanRel string
 
 // goBoundaryAccumulator collects deduplicated indirect boundary symbols discovered in a Go AST file.
 type goBoundaryAccumulator struct {
-	routes     map[string]bool
-	sqlTables  map[string]bool
-	wireTypes  map[string]bool
-	cliFlags   map[string]bool
+	routes    map[string]bool
+	sqlTables map[string]bool
+	wireTypes map[string]bool
+	cliFlags  map[string]bool
 }
 
 // inspectGoIndirectBoundaries parses a Go source file AST to extract route, SQL, wire-tag, and CLI flag boundaries.

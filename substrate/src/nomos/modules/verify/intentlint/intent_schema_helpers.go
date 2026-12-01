@@ -1,4 +1,3 @@
-// Package intentlint implements Intent AST traceability resolution (Law 4).
 package intentlint
 
 import (

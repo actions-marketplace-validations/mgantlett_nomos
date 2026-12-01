@@ -1,5 +1,4 @@
-// Package inspectcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// Package inspectcmd implements capabilities, directives, status, diagnostics, session, memory, and MCP commands.
 package inspectcmd
 
 import (

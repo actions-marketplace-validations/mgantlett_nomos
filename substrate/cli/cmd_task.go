@@ -1,11 +1,9 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
@@ -35,14 +33,14 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 	cmd.AddCommand(newTaskPairCmd())
 	cmd.AddCommand(newTaskBatchCmd())
 	cmd.AddCommand(newTaskChoreCmd())
-	cmd.AddCommand(taskui.NewTaskProjectCmd())
+	cmd.AddCommand(taskcmd.NewTaskProjectCmd())
 	cmd.AddCommand(newTaskStartCmd())
 	cmd.AddCommand(newTaskEditCmd())
 	cmd.AddCommand(newTaskCommitCmd())
 	cmd.AddCommand(newTaskReviewCmd())
 	cmd.AddCommand(newTaskSyncCmd())
 	cmd.AddCommand(newTaskAbortCmd())
-	cmd.AddCommand(taskui.NewTaskPruneCmd())
+	cmd.AddCommand(taskcmd.NewTaskPruneCmd())
 	cmd.AddCommand(newTaskListCmd())
 	cmd.AddCommand(newTaskDAGCmd())
 	cmd.AddCommand(newTaskShowCmd())
@@ -59,7 +57,7 @@ func closeTaskStore(store *task.SQLiteTaskStore) {
 }
 
 func newTaskListCmd() *cobra.Command {
-	var opts taskui.TaskListFilterOpts
+	var opts taskcmd.TaskListFilterOpts
 
 	cmd := &cobra.Command{
 		Use:     "list",
@@ -73,7 +71,7 @@ func newTaskListCmd() *cobra.Command {
 			}
 			defer closeTaskStore(store)
 			all := store.ListTasks()
-			tasks, fErr := taskui.ApplyTaskListFilters(all, opts)
+			tasks, fErr := taskcmd.ApplyTaskListFilters(all, opts)
 			if fErr != nil {
 				return fErr
 			}
@@ -87,9 +85,9 @@ func newTaskListCmd() *cobra.Command {
 				return nil
 			}
 			renderTaskList(out, tasks)
-			projFilter, allowUnassigned := taskui.ResolveEffectiveProjectFilter(opts.Project, opts.AllProjects)
+			projFilter, allowUnassigned := taskcmd.ResolveEffectiveProjectFilter(opts.Project, opts.AllProjects)
 			scopedPool := task.FilterTasksByProject(all, projFilter, allowUnassigned)
-			taskui.RenderTaskListNextActions(out, tasks, len(scopedPool))
+			taskcmd.RenderTaskListNextActions(out, tasks, len(scopedPool))
 			return nil
 		},
 	}
@@ -131,7 +129,7 @@ func renderTaskList(out io.Writer, tasks []task.TaskRecord) {
 }
 
 func newTaskDAGCmd() *cobra.Command {
-	var opts taskui.TaskDAGFilterOpts
+	var opts taskcmd.TaskDAGFilterOpts
 
 	cmd := &cobra.Command{
 		Use:     "dag",
@@ -148,7 +146,7 @@ func newTaskDAGCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			filtered, fErr := taskui.ApplyWavefrontFilters(wf, store, opts)
+			filtered, fErr := taskcmd.ApplyWavefrontFilters(wf, store, opts)
 			if fErr != nil {
 				return fErr
 			}
@@ -162,7 +160,7 @@ func newTaskDAGCmd() *cobra.Command {
 				return nil
 			}
 			renderWavefront(out, filtered)
-			taskui.RenderWavefrontNextActions(out, filtered)
+			taskcmd.RenderWavefrontNextActions(out, filtered)
 			return nil
 		},
 	}
@@ -243,7 +241,7 @@ type taskPairOpts struct {
 	lockTests   bool
 	forbidPaths []string
 	role        string
-	card        tui.TaskCardFlags
+	card        taskcmd.TaskCardFlags
 	stdin       io.Reader
 }
 
@@ -271,13 +269,13 @@ func newTaskPairCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.lockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during SUB execution")
 	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for SUB exclude_scope_paths")
 	cmd.Flags().StringVar(&opts.role, "role", "", "SUB task write role boundary (implementer|tester|docs)")
-	tui.BindTaskCardFlags(cmd, &opts.card, true)
+	taskcmd.BindTaskCardFlags(cmd, &opts.card, true)
 	return cmd
 }
 
 func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) error {
-	if err := tui.MaterializeCardStdin(opts.stdin, &opts.card); err != nil {
-		return tui.AttachCardRemedy(err, "pair", title, "substrate")
+	if err := taskcmd.MaterializeCardStdin(opts.stdin, &opts.card); err != nil {
+		return taskcmd.AttachCardRemedy(err, "pair", title, "substrate")
 	}
 	intIR, subIR, err := resolvePairCardIRs(title, opts.card)
 	if err != nil {
@@ -291,7 +289,7 @@ func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) erro
 	if err != nil {
 		return err
 	}
-	deps, err := tui.ResolveValidatedDependencies(store, opts.card.DependsOn, intKey, subKey)
+	deps, err := taskcmd.ResolveValidatedDependencies(store, opts.card.DependsOn, intKey, subKey)
 	if err != nil {
 		return err
 	}
@@ -299,7 +297,7 @@ func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) erro
 	if rErr != nil {
 		return rErr
 	}
-	project := taskui.ResolveActiveTaskProject(opts.card.Project)
+	project := taskcmd.ResolveActiveTaskProject(opts.card.Project)
 	intTask := buildPairedRecordFromSpec(pairedRecordBuildSpec{key: intKey, plane: "intent", twinKey: subKey, project: project, title: title}, opts, intIR, deps)
 	subTask := buildPairedRecordFromSpec(pairedRecordBuildSpec{key: subKey, plane: "substrate", twinKey: intKey, project: project, title: title}, opts, subIR, deps)
 	subTask.LockTests = opts.lockTests
@@ -315,12 +313,12 @@ func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) erro
 	return nil
 }
 
-func resolvePairCardIRs(title string, card tui.TaskCardFlags) (*tui.ResolvedCardIR, *tui.ResolvedCardIR, error) {
+func resolvePairCardIRs(title string, card taskcmd.TaskCardFlags) (*taskcmd.ResolvedCardIR, *taskcmd.ResolvedCardIR, error) {
 	intCard := card
 	if card.IntScope != "" {
 		intCard.Scope = card.IntScope
 	}
-	intIR, err := tui.ResolveCardIR(nil, "pair", title, "intent", intCard)
+	intIR, err := taskcmd.ResolveCardIR(nil, "pair", title, "intent", intCard)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -328,7 +326,7 @@ func resolvePairCardIRs(title string, card tui.TaskCardFlags) (*tui.ResolvedCard
 	if card.SubScope != "" {
 		subCard.Scope = card.SubScope
 	}
-	subIR, err := tui.ResolveCardIR(nil, "pair", title, "substrate", subCard)
+	subIR, err := taskcmd.ResolveCardIR(nil, "pair", title, "substrate", subCard)
 	return intIR, subIR, err
 }
 

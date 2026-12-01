@@ -1,5 +1,3 @@
-// Package intentlint implements sibling worktree obligation isolation across concurrent
-// INT-*/SUB-* task pairs so independent in-flight tasks never deadlock each other.
 package intentlint
 
 import (

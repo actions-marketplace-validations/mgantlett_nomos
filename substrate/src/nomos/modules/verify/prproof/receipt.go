@@ -1,4 +1,3 @@
-// Package prproof builds and renders SHA-256 Pull Request proof receipts.
 package prproof
 
 import (
@@ -297,4 +296,3 @@ func RenderVerifyPRAndMutation(out io.Writer, targetDir string, posture GatePost
 	}
 	return receipt.Passed, nil
 }
-

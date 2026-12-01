@@ -2,7 +2,7 @@ package verify
 
 import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +44,7 @@ func TestListModifiedWorktreeFiles_AnchorsTaskKeyPrefix(t *testing.T) {
 
 func TestToolchainFailure_AnchorsSalientTAPFailureWindow(t *testing.T) {
 	tapOut := "TAP version 13\n" + strings.Repeat("ok 1 - passing suite\n", 30) + "not ok 31 - spec redirect status expected 301\n  ---\n  duration_ms: 1.2\n"
-	res := polyrun.ToolchainFailure("JavaScript/TypeScript test suite failed", tapOut, "fix test")
+	res := polygate.ToolchainFailure("JavaScript/TypeScript test suite failed", tapOut, "fix test")
 	if !strings.Contains(res.Message, "not ok 31 - spec redirect status expected 301") {
 		t.Fatalf("expected TAP 'not ok' window preserved past 400-byte header, got: %s", res.Message)
 	}

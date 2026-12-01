@@ -1,10 +1,8 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"strings"
@@ -101,7 +99,7 @@ func executeTaskChore(title string, opts taskChoreOpts) error {
 }
 
 func createInitialChoreRecord(title string, opts taskChoreOpts) (*task.TaskRecord, *task.SQLiteTaskStore, error) {
-	plane := tui.NormalizePlaneInput(opts.plane, "")
+	plane := taskcmd.NormalizePlaneInput(opts.plane, "")
 	if plane != "intent" && plane != "substrate" {
 		return nil, nil, types.NewNomosError(types.ErrCodeValidationFailed, "invalid plane %q: must be intent or substrate", opts.plane)
 	}
@@ -127,7 +125,7 @@ func createInitialChoreRecord(title string, opts taskChoreOpts) (*task.TaskRecor
 		return nil, nil, err
 	}
 	t := task.TaskRecord{
-		Key: key, Plane: plane, Project: taskui.ResolveActiveTaskProject(opts.project),
+		Key: key, Plane: plane, Project: taskcmd.ResolveActiveTaskProject(opts.project),
 		SchemaType: task.SchemaType(plane), Title: title, Description: "Atomic 1-turn chore worktree",
 		ScopePaths: paths, ExcludeScopePaths: forbidPaths, Role: role, LockTests: opts.lockTests,
 		Obligations: obligations, Status: task.StatusTodo,

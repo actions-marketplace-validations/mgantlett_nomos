@@ -1,18 +1,16 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
-
+	"bytes"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 const (
@@ -33,9 +31,9 @@ func localStealthPatterns(includeWorktrees bool) []string {
 		"/" + hookcmd.CursorDirToken + "/",
 		"/" + geminiDirToken + "/",
 		"/" + openCodeDirToken + "/",
-		"/" + tui.CodexDirToken + "/",
-		"/" + tui.WindsurfDirToken + "/",
-		"/" + filepath.ToSlash(filepath.Join(tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken, tui.VSCodeHooksFileName)),
+		"/" + initcmd.CodexDirToken + "/",
+		"/" + initcmd.WindsurfDirToken + "/",
+		"/" + filepath.ToSlash(filepath.Join(initcmd.VSCodeHooksDirToken, initcmd.VSCodeHooksSubdirToken, initcmd.VSCodeHooksFileName)),
 		"/go.work",
 		"/go.work.sum",
 		"*.tmp",
@@ -217,9 +215,9 @@ func collectGovernanceStagePaths(absDir string) []string {
 		filepath.Join(geminiDirToken, settingsFileName),
 		filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName),
 		filepath.Join(openCodeDirToken, "plugins", "nomos.ts"),
-		filepath.Join(tui.CodexDirToken, tui.HooksFileName),
-		filepath.Join(tui.WindsurfDirToken, tui.HooksFileName),
-		filepath.Join(tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken, tui.VSCodeHooksFileName),
+		filepath.Join(initcmd.CodexDirToken, initcmd.HooksFileName),
+		filepath.Join(initcmd.WindsurfDirToken, initcmd.HooksFileName),
+		filepath.Join(initcmd.VSCodeHooksDirToken, initcmd.VSCodeHooksSubdirToken, initcmd.VSCodeHooksFileName),
 	}
 	existing := make([]string, 0, len(candidates))
 	for _, rel := range candidates {
@@ -261,4 +259,96 @@ func stageAndCommitGovernanceOnly(absDir string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+var canonicalHookBundleScripts = workspace.AmbientHookScriptNames()
+
+func detectAdapterAndStealthDrift(repoRoot string) []string {
+	var drifted []string
+	drifted = append(drifted, detectJSONProviderManifestDrift(repoRoot)...)
+	if hasOpenCodePluginDrift(repoRoot) {
+		drifted = append(drifted, filepath.ToSlash(filepath.Join(openCodeDirToken, "plugins", "nomos.ts")))
+	}
+	drifted = append(drifted, detectAntigravityBundleDrift(repoRoot)...)
+	if hasLocalStealthExcludeDrift(repoRoot) {
+		drifted = append(drifted, filepath.ToSlash(filepath.Join(constants.DirGit, "info", "exclude")))
+	}
+	return drifted
+}
+
+func detectJSONProviderManifestDrift(repoRoot string) []string {
+	var drifted []string
+	for _, sp := range jsonAgentProviders() {
+		target := sp.ResolvePath(false, repoRoot)
+		if hasJSONManifestDrift(target, sp.Template()) {
+			if rel, err := filepath.Rel(repoRoot, target); err == nil {
+				drifted = append(drifted, filepath.ToSlash(rel))
+			}
+		}
+	}
+	return drifted
+}
+
+func hasJSONManifestDrift(targetPath string, templateBytes []byte) bool {
+	existing, err := os.ReadFile(targetPath)
+	if err != nil {
+		return false
+	}
+	normExisting, nErr := initcmd.MergeHookManifest(existing, []byte("{}"))
+	if nErr != nil {
+		return true
+	}
+	merged, mErr := initcmd.MergeHookManifest(existing, templateBytes)
+	if mErr != nil {
+		return false
+	}
+	return !bytes.Equal(bytes.TrimSpace(normExisting), bytes.TrimSpace(merged))
+}
+
+func hasOpenCodePluginDrift(repoRoot string) bool {
+	target := filepath.Join(repoRoot, openCodeDirToken, "plugins", "nomos.ts")
+	existing, err := os.ReadFile(target)
+	if err != nil {
+		return false
+	}
+	tmpl, tErr := initcmd.DefaultOpenCodePluginTS()
+	if tErr != nil {
+		return false
+	}
+	merged := initcmd.MergeOpenCodePluginContent(existing, tmpl)
+	return !bytes.Equal(bytes.TrimSpace(existing), bytes.TrimSpace(merged))
+}
+
+func detectAntigravityBundleDrift(repoRoot string) []string {
+	manifestPath := filepath.Join(repoRoot, hookcmd.AgentsDirToken, hookcmd.HooksFileName)
+	if !fileExists(manifestPath) {
+		return nil
+	}
+	var drifted []string
+	if tmpl, tErr := initTemplates.ReadFile("templates/hooks/hooks.json"); tErr == nil {
+		if hasJSONManifestDrift(manifestPath, tmpl) {
+			drifted = append(drifted, filepath.ToSlash(filepath.Join(hookcmd.AgentsDirToken, hookcmd.HooksFileName)))
+		}
+	}
+	scriptsDir := filepath.Join(repoRoot, hookcmd.AgentsDirToken, "scripts")
+	for _, legacy := range workspace.LegacyAmbientHookScriptNames() {
+		if fileExists(filepath.Join(scriptsDir, legacy)) {
+			drifted = append(drifted, filepath.ToSlash(filepath.Join(hookcmd.AgentsDirToken, "scripts")))
+			return drifted
+		}
+	}
+	for _, name := range canonicalHookBundleScripts {
+		expected, tErr := initTemplates.ReadFile("templates/hooks/scripts/" + name)
+		if tErr != nil {
+			continue
+		}
+		actual, rErr := os.ReadFile(filepath.Join(scriptsDir, name))
+		normActual := bytes.ReplaceAll(actual, []byte("\r\n"), []byte("\n"))
+		normExpected := bytes.ReplaceAll(expected, []byte("\r\n"), []byte("\n"))
+		if rErr != nil || !bytes.Equal(normActual, normExpected) {
+			drifted = append(drifted, filepath.ToSlash(filepath.Join(hookcmd.AgentsDirToken, "scripts")))
+			break
+		}
+	}
+	return drifted
 }

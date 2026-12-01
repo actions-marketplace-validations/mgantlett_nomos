@@ -1,4 +1,3 @@
-// Package polygate implements polyglot boundary-import and orphan-module reachability checks.
 package polygate
 
 import (
@@ -12,7 +11,6 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -55,7 +53,7 @@ func ScanPolyglotBoundaryLeaks(root string, prohibited []string) []string {
 			}
 			return nil
 		}
-		if strings.HasSuffix(path, astdebt.ExtGo) || !ratchet.IsPolyglotTargetFile(path) {
+		if strings.HasSuffix(path, astdebt.ExtGo) || !IsPolyglotTargetFile(path) {
 			return nil
 		}
 		raw, rErr := os.ReadFile(path)
@@ -204,7 +202,7 @@ func hasPolyglotEntrypointRoot(scanRoot string) bool {
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(path))
-		if ext == astdebt.ExtGo || !ratchet.IsPolyglotTargetFile(path) {
+		if ext == astdebt.ExtGo || !IsPolyglotTargetFile(path) {
 			return nil
 		}
 		stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -246,11 +244,11 @@ func collectOrphanPolyglotCandidates(ctx *vscope.VerifyContext, root, scanRoot s
 
 func recordOrphanPolyglotCandidate(ctx *vscope.VerifyContext, root, path string, candidates map[string]string) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if !orphanEligibleExts[ext] || !ratchet.IsPolyglotTargetFile(path) || isPolyglotEntrypointOrFrameworkFile(path, ext) {
+	if !orphanEligibleExts[ext] || !IsPolyglotTargetFile(path) || isPolyglotEntrypointOrFrameworkFile(path, ext) {
 		return
 	}
 	if vscope.IsBrownfieldRatchetActive(ctx) {
-		if _, existed := ratchet.LoadBaselineFileBytes(ctx, root, path); existed {
+		if _, existed := LoadBaselineFileBytes(ctx, root, path); existed {
 			return
 		}
 	}

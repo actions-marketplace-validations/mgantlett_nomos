@@ -1,12 +1,11 @@
-// Package hookcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// Package hookcmd enforces PreToolUse, PostToolUse, SessionStart, and Stop agent lifecycle hooks.
 package hookcmd
 
 import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
@@ -328,16 +327,16 @@ func formatHandshakeBanner(ev *handshake.HandshakeEvent, hookRoot string, allowU
 
 func appendPlainUpdateAndDriftAdvisories(b *strings.Builder, hookRoot string, allowUpdateCheck bool, rootVersion string) {
 	if allowUpdateCheck && rootVersion != "" {
-		binPath, err := selfupdate.ResolveCurrentBinaryPath()
+		binPath, err := initcmd.ResolveCurrentBinaryPath()
 		if err != nil {
 			binPath = ""
 		}
-		if updNotice := selfupdate.RefreshAndFormatUpdateNotice(rootVersion, binPath, time.Now()); updNotice != "" {
+		if updNotice := initcmd.RefreshAndFormatUpdateNotice(rootVersion, binPath, time.Now()); updNotice != "" {
 			b.WriteString(fmt.Sprintf("  Update Available  : %s\n", updNotice))
 		}
 	}
 	if hookRoot != "" {
-		if driftNotice := selfupdate.FormatWorkspaceDriftNotice(hookRoot); driftNotice != "" {
+		if driftNotice := initcmd.FormatWorkspaceDriftNotice(hookRoot); driftNotice != "" {
 			b.WriteString(fmt.Sprintf("  Contract Sync     : %s\n", driftNotice))
 		}
 	}

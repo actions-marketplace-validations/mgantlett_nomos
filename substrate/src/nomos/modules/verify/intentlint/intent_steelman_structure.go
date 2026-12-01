@@ -1,4 +1,3 @@
-// Package verify enforces the v4.8 Canonical Specification Structural Blueprint across Intent documents (Law 4 & Law 6).
 package intentlint
 
 import (
@@ -10,16 +9,16 @@ import (
 
 // Canonical specification topology prefixes and anchor section titles.
 const (
-	rootManifestRelPath     = "intent.md"
-	flatSpecsDirPrefix      = "architecture/specs/"
-	canonicalSection1Title  = "Executive Summary & Problem Statement"
-	canonicalSection2Title  = "Axiomatic Invariants & Governing Laws"
-	canonicalVectorsTitle   = "Table-Driven Verification Vectors"
-	canonicalClosingTitle   = "Cross-Plane Traceability & DoD Verification"
+	rootManifestRelPath      = "intent.md"
+	flatSpecsDirPrefix       = "architecture/specs/"
+	canonicalSection1Title   = "Executive Summary & Problem Statement"
+	canonicalSection2Title   = "Axiomatic Invariants & Governing Laws"
+	canonicalVectorsTitle    = "Table-Driven Verification Vectors"
+	canonicalClosingTitle    = "Cross-Plane Traceability & DoD Verification"
 	forbiddenHandbookSegment = "/handbook"
-	markdownHorizontalRule  = "---"
-	minCanonicalSpecH2Count = 5
-	minCanonicalVectorRows  = 3
+	markdownHorizontalRule   = "---"
+	minCanonicalSpecH2Count  = 5
+	minCanonicalVectorRows   = 3
 )
 
 var (
@@ -33,13 +32,13 @@ var (
 
 // specBodyScan aggregates structural landmarks discovered outside fenced Markdown code blocks.
 type specBodyScan struct {
-	lines        []string
-	h1Indices    []int
-	h2Entries    []h2HeadingEntry
-	hrIndices    map[int]bool
-	fencedLines  map[int]bool
-	goBlocks     []string
-	proseIssue   string
+	lines       []string
+	h1Indices   []int
+	h2Entries   []h2HeadingEntry
+	hrIndices   map[int]bool
+	fencedLines map[int]bool
+	goBlocks    []string
+	proseIssue  string
 }
 
 type h2HeadingEntry struct {

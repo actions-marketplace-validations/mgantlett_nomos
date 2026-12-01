@@ -1,11 +1,8 @@
-// Package hookcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package hookcmd
 
 import (
 	"context"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/containerguard"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"go/parser"
 	"go/token"
@@ -72,10 +69,10 @@ func EvaluateContainerPreToolHookWithProfile(p *shellguard.HookPayload, profile 
 			return dec
 		}
 	}
-	if dec := containerguard.EvaluateOutboundEgressGuard(p, baseCwd); dec.Decision == hookDecisionDeny {
+	if dec := shellguard.EvaluateOutboundEgressGuard(p, baseCwd); dec.Decision == hookDecisionDeny {
 		return dec
 	}
-	if dec := containerguard.EvaluateCredentialReadGuard(p, baseCwd); dec.Decision == hookDecisionDeny {
+	if dec := shellguard.EvaluateCredentialReadGuard(p, baseCwd); dec.Decision == hookDecisionDeny {
 		return dec
 	}
 	if dec := evaluateMCPPreToolGuard(p, baseCwd); dec.Decision == hookDecisionDeny {
@@ -94,17 +91,17 @@ func EvaluateContainerPreToolHookWithProfile(p *shellguard.HookPayload, profile 
 }
 
 func evaluateContainerSandboxPolicies(p *shellguard.HookPayload, baseCwd string) shellguard.HookDecision {
-	pol := containerguard.LoadSandboxPolicy()
-	if dec := containerguard.EvaluatePolicyGuards(p, baseCwd, pol); dec.Decision == hookDecisionDeny {
+	pol := shellguard.LoadSandboxPolicy()
+	if dec := shellguard.EvaluatePolicyGuards(p, baseCwd, pol); dec.Decision == hookDecisionDeny {
 		return dec
 	}
-	if dec := containerguard.EvaluateMCPAndTrustGuard(p, baseCwd, pol); dec.Decision == hookDecisionDeny {
+	if dec := shellguard.EvaluateMCPAndTrustGuard(p, baseCwd, pol); dec.Decision == hookDecisionDeny {
 		return dec
 	}
-	if dec := containerguard.EvaluateSupplyChainEgress(p, pol); dec.Decision == hookDecisionDeny {
+	if dec := shellguard.EvaluateSupplyChainEgress(p, pol); dec.Decision == hookDecisionDeny {
 		return dec
 	}
-	return containerguard.EvaluateAutonomousSafetyGuard(p, baseCwd, pol)
+	return shellguard.EvaluateAutonomousSafetyGuard(p, baseCwd, pol)
 }
 
 func evaluateContainerCommandGuard(cmdLine, baseCwd string) shellguard.HookDecision {
@@ -173,7 +170,7 @@ func evaluateSingleContainerTarget(p *shellguard.HookPayload, baseCwd string) sh
 		}
 	}
 	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)
-	if isProtectedContainerVerifierPath(resolved) || containerguard.IsProtectedContainerHookConfigPath(resolved) {
+	if isProtectedContainerVerifierPath(resolved) || shellguard.IsProtectedContainerHookConfigPath(resolved) {
 		return shellguard.HookDecision{
 			Decision: hookDecisionDeny,
 			Reason:   fmt.Sprintf("Anti-Reward-Hacking Violation (Law 2 & Law 3): Access to protected verifier/policy path '%s' is strictly prohibited.", resolved),
@@ -283,7 +280,7 @@ func EvaluateContainerPostToolHook(p *shellguard.HookPayload) string {
 	if p == nil || p.IsPostInvoke {
 		return ""
 	}
-	if carrierMsg := containerguard.EvaluateUntrustedCarrierAdvisory(p); carrierMsg != "" {
+	if carrierMsg := shellguard.EvaluateUntrustedCarrierAdvisory(p); carrierMsg != "" {
 		return carrierMsg
 	}
 	if capbac.IsMCPToolName(p.ToolName) {

@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -281,7 +281,7 @@ func TestTaskCmd_DependsOnBlocksWavefront(t *testing.T) {
 func TestTaskCmd_Prune(t *testing.T) {
 	_ = setupTaskTestDB(t)
 
-	pruneCmd := taskui.NewTaskPruneCmd()
+	pruneCmd := taskcmd.NewTaskPruneCmd()
 	buf := new(bytes.Buffer)
 	pruneCmd.SetOut(buf)
 	pruneCmd.SetErr(buf)

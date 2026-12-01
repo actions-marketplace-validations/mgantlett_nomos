@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -18,7 +17,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -280,7 +278,7 @@ func countPolyglotFiles(root string, dirs []string) (int, error) {
 	for _, relDir := range dirs {
 		fullDir := filepath.Join(root, relDir)
 		err := filepath.Walk(fullDir, func(p string, info os.FileInfo, err error) error {
-			if err == nil && info != nil && !info.IsDir() && ratchet.IsPolyglotTargetFile(p) {
+			if err == nil && info != nil && !info.IsDir() && polygate.IsPolyglotTargetFile(p) {
 				total++
 			}
 			return nil

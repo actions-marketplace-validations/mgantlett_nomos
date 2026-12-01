@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
@@ -230,7 +230,7 @@ func assertPostCommitDistillAndZeroDrift(t *testing.T, repoDir string) {
 	if !foundPattern {
 		t.Fatalf("expected post-commit Mneme pattern record for feat: add login helper, got %d record(s)", len(records))
 	}
-	if drift := selfupdate.DetectWorkspaceContractDrift(repoDir); len(drift) != 0 {
+	if drift := initcmd.DetectWorkspaceContractDrift(repoDir); len(drift) != 0 {
 		t.Fatalf("expected zero workspace drift on clean Branch Guard repo, got %v", drift)
 	}
 }

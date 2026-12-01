@@ -1,4 +1,3 @@
-// Package impact implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package impact
 
 import (

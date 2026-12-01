@@ -1,4 +1,3 @@
-// Package impact implements 11-language 1-hop reverse-dependent scanning for ImpactMap.
 package impact
 
 import (

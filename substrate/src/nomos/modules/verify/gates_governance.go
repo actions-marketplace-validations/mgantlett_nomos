@@ -1,12 +1,9 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
 	"bufio"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"go/ast"
 	"go/parser"
@@ -59,7 +56,7 @@ func (g *ForbiddenLiteralsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gat
 			return nil
 		}
 		cur := scanFileForLiterals(root, path, cleanPatterns)
-		cur = ratchet.FilterRatchetedForbiddenLiterals(ctx, root, path, cleanPatterns, cur, scanFileForLiterals)
+		cur = polygate.FilterRatchetedForbiddenLiterals(ctx, root, path, cleanPatterns, cur, scanFileForLiterals)
 		violations = append(violations, cur...)
 		return nil
 	})
@@ -85,7 +82,7 @@ func defaultForbiddenLiterals() []string {
 }
 
 func isScannableSourceFile(path string) bool {
-	if !ratchet.IsPolyglotTargetFile(path) {
+	if !polygate.IsPolyglotTargetFile(path) {
 		return false
 	}
 	if strings.HasSuffix(path, "gates_governance.go") {
@@ -190,7 +187,7 @@ func (g *DeadCodeGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 		}, nil
 	}
 
-	cliDir := polyrun.ResolveNomosInternalCLIDir(ctx, root)
+	cliDir := polygate.ResolveNomosInternalCLIDir(ctx, root)
 	if cliDir == "" {
 		return &vscope.GateResult{
 			GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,

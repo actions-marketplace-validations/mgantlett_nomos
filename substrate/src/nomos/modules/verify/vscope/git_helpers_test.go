@@ -103,4 +103,3 @@ func TestIsExcludedPolyglotDir_AndWorkspaceVenvDefaults(t *testing.T) {
 		t.Fatalf("expected app file %q in modified set, got %+v", appPy, found)
 	}
 }
-

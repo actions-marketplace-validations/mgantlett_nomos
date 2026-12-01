@@ -1,4 +1,3 @@
-// Package vscope provides Definition of Done (DoD) quality gate pipeline execution.
 package vscope
 
 import (

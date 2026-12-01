@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 )
 
 func TestParseSelectedAgents_ValidationAndAllExpansion(t *testing.T) {
@@ -98,7 +98,7 @@ func TestVSCodeAgentHooks_InitStealthInstallAndToolArgs(t *testing.T) {
 	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("PATH", t.TempDir())
 
-	if err := os.MkdirAll(filepath.Join(homeDir, tui.CopilotDirToken), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(homeDir, initcmd.CopilotDirToken), 0755); err != nil {
 		t.Fatalf("mkdir ~/.copilot: %v", err)
 	}
 	repoDir := t.TempDir()
@@ -115,7 +115,7 @@ func TestVSCodeAgentHooks_InitStealthInstallAndToolArgs(t *testing.T) {
 
 func assertVSCodeHookManifestAndDrift(t *testing.T, repoDir string) {
 	t.Helper()
-	manifestPath := tui.ResolveVSCodeManifestPath(false, repoDir)
+	manifestPath := initcmd.ResolveVSCodeManifestPath(false, repoDir)
 	raw, rErr := os.ReadFile(manifestPath)
 	if rErr != nil {
 		t.Fatalf("read .github/hooks/nomos.json: %v", rErr)

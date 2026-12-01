@@ -5,8 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
@@ -18,7 +17,7 @@ func verifyTornWorktreeCrashSelfHeal(t *testing.T, repoDir, wt1 string) {
 	cleanLedger := "\"\"\"Ledger module.\"\"\"\n\ndef verify_balance(balance: int) -> bool:\n    \"\"\"Verify non-negative balance.\"\"\"\n    return balance >= 0\n"
 	writeWorktreeFile(t, wt1, filepath.Join("substrate", "src", "ledger.py"), cleanLedger)
 	_ = workspace.SafeGitCommand(wt1, "add", "-A").Run()
-	opts := &commitmsg.CommitCmdOptions{Dir: wt1, Summary: "Add ledger balance verification", AutoStage: true}
+	opts := &taskcmd.CommitCmdOptions{Dir: wt1, Summary: "Add ledger balance verification", AutoStage: true}
 	if err := runTaskCommitCmd([]string{"SUB-1"}, opts); err != nil {
 		t.Fatalf("valid task commit failed: %v", err)
 	}
@@ -81,7 +80,7 @@ func seedCleanroomDualPlaneRepo(t *testing.T, repoDir string) {
 
 func startCleanroomTaskInEdit(t *testing.T, repoDir, plane, title string) string {
 	t.Helper()
-	card := tui.TaskCardFlags{
+	card := taskcmd.TaskCardFlags{
 		Scope:  "Cleanroom stress target for " + title + " in " + plane + " plane.",
 		AC:     []string{"Complete cleanroom mutation and pass DoD gates"},
 		Verify: "nomos verify",

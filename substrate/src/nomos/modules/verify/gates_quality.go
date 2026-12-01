@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -13,10 +12,8 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -82,7 +79,7 @@ func (g *CoverageGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 			Passed: true, Message: "statement coverage enforcement disabled via coverage_mode=off",
 		}, nil
 	}
-	if os.Getenv(polyrun.EnvSkipToolchainGate) == "1" || os.Getenv(polyrun.EnvInToolchainGate) == "1" {
+	if os.Getenv(polygate.EnvSkipToolchainGate) == "1" || os.Getenv(polygate.EnvInToolchainGate) == "1" {
 		return &vscope.GateResult{
 			GateName: g.Name(), ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
 			Passed: true, Message: "coverage execution bypassed in toolchain gate context",
@@ -95,17 +92,17 @@ func (g *CoverageGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 		return polygate.EvaluatePolyglotCoverageGate(g.Name(), ctx, root), nil
 	}
 
-	rec := polyrun.EvaluateSharedGoSuite(ctx, root, targetDir)
-	effThreshold := polyrun.ResolveEffectiveCoverageThreshold(ctx, root, targetDir, ratchet.ResolveThresholds(ctx).MinCoverage, rec.AvgCoverage)
+	rec := polygate.EvaluateSharedGoSuite(ctx, root, targetDir)
+	effThreshold := polygate.ResolveEffectiveCoverageThreshold(ctx, root, targetDir, polygate.ResolveThresholds(ctx).MinCoverage, rec.AvgCoverage)
 	return buildCoverageGateResult(g.Name(), rec, effThreshold), nil
 }
 
-func buildCoverageGateResult(gateName string, rec *polyrun.ToolchainSuiteReceipt, threshold float64) *vscope.GateResult {
+func buildCoverageGateResult(gateName string, rec *polygate.ToolchainSuiteReceipt, threshold float64) *vscope.GateResult {
 	if !rec.GoPassed {
 		return &vscope.GateResult{
 			GateName: gateName, ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
 			Passed:  false,
-			Message: fmt.Sprintf("Go test coverage execution failed: %s", polyrun.TruncateToolchainOutput(rec.GoOutput)),
+			Message: fmt.Sprintf("Go test coverage execution failed: %s", polygate.TruncateToolchainOutput(rec.GoOutput)),
 			Remedy:  "resolve failing Go unit tests or compiler errors (go test -cover ./...)",
 		}
 	}
@@ -162,7 +159,7 @@ func (g *DocstringDensityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 	}
 
 	density := (documented * 100) / total
-	threshold := ratchet.ResolveThresholds(ctx).MinDocstringDensity
+	threshold := polygate.ResolveThresholds(ctx).MinDocstringDensity
 	if density < threshold {
 		violations := polygate.EvaluateDocstringViolations(density, threshold, documented, total, missing)
 		return &vscope.GateResult{
@@ -183,14 +180,14 @@ func countDocstrings(ctx *vscope.VerifyContext, srcDir string) (int, int, []stri
 	var missing []string
 
 	if walkErr := vscope.WalkTargetFiles(ctx, srcDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+		if err != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		rel, rErr := filepath.Rel(srcDir, path)
 		if rErr != nil {
 			rel = path
 		}
-		if rTot, rDoc, rMiss, handled := ratchet.CountRatchetedDocstringsForFile(ctx, srcDir, path, rel); handled {
+		if rTot, rDoc, rMiss, handled := polygate.CountRatchetedDocstringsForFile(ctx, srcDir, path, rel); handled {
 			total += rTot
 			documented += rDoc
 			missing = append(missing, rMiss...)
@@ -312,11 +309,11 @@ func collectNetNewMagicNetworkFindings(ctx *vscope.VerifyContext, targetDir stri
 		if err != nil || info.IsDir() || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		if !ratchet.IsPolyglotTargetFile(path) && !strings.HasSuffix(path, ".go") {
+		if !polygate.IsPolyglotTargetFile(path) && !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		if hasNetNewMagicNetworkLiteral(ctx, targetDir, path) {
-			findings = append(findings, ratchet.RelativeOrFullPath(targetDir, path))
+			findings = append(findings, polygate.RelativeOrFullPath(targetDir, path))
 		}
 		return nil
 	}); wErr != nil {
@@ -330,7 +327,7 @@ func hasNetNewMagicNetworkLiteral(ctx *vscope.VerifyContext, targetDir, path str
 	if err != nil || !matchesMagicNetworkLiteral(string(data)) {
 		return false
 	}
-	if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, targetDir, path); ok && matchesMagicNetworkLiteral(string(baseBytes)) {
+	if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, targetDir, path); ok && matchesMagicNetworkLiteral(string(baseBytes)) {
 		return false
 	}
 	return true

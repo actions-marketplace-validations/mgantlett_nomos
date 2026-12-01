@@ -1,4 +1,3 @@
-// Package cli verifies GoReleaser v2 Homebrew Cask, quarantine, and substrate category contracts.
 // @intent intent.md
 package cli
 

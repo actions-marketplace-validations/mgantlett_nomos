@@ -1,4 +1,3 @@
-// Package astdebt enforces polyglot dead pass-through wrapper, fragmentation, type-guard ladder, and nesting checks (Law 2 & Law 6).
 package astdebt
 
 import (

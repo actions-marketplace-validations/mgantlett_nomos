@@ -1,4 +1,3 @@
-// Package astdebt provides comment-only lexical extractors and same-variable branch-chain scanners.
 package astdebt
 
 import (

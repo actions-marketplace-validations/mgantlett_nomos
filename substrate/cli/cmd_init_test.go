@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -263,14 +263,14 @@ func TestMergeProtocolContent(t *testing.T) {
 	tmpl := []byte("<!-- NOMOS_OPEN_CORE_PROTOCOL_START -->\n# Nomos Protocol v4.0.0\n<!-- NOMOS_OPEN_CORE_PROTOCOL_END -->")
 
 	// Case 1: Empty input
-	merged := selfupdate.MergeProtocolContent([]byte(""), tmpl)
+	merged := initcmd.MergeProtocolContent([]byte(""), tmpl)
 	if !strings.Contains(string(merged), "# Nomos Protocol v4.0.0") {
 		t.Errorf("expected template in empty merge: %s", string(merged))
 	}
 
 	// Case 2: Brownfield without markers (preserves custom instructions)
 	existingCustom := []byte("# Custom Project Rules\n- Use FastAPI\n- SQLite DB")
-	mergedBrownfield := selfupdate.MergeProtocolContent(existingCustom, tmpl)
+	mergedBrownfield := initcmd.MergeProtocolContent(existingCustom, tmpl)
 	mStr := string(mergedBrownfield)
 	if !strings.Contains(mStr, "# Nomos Protocol v4.0.0") {
 		t.Errorf("expected Nomos protocol in brownfield merge")
@@ -281,7 +281,7 @@ func TestMergeProtocolContent(t *testing.T) {
 
 	// Case 3: In-place update when markers already exist
 	existingWithMarkers := []byte("# Header\n<!-- NOMOS_OPEN_CORE_PROTOCOL_START -->\n# Outdated v3.9.0\n<!-- NOMOS_OPEN_CORE_PROTOCOL_END -->\n# Footer")
-	updated := selfupdate.MergeProtocolContent(existingWithMarkers, tmpl)
+	updated := initcmd.MergeProtocolContent(existingWithMarkers, tmpl)
 	uStr := string(updated)
 	if !strings.Contains(uStr, "# Header") || !strings.Contains(uStr, "# Footer") {
 		t.Errorf("expected header and footer preserved: %s", uStr)
@@ -340,7 +340,7 @@ func TestExecuteInit_BrownfieldMerge(t *testing.T) {
 	if !strings.Contains(cStr, "Claude Rules") || !strings.Contains(cStr, "concise markdown") {
 		t.Errorf("custom rules were lost in brownfield CLAUDE.md merge:\n%s", cStr)
 	}
-	if !selfupdate.HasClaudeAgentsImportLine(cStr) {
+	if !initcmd.HasClaudeAgentsImportLine(cStr) {
 		t.Errorf("@AGENTS.md import pointer was not added to brownfield CLAUDE.md:\n%s", cStr)
 	}
 	if strings.Contains(cStr, "THE ONE-PAGE INVARIANT CARD") {

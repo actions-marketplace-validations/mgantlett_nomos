@@ -1,4 +1,3 @@
-// Package astdebt provides shared bounded corpus walking, word indexing, and Python function block parsing.
 package astdebt
 
 import (

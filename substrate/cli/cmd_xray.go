@@ -1,5 +1,3 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
@@ -11,7 +9,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sarif"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
 	"github.com/spf13/cobra"
 )
@@ -114,7 +112,7 @@ func executeXray(out io.Writer, targetDir string, opts xrayCLIOptions) error {
 		return enc.Encode(rep)
 	}
 	if opts.sarifOutput {
-		raw, sErr := sarif.MarshalIndent(sarif.FromXrayReport(rep, RootCmdVersion))
+		raw, sErr := prproof.MarshalSarifIndent(prproof.SarifFromXrayReport(rep, RootCmdVersion))
 		if sErr != nil {
 			return sErr
 		}

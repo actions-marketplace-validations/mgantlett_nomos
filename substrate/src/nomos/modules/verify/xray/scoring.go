@@ -8,7 +8,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/wiredrift"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 func summarizeFunctionBounds(funcs []polyast.FunctionMetric, th polyast.EngineThresholds) (int, int, int) {
@@ -111,10 +111,10 @@ func applyCloneCountsToHotspots(groups []astdebt.CloneGroup, hotspots map[string
 	}
 }
 
-func applyBoundaryDriftFindings(findings []wiredrift.BoundaryDriftFinding, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+func applyBoundaryDriftFindings(findings []sensorsummary.BoundaryDriftFinding, rep *XrayReport, hotspots map[string]*XrayHotspot) {
 	for _, f := range findings {
 		hs := hotspots[f.File]
-		if f.Kind == wiredrift.KindPhantomWireKey {
+		if f.Kind == sensorsummary.KindPhantomWireKey {
 			rep.PhantomWireKeys++
 			if hs != nil {
 				hs.PhantomWireKeys++

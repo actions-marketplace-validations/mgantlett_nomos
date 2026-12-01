@@ -1,10 +1,8 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
@@ -29,7 +27,7 @@ type taskCreateOpts struct {
 	priority    int
 	forbidPaths []string
 	role        string
-	card        tui.TaskCardFlags
+	card        taskcmd.TaskCardFlags
 	stdin       io.Reader
 }
 
@@ -54,13 +52,13 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.twinOf, "twin-of", "", "Twin task key in opposite plane to link with")
 	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for exclude_scope_paths")
 	cmd.Flags().StringVar(&opts.role, "role", "", "Task write role boundary (implementer|tester|docs)")
-	tui.BindTaskCardFlags(cmd, &opts.card, false)
+	taskcmd.BindTaskCardFlags(cmd, &opts.card, false)
 	return cmd
 }
 
 func executeTaskCreate(title string, opts taskCreateOpts) error {
-	opts.plane = tui.NormalizePlaneInput(opts.plane, opts.customKey)
-	ir, err := tui.ResolveCardIR(opts.stdin, "create", title, opts.plane, opts.card)
+	opts.plane = taskcmd.NormalizePlaneInput(opts.plane, opts.customKey)
+	ir, err := taskcmd.ResolveCardIR(opts.stdin, "create", title, opts.plane, opts.card)
 	if err != nil {
 		return err
 	}
@@ -73,7 +71,7 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 	if err != nil {
 		return err
 	}
-	deps, err := tui.ResolveValidatedDependencies(store, opts.card.DependsOn, key)
+	deps, err := taskcmd.ResolveValidatedDependencies(store, opts.card.DependsOn, key)
 	if err != nil {
 		return err
 	}
@@ -89,7 +87,7 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 		return rErr
 	}
 	t := task.TaskRecord{
-		Key: key, Plane: opts.plane, Project: taskui.ResolveActiveTaskProject(opts.card.Project),
+		Key: key, Plane: opts.plane, Project: taskcmd.ResolveActiveTaskProject(opts.card.Project),
 		SchemaType: task.SchemaType(opts.plane), Title: title, Description: ir.Body,
 		ScopePaths: ir.ScopePaths, ExcludeScopePaths: task.NormalizeScopePaths(opts.forbidPaths),
 		Role: role, Obligations: ir.Obligations,
@@ -229,7 +227,7 @@ func runTaskStartWithOptions(rawKey string, opts taskStartOpts) error {
 }
 
 func validateStartProjectAndOverrides(key string, t *task.TaskRecord, repoRoot string, opts taskStartOpts) error {
-	activeProj := taskui.ResolveRepoProjectName(repoRoot)
+	activeProj := taskcmd.ResolveRepoProjectName(repoRoot)
 	if !opts.forceProject && !task.MatchesProject(t.Project, activeProj, true) {
 		return types.NewNomosError(types.ErrCodeValidationFailed,
 			"task %s belongs to project %q, cannot start inside repository %q", key, t.Project, activeProj).
@@ -356,7 +354,7 @@ func newTaskAbortCmd() *cobra.Command {
 			if remErr := mgr.RemoveWorktree(key); remErr != nil {
 				// non-fatal if worktree already removed
 			}
-			taskui.RevokeActiveLease(key)
+			taskcmd.RevokeActiveLease(key)
 			mem.RemoveTaskTrapBuffer(mgr.RepoRoot, key)
 			store, err := task.NewDefaultSQLiteTaskStore()
 			if err == nil {

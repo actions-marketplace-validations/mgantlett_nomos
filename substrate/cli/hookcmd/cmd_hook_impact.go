@@ -1,5 +1,3 @@
-// Package hookcmd implements one-time PostToolUse 1-hop AST impact hints, compact
-// co-processor handshake rendering, and PreToolUse symlink/secret-dump guards.
 package hookcmd
 
 import (

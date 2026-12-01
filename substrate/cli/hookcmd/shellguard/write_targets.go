@@ -1,5 +1,3 @@
-// Package shellguard extracts file write targets from POSIX shell commands
-// so PreToolUse worktree scope, oracle, role, and ask_first_paths fences cover shell edits.
 // @intent task_lifecycle_cli_spec.md
 package shellguard
 

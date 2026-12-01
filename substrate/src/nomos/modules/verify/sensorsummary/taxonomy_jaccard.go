@@ -1,4 +1,3 @@
-// Package sensorsummary implements Composite-Set Jaccard cross-file taxonomy duplication detection.
 // @intent polyglot_ast_gate_spec.md
 package sensorsummary
 

@@ -1,4 +1,3 @@
-// Package tui implements external nomos-plugin-* executable discovery and dispatch.
 package tui
 
 import (

@@ -1,4 +1,3 @@
-// Package impact implements modern credential token scanning and dependency manifest locks.
 package impact
 
 import (

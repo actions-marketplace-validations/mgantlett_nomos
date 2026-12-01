@@ -1,5 +1,3 @@
-// Package cli tests pre-verify trunk rebase ordering and short-lived clean-tree
-// verification receipt reuse across pre-commit and task sync transitions.
 // @intent task_lifecycle_cli_spec.md
 // @verifies TC-SYNC-020
 package cli

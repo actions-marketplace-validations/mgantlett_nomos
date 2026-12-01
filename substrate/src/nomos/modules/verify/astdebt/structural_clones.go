@@ -1,4 +1,3 @@
-// Package astdebt implements Go and polyglot Type-2 structural clone detection and violation enrichment (Law 6).
 package astdebt
 
 import (

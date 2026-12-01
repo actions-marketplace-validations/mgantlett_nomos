@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -40,7 +39,7 @@ def entry_more(a, b):
 	mustWriteVerifyFile(t, filepath.Join(dir, "legacy.py"), editedPy)
 	ctx := &vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}
 
-	cleanHits := ratchet.EvaluateNetNewBrownfieldClonesAndSlop(
+	cleanHits := polygate.EvaluateNetNewBrownfieldClonesAndSlop(
 		ctx,
 		dir,
 		map[string][]byte{"legacy.py": []byte(editedPy)},
@@ -60,7 +59,7 @@ export function run(a: number, b: number): number {
   return first + m3(a) + m3(b) + m4(a) + m4(b);
 }
 `
-	newHits := ratchet.EvaluateNetNewBrownfieldClonesAndSlop(
+	newHits := polygate.EvaluateNetNewBrownfieldClonesAndSlop(
 		ctx,
 		dir,
 		map[string][]byte{"new_mod.ts": []byte(newTS)},
@@ -89,8 +88,8 @@ func buildChainedBoundaryProdPy() string {
 
 // @verifies TC-COV-006
 func TestR4_CompoundChainedBoundaryMutants(t *testing.T) {
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed")
 	}

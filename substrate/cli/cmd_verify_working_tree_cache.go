@@ -1,5 +1,3 @@
-// Package cli implements temporary-index working-tree SHA hashing, receipt reuse,
-// and Pull Request proof / diff micro-mutation verification dispatch.
 // @intent intent.md task_lifecycle_cli_spec.md nomos_intent_traceability_spec.md polyglot_ast_gate_spec.md
 package cli
 
@@ -21,10 +19,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/autofix"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sarif"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"github.com/spf13/cobra"
 )
@@ -64,7 +60,7 @@ func runUpdateBenchBaseline(out io.Writer, targetDir string, jsonOutput bool) er
 	if err != nil {
 		return types.NewNomosError(types.ErrCodeValidationFailed, "failed loading nomos.yaml: %v", err)
 	}
-	basePath, metrics, uErr := ratchet.UpdateBenchmarkBaseline(targetDir, cfg.Governance.QualityGates.BenchmarkRatchet)
+	basePath, metrics, uErr := polygate.UpdateBenchmarkBaseline(targetDir, cfg.Governance.QualityGates.BenchmarkRatchet)
 	if uErr != nil {
 		return types.NewNomosError(types.ErrCodeValidationFailed, "benchmark baseline update failed: %v", uErr)
 	}
@@ -121,7 +117,7 @@ func sanitizeVerifiedWorkspaceFlowTaints(repoRoot, targetDir string) {
 }
 
 func writeVerifySarifOutput(out io.Writer, report *verify.PipelineReport) error {
-	raw, err := sarif.MarshalIndent(sarif.FromVerifyReport(report, RootCmdVersion))
+	raw, err := prproof.MarshalSarifIndent(prproof.SarifFromVerifyReport(report, RootCmdVersion))
 	if err != nil {
 		return types.NewNomosError(types.ErrCodeCore, "SARIF serialization failed: %v", err)
 	}
@@ -201,9 +197,9 @@ func executeStandaloneMutateDiff(out io.Writer, targetDir, baseRef string) error
 }
 
 func executeVerifyFixesMode(out io.Writer, ctx *vscope.VerifyContext, report *verify.PipelineReport, prFlags verifyPRFlags, jsonOutput bool) error {
-	plan := autofix.BuildVerifyFixPlan(report.Passed, report.GatesPassed, report.GatesTotal, report.GateResults)
+	plan := prproof.BuildVerifyFixPlan(report.Passed, report.GatesPassed, report.GatesTotal, report.GateResults)
 	if prFlags.fixMode {
-		applied, fixErr := autofix.ApplySafeAutoFixes(ctx.WorktreePath, ctx.IsBaseline, plan)
+		applied, fixErr := prproof.ApplySafeAutoFixes(ctx.WorktreePath, ctx.IsBaseline, plan)
 		if fixErr != nil {
 			return fixErr
 		}
@@ -214,7 +210,7 @@ func executeVerifyFixesMode(out io.Writer, ctx *vscope.VerifyContext, report *ve
 				return rErr
 			}
 			report = recheck
-			plan = autofix.BuildVerifyFixPlan(report.Passed, report.GatesPassed, report.GatesTotal, report.GateResults)
+			plan = prproof.BuildVerifyFixPlan(report.Passed, report.GatesPassed, report.GatesTotal, report.GateResults)
 			plan.AppliedFixes = applied
 		}
 	}
@@ -227,7 +223,7 @@ func executeVerifyFixesMode(out io.Writer, ctx *vscope.VerifyContext, report *ve
 			return types.NewNomosError(types.ErrCodeCore, "failed writing fix plan: %v", wErr)
 		}
 	} else {
-		if _, wErr := fmt.Fprint(out, autofix.FormatFixPlanTerminal(plan)); wErr != nil {
+		if _, wErr := fmt.Fprint(out, prproof.FormatFixPlanTerminal(plan)); wErr != nil {
 			return types.NewNomosError(types.ErrCodeCore, "failed writing repair checklist: %v", wErr)
 		}
 	}

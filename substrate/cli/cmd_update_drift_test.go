@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 )
 
@@ -28,7 +28,7 @@ func TestDetectAdapterAndStealthDrift_SelectiveAndStealthFidelity(t *testing.T) 
 	if _, err := runRootCLIForTest(t, "", "init", "--local", "--agents", "claude,opencode", "--dir", repoDir); err != nil {
 		t.Fatalf("nomos init --local --agents claude,opencode: %v", err)
 	}
-	if drift := selfupdate.DetectWorkspaceContractDrift(repoDir); len(drift) != 0 {
+	if drift := initcmd.DetectWorkspaceContractDrift(repoDir); len(drift) != 0 {
 		t.Fatalf("expected zero drift right after selective stealth init, got %v", drift)
 	}
 
@@ -52,7 +52,7 @@ func assertSelectiveAndStealthRefresh(t *testing.T, repoDir string) {
 		t.Fatalf("tamper git exclude: %v", err)
 	}
 
-	drift := selfupdate.DetectWorkspaceContractDrift(repoDir)
+	drift := initcmd.DetectWorkspaceContractDrift(repoDir)
 	for _, want := range []string{
 		filepath.ToSlash(filepath.Join(claudeDirToken, settingsFileName)),
 		filepath.ToSlash(filepath.Join(openCodeDirToken, "plugins", "nomos.ts")),
@@ -63,10 +63,10 @@ func assertSelectiveAndStealthRefresh(t *testing.T, repoDir string) {
 		}
 	}
 
-	if _, err := selfupdate.SyncWorkspaceContracts(repoDir); err != nil {
+	if _, err := initcmd.SyncWorkspaceContracts(repoDir); err != nil {
 		t.Fatalf("SyncWorkspaceContracts: %v", err)
 	}
-	if after := selfupdate.DetectWorkspaceContractDrift(repoDir); len(after) != 0 {
+	if after := initcmd.DetectWorkspaceContractDrift(repoDir); len(after) != 0 {
 		t.Fatalf("expected zero drift after SyncWorkspaceContracts, got %v", after)
 	}
 	if fileExists(filepath.Join(repoDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) || fileExists(filepath.Join(repoDir, geminiDirToken, settingsFileName)) {

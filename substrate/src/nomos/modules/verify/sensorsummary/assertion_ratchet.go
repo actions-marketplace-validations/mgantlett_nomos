@@ -1,4 +1,3 @@
-// Package sensorsummary implements diff-ratcheted test assertion weakening detection (Law 2 & Law 7).
 // @intent nomos_intent_traceability_spec.md
 package sensorsummary
 

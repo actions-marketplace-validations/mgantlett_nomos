@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +14,7 @@ import (
 )
 
 func TestFormatCommitMessage_ExplicitFlagsDividerAndGitTrailers(t *testing.T) {
-	opts := &commitmsg.CommitCmdOptions{
+	opts := &taskcmd.CommitCmdOptions{
 		Summary:    "feat(verify): activate git trailer gate",
 		Rationale:  "Enforce Law 1 and Law 6 with standard RFC 822 Task trailers while preserving [KEY] hemisphere visibility.",
 		Mechanics:  "- Parse trailing Task and Twin Git trailers.\n- Reject raw git diff file dumps.",
@@ -133,13 +133,13 @@ func TestNormalizeCommitSubject_DeduplicationCasingAnd80RuneBudget(t *testing.T)
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := commitmsg.NormalizeCommitSubject(tc.taskKey, tc.raw, tc.rec, tc.stagedFiles)
+			got := taskcmd.NormalizeCommitSubject(tc.taskKey, tc.raw, tc.rec, tc.stagedFiles)
 			if got != tc.want {
 				t.Errorf("normalizeCommitSubject() = %q, want %q", got, tc.want)
 			}
 			fullLine := "[" + tc.taskKey + "] " + got
-			if n := utf8.RuneCountInString(fullLine); n > commitmsg.TargetSubjectLineRunes {
-				t.Errorf("full subject exceeded %d runes (%d): %q", commitmsg.TargetSubjectLineRunes, n, fullLine)
+			if n := utf8.RuneCountInString(fullLine); n > taskcmd.TargetSubjectLineRunes {
+				t.Errorf("full subject exceeded %d runes (%d): %q", taskcmd.TargetSubjectLineRunes, n, fullLine)
 			}
 		})
 	}
@@ -176,7 +176,7 @@ func TestHydrateCommitMessage_SkipsVerificationSectionAndFlowsProse(t *testing.T
 		t.Fatalf("write walkthrough: %v", err)
 	}
 
-	opts := &commitmsg.CommitCmdOptions{
+	opts := &taskcmd.CommitCmdOptions{
 		Dir:             repoDir,
 		WalkthroughFile: walkPath,
 		TaskRecord: &task.TaskRecord{
@@ -206,7 +206,7 @@ func TestHydrateCommitMessage_SkipsVerificationSectionAndFlowsProse(t *testing.T
 }
 
 func TestResolveTaskKeyForCommit_Explicit(t *testing.T) {
-	opts := &commitmsg.CommitCmdOptions{}
+	opts := &taskcmd.CommitCmdOptions{}
 	key, err := resolveTaskKeyForCommit([]string{"sub-1212"}, opts)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

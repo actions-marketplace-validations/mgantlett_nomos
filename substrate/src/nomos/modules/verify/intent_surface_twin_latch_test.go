@@ -1,4 +1,3 @@
-// Package verify tests polyglot TS/Svelte surface deltas, pre-commit Twin preflight, and anti-evasion latches.
 package verify
 
 import (

@@ -1,4 +1,3 @@
-// Package prproof builds and renders test-deletion approval audits for Pull Request proof receipts (Law 2 & Law 4).
 // @intent nomos_intent_traceability_spec.md
 package prproof
 

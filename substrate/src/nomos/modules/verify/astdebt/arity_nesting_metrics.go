@@ -1,4 +1,3 @@
-// Package astdebt implements 11-language function arity and control-flow nesting metrics.
 package astdebt
 
 import (

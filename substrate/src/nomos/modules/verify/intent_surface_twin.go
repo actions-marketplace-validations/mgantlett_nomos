@@ -1,4 +1,3 @@
-// Package verify provides Definition of Done (DoD) quality gate pipeline execution.
 package verify
 
 import (
@@ -14,7 +13,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -76,11 +75,11 @@ func InspectWorktreeNormativeSurface(worktreeDir string) NormativeSurfaceDelta {
 	if strings.TrimSpace(worktreeDir) == "" {
 		return NormativeSurfaceDelta{}
 	}
-	baseRef := ratchet.ResolveClosestTrunkBaseRef(worktreeDir)
+	baseRef := polygate.ResolveClosestTrunkBaseRef(worktreeDir)
 	if baseRef == "" {
 		return NormativeSurfaceDelta{}
 	}
-	changedPaths := ratchet.CollectChangedPathsAgainstBase(worktreeDir, baseRef)
+	changedPaths := polygate.CollectChangedPathsAgainstBase(worktreeDir, baseRef)
 	if len(changedPaths) == 0 {
 		return NormativeSurfaceDelta{}
 	}
@@ -97,10 +96,10 @@ func InspectWorktreeNormativeSurface(worktreeDir string) NormativeSurfaceDelta {
 	pruneSurvivingPackageGovTokens(worktreeDir, govSet)
 
 	return NormativeSurfaceDelta{
-		CLISurface:      ratchet.SortedSetKeys(cliSet),
-		ConfigSchema:    ratchet.SortedSetKeys(cfgSet),
-		GovernanceRules: ratchet.SortedSetKeys(govSet),
-		TemplateAssets:  ratchet.SortedSetKeys(tplSet),
+		CLISurface:      polygate.SortedSetKeys(cliSet),
+		ConfigSchema:    polygate.SortedSetKeys(cfgSet),
+		GovernanceRules: polygate.SortedSetKeys(govSet),
+		TemplateAssets:  polygate.SortedSetKeys(tplSet),
 	}
 }
 

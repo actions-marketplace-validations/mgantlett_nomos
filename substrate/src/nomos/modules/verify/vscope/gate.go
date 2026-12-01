@@ -1,6 +1,4 @@
-// Package vscope implements the deterministic Definition of Done (DoD) quality gate pipeline.
-// It enforces Law 2 (The Non-Verbal Proof Law), proving code correctness through compilation, AST checks,
-// and mathematical invariant proofs with zero trust in conversational claims.
+// Package vscope defines VerifyContext scoping, gate result primitives, and memoized corpus source snapshots.
 package vscope
 
 import (

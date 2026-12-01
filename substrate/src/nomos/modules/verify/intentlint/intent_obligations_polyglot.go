@@ -1,5 +1,3 @@
-// Package intentlint implements polyglot specification contract field parity,
-// polyglot @intent type anchor discovery, and polyglot environment variable scanning.
 package intentlint
 
 import (

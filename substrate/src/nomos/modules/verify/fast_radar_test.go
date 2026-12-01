@@ -119,4 +119,3 @@ func TestEvaluateFastFileRadar_DesignSlopAndHygieneSensors(t *testing.T) {
 		}
 	}
 }
-

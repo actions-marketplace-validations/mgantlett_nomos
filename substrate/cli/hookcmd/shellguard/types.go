@@ -1,5 +1,4 @@
-// Package shellguard provides normalized PreToolUse hook payload types, POSIX shell
-// invocation scanners, headless hang/binary guards, and Nomos install airlocks.
+// Package shellguard provides PreToolUse shell, container-sandbox, and egress security guards.
 package shellguard
 
 import (

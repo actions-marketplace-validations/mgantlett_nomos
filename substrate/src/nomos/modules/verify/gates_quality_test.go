@@ -1,7 +1,7 @@
 package verify
 
 import (
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -99,20 +99,20 @@ func TestResolveGoTestPackagesAndEnv_BrownfieldIsolation(t *testing.T) {
 	mustWriteGoFixture(t, filepath.Join(root, "nomos.yaml"), "project: demo\ndefault_branch: main\ngovernance:\n  quality_gates:\n    strict_mode: false\n    substrate_source_roots:\n      - cmd/scanner/mcp\n")
 
 	ctx := &vscope.VerifyContext{RepoRoot: root}
-	pkgs := polyrun.ResolveGoTestPackages(ctx, root, root)
+	pkgs := polygate.ResolveGoTestPackages(ctx, root, root)
 	if len(pkgs) != 1 || pkgs[0] != "./cmd/scanner/mcp/..." {
 		t.Errorf("expected [./cmd/scanner/mcp/...], got %v", pkgs)
 	}
 
 	mustWriteGoFixture(t, filepath.Join(root, "nomos.yaml"), "project: demo\ndefault_branch: main\ngovernance:\n  quality_gates:\n    strict_mode: true\n    substrate_source_roots:\n      - cmd/scanner/mcp\n")
-	strictPkgs := polyrun.ResolveGoTestPackages(ctx, root, root)
+	strictPkgs := polygate.ResolveGoTestPackages(ctx, root, root)
 	if len(strictPkgs) != 1 || strictPkgs[0] != "./..." {
 		t.Errorf("expected [./...] in strict mode, got %v", strictPkgs)
 	}
 
 	t.Setenv("GOWORK", "")
 	t.Setenv("GOTOOLCHAIN", "")
-	env := strings.Join(polyrun.BuildGoToolchainEnv(root, root), "\n")
+	env := strings.Join(polygate.BuildGoToolchainEnv(root, root), "\n")
 	if !strings.Contains(env, "GOWORK=off") || !strings.Contains(env, "GOTOOLCHAIN=auto") {
 		t.Errorf("expected GOWORK=off and GOTOOLCHAIN=auto in toolchain env, got:\n%s", env)
 	}

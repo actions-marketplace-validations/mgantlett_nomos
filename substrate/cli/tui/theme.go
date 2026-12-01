@@ -1,5 +1,4 @@
-// Package tui implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// Package tui provides Lipgloss terminal styling, help text contracts, and plugin discovery.
 package tui
 
 import (

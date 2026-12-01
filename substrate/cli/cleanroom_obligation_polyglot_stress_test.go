@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/mgantlett/nomos/substrate/cli/diag"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,7 +132,7 @@ func runStage4To5PolyglotTaintAndClearance(t *testing.T, repo, specPath, specV1 
 	writeCleanroomText(t, specPath, specV2)
 	commitCleanroomRepo(t, repo, "[INT-2] docs(specs): add tax_cents and TC-ORD-03 to order_spec")
 
-	staleList := diag.ResolveStaleObligations(repo)
+	staleList := inspectcmd.ResolveStaleObligations(repo)
 	if len(staleList) != 1 || staleList[0].SpecPath != "specs/order_spec.md" || staleList[0].LastVerifiedBy != "SUB-1" {
 		t.Fatalf("Stage 4a failed: expected specs/order_spec.md flagged stale in status, got: %+v", staleList)
 	}
@@ -148,7 +148,7 @@ func runStage4To5PolyglotTaintAndClearance(t *testing.T, repo, specPath, specV1 
 	shaSub3 := commitCleanroomRepo(t, repo, "[SUB-3] feat(orders): satisfy order_spec v2 tax obligation")
 	stampCleanroomReceipt(t, repo, "SUB-3", shaSub3, "INT-2", []string{"app/orders/summary.py"})
 
-	if postClear := diag.ResolveStaleObligations(repo); len(postClear) != 0 {
+	if postClear := inspectcmd.ResolveStaleObligations(repo); len(postClear) != 0 {
 		t.Fatalf("Stage 5b failed: expected 0 stale obligations after SUB-3 receipt, got: %+v", postClear)
 	}
 	if resClean, err := gate.Evaluate(&vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo, IsBaseline: true}); err != nil || resClean == nil || !resClean.Passed {

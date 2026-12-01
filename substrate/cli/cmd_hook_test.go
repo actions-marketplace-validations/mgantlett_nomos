@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 )
 
 func executeHookCmd(t *testing.T, args []string, payload map[string]any) string {
@@ -180,11 +180,11 @@ func TestHookChaining_AdditivePreservation(t *testing.T) {
     ]
   }
 }`)
-	mergedOnce, err := tui.MergeHookManifest(existingClaude, tui.DefaultClaudeSettingsHooksJSON())
+	mergedOnce, err := initcmd.MergeHookManifest(existingClaude, initcmd.DefaultClaudeSettingsHooksJSON())
 	if err != nil {
 		t.Fatalf("MergeHookManifest failed: %v", err)
 	}
-	mergedTwice, err := tui.MergeHookManifest(mergedOnce, tui.DefaultClaudeSettingsHooksJSON())
+	mergedTwice, err := initcmd.MergeHookManifest(mergedOnce, initcmd.DefaultClaudeSettingsHooksJSON())
 	if err != nil {
 		t.Fatalf("second MergeHookManifest failed: %v", err)
 	}

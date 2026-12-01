@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
 	"io"
 	"os"
@@ -172,7 +171,7 @@ func assertIdleHandshakeAndStatusAffordances(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("CDV-HAT-03: status --json failed: %v", err)
 	}
-	var st diag.StatusReport
+	var st inspectcmd.StatusReport
 	if err := json.Unmarshal(buf.Bytes(), &st); err != nil || len(st.NextActions) == 0 {
 		t.Fatalf("CDV-HAT-03: expected status --json with non-empty next_actions, err=%v", err)
 	}

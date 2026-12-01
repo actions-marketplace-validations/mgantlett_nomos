@@ -1,4 +1,3 @@
-// Package treesitter provides shared nested-function masking and multi-line signature joining.
 package polyast
 
 import "strings"

@@ -1,4 +1,3 @@
-// Package sensorsummary implements line-level path, script, glob, and symbol verification for agent instruction files.
 // @intent polyglot_ast_gate_spec.md
 package sensorsummary
 

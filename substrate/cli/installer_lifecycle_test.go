@@ -1,4 +1,3 @@
-// Package cli verifies executable POSIX sh round-trip contracts for install.sh and uninstall.sh.
 package cli
 
 import (

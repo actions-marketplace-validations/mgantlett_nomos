@@ -1,5 +1,3 @@
-// Package cli_test verifies Cursor hook manifest scaffolding, 5-provider install
-// parity, additive JSON merging, and Cursor lifecycle payload normalization.
 // @intent intent.md
 // @intent nomos_hermetic_worktree_spec.md
 package cli_test

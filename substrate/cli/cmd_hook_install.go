@@ -1,5 +1,3 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
@@ -7,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"os"
@@ -39,18 +37,18 @@ type AgentProviderSpec struct {
 
 func jsonAgentProviders() []AgentProviderSpec {
 	return []AgentProviderSpec{
-		{ID: agentClaude, ResolvePath: resolveClaudeManifestPath, Template: tui.DefaultClaudeSettingsHooksJSON},
+		{ID: agentClaude, ResolvePath: resolveClaudeManifestPath, Template: initcmd.DefaultClaudeSettingsHooksJSON},
 		{ID: agentGemini, ResolvePath: resolveGeminiManifestPath, Template: DefaultGeminiSettingsHooksJSON},
 		{ID: agentCursor, ResolvePath: hookcmd.ResolveCursorManifestPath, Template: hookcmd.DefaultCursorHooksJSON},
-		{ID: agentVSCode, ResolvePath: tui.ResolveVSCodeManifestPath, Template: tui.DefaultVSCodeHooksJSON},
-		{ID: agentCodex, ResolvePath: tui.ResolveCodexManifestPath, Template: tui.DefaultCodexHooksJSON},
-		{ID: agentWindsurf, ResolvePath: tui.ResolveWindsurfManifestPath, Template: tui.DefaultWindsurfHooksJSON},
+		{ID: agentVSCode, ResolvePath: initcmd.ResolveVSCodeManifestPath, Template: initcmd.DefaultVSCodeHooksJSON},
+		{ID: agentCodex, ResolvePath: initcmd.ResolveCodexManifestPath, Template: initcmd.DefaultCodexHooksJSON},
+		{ID: agentWindsurf, ResolvePath: initcmd.ResolveWindsurfManifestPath, Template: initcmd.DefaultWindsurfHooksJSON},
 	}
 }
 
 // DefaultGeminiSettingsHooksJSON returns the canonical Gemini CLI settings.json hook structure.
 func DefaultGeminiSettingsHooksJSON() []byte {
-	return tui.BuildAgentHookSettingsJSON([]tui.AgentHookEventSpec{
+	return initcmd.BuildAgentHookSettingsJSON([]initcmd.AgentHookEventSpec{
 		{Event: "SessionStart", Subcmd: "session-start", Timeout: 10000},
 		{Event: "BeforeTool", Matcher: ".*", Subcmd: "pre-tool", Timeout: 10000},
 		{Event: "AfterTool", Matcher: ".*", Subcmd: "post-tool", Timeout: 5000},
@@ -274,7 +272,7 @@ func writeMergedOpenCodePlugin(targetPath string) error {
 	if err := os.MkdirAll(absDir, 0755); err != nil {
 		return err
 	}
-	tmplBytes, err := selfupdate.DefaultOpenCodePluginTS()
+	tmplBytes, err := initcmd.DefaultOpenCodePluginTS()
 	if err != nil {
 		return err
 	}
@@ -285,7 +283,7 @@ func writeMergedOpenCodePlugin(targetPath string) error {
 		}
 		return rErr
 	}
-	merged := selfupdate.MergeOpenCodePluginContent(existingBytes, tmplBytes)
+	merged := initcmd.MergeOpenCodePluginContent(existingBytes, tmplBytes)
 	return os.WriteFile(absTarget, merged, 0644)
 }
 
@@ -364,7 +362,7 @@ func scaffoldOrMergeHookManifestFile(targetPath string, templateBytes []byte) er
 		}
 		return err
 	}
-	mergedBytes, mErr := tui.MergeHookManifest(existingBytes, normalizedTemplate)
+	mergedBytes, mErr := initcmd.MergeHookManifest(existingBytes, normalizedTemplate)
 	if mErr != nil {
 		return mErr
 	}

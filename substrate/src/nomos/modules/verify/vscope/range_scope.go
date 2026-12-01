@@ -1,4 +1,3 @@
-// Package vscope implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package vscope
 
 import (

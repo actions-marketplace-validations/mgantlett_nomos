@@ -1,12 +1,10 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"strings"
@@ -152,14 +150,14 @@ func renderHandshakeActiveWorktrees(keys []string) {
 }
 
 func renderHandshakeUpdateAndDriftAdvisories(hookRoot string) {
-	binPath, err := selfupdate.ResolveCurrentBinaryPath()
+	binPath, err := initcmd.ResolveCurrentBinaryPath()
 	if err != nil {
 		binPath = ""
 	}
-	if updNotice := selfupdate.RefreshAndFormatUpdateNotice(RootCmdVersion, binPath, time.Now()); updNotice != "" {
+	if updNotice := initcmd.RefreshAndFormatUpdateNotice(RootCmdVersion, binPath, time.Now()); updNotice != "" {
 		fmt.Println(tui.KvLine("Update Available", 17, tui.UiWarnStyle.Render(updNotice)))
 	}
-	if driftNotice := selfupdate.FormatWorkspaceDriftNotice(hookRoot); driftNotice != "" {
+	if driftNotice := initcmd.FormatWorkspaceDriftNotice(hookRoot); driftNotice != "" {
 		fmt.Println(tui.KvLine("Contract Sync", 17, tui.UiWarnStyle.Render(driftNotice)))
 	}
 }

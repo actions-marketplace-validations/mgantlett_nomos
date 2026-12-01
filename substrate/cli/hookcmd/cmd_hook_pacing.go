@@ -1,4 +1,3 @@
-// Package hookcmd implements read-only exploration spiral pacing advisories across active task worktrees and idle trunk sessions.
 package hookcmd
 
 import (

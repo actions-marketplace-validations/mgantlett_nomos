@@ -1,4 +1,4 @@
-// Package intentlint implements Intent Steel-Man frontmatter, structural, and NCTE-100 validation (Law 4 & Law 6).
+// Package intentlint enforces Intent Steel-Man structure, NCTE-100 prose bounds, and obligation parity.
 // @intent intent.md
 // @intent go_ssot_and_json_schema_spec.md
 // @intent mneme_memory_spec.md

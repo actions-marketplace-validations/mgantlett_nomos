@@ -1,4 +1,3 @@
-// Package prproof implements diff-scoped Go AST micro-mutation site discovery.
 package prproof
 
 import (

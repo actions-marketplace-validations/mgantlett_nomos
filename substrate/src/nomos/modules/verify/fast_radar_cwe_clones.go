@@ -1,5 +1,3 @@
-// Package verify implements sub-10ms polyglot CWE sink detection, intra-package
-// Type-2 clone early-warning, and first-edit AST co-change hints for PostToolUse.
 package verify
 
 import (
@@ -14,7 +12,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -140,7 +138,7 @@ func scanRatchetedCWELeaks(ctx *vscope.VerifyContext, wtRoot, absPath, relFile s
 	if len(curHits) == 0 || !vscope.IsBrownfieldRatchetActive(ctx) {
 		return curHits
 	}
-	baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, wtRoot, absPath)
+	baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, wtRoot, absPath)
 	if !ok {
 		return curHits
 	}
@@ -196,7 +194,7 @@ func loadSiblingPackageSources(ctx *vscope.VerifyContext, wtRoot, pkgDir, target
 	var baseMap map[string][]byte
 	if ratchetActive {
 		baseMap = make(map[string][]byte)
-		if bData, ok := ratchet.LoadBaselineFileBytes(ctx, wtRoot, targetAbs); ok {
+		if bData, ok := polygate.LoadBaselineFileBytes(ctx, wtRoot, targetAbs); ok {
 			baseMap[targetRel] = bData
 		}
 	}
@@ -218,12 +216,12 @@ func appendSiblingFileBytes(ctx *vscope.VerifyContext, wtRoot, targetAbs string,
 	if err != nil || info.Size() > 512*1024 {
 		return
 	}
-	sibRel := ratchet.RelativeOrFullPath(wtRoot, sibAbs)
+	sibRel := polygate.RelativeOrFullPath(wtRoot, sibAbs)
 	if sibBytes, rErr := os.ReadFile(sibAbs); rErr == nil {
 		curMap[sibRel] = sibBytes
 	}
 	if baseMap != nil {
-		if bBytes, ok := ratchet.LoadBaselineFileBytes(ctx, wtRoot, sibAbs); ok {
+		if bBytes, ok := polygate.LoadBaselineFileBytes(ctx, wtRoot, sibAbs); ok {
 			baseMap[sibRel] = bBytes
 		}
 	}
@@ -310,7 +308,7 @@ func hasGoInterfaceOrMethodReceiver(node *ast.File) bool {
 
 func evaluateFastDesignSlopAndHygiene(ctx *vscope.VerifyContext, wtRoot, absPath, relFile string, data []byte, res *FastFileRadarResult) {
 	curHits := collectFileDesignSlopHits(wtRoot, absPath, relFile, data)
-	filtered := ratchet.FilterNetNewLineViolations(ctx, wtRoot, absPath, curHits, func(baseBytes []byte) []string {
+	filtered := polygate.FilterNetNewLineViolations(ctx, wtRoot, absPath, curHits, func(baseBytes []byte) []string {
 		return collectFileDesignSlopHits(wtRoot, absPath, relFile, baseBytes)
 	})
 	res.Breaches = append(res.Breaches, filtered...)
@@ -346,7 +344,7 @@ func scanSecretsScoped(ctx *vscope.VerifyContext, root string) ([]string, error)
 }
 
 func evaluateScopedFileSecretLeaks(ctx *vscope.VerifyContext, root, path, name string) []string {
-	relPath := ratchet.RelativeOrFullPath(root, path)
+	relPath := polygate.RelativeOrFullPath(root, path)
 	if impact.IsProhibitedEnvFileName(name) {
 		if !impact.IsGitIgnoredPath(root, path) {
 			return []string{relPath + " (unignored credential file)"}

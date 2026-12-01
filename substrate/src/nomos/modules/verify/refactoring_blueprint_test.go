@@ -2,7 +2,7 @@ package verify
 
 import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -39,7 +39,7 @@ func TestPrescribeRatchetedCDSAndComplexityRecipes_Polyglot(t *testing.T) {
 		},
 	}
 	for _, tc := range cdsCases {
-		got := ratchet.PrescribeRatchetedCDSRecipe(tc.file, []byte(tc.cur), []byte(tc.base), thresh)
+		got := polygate.PrescribeRatchetedCDSRecipe(tc.file, []byte(tc.cur), []byte(tc.base), thresh)
 		assertContainsAllSubstrings(t, got, tc.want...)
 	}
 

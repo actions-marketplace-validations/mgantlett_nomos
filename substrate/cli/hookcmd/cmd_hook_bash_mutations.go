@@ -1,5 +1,3 @@
-// Package hookcmd tracks workspace file mutations performed via shell commands
-// across PostToolUse AST radar and Stop anti-phantom checks (Law 2 & Law 4).
 package hookcmd
 
 import (

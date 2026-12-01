@@ -1,4 +1,3 @@
-// Package hookcmd renders plain-text brownfield topology, Turn-0 telemetry, and compact module hulls during SessionStart.
 // @intent task_lifecycle_cli_spec.md
 // @intent nomos_intent_traceability_spec.md
 package hookcmd

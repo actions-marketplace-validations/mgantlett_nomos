@@ -1,4 +1,3 @@
-// Package impact enforces ratcheted Zero-Dust reachability on net-new worktree source files.
 package impact
 
 import (

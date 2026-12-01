@@ -1,4 +1,3 @@
-// Package sensorsummary detects non-core re-implementations of core/capbac POSIX shell lexing primitives.
 // @intent polyglot_ast_gate_spec.md
 package sensorsummary
 

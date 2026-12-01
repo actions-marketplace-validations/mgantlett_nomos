@@ -1,4 +1,4 @@
-// Package astdebt implements the deterministic Definition of Done (DoD) quality gate pipeline.
+// Package astdebt computes Go AST cognitive debt scores, structural clones, and magic-string duplication.
 package astdebt
 
 import (

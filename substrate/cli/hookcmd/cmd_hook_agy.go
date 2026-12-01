@@ -1,4 +1,3 @@
-// Package hookcmd implements Antigravity 2.0 and Cursor hook normalization, scaffolding, and stdio JSON responses.
 // @intent intent.md
 // @intent nomos_hermetic_worktree_spec.md
 package hookcmd
@@ -9,12 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 )
 
 // Canonical Cursor and agent hook manifest path tokens.
@@ -183,7 +181,7 @@ func popAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir string) strin
 
 // DefaultCursorHooksJSON returns the canonical Cursor .cursor/hooks.json (version 1) hook manifest.
 func DefaultCursorHooksJSON() []byte {
-	specs := []tui.AgentHookEventSpec{
+	specs := []initcmd.AgentHookEventSpec{
 		{Event: cursorEventSessionStart, Subcmd: "session-start", Timeout: 10},
 		{Event: cursorEventPreToolUse, Subcmd: "pre-tool", Timeout: 10},
 		{Event: cursorEventBeforeShell, Subcmd: "pre-tool", Timeout: 10},
@@ -194,16 +192,16 @@ func DefaultCursorHooksJSON() []byte {
 	hooksMap := make(map[string]any, len(specs))
 	for _, sp := range specs {
 		entry := map[string]any{
-			"type":                   tui.HookEntryTypeCommand,
-			tui.HookEntryTypeCommand: tui.PosixHookShellCommand(sp.Subcmd),
-			"timeout":                sp.Timeout,
+			"type":                       initcmd.HookEntryTypeCommand,
+			initcmd.HookEntryTypeCommand: initcmd.PosixHookShellCommand(sp.Subcmd),
+			"timeout":                    sp.Timeout,
 		}
 		if sp.Matcher != "" {
 			entry["matcher"] = sp.Matcher
 		}
 		hooksMap[sp.Event] = []any{entry}
 	}
-	out, err := tui.MarshalManifestNoHTML(map[string]any{"version": 1, "hooks": hooksMap})
+	out, err := initcmd.MarshalManifestNoHTML(map[string]any{"version": 1, "hooks": hooksMap})
 	if err != nil {
 		return nil
 	}

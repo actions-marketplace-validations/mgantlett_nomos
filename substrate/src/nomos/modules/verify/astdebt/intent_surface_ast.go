@@ -1,4 +1,3 @@
-// Package astdebt provides Go AST contract-surface extraction for Twin parity checks.
 package astdebt
 
 import (

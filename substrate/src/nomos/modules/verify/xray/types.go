@@ -27,16 +27,16 @@ func DefaultScanOptions() XrayScanOptions {
 
 // XrayHotspot ranks a single source file by aggregated structural debt (#XrayHotspot).
 type XrayHotspot struct {
-	File            string   `json:"file"`
-	Language        string   `json:"language"`
-	LOC             int      `json:"loc"`
-	CDS             int      `json:"cds"`
-	MaxComplexity   int      `json:"max_complexity"`
-	MaxFuncLOC      int      `json:"max_func_loc"`
-	MaxParams       int      `json:"max_params,omitempty"`
-	MaxNesting      int      `json:"max_nesting,omitempty"`
-	Clones          int      `json:"clones,omitempty"`
-	Stubs           int      `json:"stubs,omitempty"`
+	File                 string   `json:"file"`
+	Language             string   `json:"language"`
+	LOC                  int      `json:"loc"`
+	CDS                  int      `json:"cds"`
+	MaxComplexity        int      `json:"max_complexity"`
+	MaxFuncLOC           int      `json:"max_func_loc"`
+	MaxParams            int      `json:"max_params,omitempty"`
+	MaxNesting           int      `json:"max_nesting,omitempty"`
+	Clones               int      `json:"clones,omitempty"`
+	Stubs                int      `json:"stubs,omitempty"`
 	UncheckedErrors      int      `json:"unchecked_errors,omitempty"`
 	SecretLeaks          int      `json:"secret_leaks,omitempty"`
 	UntypedBoundaryReads int      `json:"untyped_boundary_reads,omitempty"`

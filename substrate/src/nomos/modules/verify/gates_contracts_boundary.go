@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -8,8 +7,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/wiredrift"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -100,12 +99,12 @@ func (g *ContractParityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRe
 func evaluateScopedContractWireDrift(ctx *vscope.VerifyContext, root string) string {
 	modified := vscope.GetModifiedFilesInScope(ctx, root)
 	if len(modified) > 0 {
-		return wiredrift.VerifyCorpusWireBoundaryCached(ctx, root, modified...)
+		return sensorsummary.VerifyCorpusWireBoundaryCached(ctx, root, modified...)
 	}
 	if ctx != nil && !ctx.Strict && vscope.FileExists(filepath.Join(root, "nomos.baseline.json")) {
 		return ""
 	}
-	return wiredrift.VerifyCorpusWireBoundaryCached(ctx, root)
+	return sensorsummary.VerifyCorpusWireBoundaryCached(ctx, root)
 }
 
 func resolveContractSchemaFiles(root string, configured []string) []string {

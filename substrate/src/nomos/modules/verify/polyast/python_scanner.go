@@ -145,4 +145,3 @@ func isPyEmptyCleanBody(origBody, cleanBody []string) bool {
 	}
 	return true
 }
-

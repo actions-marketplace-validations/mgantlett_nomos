@@ -1,4 +1,3 @@
-// Package polygate executes fast isolated relational boundary-mutant spot-checks on zero-baseline polyglot suites (Law 2).
 package polygate
 
 import (
@@ -13,7 +12,6 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -278,28 +276,28 @@ func runSingleMutantCheck(ctx *vscope.VerifyContext, origRoot, tmpRoot, source s
 func buildFastMutantTestCmd(cmdCtx context.Context, ctx *vscope.VerifyContext, origRoot, tmpRoot, source string) *exec.Cmd {
 	switch {
 	case strings.HasPrefix(source, "Python"):
-		pyBin, err := polyrun.ResolvePythonBinary(origRoot, "python3")
+		pyBin, err := ResolvePythonBinary(origRoot, "python3")
 		if err != nil {
 			return nil
 		}
-		targets, shouldRun := polyrun.ResolveScopedPytestTargets(ctx, tmpRoot)
+		targets, shouldRun := ResolveScopedPytestTargets(ctx, tmpRoot)
 		if !shouldRun {
 			return nil
 		}
 		args := append([]string{"-B", "-c", pyFastBoundaryRunner, tmpRoot}, targets...)
 		cmd := exec.CommandContext(cmdCtx, pyBin, args...)
 		cmd.Dir = tmpRoot
-		cmd.Env = polyrun.SanitizedToolchainEnv(polyrun.EnvPyNoBytecodeKV, polyrun.EnvToolchainGateKV, "PYTHONPATH="+tmpRoot)
+		cmd.Env = SanitizedToolchainEnv(EnvPyNoBytecodeKV, EnvToolchainGateKV, "PYTHONPATH="+tmpRoot)
 		return cmd
 	case strings.HasPrefix(source, "JavaScript"):
-		testFiles := polyrun.CollectJSTestFiles(tmpRoot)
-		bin, args, ok := polyrun.ResolveJSTestCommand(tmpRoot, testFiles)
+		testFiles := CollectJSTestFiles(tmpRoot)
+		bin, args, ok := ResolveJSTestCommand(tmpRoot, testFiles)
 		if !ok {
 			return nil
 		}
 		cmd := exec.CommandContext(cmdCtx, bin, args...)
 		cmd.Dir = tmpRoot
-		cmd.Env = polyrun.SanitizedToolchainEnv("CI=true", polyrun.EnvToolchainGateKV)
+		cmd.Env = SanitizedToolchainEnv("CI=true", EnvToolchainGateKV)
 		return cmd
 	case strings.HasPrefix(source, "Ruby"):
 		rubyBin, err := exec.LookPath("ruby")
@@ -312,7 +310,7 @@ func buildFastMutantTestCmd(cmdCtx context.Context, ctx *vscope.VerifyContext, o
 		}
 		cmd := exec.CommandContext(cmdCtx, rubyBin, append([]string{"-I" + tmpRoot, "-e", "ARGV.each { |f| load File.expand_path(f) }"}, testFiles...)...)
 		cmd.Dir = tmpRoot
-		cmd.Env = polyrun.SanitizedToolchainEnv(polyrun.EnvToolchainGateKV)
+		cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
 		return cmd
 	default:
 		return nil

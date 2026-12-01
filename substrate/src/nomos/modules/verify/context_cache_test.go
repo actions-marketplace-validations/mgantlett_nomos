@@ -2,7 +2,7 @@ package verify
 
 import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -99,7 +99,7 @@ func TestImpactMapEmitsDependentPathsAndExactGoModule(t *testing.T) {
 func TestTruncateToolchainOutput_PreservesCompilerErrorBeforeFailSummary(t *testing.T) {
 	okPrefix := strings.Repeat("ok  \tgithub.com/mgantlett/nomos/substrate/pkg/alpha\t0.014s\tcoverage: 84.2% of statements\n", 25)
 	buildErr := "# github.com/mgantlett/nomos/substrate/pkg/broken\npkg/broken/runner.go:55:6: helperFn redeclared in this block\nFAIL\tgithub.com/mgantlett/nomos/substrate/pkg/broken [build failed]"
-	got := polyrun.TruncateToolchainOutput(okPrefix + buildErr)
+	got := polygate.TruncateToolchainOutput(okPrefix + buildErr)
 	if !strings.Contains(got, "pkg/broken/runner.go:55:6: helperFn redeclared in this block") {
 		t.Fatalf("expected compiler error line preserved before FAIL summary, got %q", got)
 	}

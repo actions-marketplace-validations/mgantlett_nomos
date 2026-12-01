@@ -1,5 +1,3 @@
-// Package cli implements short-lived cryptographic verification receipt caching
-// across clean worktree pre-commit and 2PC task sync transitions.
 // @intent intent.md task_lifecycle_cli_spec.md
 package cli
 

@@ -13,14 +13,14 @@ import (
 // @verifies TC-PR-02
 func TestParseGitHubRepoSlug_AndBadgeFooter(t *testing.T) {
 	cases := map[string]string{
-		"https://github.com/mgantlett/nomos.git":    "mgantlett/nomos",
-		"https://github.com/mgantlett/nomos/":       "mgantlett/nomos",
-		"git@github.com:go-chi/chi.git":             "go-chi/chi",
-		"ssh://git@github.com/spf13/cobra.git":      "spf13/cobra",
-		"mgantlett/nomos":                           "mgantlett/nomos",
-		"https://gitlab.com/acme/private-service":   "",
-		"https://github.com/../escape":              "",
-		"":                                          "",
+		"https://github.com/mgantlett/nomos.git":  "mgantlett/nomos",
+		"https://github.com/mgantlett/nomos/":     "mgantlett/nomos",
+		"git@github.com:go-chi/chi.git":           "go-chi/chi",
+		"ssh://git@github.com/spf13/cobra.git":    "spf13/cobra",
+		"mgantlett/nomos":                         "mgantlett/nomos",
+		"https://gitlab.com/acme/private-service": "",
+		"https://github.com/../escape":            "",
+		"":                                        "",
 	}
 	for raw, want := range cases {
 		if got := prproof.ParseGitHubRepoSlug(raw); got != want {

@@ -2,8 +2,8 @@ package cli
 
 import (
 	"encoding/json"
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"os"
@@ -18,7 +18,7 @@ func TestReadWalkthroughContentAndScrubPipeline(t *testing.T) {
 	if err := os.WriteFile(wtFile, []byte("Updated file://"+filepath.ToSlash(dir)+"/README.md"), 0644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	got := diag.NormalizeAndScrubWalkthrough(dir, dir, readWalkthroughContent(wtFile))
+	got := inspectcmd.NormalizeAndScrubWalkthrough(dir, dir, readWalkthroughContent(wtFile))
 	if strings.Contains(got, "file://") || !strings.Contains(got, "README.md") {
 		t.Fatalf("unexpected scrubbed walkthrough: %s", got)
 	}
@@ -233,14 +233,14 @@ func assertMultiCommitSyncSquashesAndAttestsAll(t *testing.T, repoDir string) {
 	pyTest := "\"\"\"Tests for checkout totals.\"\"\"\nfrom substrate.src.checkout import total_cents\n\n\ndef test_total_cents_clamps_negatives() -> None:\n    \"\"\"Ignore negative adjustments.\"\"\"\n    assert total_cents([150, -25, 50]) == 200\n"
 	writeRawFile(t, filepath.Join(wtDir, "substrate", "src", "checkout.py"), pyImpl)
 	writeRawFile(t, filepath.Join(wtDir, "substrate", "src", "test_checkout.py"), pyTest)
-	if err := runTaskCommitCmd([]string{"SUB-1"}, &commitmsg.CommitCmdOptions{
+	if err := runTaskCommitCmd([]string{"SUB-1"}, &taskcmd.CommitCmdOptions{
 		Dir: wtDir, Summary: "fix(checkout): clamp negative totals", AutoStage: true,
 	}); err != nil {
 		t.Fatalf("first task commit failed: %v", err)
 	}
 	pyImpl2 := "\"\"\"Checkout totals.\"\"\"\n\n\ndef total_cents(items: list[int]) -> int:\n    \"\"\"Sum strictly positive item cents.\"\"\"\n    return sum(v for v in items if v > 0)\n"
 	writeRawFile(t, filepath.Join(wtDir, "substrate", "src", "checkout.py"), pyImpl2)
-	if err := runTaskCommitCmd([]string{"SUB-1"}, &commitmsg.CommitCmdOptions{
+	if err := runTaskCommitCmd([]string{"SUB-1"}, &taskcmd.CommitCmdOptions{
 		Dir: wtDir, Summary: "refactor(checkout): refine docstring clarity", AutoStage: true,
 	}); err != nil {
 		t.Fatalf("second task commit failed: %v", err)

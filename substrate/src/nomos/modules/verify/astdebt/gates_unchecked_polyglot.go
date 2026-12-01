@@ -1,4 +1,3 @@
-// Package astdebt enforces polyglot unchecked-error, silent-catch, and exception-gaming hygiene (Law 7).
 package astdebt
 
 import (
@@ -375,4 +374,3 @@ func isRubyEmptyRescueBlock(lines []string, startIdx, rescueIndent int) bool {
 	}
 	return false
 }
-

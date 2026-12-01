@@ -1,4 +1,3 @@
-// Package verify provides Definition of Done (DoD) quality gate pipeline execution.
 package verify
 
 import (
@@ -11,7 +10,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 )
 
 const (
@@ -176,7 +175,7 @@ func resolveClosestTrunkDivergenceSHAs(worktreePath string) []string {
 		if err != nil {
 			continue
 		}
-		shas := ratchet.NonEmptyLines(string(revOut))
+		shas := polygate.NonEmptyLines(string(revOut))
 		if len(shas) > 0 && (best == nil || len(shas) < len(best)) {
 			best = shas
 		}

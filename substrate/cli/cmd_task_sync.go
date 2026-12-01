@@ -2,10 +2,9 @@ package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
@@ -48,7 +47,7 @@ func newTaskSyncCmd() *cobra.Command {
 }
 
 func resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary string) (string, error) {
-	if err := diag.ValidateSyncWalkthroughFlags(key, walkthroughPath, inlineSummary); err != nil {
+	if err := inspectcmd.ValidateSyncWalkthroughFlags(key, walkthroughPath, inlineSummary); err != nil {
 		return "", err
 	}
 	if trimmed := strings.TrimSpace(inlineSummary); trimmed != "" {
@@ -98,7 +97,7 @@ func finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough string) er
 		return gErr
 	}
 	touchedFiles := impact.ListModifiedWorktreeFiles(wtPath, key)
-	if _, aErr := diag.SanitizeAndValidateWalkthrough(mgr.RepoRoot, wtPath, rawWalkthrough, touchedFiles); aErr != nil {
+	if _, aErr := inspectcmd.SanitizeAndValidateWalkthrough(mgr.RepoRoot, wtPath, rawWalkthrough, touchedFiles); aErr != nil {
 		return aErr
 	}
 	if pErr := validateReceiptTraceParityContent(wtPath, rawWalkthrough, touchedFiles); pErr != nil {
@@ -126,7 +125,7 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 	completeMTPOSync(mgr.RepoRoot, t.Key)
 	specDigests := collectSyncSpecDigests(mgr.RepoRoot, store, t, touchedFiles)
 	recordReleaseReceipt(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, now, report, specDigests)
-	taskui.RevokeActiveLease(t.Key)
+	taskcmd.RevokeActiveLease(t.Key)
 	distillAndMaintainOnSyncContent(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, touchedFiles)
 	hookcmd.ClearHookSessionTrace(wtPath)
 	cleanupAndAnnounceSyncedTask(mgr, t.Key)
@@ -138,15 +137,15 @@ func cleanupAndAnnounceSyncedTask(mgr *workspace.Manager, key string) {
 	if remErr := mgr.RemoveWorktree(key); remErr != nil {
 		// logged or soft failure
 	}
-	if _, pErr := taskui.PruneWorkspaceOrphans(mgr.RepoRoot, false); pErr != nil {
+	if _, pErr := taskcmd.PruneWorkspaceOrphans(mgr.RepoRoot, false); pErr != nil {
 		// best-effort post-sync worktree sweep
 	}
 	fmt.Printf("🎉 %s %s %s\n",
 		tui.UiSuccessStyle.Render("Task"),
 		tui.StyleTaskKey(key),
 		tui.UiSuccessStyle.Render("synced and released to trunk"))
-	diag.RenderTaskSyncAnomalyAlert(os.Stdout, mgr.RepoRoot, key)
-	tui.RecompileSubstrateBinary(mgr.RepoRoot)
+	inspectcmd.RenderTaskSyncAnomalyAlert(os.Stdout, mgr.RepoRoot, key)
+	taskcmd.RecompileSubstrateBinary(mgr.RepoRoot)
 	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseSync, key, "", mgr.RepoRoot)
 }
 
@@ -239,7 +238,7 @@ func recordReleaseReceipt(repoRoot, wtPath, key, rawWalkthrough, now string, rep
 		return
 	}
 
-	walkthroughContent := diag.NormalizeAndScrubWalkthrough(repoRoot, wtPath, rawWalkthrough)
+	walkthroughContent := inspectcmd.NormalizeAndScrubWalkthrough(repoRoot, wtPath, rawWalkthrough)
 	gatesPassed := 42
 	if report != nil && report.GatesPassed >= 42 {
 		gatesPassed = report.GatesPassed
@@ -304,8 +303,8 @@ func autoCommitDirtyWorktree(wtPath, key string, rec *task.TaskRecord, walkthrou
 	return runTaskCommitCmd([]string{key}, buildAutoCommitOptions(wtPath, rec, walkthroughPath, rawWalkthrough))
 }
 
-func buildAutoCommitOptions(wtPath string, rec *task.TaskRecord, walkthroughPath, rawWalkthrough string) *commitmsg.CommitCmdOptions {
-	return &commitmsg.CommitCmdOptions{
+func buildAutoCommitOptions(wtPath string, rec *task.TaskRecord, walkthroughPath, rawWalkthrough string) *taskcmd.CommitCmdOptions {
+	return &taskcmd.CommitCmdOptions{
 		Dir:             wtPath,
 		Rationale:       strings.TrimSpace(rawWalkthrough),
 		WalkthroughFile: walkthroughPath,

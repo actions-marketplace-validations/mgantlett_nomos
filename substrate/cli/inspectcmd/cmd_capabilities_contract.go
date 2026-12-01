@@ -1,4 +1,3 @@
-// Package inspectcmd resolves specification contract slices, TC-* obligations, and SHA-256 digests.
 // @intent software_physics_engine_spec.md #ContractSlice
 package inspectcmd
 

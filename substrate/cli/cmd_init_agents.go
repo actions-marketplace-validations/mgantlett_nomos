@@ -1,5 +1,3 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
@@ -12,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
@@ -98,9 +96,9 @@ func hasAgentHomeSignal(homeDir, agent string) bool {
 		agentOpenCode: {filepath.Join(homeDir, ".config", "opencode"), filepath.Join(homeDir, openCodeDirToken)},
 		agentGemini:   {filepath.Join(homeDir, geminiDirToken)},
 		agentAgy:      {filepath.Join(homeDir, hookcmd.AgentsDirToken), filepath.Join(homeDir, geminiDirToken, "antigravity")},
-		agentVSCode:   {filepath.Join(homeDir, tui.CopilotDirToken)},
-		agentCodex:    {tui.ResolveCodexHomeDir(homeDir)},
-		agentWindsurf: {tui.ResolveWindsurfHomeDir(homeDir), filepath.Join(homeDir, tui.WindsurfDirToken)},
+		agentVSCode:   {filepath.Join(homeDir, initcmd.CopilotDirToken)},
+		agentCodex:    {initcmd.ResolveCodexHomeDir(homeDir)},
+		agentWindsurf: {initcmd.ResolveWindsurfHomeDir(homeDir), filepath.Join(homeDir, initcmd.WindsurfDirToken)},
 	}
 	return anyPathExists(homePaths[agent]...)
 }
@@ -112,9 +110,9 @@ func detectExistingHookAgents(absDir string) []string {
 		{agentOpenCode, filepath.Join(absDir, openCodeDirToken, "plugins", "nomos.ts")},
 		{agentGemini, filepath.Join(absDir, geminiDirToken, settingsFileName)},
 		{agentAgy, filepath.Join(absDir, hookcmd.AgentsDirToken, hookcmd.HooksFileName)},
-		{agentVSCode, tui.ResolveVSCodeManifestPath(false, absDir)},
-		{agentCodex, tui.ResolveCodexManifestPath(false, absDir)},
-		{agentWindsurf, tui.ResolveWindsurfManifestPath(false, absDir)},
+		{agentVSCode, initcmd.ResolveVSCodeManifestPath(false, absDir)},
+		{agentCodex, initcmd.ResolveCodexManifestPath(false, absDir)},
+		{agentWindsurf, initcmd.ResolveWindsurfManifestPath(false, absDir)},
 	}
 	var existing []string
 	for _, c := range checks {
@@ -132,9 +130,9 @@ func hasAgentDirSignal(absDir, agent string) bool {
 		agentOpenCode: {filepath.Join(absDir, openCodeDirToken), filepath.Join(absDir, "opencode.json")},
 		agentGemini:   {filepath.Join(absDir, geminiDirToken)},
 		agentAgy:      {filepath.Join(absDir, hookcmd.AgentsDirToken)},
-		agentVSCode:   {filepath.Join(absDir, ".vscode"), filepath.Join(absDir, tui.VSCodeHooksDirToken, tui.VSCodeHooksSubdirToken)},
-		agentCodex:    {filepath.Join(absDir, tui.CodexDirToken)},
-		agentWindsurf: {filepath.Join(absDir, tui.WindsurfDirToken)},
+		agentVSCode:   {filepath.Join(absDir, ".vscode"), filepath.Join(absDir, initcmd.VSCodeHooksDirToken, initcmd.VSCodeHooksSubdirToken)},
+		agentCodex:    {filepath.Join(absDir, initcmd.CodexDirToken)},
+		agentWindsurf: {filepath.Join(absDir, initcmd.WindsurfDirToken)},
 	}
 	return anyPathExists(dirPaths[agent]...)
 }
@@ -196,7 +194,7 @@ func scaffoldSingleAgentHooks(dir, agent string) error {
 		return writeAmbientHookBundle(filepath.Join(dir, hookcmd.AgentsDirToken))
 	}
 	if agent == agentOpenCode {
-		return selfupdate.ScaffoldOpenCodePlugin(dir)
+		return initcmd.ScaffoldOpenCodePlugin(dir)
 	}
 	for _, sp := range jsonAgentProviders() {
 		if sp.ID == agent {
@@ -241,7 +239,7 @@ func printInitializationSummary(info initSummaryData) {
 	printInitRatchetAndBoundaryLines(out, check, info)
 	if len(info.ciFiles) > 0 {
 		writeSummaryLine(out, "  %s CI workflows: %s\n", check, tui.UiCommandStyle.Render(strings.Join(info.ciFiles, ", ")))
-		writeSummaryLine(out, "  %s README badge: %s\n", check, tui.UiMutedStyle.Render(selfupdate.FormatReadmeBadgeSnippet(filepath.Base(info.absDir))))
+		writeSummaryLine(out, "  %s README badge: %s\n", check, tui.UiMutedStyle.Render(initcmd.FormatReadmeBadgeSnippet(filepath.Base(info.absDir))))
 	}
 	if info.createdBaselineCommit {
 		writeSummaryLine(out, "  %s Created baseline governance commit on %s\n", check, tui.UiBoldValueStyle.Render(info.defaultBranch))

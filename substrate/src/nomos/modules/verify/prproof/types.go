@@ -1,5 +1,4 @@
-// Package prproof implements zero-token diff AST micro-mutation probing and
-// tamper-evident Pull Request proof receipts (Law 2, Law 4, Law 7).
+// Package prproof implements PR micro-mutation proof receipts, SARIF 2.1.0 export, and deterministic autofix plans.
 // @intent nomos_intent_traceability_spec.md
 // @intent polyglot_ast_gate_spec.md
 package prproof

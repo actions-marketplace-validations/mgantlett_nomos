@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -196,8 +196,8 @@ func buildBoundaryFixtureProdPy() string {
 
 // @verifies TC-COV-006
 func TestR4_CoverageBreadthAndIsolatedBoundaryMutants(t *testing.T) {
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed")
 	}

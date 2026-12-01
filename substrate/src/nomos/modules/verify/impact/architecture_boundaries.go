@@ -1,5 +1,4 @@
-// Package impact enforces declarative polyglot architecture import boundaries
-// across Go AST and Tree-sitter source files in <5ms (Law 7).
+// Package impact evaluates 1-hop AST blast radius, architecture boundaries, reachability, and security scans.
 package impact
 
 import (
