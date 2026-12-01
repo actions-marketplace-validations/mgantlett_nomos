@@ -192,6 +192,54 @@ if (secondOut.output.includes("Nomos JIT Session Handshake")) {
   process.exit(4);
 }
 await plugin["event"]({ event: { type: "session.idle", properties: { sessionID: sid } } });
+
+// Verify OpenCode v2 default plugin definition ({ id, setup }) hooks: context, execute.before, execute.after, experimental.idle
+const v2mod = await import("../.opencode/plugins/nomos.ts");
+const v2 = v2mod.default;
+if (!v2 || v2.id !== "nomos-governance" || typeof v2.setup !== "function") {
+  process.exit(5);
+}
+const sessionHooks = new Map();
+const toolHooks = new Map();
+const synthetics = [];
+await v2.setup({
+  location: { directory: process.cwd() },
+  session: {
+    hook: async (name, cb) => { sessionHooks.set(name, cb); },
+    synthetic: async (input) => { synthetics.push(input); },
+  },
+  tool: {
+    hook: async (name, cb) => { toolHooks.set(name, cb); },
+  },
+});
+const v2Sid = "ses_oc_v2_" + process.pid;
+const sysReq = { sessionID: v2Sid, system: [] };
+await sessionHooks.get("context")(sysReq);
+if (!sysReq.system.some((p) => p?.type === "text" && p.text.includes("Nomos"))) {
+  process.exit(6);
+}
+let v2Blocked = false;
+try {
+  await toolHooks.get("execute.before")({ tool: "edit", sessionID: v2Sid, input: { path: "app/models/order.rb" } });
+} catch (err) {
+  v2Blocked = String(err?.message || err).includes("Hermetic Worktree Violation");
+}
+if (!v2Blocked) {
+  process.exit(7);
+}
+const v2After = {
+  tool: "shell",
+  sessionID: v2Sid,
+  input: { command: "bundle exec rails test" },
+  status: "completed",
+  result: { output: { exitCode: 127 }, content: [{ type: "text", text: "sh: bundle: command not found\nExit code: 127" }] },
+};
+await toolHooks.get("execute.after")(v2After);
+const joinedAfter = v2After.result.content.map((p) => p.text).join("\n");
+if (!joinedAfter.includes("[Nomos Verified Host State]")) {
+  process.exit(8);
+}
+await sessionHooks.get("experimental.idle")({ sessionID: v2Sid });
 `
 	driverDir := filepath.Join(repoDir, ".tmp")
 	if mErr := os.MkdirAll(driverDir, 0755); mErr != nil {

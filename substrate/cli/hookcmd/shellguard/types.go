@@ -79,7 +79,7 @@ type HookPayload struct {
 }
 
 var shellExecReadCheckTools = map[string]bool{
-	"bash": true, "run_command": true, "execute_command": true, "run_shell_command": true,
+	"bash": true, "shell": true, "run_command": true, "execute_command": true, "run_shell_command": true,
 }
 
 // IsReadOnlyTool reports whether toolName is a non-mutating read, MCP read, or shell inspection tool.

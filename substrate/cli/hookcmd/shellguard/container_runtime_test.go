@@ -63,9 +63,20 @@ func TestEvaluateExitSignalDiagnostic(t *testing.T) {
 	if !strings.Contains(oom, "Exit 137") || !strings.Contains(oom, "container OOM") {
 		t.Fatalf("expected Exit 137 OOM diagnostic, got %q", oom)
 	}
+	oomV2 := EvaluateExitSignalDiagnostic("python3 load.py", "(no output)\nExit code: 137")
+	if !strings.Contains(oomV2, "Exit 137") {
+		t.Fatalf("expected OpenCode v2 'Exit code: 137' diagnostic, got %q", oomV2)
+	}
 	tout := EvaluateExitSignalDiagnostic("timeout 30s ./solve", "Command exited with status 124")
 	if !strings.Contains(tout, "Exit 124") {
 		t.Fatalf("expected Exit 124 timeout diagnostic, got %q", tout)
+	}
+	toutV2 := EvaluateExitSignalDiagnostic("timeout 30s ./solve", "Exit code: 124")
+	if !strings.Contains(toutV2, "Exit 124") {
+		t.Fatalf("expected OpenCode v2 'Exit code: 124' diagnostic, got %q", toutV2)
+	}
+	if !IsReadOnlyTool("shell") {
+		t.Fatalf("expected OpenCode v2 'shell' tool to be recognized as shell read-check tool")
 	}
 	if ok := EvaluateExitSignalDiagnostic("pytest", "5 passed in 0.12s"); ok != "" {
 		t.Fatalf("expected clean output to emit empty diagnostic, got %q", ok)

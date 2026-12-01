@@ -23,8 +23,8 @@ var (
 	fdDupTokenRe      = regexp.MustCompile(`(?:[0-9]*>&[0-9]+|&>>?)`)
 	trailingBgAmpRe   = regexp.MustCompile(`(?:^|[^&>|])&\s*$`)
 	killCleanupRe     = regexp.MustCompile(`(?i)\b(?:kill|pkill|killall)\b`)
-	exit137Re         = regexp.MustCompile(`(?i)(?:exit\s+(?:code|status)\s+137\b|exited\s+with\s+(?:code|status)\s+137\b|signal:\s*killed\b|\bsigkill\b)`)
-	exit124Re         = regexp.MustCompile(`(?i)(?:exit\s+(?:code|status)\s+124\b|exited\s+with\s+(?:code|status)\s+124\b|command\s+timed\s+out\b|timed\s+out\s+after\b)`)
+	exit137Re         = regexp.MustCompile(`(?i)(?:exit\s+(?:code|status):?\s+137\b|exited\s+with\s+(?:code|status):?\s+137\b|signal:\s*killed\b|\bsigkill\b)`)
+	exit124Re         = regexp.MustCompile(`(?i)(?:exit\s+(?:code|status):?\s+124\b|exited\s+with\s+(?:code|status):?\s+124\b|command\s+timed\s+out\b|timed\s+out\s+after\b)`)
 )
 
 // EvaluateBudgetTimeoutGuard denies runaway single Bash commands whose requested
