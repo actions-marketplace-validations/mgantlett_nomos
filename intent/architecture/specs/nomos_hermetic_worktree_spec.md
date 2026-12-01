@@ -290,7 +290,9 @@ During `EDIT`, `nomos hook post-tool` invokes `PreviewWorktreeTwinSurfaceWarning
 
 When a container or hermetic workspace starts with zero tracked baseline unit suites, `EvaluatePostToolHook` monitors net-new verification file creation outside `.tmp/`. On creating `tests/` or root suite files outside `.tmp/`, `nomos hook post-tool` emits a non-blocking deliverable-hygiene advisory recommending `.tmp/tests/` instead.
 
-Under `--container-sandbox`, `containerguard` blocks installing, fetching, or executing pre-built external game engines (`stockfish`, `lc0`, `gnuchess`, `komodo`) while permitting standard libraries like `python-chess`. When `--budget-sec` is active, `nomos hook pre-tool` denies single Bash commands (`>= 120s` timeout) exceeding safe remaining wall-clock budget.
+Under `--container-sandbox` or `NOMOS_CONTAINER_SANDBOX=1`, `SandboxPolicy.DeniedPackages` blocks configured package installs, fetches, or binary executions while allowing unlisted packages. When `--budget-sec` is active, `nomos hook pre-tool` denies single Bash commands (`>= 120s` timeout) exceeding safe remaining wall-clock budget.
+
+When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-start` emits a pure-Go runtime brief covering workspace entries, resources, toolchains, and budget. Container-scoped `HookSessionTrace` and Read-Spiral pacing (`12/20/22`) persist session state and enforce a two-strike `Stop` gate bypassed below `45s` or `>= 90%` elapsed budget. Container hooks also deny unredirected trailing background `&` commands on `PreToolUse` and emit `Exit 137` OOM and `Exit 124` timeout hints on `PostToolUse`.
 
 ---
 
@@ -354,8 +356,12 @@ Under `--container-sandbox`, `containerguard` blocks installing, fetching, or ex
 | `TC-BG-09` | Post-edit behavioral Stop gate and testless hull guidance | Source edit without tests followed by Stop vs post-edit run | `"Prompts boundary/edge-case unittest.TestCase tests in .tmp/tests/test_<module>.py, blocks un-executed source edits, and clears after behavioral run."` | PASS |
 | `TC-BG-10` | Zero-baseline container scratch suite placement advisory | Creating net-new suite file outside `.tmp/` with empty baseline | `"Emits non-blocking advisory steering scratch suites to .tmp/tests/."` | PASS |
 | `TC-BG-11` | Static heredoc SQL airlock & headless Stop cap | `cat > f.py <<'E'` with `DROP TABLE` and container `stop` | `"Permits static heredoc writes and enforces 6-strike headless refactoring mandate."` | PASS |
-| `TC-BG-12` | Container external game solver guard | `apt-get install stockfish` vs `pip install python-chess` under `--container-sandbox` | `"Denies external solver installs or invocations while allowing python-chess."` | PASS |
+| `TC-BG-12` | Declarative container `DeniedPackages` policy | `SandboxPolicy{DeniedPackages: ["blocked-pkg"]}` install vs unlisted library | `"Denies configured package installs or invocations while allowing unlisted packages."` | PASS |
 | `TC-BG-13` | Remaining-budget Bash timeout guard | `900s` Bash timeout at `40%` or `75%` elapsed vs `60s` verification | `"Denies runaway single-command timeouts exceeding remaining budget while permitting short verification."` | PASS |
+| `TC-BG-14` | `NOMOS_CONTAINER_SANDBOX` env & Turn-0 runtime brief | `NOMOS_CONTAINER_SANDBOX=1` `session-start` on uninitialized container dir vs `nomos.yaml` dir | `"Emits compact workspace, resource, toolchain, and budget brief without nomos.yaml; preserves 42-gate banner with nomos.yaml."` | PASS |
+| `TC-BG-15` | Container `HookSessionTrace` & 2-strike `Stop` gate | Un-executed source edit or syntax error on `Stop` vs `<45s` remaining budget | `"Blocks up to 2 Stop strikes until post-edit execution passes; auto-allows under deadline safety valve."` | PASS |
+| `TC-BG-16` | Container Read-Spiral pacing & background `&` guard | `12/20/22` consecutive reads and unredirected `python3 server.py &` vs redirected spawn | `"Emits container-native read-spiral steering and denies unredirected background & with >/tmp/run.log 2>&1 </dev/null & remedy."` | PASS |
+| `TC-BG-17` | Container OOM and timeout `PostToolUse` diagnostics | `Bash` response exiting with code `137` (`Killed`) or code `124` (`timed out`) | `"Injects 1-line deterministic OOM streaming remedy on 137 and timeout diagnosis on 124."` | PASS |
 | `TC-CMT-012` | Pre-latch `PostToolUse` Contract Radar preview | `edit_file` adds export in untwinned `SUB-*` worktree | `"Emits non-latching Contract Radar warning with --twin-of command without arming latch."` | PASS |
 | `TC-LOOP-01` | Worktree-aware loop circuit-breaker digest | Subdirectory `cwd` runs `cd worktrees/... && go test` across edits | `"Resolves worktree root and resets no-edit runner count when worktree files change."` | PASS |
 
