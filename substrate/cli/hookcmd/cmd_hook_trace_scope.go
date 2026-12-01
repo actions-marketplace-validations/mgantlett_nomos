@@ -109,7 +109,20 @@ func isAutomatedTestRelPath(lowerSlash string) bool {
 }
 
 func isBehavioralExecShellCommand(cmdLine string) bool {
-	trimmed := strings.TrimSpace(cmdLine)
+	head := stripShellHeredocBody(cmdLine)
+	if head == "" || isNomosVerificationCommand(head) {
+		return false
+	}
+	for _, seg := range strings.Split(head, "&&") {
+		if isBehavioralExecSegment(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBehavioralExecSegment(seg string) bool {
+	trimmed := strings.TrimSpace(seg)
 	if trimmed == "" || isNomosVerificationCommand(trimmed) {
 		return false
 	}
@@ -124,6 +137,14 @@ func isBehavioralExecShellCommand(cmdLine string) bool {
 		"python ", "python3 ", "uv run", "node ", "tsx ", "ruby ", "cargo run",
 		"go run", "bash ", "sh ", "make ", "ctest", "./", "/app/", ".venv/bin/python",
 	)
+}
+
+func stripShellHeredocBody(cmdLine string) string {
+	trimmed := strings.TrimSpace(cmdLine)
+	if idx := strings.Index(trimmed, "<<"); idx != -1 {
+		return strings.TrimSpace(trimmed[:idx])
+	}
+	return trimmed
 }
 
 func hasBehavioralExecutionFailure(resp string) bool {
@@ -197,14 +218,16 @@ func isContainerExecutableRelPath(rel string) bool {
 	}
 }
 
-func markContainerShellMutations(tr *HookSessionTrace, traceKey, cmdLine string) {
-	if tr == nil || !isContainerTraceKey(traceKey) || len(tr.PendingShellRadar) == 0 {
+func markContainerShellMutations(tr *HookSessionTrace, traceKey, wsRoot, cmdLine string, changedAbs []string) {
+	if tr == nil || !isContainerTraceKey(traceKey) || len(changedAbs) == 0 {
 		return
 	}
-	if isNomosVerificationCommand(cmdLine) || !shellguard.IsPotentialMutatingShellCommand(cmdLine) || hasTrailingBehavioralSubcommand(cmdLine) {
+	if isNomosVerificationCommand(cmdLine) || hasTrailingBehavioralSubcommand(cmdLine) {
 		return
 	}
-	for _, rel := range tr.PendingShellRadar {
+	prefix := strings.TrimRight(filepath.ToSlash(wsRoot), "/") + "/"
+	for _, absPath := range changedAbs {
+		rel := strings.TrimPrefix(filepath.ToSlash(absPath), prefix)
 		if isContainerExecutableRelPath(rel) {
 			tr.DirtyBehavioralEdits = true
 		}
@@ -213,7 +236,7 @@ func markContainerShellMutations(tr *HookSessionTrace, traceKey, cmdLine string)
 
 func hasTrailingBehavioralSubcommand(cmdLine string) bool {
 	last := ""
-	for _, chunk := range strings.Split(cmdLine, "\n") {
+	for _, chunk := range strings.Split(stripShellHeredocBody(cmdLine), "\n") {
 		for _, part := range strings.Split(chunk, "&&") {
 			if t := strings.TrimSpace(part); t != "" {
 				last = t
@@ -223,7 +246,7 @@ func hasTrailingBehavioralSubcommand(cmdLine string) bool {
 	if last == "" || strings.Contains(last, ">") || strings.Contains(strings.ToLower(last), "tee ") {
 		return false
 	}
-	return isBehavioralExecShellCommand(last)
+	return isBehavioralExecSegment(last)
 }
 
 func loadOrSyncStopTrace(traceKey, wsRoot string) *HookSessionTrace {

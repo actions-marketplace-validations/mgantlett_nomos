@@ -192,12 +192,11 @@ func recordPostToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir s
 		tr.ToolCallsCount = 1
 	}
 	recordTracePayloadDetailsWithKey(&tr, p, traceKey, wsRoot)
-	updatePostToolShellTrace(&tr, p, wsRoot)
-	markContainerShellMutations(&tr, traceKey, p.CommandLine)
+	updatePostToolShellTrace(&tr, p, traceKey, wsRoot)
 	saveHookSessionTrace(path, tr)
 }
 
-func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, wsRoot string) {
+func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, traceKey, wsRoot string) {
 	if p.CommandLine == "" {
 		return
 	}
@@ -205,6 +204,7 @@ func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, w
 	if !isNomosVerificationCommand(p.CommandLine) && shellguard.IsPotentialMutatingShellCommand(p.CommandLine) {
 		changedAbs = discoverShellMutatedFiles(wsRoot, tr)
 	}
+	markContainerShellMutations(tr, traceKey, wsRoot, p.CommandLine, changedAbs)
 	if !hasBehavioralExecutionFailure(p.ToolResponseText) {
 		if (isBehavioralExecShellCommand(p.CommandLine) && len(changedAbs) == 0) ||
 			(len(changedAbs) > 0 && hasTrailingBehavioralSubcommand(p.CommandLine)) {

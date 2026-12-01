@@ -154,6 +154,54 @@ func TestContainerSessionTraceTwoStrikeStopAndBudgetSafetyValve(t *testing.T) {
 	}
 }
 
+// @verifies TC-BG-15
+func TestContainerShellCodegenThenHeredocClearsStopGate(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
+	t.Setenv("NOMOS_CONTAINER_SANDBOX", "1")
+	appDir := t.TempDir()
+	serverPy := filepath.Join(appDir, "server.py")
+	if err := os.WriteFile(serverPy, []byte("print('srv')\n"), 0644); err != nil {
+		t.Fatalf("write server.py: %v", err)
+	}
+	_ = execHookCLI(t, []string{"post-tool"}, map[string]any{
+		"hook_event_name": "PostToolUse",
+		"session_id":      "sess-codegen",
+		"cwd":             appDir,
+		"tool_name":       "write",
+		"tool_input":      map[string]any{"path": serverPy},
+	})
+	// Simulate shell codegen (e.g. protoc) creating a new .py file in /app.
+	pbPy := filepath.Join(appDir, "kv_store_pb2.py")
+	if err := os.WriteFile(pbPy, []byte("X = 1\n"), 0644); err != nil {
+		t.Fatalf("write pb2: %v", err)
+	}
+	_ = execHookCLI(t, []string{"post-tool"}, map[string]any{
+		"hook_event_name": "PostToolUse",
+		"session_id":      "sess-codegen",
+		"cwd":             appDir,
+		"tool_name":       "shell",
+		"tool_input":      map[string]any{"command": "python3 -m grpc_tools.protoc -I. --python_out=. kv.proto"},
+		"tool_response":   "ok",
+	})
+	// Passing compound py_compile + heredoc python3 verification run must clear DirtyBehavioralEdits cleanly.
+	_ = execHookCLI(t, []string{"post-tool"}, map[string]any{
+		"hook_event_name": "PostToolUse",
+		"session_id":      "sess-codegen",
+		"cwd":             appDir,
+		"tool_name":       "shell",
+		"tool_input":      map[string]any{"command": "cd /app && python3 -m py_compile server.py && python3 - <<'PY'\nprint('ok')\nPY"},
+		"tool_response":   "ok",
+	})
+	stopOut := execHookCLI(t, []string{"stop"}, map[string]any{
+		"hook_event_name": "Stop",
+		"session_id":      "sess-codegen",
+		"cwd":             appDir,
+	})
+	if strings.TrimSpace(stopOut) != "{}" {
+		t.Fatalf("expected Stop to allow after codegen + heredoc verification, got: %s", stopOut)
+	}
+}
+
 // @verifies TC-BG-16, TC-BG-17
 func TestContainerReadSpiralBgGuardAndOOMPostToolIntegration(t *testing.T) {
 	t.Setenv("NOMOS_HOME", t.TempDir())
