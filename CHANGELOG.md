@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.39.2] - 2026-12-01
+
+> Resolve JS/TS workspace package imports and add deterministic precision and parity tests (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+
+### Release & Packaging
+- **Resolve JS/TS workspace package imports and add deterministic precision and parity tests (`SUB-4131`)**: Resolve JS/TS workspace package imports, align vscope dir exclusions, and add precision/parity test suite.
+
+---
+
 ## [v4.39.1] - 2026-12-01
 
 > Scope container shell mutation tracking to current command diff and handle heredoc behavioral runs; Filter generated files, stories/fixtures/tests dust, and calibrate monorepo hangover score (Apache 2.0)
