@@ -12,6 +12,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -26,28 +27,10 @@ const (
 	minBoundarySurvivingToFailGate = 2
 )
 
-const pyFastBoundaryRunner = `import io, os, sys, unittest
+const pyFastBoundaryRunner = pySharedSuitePrelude + `
 root = os.path.realpath(sys.argv[1])
-targets = sys.argv[2:]
 sys.path.insert(0, root)
-try:
-    import pytest
-    sys.exit(0 if pytest.main(["-q", "--tb=no", "-p", "no:cacheprovider"] + targets) == 0 else 2)
-except ImportError:
-    pass
-loader = unittest.defaultTestLoader
-suite = unittest.TestSuite()
-for t in targets:
-    full = t if os.path.isabs(t) else os.path.join(root, t)
-    if os.path.isfile(full):
-        d, f = os.path.split(full)
-        suite.addTests(loader.discover(d, pattern=f))
-    elif os.path.isdir(full):
-        suite.addTests(loader.discover(full, pattern="test*.py"))
-if not targets:
-    suite.addTests(loader.discover(root, pattern="test*.py"))
-res = unittest.TextTestRunner(stream=io.StringIO()).run(suite)
-sys.exit(0 if res.wasSuccessful() and res.testsRun > 0 else 2)
+_run_nomos_py_suite(root, sys.argv[2:], (), True, True, 2)
 `
 
 type boundaryMutantSite struct {
@@ -73,43 +56,37 @@ func evaluatePolyglotBoundaryMutants(ctx *vscope.VerifyContext, root, source str
 	}
 	survivors := probeBoundaryMutantsIsolated(ctx, root, source, sites)
 	if len(survivors) >= minBoundarySurvivingToFailGate {
-		return &vscope.GateResult{
-			GateName: "Statement Coverage Invariant (Law 2)", ProbeID: ProbeIDCoverage, Law: 2, Ring: ringDynamic,
-			Passed:  false,
-			Message: fmt.Sprintf("boundary-mutant spot-check failed (%d/%d relational boundary flips survived: %s)", len(survivors), len(sites), strings.Join(survivors, ", ")),
-			Remedy:  "verify exact <= vs < inclusivity against the specification and add explicit boundary test cases in .tmp/tests/",
-		}
+		return coverageGateResult("Statement Coverage Invariant (Law 2)", false,
+			fmt.Sprintf("boundary-mutant spot-check failed (%d/%d relational boundary flips survived: %s)", len(survivors), len(sites), strings.Join(survivors, ", ")),
+			"verify exact <= vs < inclusivity against the specification and add explicit boundary test cases in .tmp/tests/")
 	}
 	return nil
 }
 
 func shouldRunBoundaryMutantSpotCheck(ctx *vscope.VerifyContext, root, source string, elapsed time.Duration) bool {
-	if elapsed <= 0 || elapsed >= maxBoundaryBaselineElapsed {
+	if elapsed <= 0 || elapsed >= maxBoundaryBaselineElapsed || ctx == nil || ctx.IsBaseline {
 		return false
 	}
-	if !strings.HasPrefix(source, "Python") && !strings.HasPrefix(source, "JavaScript") && !strings.HasPrefix(source, "Ruby") {
-		return false
-	}
-	if !hasZeroBaselineTrackedTests(root) {
-		return false
-	}
-	return ctx != nil && !ctx.IsBaseline
+	return (strings.HasPrefix(source, "Python") || strings.HasPrefix(source, "JavaScript") || strings.HasPrefix(source, "Ruby")) && hasZeroBaselineTrackedTests(root)
 }
 
 func selectRelationalBoundarySites(root string, absFiles []string, limit int) []boundaryMutantSite {
 	var strong, weak []boundaryMutantSite
 	for _, abs := range absFiles {
 		rel, rErr := filepath.Rel(root, abs)
-		if rErr != nil {
-			continue
-		}
 		data, err := os.ReadFile(abs)
-		if err != nil || len(data) == 0 {
+		if rErr != nil || err != nil || len(data) == 0 {
 			continue
 		}
-		s1, s2 := collectFileBoundarySites(filepath.ToSlash(rel), data)
-		strong = append(strong, s1...)
-		weak = append(weak, s2...)
+		lineStart := 0
+		for lineNum, raw := range strings.Split(string(data), "\n") {
+			if isCandidateBoundaryLine(raw) {
+				s1, s2 := findAllBoundaryOpsInLine(filepath.ToSlash(rel), lineNum+1, lineStart, raw, data)
+				strong = append(strong, s1...)
+				weak = append(weak, s2...)
+			}
+			lineStart += len(raw) + 1
+		}
 	}
 	out := append(strong, weak...)
 	if len(out) > limit {
@@ -118,50 +95,28 @@ func selectRelationalBoundarySites(root string, absFiles []string, limit int) []
 	return out
 }
 
-func collectFileBoundarySites(relPath string, data []byte) ([]boundaryMutantSite, []boundaryMutantSite) {
-	var strong, weak []boundaryMutantSite
-	text := string(data)
-	lineStart := 0
-	for lineNum, raw := range strings.Split(text, "\n") {
-		nextStart := lineStart + len(raw) + 1
-		if isCandidateBoundaryLine(raw) {
-			s1, s2 := findAllBoundaryOpsInLine(relPath, lineNum+1, lineStart, raw, data)
-			strong = append(strong, s1...)
-			weak = append(weak, s2...)
-		}
-		lineStart = nextStart
-	}
-	return strong, weak
-}
-
 func isCandidateBoundaryLine(raw string) bool {
 	t := strings.TrimSpace(raw)
-	if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || strings.HasPrefix(t, "*") {
+	if t == "" || isCommentHeaderPrefix(t) {
 		return false
 	}
-	if strings.HasPrefix(t, "if ") || strings.HasPrefix(t, "if(") ||
-		strings.HasPrefix(t, "elif ") || strings.HasPrefix(t, "return ") || strings.HasPrefix(t, "while ") {
-		return true
+	for _, pref := range []string{"if ", "if(", "elif ", "return ", "while "} {
+		if strings.HasPrefix(t, pref) {
+			return true
+		}
 	}
 	return strings.Contains(t, " if ") || strings.Contains(t, " = ")
 }
 
 func findAllBoundaryOpsInLine(relPath string, lineNum, lineStart int, raw string, fullData []byte) ([]boundaryMutantSite, []boundaryMutantSite) {
 	type opPair struct {
-		orig   string
-		mut    string
-		strong bool
+		orig, mut string
+		strong    bool
 	}
-	pairs := []opPair{
-		{" <= ", " < ", true},
-		{" >= ", " > ", true},
-		{" < ", " <= ", false},
-		{" > ", " >= ", false},
-	}
+	pairs := []opPair{{" <= ", " < ", true}, {" >= ", " > ", true}, {" < ", " <= ", false}, {" > ", " >= ", false}}
 	quoteSafe := stripQuotedSpansKeepLen(raw)
 	var strong, weak []boundaryMutantSite
-	pos := 0
-	for pos < len(quoteSafe) {
+	for pos := 0; pos < len(quoteSafe); {
 		bestIdx, bestPair := -1, opPair{}
 		for _, p := range pairs {
 			if idx := strings.Index(quoteSafe[pos:], p.orig); idx >= 0 && (bestIdx < 0 || idx < bestIdx) {
@@ -171,10 +126,7 @@ func findAllBoundaryOpsInLine(relPath string, lineNum, lineStart int, raw string
 		if bestIdx < 0 {
 			break
 		}
-		site := boundaryMutantSite{
-			relPath: relPath, lineNum: lineNum, offset: lineStart + pos + bestIdx,
-			origOp: bestPair.orig, mutOp: bestPair.mut, origBytes: fullData,
-		}
+		site := boundaryMutantSite{relPath: relPath, lineNum: lineNum, offset: lineStart + pos + bestIdx, origOp: bestPair.orig, mutOp: bestPair.mut, origBytes: fullData}
 		if bestPair.strong {
 			strong = append(strong, site)
 		} else {
@@ -194,12 +146,10 @@ func isInlineCommentStart(b []byte, i int) bool {
 
 func stripQuotedSpansKeepLen(s string) string {
 	b := []byte(s)
-	quote := byte(0)
-	escaped := false
+	quote, escaped := byte(0), false
 	for i := 0; i < len(b); i++ {
 		if escaped {
-			b[i] = ' '
-			escaped = false
+			b[i], escaped = ' ', false
 			continue
 		}
 		if quote != 0 {
@@ -218,31 +168,43 @@ func stripQuotedSpansKeepLen(s string) string {
 			break
 		}
 		if b[i] == '\'' || b[i] == '"' {
-			quote = b[i]
-			b[i] = ' '
+			quote, b[i] = b[i], ' '
 		}
 	}
 	return string(b)
 }
 
-func probeBoundaryMutantsIsolated(ctx *vscope.VerifyContext, root, source string, sites []boundaryMutantSite) []string {
-	tmpRoot, err := os.MkdirTemp("", "nomos-bmut-*")
+func withTempDir[T any](prefix string, fn func(string) T) (T, bool) {
+	var zero T
+	dir, err := os.MkdirTemp("", prefix)
 	if err != nil {
-		return nil
+		return zero, false
 	}
 	defer func() {
-		if rmErr := os.RemoveAll(tmpRoot); rmErr != nil {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
 			return
 		}
 	}()
-	if copyErr := copyWorkspaceForMutants(root, tmpRoot); copyErr != nil {
-		return nil
-	}
-	var survivors []string
-	for _, site := range sites {
-		if runSingleMutantCheck(ctx, root, tmpRoot, source, site) {
-			survivors = append(survivors, fmt.Sprintf("%s:%d (%s -> %s)", site.relPath, site.lineNum, strings.TrimSpace(site.origOp), strings.TrimSpace(site.mutOp)))
+	return fn(dir), true
+}
+
+func probeBoundaryMutantsIsolated(ctx *vscope.VerifyContext, root, source string, sites []boundaryMutantSite) []string {
+	survivors, ran := withTempDir("nomos-bmut-*", func(tmpRoot string) []string {
+		if filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			return copyMutantEntry(root, tmpRoot, path, d, err)
+		}) != nil {
+			return nil
 		}
+		var out []string
+		for _, site := range sites {
+			if runSingleMutantCheck(ctx, root, tmpRoot, source, site) {
+				out = append(out, fmt.Sprintf("%s:%d (%s -> %s)", site.relPath, site.lineNum, strings.TrimSpace(site.origOp), strings.TrimSpace(site.mutOp)))
+			}
+		}
+		return out
+	})
+	if !ran {
+		return nil
 	}
 	return survivors
 }
@@ -252,11 +214,8 @@ func runSingleMutantCheck(ctx *vscope.VerifyContext, origRoot, tmpRoot, source s
 		return false
 	}
 	target := filepath.Join(tmpRoot, filepath.FromSlash(site.relPath))
-	mutated := make([]byte, 0, len(site.origBytes))
-	mutated = append(mutated, site.origBytes[:site.offset]...)
-	mutated = append(mutated, site.mutOp...)
-	mutated = append(mutated, site.origBytes[site.offset+len(site.origOp):]...)
-	if err := os.WriteFile(target, mutated, 0644); err != nil {
+	mutated := append(append(append([]byte(nil), site.origBytes[:site.offset]...), site.mutOp...), site.origBytes[site.offset+len(site.origOp):]...)
+	if os.WriteFile(target, mutated, 0644) != nil {
 		return false
 	}
 	defer func() {
@@ -267,82 +226,63 @@ func runSingleMutantCheck(ctx *vscope.VerifyContext, origRoot, tmpRoot, source s
 	cmdCtx, cancel := context.WithTimeout(context.Background(), boundaryMutantExecTimeout)
 	defer cancel()
 	cmd := buildFastMutantTestCmd(cmdCtx, ctx, origRoot, tmpRoot, source)
-	if cmd == nil {
-		return false
-	}
-	return cmd.Run() == nil
+	return cmd != nil && cmd.Run() == nil
 }
 
 func buildFastMutantTestCmd(cmdCtx context.Context, ctx *vscope.VerifyContext, origRoot, tmpRoot, source string) *exec.Cmd {
 	switch {
 	case strings.HasPrefix(source, "Python"):
 		pyBin, err := ResolvePythonBinary(origRoot, "python3")
-		if err != nil {
-			return nil
-		}
 		targets, shouldRun := ResolveScopedPytestTargets(ctx, tmpRoot)
-		if !shouldRun {
+		if err != nil || !shouldRun {
 			return nil
 		}
-		args := append([]string{"-B", "-c", pyFastBoundaryRunner, tmpRoot}, targets...)
-		cmd := exec.CommandContext(cmdCtx, pyBin, args...)
-		cmd.Dir = tmpRoot
-		cmd.Env = SanitizedToolchainEnv(EnvPyNoBytecodeKV, EnvToolchainGateKV, "PYTHONPATH="+tmpRoot)
-		return cmd
+		return newToolchainCmd(cmdCtx, tmpRoot, pyBin, append([]string{"-B", "-c", pyFastBoundaryRunner, tmpRoot}, targets...), EnvPyNoBytecodeKV, "PYTHONPATH="+tmpRoot)
 	case strings.HasPrefix(source, "JavaScript"):
-		testFiles := CollectJSTestFiles(tmpRoot)
-		bin, args, ok := ResolveJSTestCommand(tmpRoot, testFiles)
+		bin, args, ok := ResolveJSTestCommand(tmpRoot, CollectJSTestFiles(tmpRoot))
 		if !ok {
 			return nil
 		}
-		cmd := exec.CommandContext(cmdCtx, bin, args...)
-		cmd.Dir = tmpRoot
-		cmd.Env = SanitizedToolchainEnv("CI=true", EnvToolchainGateKV)
-		return cmd
+		return newToolchainCmd(cmdCtx, tmpRoot, bin, args, "CI=true")
 	case strings.HasPrefix(source, "Ruby"):
-		rubyBin, err := exec.LookPath("ruby")
-		if err != nil {
+		rubyBin, testFiles := firstAvailableBinary("ruby"), collectRubyUnitTestFiles(tmpRoot)
+		if rubyBin == "" || len(testFiles) == 0 {
 			return nil
 		}
-		testFiles := collectRubyUnitTestFiles(tmpRoot)
-		if len(testFiles) == 0 {
-			return nil
-		}
-		cmd := exec.CommandContext(cmdCtx, rubyBin, append([]string{"-I" + tmpRoot, "-e", "ARGV.each { |f| load File.expand_path(f) }"}, testFiles...)...)
-		cmd.Dir = tmpRoot
-		cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
-		return cmd
+		return newToolchainCmd(cmdCtx, tmpRoot, rubyBin, append([]string{"-I" + tmpRoot, "-e", "ARGV.each { |f| load File.expand_path(f) }"}, testFiles...))
 	default:
 		return nil
 	}
 }
 
-func copyWorkspaceForMutants(srcRoot, dstRoot string) error {
-	return filepath.WalkDir(srcRoot, func(path string, d fs.DirEntry, err error) error {
-		return copyMutantEntry(srcRoot, dstRoot, path, d, err)
-	})
+func isMutantCopyAllowedFile(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return rigorImplExts[ext] || isPolyglotTestFilePath(name) || ext == ".json" || ext == ".yaml" || ext == ".yml" || ext == ".toml" || ext == ".txt"
+}
+
+func isSkippedMutantCopyDir(srcRoot, path, name string) bool {
+	if path == srcRoot || name == constants.DirTmp {
+		return false
+	}
+	return name == constants.DirNomosHome || workspace.IsIgnoredScanDir(name) || workspace.IsDefaultIntermediateDir(name)
 }
 
 func copyMutantEntry(srcRoot, dstRoot, path string, d fs.DirEntry, err error) error {
 	if err != nil || d == nil {
 		return nil
 	}
-	name := d.Name()
 	if d.IsDir() {
-		if path != srcRoot && name != constants.DirTmp && (name == constants.DirNomosHome || workspace.IsIgnoredScanDir(name)) {
+		if isSkippedMutantCopyDir(srcRoot, path, d.Name()) {
 			return filepath.SkipDir
 		}
 		return nil
 	}
-	if !isMutantCopyAllowedFile(name) {
+	if !isMutantCopyAllowedFile(d.Name()) {
 		return nil
 	}
 	rel, rErr := filepath.Rel(srcRoot, path)
-	if rErr != nil {
-		return nil
-	}
 	data, readErr := os.ReadFile(path)
-	if readErr != nil {
+	if rErr != nil || readErr != nil {
 		return nil
 	}
 	dest := filepath.Join(dstRoot, rel)
@@ -352,10 +292,38 @@ func copyMutantEntry(srcRoot, dstRoot, path string, d fs.DirEntry, err error) er
 	return os.WriteFile(dest, data, 0644)
 }
 
-func isMutantCopyAllowedFile(name string) bool {
-	ext := strings.ToLower(filepath.Ext(name))
-	if rigorImplExts[ext] || isPolyglotTestFilePath(name) {
-		return true
+// HasRustTests executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func HasRustTests(root string) bool {
+	return vscope.DirExists(filepath.Join(root, "tests")) || walkWorkspaceMatch(root, func(path string, d fs.DirEntry) bool {
+		return strings.HasSuffix(d.Name(), ".rs") && impact.HasInlineRustTestModule(path)
+	})
+}
+
+// FindCSharpProjects executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func FindCSharpProjects(root string) ([]string, bool) {
+	var projects []string
+	hasTestSDK := false
+	walkWorkspaceMatch(root, func(path string, d fs.DirEntry) bool {
+		if strings.Count(RelativeOrFullPath(root, path), "/") > 3 {
+			return false
+		}
+		if ext := strings.ToLower(filepath.Ext(d.Name())); ext == ".csproj" || ext == ".sln" {
+			projects = append(projects, path)
+			if ext == ".csproj" && hasCSharpTestSDK(path) {
+				hasTestSDK = true
+			}
+		}
+		return false
+	})
+	return projects, hasTestSDK
+}
+
+func hasCSharpTestSDK(csprojPath string) bool {
+	data, err := os.ReadFile(csprojPath)
+	if err != nil {
+		return false
 	}
-	return ext == ".json" || ext == ".yaml" || ext == ".yml" || ext == ".toml" || ext == ".txt"
+	lower := strings.ToLower(string(data))
+	return strings.Contains(lower, "microsoft.net.test.sdk") || strings.Contains(lower, "xunit") ||
+		strings.Contains(lower, "nunit") || strings.Contains(lower, "mstest")
 }

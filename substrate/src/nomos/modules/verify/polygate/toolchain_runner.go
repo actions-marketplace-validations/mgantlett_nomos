@@ -2,28 +2,32 @@ package polygate
 
 import (
 	"context"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
+// Toolchain execution environment keys and timeouts.
 const (
-	EnvInToolchainGate    = "NOMOS_IN_TOOLCHAIN_GATE"
-	EnvSkipToolchainGate  = "NOMOS_SKIP_TOOLCHAIN_GATE"
-	EnvNoVerifyCache      = "NOMOS_NO_VERIFY_CACHE"
-	envForceFullGoTest    = "NOMOS_FORCE_FULL_GO_TEST"
-	goToolchainTimeout    = 120 * time.Second
-	maxToolchainErrOutput = 1600
+	EnvInToolchainGate       = "NOMOS_IN_TOOLCHAIN_GATE"
+	EnvSkipToolchainGate     = "NOMOS_SKIP_TOOLCHAIN_GATE"
+	EnvNoVerifyCache         = "NOMOS_NO_VERIFY_CACHE"
+	EnvToolchainGateKV       = "NOMOS_IN_TOOLCHAIN_GATE=1"
+	EnvPyNoBytecodeKV        = "PYTHONDONTWRITEBYTECODE=1"
+	envForceFullGoTest       = "NOMOS_FORCE_FULL_GO_TEST"
+	goToolchainTimeout       = 120 * time.Second
+	polyglotToolchainTimeout = 60 * time.Second
+	maxToolchainErrOutput    = 1600
 )
 
 var (
@@ -44,59 +48,175 @@ type ToolchainSuiteReceipt struct {
 	TimestampUTC     string   `json:"timestamp_utc"`
 }
 
+// PolyglotToolchainSpec defines a declarative polyglot language toolchain probe and runner.
+type PolyglotToolchainSpec struct {
+	Name    string
+	Timeout time.Duration
+	Impact  func(string) bool
+	Run     func(context.Context, *vscope.VerifyContext, string) (string, *vscope.GateResult)
+}
+
+var polyglotToolchainSpecs = []PolyglotToolchainSpec{
+	{Name: "Python", Timeout: polyglotToolchainTimeout, Impact: isPythonImpactPath, Run: verifyPythonToolchainCtx},
+	{Name: "Ruby", Timeout: 30 * time.Second, Impact: isRubyImpactPath, Run: verifyRubyToolchainCtx},
+	{Name: "TypeScript/JS", Timeout: polyglotToolchainTimeout, Impact: isTypeScriptImpactPath, Run: verifyJSToolchainCtx},
+	{Name: "Rust", Timeout: polyglotToolchainTimeout, Impact: isRustImpactPath, Run: verifyRustToolchainCtx},
+	{Name: "C/C++", Timeout: polyglotToolchainTimeout, Impact: isCCppImpactPath, Run: verifyCCppBuildAndSyntax},
+	{Name: "JVM", Timeout: polyglotToolchainTimeout, Impact: isJVMImpactPath, Run: verifyJVMToolchainCtx},
+	{Name: "C#", Timeout: polyglotToolchainTimeout, Impact: isCSharpImpactPath, Run: verifyCSharpToolchainCtx},
+}
+
+// EvaluatePolyglotToolchains executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func EvaluatePolyglotToolchains(ctx *vscope.VerifyContext, root string) ([]string, *vscope.GateResult) {
+	if cfg := vscope.ResolveVerifyConfig(ctx); cfg != nil && !cfg.Governance.QualityGates.IsPolyglotToolchainsEnabled() {
+		return nil, nil
+	}
+	scopeFiles := resolveToolchainScopeFiles(ctx, root)
+	var verified []string
+	for _, spec := range polyglotToolchainSpecs {
+		if len(scopeFiles) > 0 && !hasPolyglotStackImpact(scopeFiles, spec.Impact) {
+			continue
+		}
+		label, fail := runToolchainSpec(spec, ctx, root)
+		if fail != nil {
+			return nil, fail
+		}
+		if label != "" {
+			verified = append(verified, label)
+		}
+	}
+	return verified, nil
+}
+
+func runToolchainSpec(spec PolyglotToolchainSpec, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
+	cmdCtx, cancel := context.WithTimeout(context.Background(), spec.Timeout)
+	defer cancel()
+	return spec.Run(cmdCtx, ctx, root)
+}
+
+func runNamedToolchainSpec(name string, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
+	for _, spec := range polyglotToolchainSpecs {
+		if spec.Name == name {
+			return runToolchainSpec(spec, ctx, root)
+		}
+	}
+	return "", nil
+}
+
+func hasPolyglotStackImpact(files []string, match func(string) bool) bool {
+	for _, f := range files {
+		if match(strings.ToLower(filepath.ToSlash(f))) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPythonImpactPath(lower string) bool {
+	b := filepath.Base(lower)
+	return strings.HasSuffix(lower, ".py") || b == "pyproject.toml" || b == "requirements.txt" || b == "setup.py"
+}
+
+func isTypeScriptImpactPath(lower string) bool {
+	b := filepath.Base(lower)
+	return astdebt.IsJSFamilyExt(filepath.Ext(lower)) || b == "tsconfig.json" || b == "package.json"
+}
+
+func isRustImpactPath(lower string) bool {
+	b := filepath.Base(lower)
+	return strings.HasSuffix(lower, ".rs") || b == "cargo.toml" || b == "cargo.lock"
+}
+
+func isCCppImpactPath(lower string) bool {
+	return impact.IsCFamilyExt(filepath.Ext(lower)) || filepath.Base(lower) == "cmakelists.txt"
+}
+
+func isJVMImpactPath(lower string) bool {
+	b := filepath.Base(lower)
+	return impact.IsJVMFamilyExt(filepath.Ext(lower)) || b == "build.gradle" || b == "build.gradle.kts" || b == "pom.xml"
+}
+
+func isCSharpImpactPath(lower string) bool {
+	ext := filepath.Ext(lower)
+	return ext == astdebt.ExtCS || ext == ".csproj" || ext == ".sln"
+}
+
+func isRubyImpactPath(lower string) bool {
+	ext, b := filepath.Ext(lower), filepath.Base(lower)
+	return ext == astdebt.ExtRB || ext == astdebt.ExtRake || b == "gemfile" || b == "gemfile.lock" || b == "rakefile"
+}
+
+func newToolchainCmd(cmdCtx context.Context, dir, bin string, args []string, extraEnv ...string) *exec.Cmd {
+	cmd := exec.CommandContext(cmdCtx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = append(workspace.SanitizedGitEnv(), append([]string{EnvToolchainGateKV}, extraEnv...)...)
+	return cmd
+}
+
+func runBoundedToolchainCmd(cmdCtx context.Context, dir, bin string, args, extraEnv []string, errPrefix, remedy string) (string, *vscope.GateResult) {
+	out, err := newToolchainCmd(cmdCtx, dir, bin, args, extraEnv...).CombinedOutput()
+	if err != nil {
+		return string(out), ToolchainFailure(errPrefix, string(out), remedy)
+	}
+	return string(out), nil
+}
+
+// ToolchainFailure executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func ToolchainFailure(prefix, rawOut, remedy string) *vscope.GateResult {
+	return &vscope.GateResult{
+		GateName: "Go Toolchain Gate", Passed: false,
+		Message: fmt.Sprintf("%s: %s", prefix, extractSalientToolchainWindow(rawOut, 400)), Remedy: remedy,
+	}
+}
+
+func extractSalientToolchainWindow(rawOut string, maxLen int) string {
+	msg := strings.TrimSpace(rawOut)
+	if len(msg) <= maxLen {
+		return msg
+	}
+	for _, marker := range []string{"\nnot ok ", "\nFAIL ", "\nFAIL\t", "AssertionError", "SyntaxError", "TypeError", "Error:"} {
+		if idx := strings.Index(msg, marker); idx >= 0 {
+			if window := strings.TrimSpace(msg[idx:]); len(window) <= maxLen {
+				return window
+			} else {
+				return window[:maxLen] + "..."
+			}
+		}
+	}
+	return msg[:maxLen] + "..."
+}
+
 // EvaluateSharedGoSuite executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
 func EvaluateSharedGoSuite(ctx *vscope.VerifyContext, root, targetDir string) *ToolchainSuiteReceipt {
 	unlock := vscope.LockContextKey(ctx, "shared_go_suite")
 	defer unlock()
 
-	if cachedCtx := loadContextReceipt(ctx); cachedCtx != nil {
-		return cachedCtx
+	if ctx != nil {
+		if existing, ok := ctx.CoverageRep.(*ToolchainSuiteReceipt); ok && existing != nil {
+			return existing
+		}
 	}
 	if shouldSkipGoSuiteForNonGoDiff(ctx, root) {
-		skipped := &ToolchainSuiteReceipt{
-			GoPassed:       true,
-			GoSkippedNonGo: true,
-			AvgCoverage:    100.0,
-			TimestampUTC:   time.Now().UTC().Format(time.RFC3339),
-		}
-		storeContextReceipt(ctx, skipped)
-		return skipped
+		return storeContextReceipt(ctx, &ToolchainSuiteReceipt{GoPassed: true, GoSkippedNonGo: true, AvgCoverage: 100.0, TimestampUTC: time.Now().UTC().Format(time.RFC3339)})
 	}
-
 	pkgs := ResolveGoTestPackages(ctx, root, targetDir)
 	snapshotKey := ComputeWorkspaceSnapshotDigestWithPackages(ctx, root, targetDir, pkgs)
-	if diskHit := tryLoadDiskReceipt(ctx, snapshotKey); diskHit != nil {
-		storeContextReceipt(ctx, diskHit)
-		return diskHit
+	if CanUseToolchainReceiptCache(ctx) && snapshotKey != "" {
+		if cached := loadToolchainReceipt(snapshotKey); cached != nil && cached.GoPassed {
+			cached.CacheHit = true
+			return storeContextReceipt(ctx, cached)
+		}
 	}
-
-	rec := executeGoTestWithPackages(ctx, root, targetDir, snapshotKey, pkgs)
-	storeContextReceipt(ctx, rec)
+	rec := storeContextReceipt(ctx, executeGoTestWithPackages(ctx, root, targetDir, snapshotKey, pkgs))
 	TrySaveDiskReceipt(ctx, snapshotKey, rec)
 	return rec
 }
 
-func loadContextReceipt(ctx *vscope.VerifyContext) *ToolchainSuiteReceipt {
-	if ctx == nil {
-		return nil
+func storeContextReceipt(ctx *vscope.VerifyContext, rec *ToolchainSuiteReceipt) *ToolchainSuiteReceipt {
+	if ctx != nil && rec != nil {
+		ctx.CoverageRep = rec
 	}
-	existing, ok := ctx.CoverageRep.(*ToolchainSuiteReceipt)
-	if !ok {
-		return nil
-	}
-	return existing
-}
-
-func tryLoadDiskReceipt(ctx *vscope.VerifyContext, snapshotKey string) *ToolchainSuiteReceipt {
-	if !CanUseToolchainReceiptCache(ctx) || snapshotKey == "" {
-		return nil
-	}
-	cached := loadToolchainReceipt(snapshotKey)
-	if cached == nil || !cached.GoPassed {
-		return nil
-	}
-	cached.CacheHit = true
-	return cached
+	return rec
 }
 
 // TrySaveDiskReceipt executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
@@ -106,21 +226,9 @@ func TrySaveDiskReceipt(ctx *vscope.VerifyContext, snapshotKey string, rec *Tool
 	}
 }
 
-func storeContextReceipt(ctx *vscope.VerifyContext, rec *ToolchainSuiteReceipt) {
-	if ctx != nil && rec != nil {
-		ctx.CoverageRep = rec
-	}
-}
-
 // CanUseToolchainReceiptCache executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
 func CanUseToolchainReceiptCache(ctx *vscope.VerifyContext) bool {
-	if os.Getenv(EnvNoVerifyCache) == "1" {
-		return false
-	}
-	if ctx != nil && ctx.AllFiles {
-		return false
-	}
-	return true
+	return os.Getenv(EnvNoVerifyCache) != "1" && (ctx == nil || !ctx.AllFiles)
 }
 
 // ExecuteGoTestWithCoverage executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
@@ -137,36 +245,17 @@ func executeGoTestWithPackages(ctx *vscope.VerifyContext, root, targetDir, snaps
 	if runProfile != "" {
 		args = append(args, "-coverprofile="+runProfile)
 	}
-	args = append(args, pkgs...)
-	cmd := exec.CommandContext(cmdCtx, "go", args...)
+	cmd := exec.CommandContext(cmdCtx, "go", append(args, pkgs...)...)
 	cmd.Dir = targetDir
 	cmd.Env = BuildGoToolchainEnv(root, targetDir)
 	out, err := cmd.CombinedOutput()
-	outStr := string(out)
-
+	outStr, nowUTC := string(out), time.Now().UTC().Format(time.RFC3339)
 	if err != nil {
 		cleanupRunCoverProfile(runProfile)
-		return &ToolchainSuiteReceipt{
-			SnapshotSHA256: snapshotKey,
-			GoPassed:       false,
-			GoOutput:       outStr,
-			TimestampUTC:   time.Now().UTC().Format(time.RFC3339),
-		}
+		return &ToolchainSuiteReceipt{SnapshotSHA256: snapshotKey, GoPassed: false, GoOutput: outStr, TimestampUTC: nowUTC}
 	}
-
 	persistGoCoverProfile(ctx, root, runProfile, pkgs)
-	return &ToolchainSuiteReceipt{
-		SnapshotSHA256: snapshotKey,
-		GoPassed:       true,
-		AvgCoverage:    ParseAverageCoverage(outStr),
-		TimestampUTC:   time.Now().UTC().Format(time.RFC3339),
-	}
-}
-
-// SanitizedToolchainEnv executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
-func SanitizedToolchainEnv(extra ...string) []string {
-	env := workspace.SanitizedGitEnv()
-	return append(env, extra...)
+	return &ToolchainSuiteReceipt{SnapshotSHA256: snapshotKey, GoPassed: true, AvgCoverage: ParseAverageCoverage(outStr), TimestampUTC: nowUTC}
 }
 
 // BuildGoToolchainEnv executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
@@ -180,49 +269,13 @@ func BuildGoToolchainEnv(root, targetDir string) []string {
 	if os.Getenv("GOTOOLCHAIN") == "" {
 		env = append(env, "GOTOOLCHAIN=auto")
 	}
-	return append(env, EnvInToolchainGate+"=1")
-}
-
-// ResolveGoTestPackages executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
-func ResolveGoTestPackages(ctx *vscope.VerifyContext, root, targetDir string) []string {
-	if modPkgs := resolveModifiedGoPackages(ctx, root, targetDir); len(modPkgs) > 0 {
-		return modPkgs
-	}
-	cfg := vscope.ResolveVerifyConfig(ctx)
-	if cfg == nil || cfg.Governance.QualityGates.StrictMode || len(cfg.Governance.QualityGates.SubstrateSourceRoots) == 0 {
-		return []string{"./..."}
-	}
-	var pkgs []string
-	for _, sr := range cfg.Governance.QualityGates.SubstrateSourceRoots {
-		candidate := sr
-		if !filepath.IsAbs(candidate) {
-			candidate = filepath.Join(root, filepath.Clean(sr))
-		}
-		fi, err := os.Stat(candidate)
-		if err != nil || !fi.IsDir() {
-			continue
-		}
-		rel, rErr := filepath.Rel(targetDir, candidate)
-		if rErr != nil || strings.HasPrefix(rel, "..") {
-			continue
-		}
-		relSlash := filepath.ToSlash(rel)
-		if relSlash == "." || relSlash == "" {
-			return []string{"./..."}
-		}
-		pkgs = append(pkgs, "./"+relSlash+"/...")
-	}
-	if len(pkgs) == 0 {
-		return []string{"./..."}
-	}
-	return pkgs
+	return append(env, EnvToolchainGateKV)
 }
 
 // ParseAverageCoverage executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
 func ParseAverageCoverage(output string) float64 {
 	matches := goCoverageLineRe.FindAllStringSubmatch(output, -1)
-	noTestCount := len(goNoTestFilesLineRe.FindAllString(output, -1))
-	totalPkgs := len(matches) + noTestCount
+	totalPkgs := len(matches) + len(goNoTestFilesLineRe.FindAllString(output, -1))
 	if totalPkgs == 0 {
 		return 100.0
 	}
@@ -241,26 +294,40 @@ func TruncateToolchainOutput(raw string) string {
 	if anchor := findToolchainFailureOffset(msg); anchor > 0 {
 		msg = strings.TrimSpace(msg[anchor:])
 	}
-	if len(msg) <= maxToolchainErrOutput {
-		return msg
+	if len(msg) > maxToolchainErrOutput {
+		return msg[:maxToolchainErrOutput] + "..."
 	}
-	return msg[:maxToolchainErrOutput] + "..."
+	return msg
+}
+
+// FileExistsInDir executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func FileExistsInDir(dir, name string) bool { return vscope.FileExists(filepath.Join(dir, name)) }
+
+func firstAvailableBinary(names ...string) string {
+	for _, n := range names {
+		if p, err := exec.LookPath(n); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// ResolveNomosInternalCLIDir executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func ResolveNomosInternalCLIDir(ctx *vscope.VerifyContext, root string) string {
+	if subCLI := filepath.Join(root, "substrate", "cli"); vscope.DirExists(subCLI) {
+		return subCLI
+	}
+	if topCLI := filepath.Join(root, "cli"); !vscope.IsBrownfieldRatchetActive(ctx) && vscope.DirExists(topCLI) {
+		return topCLI
+	}
+	return ""
 }
 
 func findToolchainFailureOffset(msg string) int {
 	if strings.HasPrefix(msg, "# ") || strings.HasPrefix(msg, "--- FAIL:") || strings.HasPrefix(msg, "panic:") {
 		return 0
 	}
-	markers := []string{
-		"\n# ",
-		"\n--- FAIL:",
-		"\npanic:",
-		": syntax error:",
-		": undefined:",
-		": cannot use ",
-		"\nFAIL\t",
-	}
-	for _, marker := range markers {
+	for _, marker := range []string{"\n# ", "\n--- FAIL:", "\npanic:", ": syntax error:", ": undefined:", ": cannot use ", "\nFAIL\t"} {
 		if idx := strings.Index(msg, marker); idx >= 0 {
 			if !strings.HasPrefix(marker, "\n") {
 				if nl := strings.LastIndex(msg[:idx], "\n"); nl >= 0 {
@@ -271,83 +338,4 @@ func findToolchainFailureOffset(msg string) int {
 		}
 	}
 	return -1
-}
-
-func shouldSkipGoSuiteForNonGoDiff(ctx *vscope.VerifyContext, root string) bool {
-	if ctx == nil || ctx.AllFiles || ctx.IsBaseline || os.Getenv(envForceFullGoTest) == "1" {
-		return false
-	}
-	if !vscope.IsWorktreeContext(ctx, root) {
-		return false
-	}
-	files := resolveToolchainScopeFiles(ctx, root)
-	if len(files) == 0 {
-		return false
-	}
-	return !hasGoOrContractImpact(files)
-}
-
-func resolveToolchainScopeFiles(ctx *vscope.VerifyContext, root string) []string {
-	if ctx == nil || ctx.AllFiles || ctx.IsBaseline {
-		return nil
-	}
-	workDir := root
-	if ctx.WorktreePath != "" {
-		workDir = ctx.WorktreePath
-	}
-	if vscope.HasCommitRangeScope(ctx) {
-		return vscope.ResolveUnattestedRangeFiles(ctx, workDir)
-	}
-	fileSet := make(map[string]struct{})
-	for _, f := range vscope.GetModifiedFilesInScope(ctx, workDir) {
-		fileSet[filepath.ToSlash(f)] = struct{}{}
-	}
-	for _, f := range impact.ListModifiedWorktreeFiles(workDir, ctx.TaskID) {
-		fileSet[filepath.ToSlash(f)] = struct{}{}
-	}
-	collectUntrackedAllFiles(workDir, fileSet)
-
-	files := make([]string, 0, len(fileSet))
-	for f := range fileSet {
-		if f != "" {
-			files = append(files, f)
-		}
-	}
-	sort.Strings(files)
-	return files
-}
-
-func collectUntrackedAllFiles(workDir string, fileSet map[string]struct{}) {
-	out, err := workspace.RunSafeGit(workDir, "status", "--porcelain", "-uall")
-	if err != nil {
-		return
-	}
-	for _, rawLine := range strings.Split(string(out), "\n") {
-		if len(rawLine) < 4 {
-			continue
-		}
-		rel := strings.TrimSpace(strings.Trim(rawLine[3:], `"`))
-		if idx := strings.Index(rel, vscope.SepArrow); idx >= 0 {
-			rel = strings.TrimSpace(rel[idx+len(vscope.SepArrow):])
-		}
-		if rel != "" && !strings.HasPrefix(rel, ".tmp/") && !strings.HasPrefix(rel, "worktrees/") {
-			fileSet[filepath.ToSlash(rel)] = struct{}{}
-		}
-	}
-}
-
-func hasGoOrContractImpact(files []string) bool {
-	for _, rel := range files {
-		lower := strings.ToLower(filepath.ToSlash(rel))
-		base := filepath.Base(lower)
-		ext := filepath.Ext(lower)
-		if ext == ".go" {
-			return true
-		}
-		switch base {
-		case "go.mod", "go.sum", "nomos.schema.json", "nomos.yaml":
-			return true
-		}
-	}
-	return false
 }

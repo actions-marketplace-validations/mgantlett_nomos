@@ -1,21 +1,16 @@
 package polygate
 
 import (
-	"bufio"
 	"bytes"
-	"context"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -23,9 +18,11 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
-const corpusOracleTimeout = 120 * time.Second
-
-var copyrightEmailRe = regexp.MustCompile(`<([^<>\s]+@[^<>\s]+)>`)
+var (
+	copyrightEmailRe     = regexp.MustCompile(`<([^<>\s]+@[^<>\s]+)>`)
+	lineNumberStripRe    = regexp.MustCompile(`:[0-9]+(?:-[0-9]+)?`)
+	embeddedCountStripRe = regexp.MustCompile(`\b[0-9]+\b`)
+)
 
 type upstreamBaseSnapshot struct {
 	rel       string
@@ -54,46 +51,41 @@ func EvaluateUpstreamSurgicalViolations(ctx *vscope.VerifyContext, root string, 
 	}
 	var violations []string
 	gitEmail := ResolveGitAuthorEmail(ctx, root)
-	for _, rel := range newFiles {
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	newFnOwners := make(map[string]string)
+	for _, rel := range SortedSetKeys(newFiles) {
+		absPath := filepath.Join(root, filepath.FromSlash(rel))
+		raw, err := os.ReadFile(absPath)
 		if err != nil {
 			continue
 		}
 		if v := CheckNetNewCopyrightEmail(rel, raw, gitEmail); v != "" {
 			violations = append(violations, v)
 		}
+		for fnName := range ParseBaselineFunctions(absPath, rel, raw) {
+			if _, exists := newFnOwners[fnName]; !exists {
+				newFnOwners[fnName] = rel
+			}
+		}
 	}
-	violations = append(violations, detectCollateralFunctionMoves(root, newFiles, baseSnaps)...)
-	return violations
+	return append(violations, detectCollateralFunctionMoves(newFnOwners, baseSnaps)...)
 }
 
-func partitionUpstreamFiles(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric) ([]string, []upstreamBaseSnapshot) {
-	var newFiles []string
+func partitionUpstreamFiles(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric) (map[string]bool, []upstreamBaseSnapshot) {
+	newFiles := make(map[string]bool)
 	var baseSnaps []upstreamBaseSnapshot
 	for _, m := range metrics {
 		absPath := filepath.Join(root, m.Name)
 		baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath)
 		if !ok {
-			newFiles = append(newFiles, filepath.ToSlash(m.Name))
-			continue
+			newFiles[filepath.ToSlash(m.Name)] = true
+		} else if curBytes, err := os.ReadFile(absPath); err == nil && !bytes.Equal(curBytes, baseBytes) {
+			baseSnaps = append(baseSnaps, upstreamBaseSnapshot{rel: filepath.ToSlash(m.Name), absPath: absPath, baseBytes: baseBytes, curBytes: curBytes})
 		}
-		curBytes, err := os.ReadFile(absPath)
-		if err != nil || bytes.Equal(curBytes, baseBytes) {
-			continue
-		}
-		baseSnaps = append(baseSnaps, upstreamBaseSnapshot{
-			rel:       filepath.ToSlash(m.Name),
-			absPath:   absPath,
-			baseBytes: baseBytes,
-			curBytes:  curBytes,
-		})
 	}
-	sort.Strings(newFiles)
 	return newFiles, baseSnaps
 }
 
-func detectCollateralFunctionMoves(root string, newFiles []string, baseSnaps []upstreamBaseSnapshot) []string {
-	newFnOwners := indexNewFileFunctions(root, newFiles)
+func detectCollateralFunctionMoves(newFnOwners map[string]string, baseSnaps []upstreamBaseSnapshot) []string {
 	if len(newFnOwners) == 0 {
 		return nil
 	}
@@ -101,42 +93,15 @@ func detectCollateralFunctionMoves(root string, newFiles []string, baseSnaps []u
 	for _, snap := range baseSnaps {
 		baseFns := ParseBaselineFunctions(snap.absPath, snap.rel, snap.baseBytes)
 		curFns := ParseBaselineFunctions(snap.absPath, snap.rel, snap.curBytes)
-		for _, fnName := range sortedMetricMapKeys(baseFns) {
-			if _, retained := curFns[fnName]; retained {
-				continue
-			}
-			if newOwner, moved := newFnOwners[fnName]; moved {
-				violations = append(violations, fmt.Sprintf("%s: collateral extraction of baseline function %s into net-new file %s prohibited in ratchet_mode=upstream", snap.rel, fnName, newOwner))
+		for _, fnName := range sortedMapKeys(baseFns) {
+			if _, retained := curFns[fnName]; !retained {
+				if newOwner, moved := newFnOwners[fnName]; moved {
+					violations = append(violations, fmt.Sprintf("%s: collateral extraction of baseline function %s into net-new file %s prohibited in ratchet_mode=upstream", snap.rel, fnName, newOwner))
+				}
 			}
 		}
 	}
 	return violations
-}
-
-func indexNewFileFunctions(root string, newFiles []string) map[string]string {
-	owners := make(map[string]string)
-	for _, rel := range newFiles {
-		absPath := filepath.Join(root, filepath.FromSlash(rel))
-		raw, err := os.ReadFile(absPath)
-		if err != nil {
-			continue
-		}
-		for fnName := range ParseBaselineFunctions(absPath, rel, raw) {
-			if _, exists := owners[fnName]; !exists {
-				owners[fnName] = rel
-			}
-		}
-	}
-	return owners
-}
-
-func sortedMetricMapKeys(m map[string]astdebt.FunctionMetric) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // ResolveGitAuthorEmail returns the git user.email configured for root.
@@ -154,25 +119,24 @@ func ResolveGitAuthorEmail(ctx *vscope.VerifyContext, root string) string {
 
 // CheckNetNewCopyrightEmail flags mismatched third-party copyright emails in leading header comments.
 func CheckNetNewCopyrightEmail(rel string, content []byte, gitEmail string) string {
-	scanner := bufio.NewScanner(bytes.NewReader(content))
-	for lineIdx := 0; lineIdx < 15 && scanner.Scan(); lineIdx++ {
-		line := strings.TrimSpace(scanner.Text())
-		if !isCommentHeaderLine(line) || !strings.Contains(strings.ToLower(line), "copyright") {
-			continue
-		}
-		m := copyrightEmailRe.FindStringSubmatch(line)
-		if len(m) < 2 {
-			continue
-		}
-		headerEmail := strings.TrimSpace(m[1])
-		if gitEmail == "" || !strings.EqualFold(headerEmail, gitEmail) {
-			return fmt.Sprintf("%s: net-new file carries third-party copyright email <%s> (git user.email is <%s>) in ratchet_mode=upstream", rel, headerEmail, gitEmail)
+	lines := strings.SplitN(string(content), "\n", 16)
+	if len(lines) > 15 {
+		lines = lines[:15]
+	}
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if isCommentHeaderPrefix(line) && strings.Contains(strings.ToLower(line), "copyright") {
+			if m := copyrightEmailRe.FindStringSubmatch(line); len(m) >= 2 {
+				if headerEmail := strings.TrimSpace(m[1]); gitEmail == "" || !strings.EqualFold(headerEmail, gitEmail) {
+					return fmt.Sprintf("%s: net-new file carries third-party copyright email <%s> (git user.email is <%s>) in ratchet_mode=upstream", rel, headerEmail, gitEmail)
+				}
+			}
 		}
 	}
 	return ""
 }
 
-func isCommentHeaderLine(line string) bool {
+func isCommentHeaderPrefix(line string) bool {
 	return strings.HasPrefix(line, "//") || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "*")
 }
 
@@ -183,14 +147,11 @@ func CheckGoSwitchDefaultOrder(node *ast.File, fset *token.FileSet, relPath stri
 	}
 	var violations []string
 	ast.Inspect(node, func(n ast.Node) bool {
-		switch s := n.(type) {
-		case *ast.SwitchStmt:
-			if s.Body != nil {
-				violations = append(violations, checkSwitchBodyClauseOrder(s.Body.List, fset, relPath)...)
-			}
-		case *ast.TypeSwitchStmt:
-			if s.Body != nil {
-				violations = append(violations, checkSwitchBodyClauseOrder(s.Body.List, fset, relPath)...)
+		if body := extractSwitchBody(n); body != nil {
+			for i, stmt := range body.List {
+				if cc, ok := stmt.(*ast.CaseClause); ok && cc.List == nil && i < len(body.List)-1 {
+					violations = append(violations, fmt.Sprintf("%s:%d: non-terminal default clause in switch block (move default: to final branch)", filepath.ToSlash(relPath), fset.Position(cc.Case).Line))
+				}
 			}
 		}
 		return true
@@ -198,16 +159,15 @@ func CheckGoSwitchDefaultOrder(node *ast.File, fset *token.FileSet, relPath stri
 	return violations
 }
 
-func checkSwitchBodyClauseOrder(stmts []ast.Stmt, fset *token.FileSet, relPath string) []string {
-	var out []string
-	for i, stmt := range stmts {
-		cc, ok := stmt.(*ast.CaseClause)
-		if ok && cc.List == nil && i < len(stmts)-1 {
-			pos := fset.Position(cc.Case)
-			out = append(out, fmt.Sprintf("%s:%d: non-terminal default clause in switch block (move default: to final branch)", filepath.ToSlash(relPath), pos.Line))
-		}
+func extractSwitchBody(n ast.Node) *ast.BlockStmt {
+	switch s := n.(type) {
+	case *ast.SwitchStmt:
+		return s.Body
+	case *ast.TypeSwitchStmt:
+		return s.Body
+	default:
+		return nil
 	}
-	return out
 }
 
 // EvaluateGoSwitchIdiomViolations walks target Go files and flags non-terminal default clauses.
@@ -218,19 +178,16 @@ func EvaluateGoSwitchIdiomViolations(ctx *vscope.VerifyContext, root string) []s
 			return nil
 		}
 		fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0)
-		if pErr != nil || node == nil {
-			return nil
-		}
-		rel := RelativeOrFullPath(root, path)
-		cur := CheckGoSwitchDefaultOrder(node, fset, rel)
-		violations = append(violations, FilterNetNewLineViolations(ctx, root, path, cur, func(baseBytes []byte) []string {
-			bFset := token.NewFileSet()
-			bNode, bErr := parser.ParseFile(bFset, path, baseBytes, 0)
-			if bErr != nil {
+		if pErr == nil && node != nil {
+			rel := RelativeOrFullPath(root, path)
+			violations = append(violations, FilterNetNewLineViolations(ctx, root, path, CheckGoSwitchDefaultOrder(node, fset, rel), func(baseBytes []byte) []string {
+				bFset := token.NewFileSet()
+				if bNode, bErr := parser.ParseFile(bFset, path, baseBytes, 0); bErr == nil {
+					return CheckGoSwitchDefaultOrder(bNode, bFset, rel)
+				}
 				return nil
-			}
-			return CheckGoSwitchDefaultOrder(bNode, bFset, rel)
-		})...)
+			})...)
+		}
 		return nil
 	})
 	if walkErr != nil {
@@ -239,64 +196,20 @@ func EvaluateGoSwitchIdiomViolations(ctx *vscope.VerifyContext, root string) []s
 	return violations
 }
 
-// EvaluateCorpusOracle executes governance.quality_gates.corpus_command when configured.
-func EvaluateCorpusOracle(gateName string, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	cfg := vscope.ResolveVerifyConfig(ctx)
-	if cfg == nil || strings.TrimSpace(cfg.Governance.QualityGates.CorpusCommand) == "" {
-		return "", nil
-	}
-	cmdStr := strings.TrimSpace(cfg.Governance.QualityGates.CorpusCommand)
-	baseRef := resolveBaselineCommitRef(ctx, root)
-	tCtx, cancel := context.WithTimeout(context.Background(), corpusOracleTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(tCtx, "sh", "-c", cmdStr)
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"NOMOS_WORKTREE_ROOT="+root,
-		"NOMOS_BASELINE_REF="+baseRef,
-		EnvInToolchainGate+"=1",
-		"GOWORK=off",
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", &vscope.GateResult{
-			GateName: gateName,
-			Passed:   false,
-			Message:  fmt.Sprintf("reference corpus regression check failed: %s", TruncateToolchainOutput(string(out))),
-			Remedy:   "resolve regressions reported by governance.quality_gates.corpus_command",
-		}
-	}
-	return "Corpus(0 regressions)", nil
-}
-
 // ResolveClosestTrunkBaseRef returns the closest protected trunk merge-base SHA for worktreeDir.
 func ResolveClosestTrunkBaseRef(worktreeDir string) string {
-	bestBase := ""
-	bestDist := -1
+	bestBase, bestDist := "", -1
 	for _, trunk := range workspace.ProtectedTrunkBranches {
 		if workspace.SafeGitCommand(worktreeDir, "rev-parse", "--verify", trunk).Run() != nil {
 			continue
 		}
 		mbOut, err := workspace.SafeGitCommand(worktreeDir, "merge-base", trunk, "HEAD").Output()
-		if err != nil {
-			continue
-		}
-		mb := strings.TrimSpace(string(mbOut))
-		if mb == "" {
-			continue
-		}
-		revOut, rErr := workspace.SafeGitCommand(worktreeDir, "rev-list", "--count", mb+"..HEAD").Output()
-		if rErr != nil {
-			continue
-		}
-		dist, cErr := strconv.Atoi(strings.TrimSpace(string(revOut)))
-		if cErr != nil {
-			continue
-		}
-		if bestBase == "" || dist < bestDist {
-			bestBase = mb
-			bestDist = dist
+		if mb := strings.TrimSpace(string(mbOut)); err == nil && mb != "" {
+			if revOut, rErr := workspace.SafeGitCommand(worktreeDir, "rev-list", "--count", mb+"..HEAD").Output(); rErr == nil {
+				if dist, cErr := strconv.Atoi(strings.TrimSpace(string(revOut))); cErr == nil && (bestBase == "" || dist < bestDist) {
+					bestBase, bestDist = mb, dist
+				}
+			}
 		}
 	}
 	return bestBase
@@ -305,14 +218,11 @@ func ResolveClosestTrunkBaseRef(worktreeDir string) string {
 // CollectChangedPathsAgainstBase lists tracked diff paths against baseRef plus untracked paths.
 func CollectChangedPathsAgainstBase(worktreeDir, baseRef string) []string {
 	seen := make(map[string]bool)
-	if diffOut, err := workspace.SafeGitCommand(worktreeDir, "diff", "--name-only", baseRef).Output(); err == nil {
-		for _, line := range NonEmptyLines(string(diffOut)) {
-			seen[filepath.ToSlash(line)] = true
-		}
-	}
-	if untrackedOut, err := workspace.SafeGitCommand(worktreeDir, "ls-files", "--others", "--exclude-standard").Output(); err == nil {
-		for _, line := range NonEmptyLines(string(untrackedOut)) {
-			seen[filepath.ToSlash(line)] = true
+	for _, args := range [][]string{{"diff", "--name-only", baseRef}, {"ls-files", "--others", "--exclude-standard"}} {
+		if out, err := workspace.SafeGitCommand(worktreeDir, args...).Output(); err == nil {
+			for _, line := range NonEmptyLines(string(out)) {
+				seen[filepath.ToSlash(line)] = true
+			}
 		}
 	}
 	return SortedSetKeys(seen)
@@ -324,16 +234,13 @@ func EvaluateBrownfieldArityRatchet(ctx *vscope.VerifyContext, root string, func
 		return nil
 	}
 	seen := make(map[string]bool)
-	var files []string
 	for _, fn := range funcs {
-		if fn.File != "" && !seen[fn.File] {
+		if fn.File != "" {
 			seen[fn.File] = true
-			files = append(files, fn.File)
 		}
 	}
-	sort.Strings(files)
 	var violations []string
-	for _, rel := range files {
+	for _, rel := range SortedSetKeys(seen) {
 		violations = append(violations, evaluateSingleFileArityRatchet(ctx, root, rel, thresh.MaxFuncParams)...)
 	}
 	return violations
@@ -348,15 +255,12 @@ func evaluateSingleFileArityRatchet(ctx *vscope.VerifyContext, root, rel string,
 	if err != nil || len(src) == 0 {
 		return nil
 	}
-	allowed := maxParams
-	allowedNest := astdebt.MaxFunctionNesting
-	allowedCog := astdebt.DefaultMaxCognitiveComplexity(rel)
+	allowed, allowedNest, allowedCog := maxParams, astdebt.MaxFunctionNesting, astdebt.DefaultMaxCognitiveComplexity(rel)
 	if baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath); ok {
 		if !vscope.IsWorktreeContext(ctx, root) && bytes.Equal(src, baseBytes) {
 			return nil
 		}
-		baseMaxP, baseMaxN, baseHighA, baseDeepN := astdebt.SummarizeFileArityAndNesting(rel, baseBytes, maxParams, astdebt.MaxFunctionNesting)
-		if baseHighA >= 0 && baseDeepN >= 0 {
+		if baseMaxP, baseMaxN, baseHighA, baseDeepN := astdebt.SummarizeFileArityAndNesting(rel, baseBytes, maxParams, astdebt.MaxFunctionNesting); baseHighA >= 0 && baseDeepN >= 0 {
 			allowed = MaxInt(maxParams, baseMaxP)
 			allowedNest = MaxInt(astdebt.MaxFunctionNesting, baseMaxN)
 		}
@@ -365,4 +269,105 @@ func evaluateSingleFileArityRatchet(ctx *vscope.VerifyContext, root, rel string,
 	out := astdebt.EvaluateParameterArityViolations(rel, src, allowed)
 	out = append(out, astdebt.EvaluatePolyglotNestingViolations(rel, src, allowedNest)...)
 	return append(out, astdebt.EvaluatePolyglotCognitiveViolations(rel, src, allowedCog)...)
+}
+
+// FilterNetNewLineViolations strips pre-existing baseline line violations using normalized multiset subtraction.
+func FilterNetNewLineViolations(ctx *vscope.VerifyContext, root, absPath string, curViolations []string, scanBase func(baseBytes []byte) []string) []string {
+	baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath)
+	if len(curViolations) == 0 || !vscope.IsBrownfieldRatchetActive(ctx) || !ok {
+		return curViolations
+	}
+	baseCounts := make(map[string]int)
+	for _, v := range scanBase(baseBytes) {
+		baseCounts[normalizeViolationKey(v)]++
+	}
+	var netNew []string
+	for _, v := range curViolations {
+		if key := normalizeViolationKey(v); !isBrownfieldModuleCapViolation(v) {
+			if baseCounts[key] > 0 {
+				baseCounts[key]--
+			} else {
+				netNew = append(netNew, v)
+			}
+		}
+	}
+	return netNew
+}
+
+func isBrownfieldModuleCapViolation(v string) bool {
+	return strings.Contains(v, "multi-caller one-line return micro-helpers") ||
+		strings.Contains(v, "repeats empty mutable default") ||
+		strings.Contains(v, "repeats 'if not isinstance(...): return") ||
+		strings.Contains(v, "repeats 'if (typeof ")
+}
+
+func normalizeViolationKey(v string) string {
+	return embeddedCountStripRe.ReplaceAllString(lineNumberStripRe.ReplaceAllString(v, ""), "N")
+}
+
+// HasCoupledGoPackageTests verifies that *_test.go files in dir reference at least one declared package symbol.
+func HasCoupledGoPackageTests(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	fset := token.NewFileSet()
+	declared := make(map[string]bool)
+	var testFiles []*ast.File
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), astdebt.ExtGo) {
+			continue
+		}
+		parsed, pErr := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, 0)
+		if pErr != nil {
+			return true
+		}
+		if strings.HasSuffix(e.Name(), astdebt.SuffixGoTest) {
+			testFiles = append(testFiles, parsed)
+		} else {
+			collectDeclaredGoSymbols(parsed, declared)
+		}
+	}
+	return len(testFiles) > 0 && (len(declared) == 0 || anyGoTestReferencesDeclared(testFiles, declared))
+}
+
+func collectDeclaredGoSymbols(node *ast.File, declared map[string]bool) {
+	recordIdent := func(id *ast.Ident) {
+		if id != nil && id.Name != "_" && id.Name != "main" && id.Name != "init" {
+			declared[id.Name] = true
+		}
+	}
+	for _, d := range node.Decls {
+		switch decl := d.(type) {
+		case *ast.FuncDecl:
+			recordIdent(decl.Name)
+		case *ast.GenDecl:
+			for _, spec := range decl.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					recordIdent(s.Name)
+				case *ast.ValueSpec:
+					for _, n := range s.Names {
+						recordIdent(n)
+					}
+				}
+			}
+		}
+	}
+}
+
+func anyGoTestReferencesDeclared(testFiles []*ast.File, declared map[string]bool) bool {
+	matched := false
+	for _, tf := range testFiles {
+		ast.Inspect(tf, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && declared[id.Name] {
+				matched = true
+			}
+			return !matched
+		})
+		if matched {
+			return true
+		}
+	}
+	return false
 }

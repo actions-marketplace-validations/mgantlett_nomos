@@ -2,257 +2,244 @@ package polygate
 
 import (
 	"context"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
-	"io/fs"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
-func isCCppImpactPath(lower string) bool {
-	if impact.IsCFamilyExt(filepath.Ext(lower)) {
-		return true
-	}
-	return filepath.Base(lower) == "cmakelists.txt"
-}
-
-func isJVMImpactPath(lower string) bool {
-	if impact.IsJVMFamilyExt(filepath.Ext(lower)) {
-		return true
-	}
-	base := filepath.Base(lower)
-	return base == "build.gradle" || base == "build.gradle.kts" || base == "pom.xml"
-}
-
-func isCSharpImpactPath(lower string) bool {
-	ext := filepath.Ext(lower)
-	return ext == astdebt.ExtCS || ext == ".csproj" || ext == ".sln"
-}
-
-func isRubyImpactPath(lower string) bool {
-	ext := filepath.Ext(lower)
-	if ext == astdebt.ExtRB || ext == astdebt.ExtRake {
-		return true
-	}
-	base := filepath.Base(lower)
-	return base == "gemfile" || base == "gemfile.lock" || base == "rakefile"
-}
-
-var minitestSkipSummaryRe = regexp.MustCompile(`(?i)\b([1-9][0-9]*)\s+skips?\b`)
-
-// verifyRubyToolchain compiles Ruby sources via InstructionSequence and runs Rails/Rake Minitest suites when present.
-func verifyRubyToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	rubyBin, err := exec.LookPath("ruby")
-	if err != nil {
-		return "", nil
-	}
-	rbFiles := collectTargetFilesByExt(ctx, root, ".rb")
-	if len(rbFiles) == 0 {
-		return "", nil
-	}
-	cmdCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	rbCheckScript := "ARGV.each { |p| RubyVM::InstructionSequence.compile_file(p) }"
-	args := append([]string{"-e", rbCheckScript}, rbFiles...)
-	cmd := exec.CommandContext(cmdCtx, rubyBin, args...)
-	cmd.Dir = root
-	cmd.Env = SanitizedToolchainEnv("NOMOS_IN_TOOLCHAIN_GATE=1")
-	if out, cErr := cmd.CombinedOutput(); cErr != nil {
-		return "", ToolchainFailure("Ruby syntax compilation failed", string(out), "fix Ruby syntax errors (ruby -c)")
-	}
-
-	if hasRubyMinitestSuite(root) {
-		if bin, mArgs, ok := resolveRubyMinitestCommand(root, rubyBin); ok {
-			return executeRubyMinitestRunner(root, bin, mArgs)
-		}
-	}
-	return "Ruby(compile)", nil
-}
-
-// hasRubyMinitestSuite reports whether root/test contains any *_test.rb Minitest files.
-func hasRubyMinitestSuite(root string) bool {
-	testDir := filepath.Join(root, astdebt.DirTest)
-	fi, err := os.Stat(testDir)
-	if err != nil || !fi.IsDir() {
-		return false
-	}
-	found := false
-	if walkErr := filepath.WalkDir(testDir, func(path string, d fs.DirEntry, wErr error) error {
-		if wErr != nil || d == nil {
-			return nil
-		}
-		if d.IsDir() {
-			if impact.IsSkippableSecurityDir(d.Name()) && path != testDir {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(d.Name(), "_test.rb") {
-			found = true
-			return fs.SkipAll
-		}
-		return nil
-	}); walkErr != nil {
-		return found
-	}
-	return found
-}
-
-// resolveRubyMinitestCommand selects bin/rails test or bundle exec rake test for a Rails/Minitest workspace.
-func resolveRubyMinitestCommand(root, rubyBin string) (string, []string, bool) {
-	railsBinstub := filepath.Join(root, "bin", "rails")
-	if fi, err := os.Stat(railsBinstub); err == nil && !fi.IsDir() {
-		if fi.Mode().Perm()&0111 != 0 {
-			return railsBinstub, []string{astdebt.DirTest}, true
-		}
-		return rubyBin, []string{filepath.Join("bin", "rails"), astdebt.DirTest}, true
-	}
-	if !FileExistsInDir(root, "Rakefile") {
-		return "", nil, false
-	}
-	if FileExistsInDir(root, "Gemfile") {
-		if bundleBin, bErr := exec.LookPath("bundle"); bErr == nil {
-			return bundleBin, []string{"exec", "rake", astdebt.DirTest}, true
-		}
-	}
-	if rakeBin, rErr := exec.LookPath("rake"); rErr == nil {
-		return rakeBin, []string{astdebt.DirTest}, true
-	}
-	return "", nil, false
-}
-
-// executeRubyMinitestRunner runs the discovered Minitest command and rejects assertion failures or skipped tests.
-func executeRubyMinitestRunner(root, bin string, args []string) (string, *vscope.GateResult) {
-	tCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	tCmd := exec.CommandContext(tCtx, bin, args...)
-	tCmd.Dir = root
-	tCmd.Env = SanitizedToolchainEnv("RAILS_ENV=test", "NOMOS_IN_TOOLCHAIN_GATE=1")
-	out, err := tCmd.CombinedOutput()
-	output := string(out)
-	if err != nil {
-		return "", ToolchainFailure("Ruby Minitest suite failed", output, "resolve failing Minitest assertions (bin/rails test)")
-	}
-	if hasSkippedMinitestOutput(output) {
-		return "", ToolchainFailure("Ruby Minitest suite contains skipped tests", output, "implement or remove skipped Minitest cases (bin/rails test)")
-	}
-	return "Ruby(compile+minitest)", nil
-}
-
-// hasSkippedMinitestOutput detects non-zero skip counts or verbose Skipped sections in Minitest output.
-func hasSkippedMinitestOutput(output string) bool {
-	if minitestSkipSummaryRe.MatchString(output) {
-		return true
-	}
-	return strings.Contains(output, "\nSkipped:\n")
-}
-
-func verifyCCppToolchain(root string) (string, *vscope.GateResult) {
-	return verifyCCppBuildAndSyntax(nil, root)
-}
-
-func verifyJVMToolchain(root string) (string, *vscope.GateResult) {
-	hasGradle := FileExistsInDir(root, "build.gradle") || FileExistsInDir(root, "build.gradle.kts")
-	hasMaven := FileExistsInDir(root, "pom.xml")
-	if !hasGradle && !hasMaven {
-		return "", nil
-	}
-	cmdCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	runTests := hasJVMTests(root)
-
-	if hasGradle {
-		gradleBin := filepath.Join(root, "gradlew")
-		if !vscope.FileExists(gradleBin) {
-			var err error
-			if gradleBin, err = exec.LookPath("gradle"); err != nil {
-				return "", nil
-			}
-		}
-		goal, label := "testClasses", "JVM(gradle)"
-		if runTests {
-			goal, label = astdebt.DirTest, "JVM(gradle+test)"
-		}
-		cmd := exec.CommandContext(cmdCtx, gradleBin, goal, "--quiet")
-		cmd.Dir = root
-		cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
-		if out, gErr := cmd.CombinedOutput(); gErr != nil {
-			return "", ToolchainFailure("JVM gradle "+goal+" failed", string(out), "resolve Java/Kotlin compiler or test errors")
-		}
-		return label, nil
-	}
-	mvnBin := filepath.Join(root, "mvnw")
-	if !vscope.FileExists(mvnBin) {
-		var err error
-		if mvnBin, err = exec.LookPath("mvn"); err != nil {
-			return "", nil
-		}
-	}
-	goal, label := "test-compile", "JVM(maven)"
-	if runTests {
-		goal, label = astdebt.DirTest, "JVM(maven+test)"
-	}
-	cmd := exec.CommandContext(cmdCtx, mvnBin, goal, "-q")
-	cmd.Dir = root
-	cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
-	if out, mErr := cmd.CombinedOutput(); mErr != nil {
-		return "", ToolchainFailure("JVM maven "+goal+" failed", string(out), "resolve Java/Kotlin compiler or test errors")
-	}
-	return label, nil
-}
-
-func verifyCSharpToolchain(root string) (string, *vscope.GateResult) {
-	projects, hasTests := FindCSharpProjects(root)
-	if len(projects) == 0 {
-		return "", nil
-	}
-	dotnetBin, err := exec.LookPath("dotnet")
-	if err != nil {
-		return "", nil
-	}
-	cmdCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	subcmd, label := "build", "C#(dotnet)"
-	if hasTests {
-		subcmd, label = astdebt.DirTest, "C#(dotnet+test)"
-	}
-	cmd := exec.CommandContext(cmdCtx, dotnetBin, subcmd, "--nologo", "-v", "q")
-	cmd.Dir = root
-	cmd.Env = SanitizedToolchainEnv(EnvToolchainGateKV)
-	if out, dErr := cmd.CombinedOutput(); dErr != nil {
-		return "", ToolchainFailure("C# dotnet "+subcmd+" failed", string(out), "resolve C# compiler or unit test errors (dotnet "+subcmd+")")
-	}
-	return label, nil
-}
-
-// FileExistsInDir executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
-func FileExistsInDir(dir, name string) bool {
-	fi, err := os.Stat(filepath.Join(dir, name))
-	return err == nil && !fi.IsDir()
-}
+// ProbeIDCoverage identifies the canonical statement coverage probe.
+const ProbeIDCoverage = "coverage"
 
 var coberturaLineRateRe = regexp.MustCompile(`line-rate=["']([0-9.]+)["']`)
+
+const pySharedSuitePrelude = `import importlib.util
+import inspect
+import io
+import os
+import sys
+import unittest
+
+def _is_py_test(name):
+    return (name.startswith("test_") and name.endswith(".py")) or name.endswith("_test.py")
+
+def _run_nomos_py_suite(root, targets, default_dirs, try_pytest, quiet, fail_code):
+    if try_pytest:
+        try:
+            import pytest
+            if pytest.main(["-q", "--tb=no", "-p", "no:cacheprovider"] + targets) != 0:
+                sys.exit(fail_code)
+            return
+        except ImportError:
+            pass
+    loader = unittest.defaultTestLoader
+    py_tests = []
+    suite = unittest.TestSuite()
+    if targets:
+        for t in targets:
+            full = t if os.path.isabs(t) else os.path.join(root, t)
+            if os.path.isfile(full):
+                py_tests.append(full)
+                d, f = os.path.split(full)
+                suite.addTests(loader.discover(d, pattern=f))
+            elif os.path.isdir(full):
+                for dp, _, fn in sorted(os.walk(full)):
+                    for f in sorted(fn):
+                        if _is_py_test(f):
+                            py_tests.append(os.path.join(dp, f))
+                            suite.addTests(loader.discover(dp, pattern=f))
+            else:
+                suite.addTests(loader.loadTestsFromName(t))
+    else:
+        starts = [os.path.join(root, d) for d in default_dirs if os.path.isdir(os.path.join(root, d))]
+        if not starts:
+            starts = [root]
+        for start in starts:
+            for dp, dn, fn in sorted(os.walk(start)):
+                dn[:] = [d for d in dn if not d.startswith(".") and d not in ("venv", ".venv", "node_modules", "__pycache__")]
+                for f in sorted(fn):
+                    if _is_py_test(f):
+                        py_tests.append(os.path.join(dp, f))
+            top = root if (start == root or os.path.isfile(os.path.join(start, "__init__.py"))) else None
+            suite.addTests(loader.discover(start, pattern="test*.py", top_level_dir=top))
+    runner = unittest.TextTestRunner(stream=io.StringIO()) if quiet else unittest.TextTestRunner(verbosity=0)
+    res = runner.run(suite)
+    if not res.wasSuccessful():
+        sys.exit(fail_code)
+    if res.testsRun > 0 or not py_tests:
+        return
+    ran = 0
+    for idx, tp in enumerate(py_tests):
+        spec = importlib.util.spec_from_file_location("_nomos_t_" + str(idx), tp)
+        if spec is None or spec.loader is None:
+            continue
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for name, obj in inspect.getmembers(mod, inspect.isfunction):
+            if name.startswith("test_") and getattr(obj, "__module__", "") == mod.__name__ and len(inspect.signature(obj).parameters) == 0:
+                obj()
+                ran += 1
+    if ran == 0:
+        sys.stderr.write("0 unittest.TestCase or zero-arg test_*() tests discovered (pytest not installed)\n")
+        sys.exit(fail_code)
+`
+
+const pyStdlibTraceRunner = pySharedSuitePrelude + `
+import trace
+
+root = os.path.realpath(sys.argv[1])
+targets = sys.argv[2:]
+sys.path.insert(0, root)
+
+def collect_exec_lines(code_obj, out):
+    for _, _, ln in code_obj.co_lines():
+        if ln and ln > 0:
+            out.add(ln)
+    for c in code_obj.co_consts:
+        if hasattr(c, "co_lines"):
+            collect_exec_lines(c, out)
+
+env_files = [os.path.realpath(p) for p in os.environ.get("NOMOS_PY_TRACE_FILES", "").splitlines() if p.strip()]
+if env_files:
+    py_files = [p for p in env_files if os.path.isfile(p)]
+else:
+    py_files = []
+    for dp, dn, fn in os.walk(root):
+        dn[:] = [d for d in dn if not d.startswith(".") and d not in ("venv", ".venv", "node_modules", "tests", "test", "worktrees")]
+        for f in fn:
+            if f.endswith(".py") and not _is_py_test(f):
+                py_files.append(os.path.realpath(os.path.join(dp, f)))
+
+if not py_files or len(py_files) > 60:
+    sys.exit(0)
+
+default_dirs = ("tests", os.path.join(".tmp", "tests"), os.path.join(".tmp", "test"))
+tracer = trace.Trace(count=1, trace=0)
+tracer.runfunc(lambda: _run_nomos_py_suite(root, targets, default_dirs, True, True, 2))
+norm_counts = {}
+for (fn, ln), c in tracer.results().counts.items():
+    if c > 0 and fn:
+        k = (os.path.realpath(fn), ln)
+        norm_counts[k] = norm_counts.get(k, 0) + c
+
+tot, hit = 0, 0
+for p in py_files:
+    try:
+        with open(p, "rb") as fh:
+            co = compile(fh.read(), p, "exec")
+        lines = set()
+        collect_exec_lines(co, lines)
+        for ln in lines:
+            tot += 1
+            if norm_counts.get((p, ln), 0) > 0:
+                hit += 1
+    except Exception:
+        pass
+
+if tot > 0:
+    print("NOMOS_PY_COV:{:.2f}".format((hit * 100.0) / tot))
+`
+
+func coverageGateResult(gateName string, passed bool, msg, remedy string) *vscope.GateResult {
+	return &vscope.GateResult{
+		GateName: gateName, ProbeID: ProbeIDCoverage, Law: 2, Ring: ringDynamic,
+		Passed: passed, Message: msg, Remedy: remedy,
+	}
+}
+
+// EvaluatePolyglotCoverageGate measures polyglot statement coverage, test breadth, and boundary mutants.
+func EvaluatePolyglotCoverageGate(gateName string, ctx *vscope.VerifyContext, root string) *vscope.GateResult {
+	start := time.Now()
+	pct, source, failMsg := measureWorkspacePolyglotCoverage(ctx, root)
+	elapsed := time.Since(start)
+	if failMsg != "" {
+		return coverageGateResult(gateName, false, failMsg, "resolve failing polyglot unit tests before evaluating statement coverage")
+	}
+	if source == "" {
+		return coverageGateResult(gateName, true, "no Go or polyglot coverage suite detected in scope", "")
+	}
+	effThreshold := resolveEffectivePolyglotCoverageThreshold(ctx, root, ResolveThresholds(ctx).MinCoverage, pct)
+	if pct < effThreshold {
+		return coverageGateResult(gateName, false, fmt.Sprintf("polyglot statement coverage %.1f%% (%s) is below minimum required %.1f%%", pct, source, effThreshold), resolvePolyglotCoverageRemedy(root, effThreshold))
+	}
+	if rigorRes := evaluatePolyglotTestRigor(ctx, root, source); rigorRes != nil {
+		return rigorRes
+	}
+	if mutRes := evaluatePolyglotBoundaryMutants(ctx, root, source, elapsed); mutRes != nil {
+		return mutRes
+	}
+	return coverageGateResult(gateName, true, fmt.Sprintf("polyglot statement coverage %.1f%% (%s) meets required threshold (>= %.1f%%)", pct, source, effThreshold), "")
+}
+
+func resolveEffectivePolyglotCoverageThreshold(ctx *vscope.VerifyContext, root string, configured, curPct float64) float64 {
+	return resolveRatchetedCoverageFloor(ctx, root, configured, curPct, func() (float64, bool) {
+		if ctx == nil || ctx.RepoRoot == "" || ctx.RepoRoot == root {
+			return 0, false
+		}
+		basePct, src, fail := measureWorkspacePolyglotCoverage(&vscope.VerifyContext{RepoRoot: ctx.RepoRoot, IsBaseline: true}, ctx.RepoRoot)
+		return basePct, fail == "" && src != ""
+	})
+}
+
+func measureWorkspacePolyglotCoverage(ctx *vscope.VerifyContext, root string) (float64, string, string) {
+	if pct, label, ok := discoverCoverageArtifact(root); ok {
+		return pct, label, ""
+	}
+	if ResolveEffectiveCoverageMode(ctx) == config.CoverageModeArtifact {
+		return 0, "", ""
+	}
+	return runLivePolyglotCoverageProbes(ctx, root)
+}
+
+func discoverCoverageArtifact(root string) (float64, string, bool) {
+	xmlPaths := append([]string{
+		filepath.Join(root, "coverage.xml"), filepath.Join(root, "cobertura.xml"),
+		filepath.Join(root, astdebt.DirCoverage, "cobertura-coverage.xml"),
+		filepath.Join(root, "target", "site", "jacoco", "jacoco.xml"),
+		filepath.Join(root, "build", "reports", "jacoco", astdebt.DirTest, "jacocoTestReport.xml"),
+	}, findTestResultsCobertura(filepath.Join(root, "TestResults"))...)
+
+	for _, s := range []struct {
+		label string
+		paths []string
+		parse func([]byte) (float64, bool)
+	}{
+		{"LCOV", []string{filepath.Join(root, astdebt.DirCoverage, "lcov.info"), filepath.Join(root, "lcov.info"), filepath.Join(root, "target", "llvm-cov-target", "lcov.info")}, ParseLCOVCoverage},
+		{"Cobertura/XML", xmlPaths, ParseCoberturaCoverage},
+		{"SimpleCov", []string{filepath.Join(root, astdebt.DirCoverage, ".resultset.json")}, ParseSimpleCovCoverage},
+	} {
+		for _, p := range s.paths {
+			if data, err := os.ReadFile(p); err == nil {
+				if pct, ok := s.parse(data); ok {
+					return pct, s.label, true
+				}
+			}
+		}
+	}
+	return 0, "", false
+}
 
 // ParseLCOVCoverage parses LCOV (LF:/LH:) line coverage records and returns percentage (0..100).
 func ParseLCOVCoverage(content []byte) (float64, bool) {
 	var totalLF, totalLH int
-	for _, line := range strings.Split(string(content), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "LF:") {
-			if v, err := strconv.Atoi(strings.TrimPrefix(trimmed, "LF:")); err == nil {
+	for _, line := range NonEmptyLines(string(content)) {
+		if strings.HasPrefix(line, "LF:") {
+			if v, err := strconv.Atoi(strings.TrimPrefix(line, "LF:")); err == nil {
 				totalLF += v
 			}
-		} else if strings.HasPrefix(trimmed, "LH:") {
-			if v, err := strconv.Atoi(strings.TrimPrefix(trimmed, "LH:")); err == nil {
+		} else if strings.HasPrefix(line, "LH:") {
+			if v, err := strconv.Atoi(strings.TrimPrefix(line, "LH:")); err == nil {
 				totalLH += v
 			}
 		}
@@ -277,4 +264,95 @@ func ParseCoberturaCoverage(content []byte) (float64, bool) {
 		return rate * 100.0, true
 	}
 	return rate, true
+}
+
+// ParseSimpleCovCoverage parses Ruby SimpleCov .resultset.json line arrays into coverage percentage (0..100).
+// @intent nomos_intent_traceability_spec.md #CoverageGate
+func ParseSimpleCovCoverage(content []byte) (float64, bool) {
+	var raw map[string]struct {
+		Coverage map[string]struct {
+			Lines []*int `json:"lines"`
+		} `json:"coverage"`
+	}
+	if json.Unmarshal(content, &raw) != nil {
+		return 0, false
+	}
+	var relevant, covered int
+	for _, suite := range raw {
+		for _, fileCov := range suite.Coverage {
+			for _, hits := range fileCov.Lines {
+				if hits != nil {
+					relevant++
+					if *hits > 0 {
+						covered++
+					}
+				}
+			}
+		}
+	}
+	if relevant == 0 {
+		return 0, false
+	}
+	return (float64(covered) * 100.0) / float64(relevant), true
+}
+
+func runPythonStdlibCoverage(ctx *vscope.VerifyContext, root string) (float64, string, string) {
+	pyBin, err := ResolvePythonBinary(root, "python3")
+	if err != nil {
+		return 0, "", ""
+	}
+	targets, shouldRun := ResolveScopedPytestTargets(ctx, root)
+	if !shouldRun {
+		return 100.0, "Python(diff-scoped skip)", ""
+	}
+	cmdCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	env := []string{EnvPyNoBytecodeKV}
+	if scoped := resolveScopedPythonCoverageFiles(ctx, root); len(scoped) > 0 {
+		env = append(env, "NOMOS_PY_TRACE_FILES="+strings.Join(scoped, "\n"))
+	}
+	out, runErr := newToolchainCmd(cmdCtx, root, pyBin, append([]string{"-B", "-c", pyStdlibTraceRunner, root}, targets...), env...).CombinedOutput()
+	outStr := string(out)
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
+			return 0, "", "Python coverage test execution failed: " + TruncateToolchainOutput(outStr)
+		}
+		return 0, "", ""
+	}
+	if val, ok := parseTaggedCoverageLine(outStr, "NOMOS_PY_COV:"); ok {
+		return val, "Python(trace)", ""
+	}
+	return 0, "", ""
+}
+
+func resolveScopedPythonCoverageFiles(ctx *vscope.VerifyContext, root string) []string {
+	if !vscope.HasGitMetadata(root) && (ctx == nil || !vscope.HasGitMetadata(ctx.RepoRoot)) {
+		return nil
+	}
+	var out []string
+	for _, rel := range vscope.GetModifiedFilesInScope(ctx, root) {
+		if isEligiblePyCoverageFile(rel) {
+			if absPath, err := filepath.Abs(filepath.Join(root, filepath.FromSlash(rel))); err == nil && vscope.FileExists(absPath) {
+				out = append(out, absPath)
+			}
+		}
+	}
+	if len(out) == 0 || len(out) > 60 {
+		return nil
+	}
+	sort.Strings(out)
+	return out
+}
+
+func isEligiblePyCoverageFile(rel string) bool {
+	if !strings.EqualFold(filepath.Ext(rel), astdebt.ExtPy) || isPolyglotTestFilePath(rel) {
+		return false
+	}
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(rel)), "/") {
+		if part != "" && part != "." && (strings.HasPrefix(part, ".") || workspace.IsIgnoredScanDir(part)) {
+			return false
+		}
+	}
+	return true
 }

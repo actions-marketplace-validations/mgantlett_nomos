@@ -1,12 +1,12 @@
+// Package polygate executes polyglot toolchain runners, coverage gates, and brownfield baseline ratchets.
 package polygate
 
 import (
+	"bytes"
 	"fmt"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -15,29 +15,25 @@ import (
 )
 
 func resolveGitTreeRootForPath(ctx *vscope.VerifyContext, fallbackRoot, absFile string) string {
-	candidates := []string{}
-	if ctx != nil && ctx.WorktreePath != "" {
-		candidates = append(candidates, ctx.WorktreePath)
+	var wt, repo string
+	if ctx != nil {
+		wt, repo = ctx.WorktreePath, ctx.RepoRoot
 	}
-	if fallbackRoot != "" {
-		candidates = append(candidates, fallbackRoot)
-	}
-	if ctx != nil && ctx.RepoRoot != "" {
-		candidates = append(candidates, ctx.RepoRoot)
-	}
-	for _, c := range candidates {
-		absC, err := filepath.Abs(c)
-		if err != nil {
-			continue
-		}
-		if vscope.HasGitMetadata(absC) && (absFile == absC || strings.HasPrefix(absFile, absC+string(filepath.Separator))) {
-			return absC
+	for _, c := range []string{wt, fallbackRoot, repo} {
+		if c != "" {
+			if absC, err := filepath.Abs(c); err == nil && vscope.HasGitMetadata(absC) && isWithinOrEqualDir(absFile, absC) {
+				return absC
+			}
 		}
 	}
 	if wtRoot, err := workspace.FindWorkingTreeRoot(filepath.Dir(absFile)); err == nil && vscope.HasGitMetadata(wtRoot) {
 		return wtRoot
 	}
 	return ""
+}
+
+func isWithinOrEqualDir(absFile, absDir string) bool {
+	return absFile == absDir || strings.HasPrefix(absFile, absDir+string(filepath.Separator))
 }
 
 func resolveBaselineCommitRef(ctx *vscope.VerifyContext, gitRoot string) string {
@@ -60,58 +56,31 @@ func resolveBaselineCommitRef(ctx *vscope.VerifyContext, gitRoot string) string 
 	return ""
 }
 
-// LoadBaselineFileBytes reads targetPath from the closest Git baseline commit, resolving renames when moved.
-func LoadBaselineFileBytes(ctx *vscope.VerifyContext, fallbackRoot, targetPath string) ([]byte, bool) {
+func resolveBaselineGitRel(ctx *vscope.VerifyContext, fallbackRoot, targetPath string) (string, string, string, bool) {
 	absFile, err := filepath.Abs(targetPath)
 	gitRoot := resolveGitTreeRootForPath(ctx, fallbackRoot, absFile)
-	if err != nil || gitRoot == "" {
-		return nil, false
-	}
-	rel, rErr := filepath.Rel(gitRoot, absFile)
 	baseRef := resolveBaselineCommitRef(ctx, gitRoot)
-	if rErr != nil || strings.HasPrefix(rel, "..") || baseRef == "" {
+	rel, rErr := filepath.Rel(gitRoot, absFile)
+	if err != nil || gitRoot == "" || baseRef == "" || rErr != nil || strings.HasPrefix(rel, "..") {
+		return "", "", "", false
+	}
+	return gitRoot, baseRef, filepath.ToSlash(rel), true
+}
+
+// LoadBaselineFileBytes reads targetPath from the closest Git baseline commit, resolving renames when moved.
+func LoadBaselineFileBytes(ctx *vscope.VerifyContext, fallbackRoot, targetPath string) ([]byte, bool) {
+	gitRoot, baseRef, relSlash, ok := resolveBaselineGitRel(ctx, fallbackRoot, targetPath)
+	if !ok {
 		return nil, false
 	}
-	relSlash := filepath.ToSlash(rel)
 	if out, sErr := workspace.RunSafeGit(gitRoot, "show", baseRef+":"+relSlash); sErr == nil {
 		return out, true
 	}
-	oldRel := vscope.ResolveRenamedBaselinePath(ctx, gitRoot, baseRef, relSlash)
-	if oldRel == "" || oldRel == relSlash {
-		return nil, false
+	if oldRel := vscope.ResolveRenamedBaselinePath(ctx, gitRoot, baseRef, relSlash); oldRel != "" && oldRel != relSlash {
+		renamedOut, rShowErr := workspace.RunSafeGit(gitRoot, "show", baseRef+":"+oldRel)
+		return renamedOut, rShowErr == nil
 	}
-	renamedOut, rShowErr := workspace.RunSafeGit(gitRoot, "show", baseRef+":"+oldRel)
-	return renamedOut, rShowErr == nil
-}
-
-// FilterRatchetedFileLOC filters file LOC metrics against brownfield baseline ceilings.
-func FilterRatchetedFileLOC(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, thresh astdebt.Thresholds) []astdebt.FileMetric {
-	if !vscope.IsBrownfieldRatchetActive(ctx) {
-		return metrics
-	}
-	filtered := make([]astdebt.FileMetric, 0, len(metrics))
-	for _, m := range metrics {
-		if m.LOC <= thresh.MaxFileLOC {
-			continue
-		}
-		baseBytes, ok := LoadBaselineFileBytes(ctx, root, filepath.Join(root, m.Name))
-		if !ok {
-			filtered = append(filtered, m)
-			continue
-		}
-		if IsUpstreamSurgicalRatchet(ctx) {
-			continue
-		}
-		baseLOC := CountBytesLines(baseBytes)
-		allowed := thresh.MaxFileLOC
-		if baseLOC > thresh.MaxFileLOC {
-			allowed = baseLOC + thresh.MaxFuncLOC
-		}
-		if m.LOC > allowed {
-			filtered = append(filtered, m)
-		}
-	}
-	return filtered
+	return nil, false
 }
 
 // ParseBaselineFunctions parses baseline function metrics for Go or polyglot source bytes.
@@ -127,8 +96,7 @@ func ParseBaselineFunctions(absPath, rel string, content []byte) map[string]astd
 	}
 	byName := make(map[string]astdebt.FunctionMetric, len(list))
 	for _, fn := range list {
-		prev, exists := byName[fn.Name]
-		if exists {
+		if prev, exists := byName[fn.Name]; exists {
 			fn.Complexity = MaxInt(prev.Complexity, fn.Complexity)
 			fn.LOC = MaxInt(prev.LOC, fn.LOC)
 		}
@@ -137,10 +105,36 @@ func ParseBaselineFunctions(absPath, rel string, content []byte) map[string]astd
 	return byName
 }
 
+// FilterRatchetedFileLOC filters file LOC metrics against brownfield baseline ceilings.
+func FilterRatchetedFileLOC(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, thresh astdebt.Thresholds) []astdebt.FileMetric {
+	if !vscope.IsBrownfieldRatchetActive(ctx) {
+		return metrics
+	}
+	var filtered []astdebt.FileMetric
+	for _, m := range metrics {
+		if m.LOC <= thresh.MaxFileLOC {
+			continue
+		}
+		baseBytes, ok := LoadBaselineFileBytes(ctx, root, filepath.Join(root, m.Name))
+		if !ok {
+			filtered = append(filtered, m)
+		} else if !IsUpstreamSurgicalRatchet(ctx) {
+			allowed := thresh.MaxFileLOC
+			if baseLOC := CountBytesLines(baseBytes); baseLOC > allowed {
+				allowed = baseLOC + thresh.MaxFuncLOC
+			}
+			if m.LOC > allowed {
+				filtered = append(filtered, m)
+			}
+		}
+	}
+	return filtered
+}
+
 // FilterRatchetedComplexity filters function complexity and LOC metrics against brownfield baselines.
 func FilterRatchetedComplexity(ctx *vscope.VerifyContext, root string, funcs []astdebt.FunctionMetric, thresh astdebt.Thresholds) ([]astdebt.FunctionMetric, bool) {
 	if !vscope.IsBrownfieldRatchetActive(ctx) {
-		return filterStrictNonWorktreeComplexity(ctx, root, funcs)
+		return filterNonRatchetComplexity(ctx, root, funcs)
 	}
 	baseCache := make(map[string]map[string]astdebt.FunctionMetric)
 	var out []astdebt.FunctionMetric
@@ -149,150 +143,60 @@ func FilterRatchetedComplexity(ctx *vscope.VerifyContext, root string, funcs []a
 		if fn.Complexity <= effMax && fn.LOC <= thresh.MaxFuncLOC {
 			continue
 		}
-		if adj, ok := evaluateSingleRatchetedFunc(ctx, root, fn, effMax, thresh.MaxFuncLOC, baseCache); ok {
+		if adj, keep := adjustFuncAgainstBaseline(ctx, root, fn, effMax, thresh.MaxFuncLOC, baseCache); keep {
 			out = append(out, adj)
 		}
 	}
 	return out, false
 }
 
-func evaluateSingleRatchetedFunc(ctx *vscope.VerifyContext, root string, fn astdebt.FunctionMetric, effMax, maxLOC int, baseCache map[string]map[string]astdebt.FunctionMetric) (astdebt.FunctionMetric, bool) {
-	baseMap, loaded := baseCache[fn.File]
+func filterNonRatchetComplexity(ctx *vscope.VerifyContext, root string, funcs []astdebt.FunctionMetric) ([]astdebt.FunctionMetric, bool) {
+	if vscope.IsWorktreeContext(ctx, root) {
+		return funcs, true
+	}
+	modSet := resolveNonWorktreeModifiedSet(ctx, root)
+	if len(modSet) == 0 {
+		return funcs, false
+	}
+	var sub []astdebt.FunctionMetric
+	for _, fn := range funcs {
+		if modSet[filepath.ToSlash(filepath.Clean(fn.File))] {
+			sub = append(sub, fn)
+		}
+	}
+	return sub, true
+}
+
+func adjustFuncAgainstBaseline(ctx *vscope.VerifyContext, root string, fn astdebt.FunctionMetric, effMax, maxLOC int, cache map[string]map[string]astdebt.FunctionMetric) (astdebt.FunctionMetric, bool) {
+	baseMap, loaded := cache[fn.File]
 	if !loaded {
 		absPath := filepath.Join(root, fn.File)
 		if baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath); ok {
 			baseMap = ParseBaselineFunctions(absPath, fn.File, baseBytes)
 		}
-		baseCache[fn.File] = baseMap
+		cache[fn.File] = baseMap
 	}
 	if baseMap == nil {
 		return fn, true
 	}
 	baseFn := baseMap[fn.Name]
-	adj := fn
 	if fn.Complexity <= MaxInt(effMax, baseFn.Complexity) {
-		adj.Complexity = effMax
+		fn.Complexity = effMax
 	}
 	if fn.LOC <= MaxInt(maxLOC, baseFn.LOC) {
-		adj.LOC = maxLOC
+		fn.LOC = maxLOC
 	}
-	return adj, adj.Complexity > effMax || adj.LOC > maxLOC
+	return fn, fn.Complexity > effMax || fn.LOC > maxLOC
 }
 
-// EvaluatePackageFanOutViolations enforces MaxPackageFiles per directory with brownfield ratcheting (@intent polyglot_ast_gate_spec.md #Thresholds).
-func EvaluatePackageFanOutViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, thresh astdebt.Thresholds) []string {
-	maxFiles := thresh.MaxPackageFiles
-	if maxFiles <= 0 {
-		maxFiles = astdebt.DefaultThresholds().MaxPackageFiles
+func resolveNonWorktreeModifiedSet(ctx *vscope.VerifyContext, root string) map[string]bool {
+	if ctx == nil || ctx.IsBaseline || ctx.AllFiles || !vscope.HasGitMetadata(root) {
+		return nil
 	}
-	dirs := collectUniqueMetricDirs(metrics)
-	var violations []string
-	for _, relDir := range dirs {
-		if v := evaluateSingleDirFanOut(ctx, root, relDir, maxFiles); v != "" {
-			violations = append(violations, v)
-		}
+	modified := vscope.GetModifiedFilesInScope(ctx, root)
+	if len(modified) == 0 {
+		return nil
 	}
-	for _, m := range metrics {
-		if v := EvaluateNetNewMicroFileViolation(ctx, root, filepath.Join(root, m.Name), maxFiles, thresh.MaxFileLOC, m.LOC); v != "" {
-			violations = append(violations, v)
-		}
-	}
-	return violations
-}
-
-func collectUniqueMetricDirs(metrics []astdebt.FileMetric) []string {
-	seen := make(map[string]bool, len(metrics))
-	var dirs []string
-	for _, m := range metrics {
-		relDir := filepath.ToSlash(filepath.Dir(m.Name))
-		if !seen[relDir] {
-			seen[relDir] = true
-			dirs = append(dirs, relDir)
-		}
-	}
-	sort.Strings(dirs)
-	return dirs
-}
-
-func evaluateSingleDirFanOut(ctx *vscope.VerifyContext, root, relDir string, maxFiles int) string {
-	absDir := filepath.Join(root, filepath.FromSlash(relDir))
-	curCount := countDirNonTestSourceFiles(absDir)
-	if curCount <= maxFiles {
-		return ""
-	}
-	ratchet := vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && !ctx.Strict && !ctx.AllFiles && vscope.IsWorktreeContext(ctx, root))
-	if ratchet {
-		if baseCount, ok := countBaselineDirSourceFiles(ctx, root, absDir); ok {
-			ceil := MaxInt(maxFiles, baseCount)
-			if curCount <= ceil {
-				return ""
-			}
-			return fmt.Sprintf("%s has %d non-test source files (exceeds brownfield ceiling %d, max %d) -> [1-TURN RECIPE: extract >=%d cohesive file(s) from %s into a sub-package]",
-				relDir, curCount, ceil, maxFiles, curCount-ceil, relDir)
-		}
-	}
-	return fmt.Sprintf("%s has %d non-test source files (exceeds max %d) -> [1-TURN RECIPE: extract >=%d cohesive file(s) from %s into focused sub-packages]",
-		relDir, curCount, maxFiles, curCount-maxFiles, relDir)
-}
-
-func countDirNonTestSourceFiles(absDir string) int {
-	entries, err := os.ReadDir(absDir)
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for _, e := range entries {
-		if !e.IsDir() && IsPolyglotTargetFile(filepath.Join(absDir, e.Name())) {
-			count++
-		}
-	}
-	return count
-}
-
-func countBaselineDirSourceFiles(ctx *vscope.VerifyContext, fallbackRoot, absDir string) (int, bool) {
-	cleanAbs, err := filepath.Abs(absDir)
-	if err != nil {
-		return 0, false
-	}
-	gitRoot := resolveGitTreeRootForPath(ctx, fallbackRoot, cleanAbs)
-	baseRef := resolveBaselineCommitRef(ctx, gitRoot)
-	if gitRoot == "" || baseRef == "" {
-		return 0, false
-	}
-	rel, rErr := filepath.Rel(gitRoot, cleanAbs)
-	if rErr != nil || strings.HasPrefix(rel, "..") {
-		return 0, false
-	}
-	treeSpec := baseRef
-	if rel != "." {
-		treeSpec = baseRef + ":" + filepath.ToSlash(rel)
-	}
-	out, lErr := workspace.RunSafeGit(gitRoot, "ls-tree", "--name-only", treeSpec)
-	if lErr != nil {
-		return 0, false
-	}
-	count := 0
-	for _, name := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if name != "" && IsPolyglotTargetFile(filepath.Join(cleanAbs, name)) {
-			count++
-		}
-	}
-	return count, true
-}
-
-func filterStrictNonWorktreeComplexity(ctx *vscope.VerifyContext, root string, funcs []astdebt.FunctionMetric) ([]astdebt.FunctionMetric, bool) {
-	if vscope.IsWorktreeContext(ctx, root) {
-		return funcs, true
-	}
-	if ctx != nil && !ctx.IsBaseline && !ctx.AllFiles && vscope.HasGitMetadata(root) {
-		if modified := vscope.GetModifiedFilesInScope(ctx, root); len(modified) > 0 {
-			return subsetFuncsByModified(funcs, modified), true
-		}
-	}
-	return funcs, false
-}
-
-func buildModifiedRelSet(modified []string) map[string]bool {
 	set := make(map[string]bool, len(modified))
 	for _, m := range modified {
 		set[filepath.ToSlash(filepath.Clean(m))] = true
@@ -300,60 +204,161 @@ func buildModifiedRelSet(modified []string) map[string]bool {
 	return set
 }
 
-func subsetFuncsByModified(funcs []astdebt.FunctionMetric, modified []string) []astdebt.FunctionMetric {
-	modSet := buildModifiedRelSet(modified)
-	var out []astdebt.FunctionMetric
-	for _, fn := range funcs {
-		if modSet[filepath.ToSlash(filepath.Clean(fn.File))] {
-			out = append(out, fn)
+// IndexBaselineFunctionDebts indexes baseline function debt entries by function name.
+func IndexBaselineFunctionDebts(funcs []astdebt.FunctionDebt) map[string]astdebt.FunctionDebt {
+	byName := make(map[string]astdebt.FunctionDebt, len(funcs))
+	for _, bfn := range funcs {
+		if prev, exists := byName[bfn.Name]; exists {
+			bfn.LOC = MaxInt(prev.LOC, bfn.LOC)
+			bfn.Complexity = MaxInt(prev.Complexity, bfn.Complexity)
 		}
+		byName[bfn.Name] = bfn
 	}
-	return out
+	return byName
 }
 
-func hasLeadingGoBuildTag(raw []byte) bool {
-	for _, line := range strings.Split(string(raw), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "/*") {
+// EvaluateRatchetedCDSViolations evaluates cognitive debt, clone, and design-slop ratchets across target metrics.
+func EvaluateRatchetedCDSViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, sources map[string][]byte, thresh astdebt.Thresholds) []string {
+	if !vscope.IsBrownfieldRatchetActive(ctx) {
+		return evaluateNonRatchetCDS(ctx, root, metrics, sources, thresh)
+	}
+	var newFileMetrics []astdebt.FileMetric
+	changedSources, baseSources := make(map[string][]byte), make(map[string][]byte)
+	var violations []string
+	for _, m := range metrics {
+		absPath := filepath.Join(root, m.Name)
+		baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath)
+		if !ok {
+			newFileMetrics = append(newFileMetrics, m)
+			changedSources[m.Name] = sources[m.Name]
 			continue
 		}
-		if strings.HasPrefix(trimmed, "//go:build ") || strings.HasPrefix(trimmed, "// +build ") {
-			return true
+		if !bytes.Equal(sources[m.Name], baseBytes) {
+			changedSources[m.Name] = sources[m.Name]
+			baseSources[m.Name] = baseBytes
 		}
-		if !strings.HasPrefix(trimmed, "//") {
-			return false
+		if !IsUpstreamSurgicalRatchet(ctx) {
+			if recipe := evaluateSingleRatchetedCDS(m, absPath, sources[m.Name], baseBytes, thresh); recipe != "" {
+				violations = append(violations, recipe)
+			}
 		}
 	}
-	return false
+	violations = append(violations, astdebt.EnrichCDSViolations(root, newFileMetrics, sources, thresh, false)...)
+	return append(violations, EvaluateNetNewBrownfieldClonesAndSlop(ctx, root, changedSources, baseSources, thresh)...)
 }
 
-func findSmallestReceptiveSibling(absPath string, maxFileLOC, fileLOC int) (string, int) {
-	entries, err := os.ReadDir(filepath.Dir(absPath))
-	if err != nil || maxFileLOC <= 15 {
-		return "", 0
+func evaluateNonRatchetCDS(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, sources map[string][]byte, thresh astdebt.Thresholds) []string {
+	if vscope.IsWorktreeContext(ctx, root) {
+		return astdebt.EnrichCDSViolations(root, metrics, sources, thresh, true)
 	}
-	dir := filepath.Dir(absPath)
-	targetBase, targetExt := filepath.Base(absPath), filepath.Ext(absPath)
-	bestName, bestLOC := "", 0
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || name == targetBase || !strings.EqualFold(filepath.Ext(name), targetExt) {
-			continue
-		}
-		if sibLOC := readReceptiveSiblingLOC(filepath.Join(dir, name), strings.EqualFold(targetExt, astdebt.ExtGo)); sibLOC > 0 && sibLOC+fileLOC <= maxFileLOC-15 && (bestName == "" || sibLOC < bestLOC) {
-			bestName, bestLOC = name, sibLOC
+	modSet := resolveNonWorktreeModifiedSet(ctx, root)
+	if len(modSet) == 0 {
+		return astdebt.EnrichCDSViolations(root, metrics, sources, thresh, false)
+	}
+	var subMetrics []astdebt.FileMetric
+	subSources := make(map[string][]byte)
+	for _, m := range metrics {
+		if modSet[filepath.ToSlash(filepath.Clean(m.Name))] {
+			subMetrics = append(subMetrics, m)
+			subSources[m.Name] = sources[m.Name]
 		}
 	}
-	return bestName, bestLOC
+	return astdebt.EnrichCDSViolations(root, subMetrics, subSources, thresh, true)
 }
 
-func readReceptiveSiblingLOC(sibAbs string, isGo bool) int {
-	if !IsPolyglotTargetFile(sibAbs) {
-		return 0
+func evaluateSingleRatchetedCDS(m astdebt.FileMetric, absPath string, curSrc, baseBytes []byte, thresh astdebt.Thresholds) string {
+	baseRep, err := astdebt.AnalyzeFileDebt(absPath, baseBytes, thresh.MaxComplexity, thresh.MaxFuncLOC)
+	if err != nil || baseRep == nil {
+		if m.CDS > thresh.MaxCDS {
+			return fmt.Sprintf("%s has cognitive debt %d (exceeds max %d)", m.Name, m.CDS, thresh.MaxCDS)
+		}
+		return ""
 	}
-	sibRaw, err := os.ReadFile(sibAbs)
-	if err != nil || (isGo && hasLeadingGoBuildTag(sibRaw)) {
-		return 0
+	if m.CDS <= MaxInt(thresh.MaxCDS, baseRep.DebtScore) {
+		return ""
 	}
-	return CountBytesLines(sibRaw)
+	return formatRatchetedCDSRecipe(m.Name, curSrc, baseRep, thresh)
+}
+
+// PrescribeRatchetedCDSRecipe pinpoints the top offending function delta causing a brownfield dCDS breach (@intent intent.md software_physics_engine_spec.md polyglot_ast_gate_spec.md #FileDebtReport).
+func PrescribeRatchetedCDSRecipe(relPath string, curSrc, baseSrc []byte, thresh astdebt.Thresholds) string {
+	baseRep, bErr := astdebt.AnalyzeFileDebt(relPath, baseSrc, thresh.MaxComplexity, thresh.MaxFuncLOC)
+	if bErr != nil || baseRep == nil {
+		return fmt.Sprintf("%s exceeded brownfield cognitive debt ceiling", relPath)
+	}
+	return formatRatchetedCDSRecipe(relPath, curSrc, baseRep, thresh)
+}
+
+func formatRatchetedCDSRecipe(relPath string, curSrc []byte, baseRep *astdebt.FileDebtReport, thresh astdebt.Thresholds) string {
+	curRep, cErr := astdebt.AnalyzeFileDebt(relPath, curSrc, thresh.MaxComplexity, thresh.MaxFuncLOC)
+	if cErr != nil || curRep == nil {
+		return fmt.Sprintf("%s exceeded brownfield cognitive debt ceiling", relPath)
+	}
+	ceil := MaxInt(thresh.MaxCDS, baseRep.DebtScore)
+	dCDS := MaxInt(1, curRep.DebtScore-ceil)
+	header := fmt.Sprintf("%s cognitive debt %d exceeds brownfield ceiling %d (dCDS %+d, baseline %d)", relPath, curRep.DebtScore, ceil, curRep.DebtScore-baseRep.DebtScore, baseRep.DebtScore)
+	topFn, baseFn, fnDelta := selectTopOffendingFunctionDelta(curRep.Functions, baseRep.Functions)
+	if topFn.Name == "" {
+		return header
+	}
+	return fmt.Sprintf("%s -> [1-TURN RECIPE: %s (%s:%d-%d) added %+d CDS (LOC %d->%d, V(G) %d->%d); extract >=%d line(s) or >=%d branch(es) into helper %sStep() to restore dCDS <= 0]",
+		header, topFn.Name, relPath, topFn.StartLine, topFn.EndLine, fnDelta, baseFn.LOC, topFn.LOC, baseFn.Complexity, topFn.Complexity, (dCDS+1)/2, (dCDS+9)/10, topFn.Name)
+}
+
+func selectTopOffendingFunctionDelta(curFns, baseFns []astdebt.FunctionDebt) (astdebt.FunctionDebt, astdebt.FunctionDebt, int) {
+	baseMap := IndexBaselineFunctionDebts(baseFns)
+	var bestCur, bestBase astdebt.FunctionDebt
+	bestDelta := 0
+	defThresh := astdebt.DefaultThresholds()
+	for _, fn := range curFns {
+		bfn := baseMap[fn.Name]
+		baseScore := astdebt.CalculateFunctionDebt(bfn.LOC, bfn.Complexity, defThresh.MaxFuncLOC, defThresh.MaxComplexity)
+		if bfn.DebtScore > 0 {
+			baseScore = bfn.DebtScore
+		}
+		if delta := fn.DebtScore - baseScore; delta > bestDelta || (bestCur.Name == "" && fn.DebtScore > 0) {
+			bestCur, bestBase, bestDelta = fn, bfn, delta
+		}
+	}
+	return bestCur, bestBase, bestDelta
+}
+
+// EvaluateNetNewBrownfieldClonesAndSlop detects net-new structural clones and polyglot design slop on modified files.
+func EvaluateNetNewBrownfieldClonesAndSlop(ctx *vscope.VerifyContext, root string, changedSources, baseSources map[string][]byte, thresh astdebt.Thresholds) []string {
+	if len(changedSources) == 0 || IsUpstreamSurgicalRatchet(ctx) || (ctx != nil && (ctx.IsBaseline || ctx.AllFiles)) {
+		return nil
+	}
+	violations := detectNetNewCloneViolations(changedSources, baseSources, thresh)
+	for _, rel := range sortedMapKeys(changedSources) {
+		if isBrownfieldSlopCandidate(rel) {
+			cur := astdebt.DetectPolyglotDesignSlop(root, map[string][]byte{rel: changedSources[rel]})
+			violations = append(violations, FilterNetNewLineViolations(ctx, root, filepath.Join(root, rel), cur, func(baseBytes []byte) []string {
+				return astdebt.DetectPolyglotDesignSlop(root, map[string][]byte{rel: baseBytes})
+			})...)
+		}
+	}
+	return violations
+}
+
+func isBrownfieldSlopCandidate(rel string) bool {
+	ext := filepath.Ext(rel)
+	return !strings.EqualFold(ext, astdebt.ExtGo) && !strings.EqualFold(ext, astdebt.ExtSvelte) && IsPolyglotTargetFile(rel)
+}
+
+func detectNetNewCloneViolations(changedSources, baseSources map[string][]byte, thresh astdebt.Thresholds) []string {
+	minLines := thresh.MinCloneLines
+	if minLines <= 0 {
+		minLines = astdebt.DefaultMinCloneLines
+	}
+	baseHashes := make(map[string]bool)
+	for _, cg := range astdebt.DetectStructuralClones(baseSources, minLines) {
+		baseHashes[cg.Hash] = true
+	}
+	var netNew []astdebt.CloneGroup
+	for _, cg := range astdebt.DetectStructuralClones(changedSources, minLines) {
+		if !baseHashes[cg.Hash] {
+			netNew = append(netNew, cg)
+		}
+	}
+	return astdebt.FormatCloneViolations(netNew)
 }

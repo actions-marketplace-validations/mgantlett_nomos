@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,16 +14,19 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 const (
-	receiptSchemaVersion = "nomos-toolchain-receipt-v2"
-	maxCachedReceipts    = 128
+	receiptSchemaVersion    = "nomos-toolchain-receipt-v2"
+	maxCachedReceipts       = 128
+	coverProfileDirName     = ".tmp"
+	coverProfileFileName    = "coverage.out"
+	coverProfileRunFileName = "coverage-run.out"
+	coverProfileModePrefix  = "mode:"
 )
 
-// computeWorkspaceSnapshotDigest computes a canonical content-addressed SHA-256 tree digest
-// across committed HEAD blobs and live working-tree modifications, invariant to relative paths
-// and worktree-vs-trunk directory location.
+// ComputeWorkspaceSnapshotDigest computes a content-addressed SHA-256 tree digest across committed HEAD blobs and dirty tree edits.
 func ComputeWorkspaceSnapshotDigest(ctx *vscope.VerifyContext, root, targetDir string) string {
 	return ComputeWorkspaceSnapshotDigestWithPackages(ctx, root, targetDir, nil)
 }
@@ -40,55 +42,38 @@ func ComputeWorkspaceSnapshotDigestWithPackages(ctx *vscope.VerifyContext, root,
 		return ""
 	}
 	overlayDirtyTreeEntries(gitDir, entries, oidHexLen)
-
-	relPaths := make([]string, 0, len(entries))
-	for rel := range entries {
-		relPaths = append(relPaths, rel)
+	var buf strings.Builder
+	buf.WriteString(receiptSchemaVersion + "\ntarget:" + canonicalTargetRelPath(gitDir, targetDir) + "\n")
+	if len(pkgs) > 0 {
+		sorted := append([]string(nil), pkgs...)
+		sort.Strings(sorted)
+		if len(sorted) != 1 || sorted[0] != "./..." {
+			buf.WriteString("pkgs:" + strings.Join(sorted, ",") + "\n")
+		}
 	}
-	sort.Strings(relPaths)
-
-	h := sha256.New()
-	_, _ = h.Write([]byte(receiptSchemaVersion + "\n"))
-	_, _ = h.Write([]byte("target:" + canonicalTargetRelPath(gitDir, targetDir) + "\n"))
-	hashScopedPackageTargets(pkgs, h)
-	hashVerifyConfigFile(ctx, h)
-	for _, rel := range relPaths {
-		_, _ = h.Write([]byte(rel + "\x00" + entries[rel] + "\n"))
+	appendVerifyConfigDigest(ctx, &buf)
+	for _, rel := range sortedMapKeys(entries) {
+		buf.WriteString(rel + "\x00" + entries[rel] + "\n")
 	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-func hashScopedPackageTargets(pkgs []string, h interface{ Write([]byte) (int, error) }) {
-	if len(pkgs) == 0 {
-		return
-	}
-	sorted := append([]string(nil), pkgs...)
-	sort.Strings(sorted)
-	if len(sorted) == 1 && sorted[0] == "./..." {
-		return
-	}
-	if _, err := h.Write([]byte("pkgs:" + strings.Join(sorted, ",") + "\n")); err != nil {
-		return
-	}
+	sum := sha256.Sum256([]byte(buf.String()))
+	return hex.EncodeToString(sum[:])
 }
 
 func resolveSnapshotGitDir(ctx *vscope.VerifyContext, root string) string {
-	candidate := ""
+	cand := ""
 	if ctx != nil {
-		candidate = vscope.ResolveGitDir(ctx)
+		cand = vscope.ResolveGitDir(ctx)
 	}
-	if candidate == "" && root != "" {
-		if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-			candidate = root
-		}
+	if cand == "" && vscope.HasGitMetadata(root) {
+		cand = root
 	}
-	if candidate == "" {
+	if cand == "" {
 		return ""
 	}
-	if abs, err := filepath.Abs(candidate); err == nil {
+	if abs, err := filepath.Abs(cand); err == nil {
 		return filepath.Clean(abs)
 	}
-	return filepath.Clean(candidate)
+	return filepath.Clean(cand)
 }
 
 func canonicalTargetRelPath(gitDir, targetDir string) string {
@@ -117,8 +102,7 @@ func loadCommittedTreeEntries(gitDir string) (map[string]string, int, bool) {
 		if tabIdx <= 0 {
 			continue
 		}
-		meta := strings.Fields(tok[:tabIdx])
-		rel := filepath.ToSlash(tok[tabIdx+1:])
+		meta, rel := strings.Fields(tok[:tabIdx]), filepath.ToSlash(tok[tabIdx+1:])
 		if len(meta) < 3 || isTransientSnapshotRelPath(rel) {
 			continue
 		}
@@ -135,33 +119,23 @@ func overlayDirtyTreeEntries(gitDir string, entries map[string]string, oidHexLen
 	if err != nil {
 		return
 	}
-	dirty := collectDirtyNulStatusPaths(string(out))
-	for rel := range dirty {
-		applyDirtyWorkspaceEntry(gitDir, rel, entries, oidHexLen)
-	}
-}
-
-func collectDirtyNulStatusPaths(raw string) map[string]struct{} {
-	dirty := make(map[string]struct{})
-	tokens := strings.Split(raw, "\x00")
+	tokens := strings.Split(string(out), "\x00")
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
 		if len(tok) < 4 || tok[2] != ' ' {
 			continue
 		}
-		addScopedSnapshotPath(tok[3:], dirty)
+		applyDirtyIfScoped(gitDir, tok[3:], entries, oidHexLen)
 		if (tok[0] == 'R' || tok[0] == 'C' || tok[1] == 'R' || tok[1] == 'C') && i+1 < len(tokens) {
 			i++
-			addScopedSnapshotPath(tokens[i], dirty)
+			applyDirtyIfScoped(gitDir, tokens[i], entries, oidHexLen)
 		}
 	}
-	return dirty
 }
 
-func addScopedSnapshotPath(rawRel string, dirty map[string]struct{}) {
-	rel := strings.TrimSuffix(filepath.ToSlash(rawRel), "/")
-	if rel != "" && !isTransientSnapshotRelPath(rel) {
-		dirty[rel] = struct{}{}
+func applyDirtyIfScoped(gitDir, rawRel string, entries map[string]string, oidHexLen int) {
+	if rel := strings.TrimSuffix(filepath.ToSlash(rawRel), "/"); rel != "" && !isTransientSnapshotRelPath(rel) {
+		applyDirtyWorkspaceEntry(gitDir, rel, entries, oidHexLen)
 	}
 }
 
@@ -170,12 +144,10 @@ func isTransientSnapshotRelPath(rel string) bool {
 }
 
 func normalizeTreeEntryMode(mode string) string {
-	switch mode {
-	case "120000", "160000", "100755":
+	if mode == "120000" || mode == "160000" || mode == "100755" {
 		return mode
-	default:
-		return "100644"
 	}
+	return "100644"
 }
 
 func applyDirtyWorkspaceEntry(gitDir, rel string, entries map[string]string, oidHexLen int) {
@@ -193,36 +165,31 @@ func applyDirtyWorkspaceEntry(gitDir, rel string, entries map[string]string, oid
 		entries[rel] = "120000:" + computeGitBlobOID([]byte(linkTarget), oidHexLen)
 		return
 	}
-	if info.IsDir() {
-		return
+	if !info.IsDir() {
+		data, rErr := os.ReadFile(full)
+		if rErr != nil {
+			entries[rel] = "unreadable"
+			return
+		}
+		mode := "100644"
+		if info.Mode()&0o111 != 0 {
+			mode = "100755"
+		}
+		entries[rel] = mode + ":" + computeGitBlobOID(data, oidHexLen)
 	}
-	data, rErr := os.ReadFile(full)
-	if rErr != nil {
-		entries[rel] = "unreadable"
-		return
-	}
-	mode := "100644"
-	if info.Mode()&0o111 != 0 {
-		mode = "100755"
-	}
-	entries[rel] = mode + ":" + computeGitBlobOID(data, oidHexLen)
 }
 
 func computeGitBlobOID(data []byte, oidHexLen int) string {
-	header := "blob " + strconv.Itoa(len(data)) + "\x00"
+	raw := append([]byte("blob "+strconv.Itoa(len(data))+"\x00"), data...)
 	if oidHexLen == 64 {
-		h := sha256.New()
-		_, _ = h.Write([]byte(header))
-		_, _ = h.Write(data)
-		return hex.EncodeToString(h.Sum(nil))
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:])
 	}
-	h := sha1.New()
-	_, _ = h.Write([]byte(header))
-	_, _ = h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
+	sum := sha1.Sum(raw)
+	return hex.EncodeToString(sum[:])
 }
 
-func hashVerifyConfigFile(ctx *vscope.VerifyContext, h interface{ Write([]byte) (int, error) }) {
+func appendVerifyConfigDigest(ctx *vscope.VerifyContext, buf *strings.Builder) {
 	if ctx == nil {
 		return
 	}
@@ -230,12 +197,11 @@ func hashVerifyConfigFile(ctx *vscope.VerifyContext, h interface{ Write([]byte) 
 	if cfgPath == "" {
 		cfgPath = vscope.HasLocalConfig(ctx.RepoRoot)
 	}
-	if cfgPath == "" {
-		return
-	}
-	if data, err := os.ReadFile(cfgPath); err == nil {
-		sum := sha256.Sum256(data)
-		_, _ = h.Write([]byte("cfg:" + hex.EncodeToString(sum[:]) + "\n"))
+	if cfgPath != "" {
+		if data, err := os.ReadFile(cfgPath); err == nil {
+			sum := sha256.Sum256(data)
+			buf.WriteString("cfg:" + hex.EncodeToString(sum[:]) + "\n")
+		}
 	}
 }
 
@@ -243,8 +209,7 @@ func loadToolchainReceipt(snapshotKey string) *ToolchainSuiteReceipt {
 	if len(snapshotKey) != 64 {
 		return nil
 	}
-	path := filepath.Join(config.GetNomosVerifyCacheDir(), snapshotKey+".json")
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Join(config.GetNomosVerifyCacheDir(), snapshotKey+".json"))
 	if err != nil {
 		return nil
 	}
@@ -260,18 +225,10 @@ func saveToolchainReceipt(snapshotKey string, rec *ToolchainSuiteReceipt) {
 		return
 	}
 	cacheDir := config.GetNomosVerifyCacheDir()
-	if os.MkdirAll(cacheDir, 0755) != nil {
-		return
-	}
 	data, err := json.Marshal(rec)
-	if err != nil {
-		return
+	if err == nil && os.MkdirAll(cacheDir, 0755) == nil && os.WriteFile(filepath.Join(cacheDir, snapshotKey+".json"), data, 0644) == nil {
+		pruneVerifyReceiptCache(cacheDir)
 	}
-	target := filepath.Join(cacheDir, snapshotKey+".json")
-	if wErr := os.WriteFile(target, data, 0644); wErr != nil {
-		return
-	}
-	pruneVerifyReceiptCache(cacheDir)
 }
 
 func pruneVerifyReceiptCache(cacheDir string) {
@@ -283,12 +240,9 @@ func pruneVerifyReceiptCache(cacheDir string) {
 		path    string
 		modNano int64
 	}
-	files := make([]timedFile, 0, len(entries))
+	var files []timedFile
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		if fi, iErr := e.Info(); iErr == nil {
+		if fi, iErr := e.Info(); !e.IsDir() && iErr == nil {
 			files = append(files, timedFile{path: filepath.Join(cacheDir, e.Name()), modNano: fi.ModTime().UnixNano()})
 		}
 	}
@@ -298,4 +252,104 @@ func pruneVerifyReceiptCache(cacheDir string) {
 			continue
 		}
 	}
+}
+
+func prepareGoCoverProfileRunPath(root string) string {
+	tmpDir := filepath.Join(root, coverProfileDirName)
+	if strings.TrimSpace(root) != "" && os.MkdirAll(tmpDir, 0755) == nil {
+		if absRun, err := filepath.Abs(filepath.Join(tmpDir, coverProfileRunFileName)); err == nil {
+			return absRun
+		}
+	}
+	return ""
+}
+
+func cleanupRunCoverProfile(runProfilePath string) {
+	if runProfilePath != "" && os.Remove(runProfilePath) != nil {
+		return
+	}
+}
+
+func persistGoCoverProfile(ctx *vscope.VerifyContext, root, runProfilePath string, pkgs []string) {
+	if runProfilePath == "" || strings.TrimSpace(root) == "" {
+		return
+	}
+	defer cleanupRunCoverProfile(runProfilePath)
+	runBytes, err := os.ReadFile(runProfilePath)
+	if err != nil || len(runBytes) == 0 {
+		return
+	}
+	destPath := filepath.Join(root, coverProfileDirName, coverProfileFileName)
+	if len(pkgs) != 1 || pkgs[0] != "./..." {
+		if baseBytes := loadBaselineCoverProfileBytes(ctx, root, destPath); len(baseBytes) > 0 {
+			runBytes = MergeGoCoverProfiles(baseBytes, runBytes)
+		}
+	}
+	if os.MkdirAll(filepath.Dir(destPath), 0755) == nil {
+		if wErr := os.WriteFile(destPath, runBytes, 0644); wErr != nil {
+			return
+		}
+	}
+}
+
+func loadBaselineCoverProfileBytes(ctx *vscope.VerifyContext, root, destPath string) []byte {
+	cands := []string{destPath}
+	if ctx != nil && ctx.RepoRoot != "" && filepath.Clean(ctx.RepoRoot) != filepath.Clean(root) {
+		cands = append(cands, filepath.Join(ctx.RepoRoot, coverProfileDirName, coverProfileFileName))
+	}
+	for _, p := range cands {
+		if data, err := os.ReadFile(p); err == nil && len(data) > 0 {
+			return data
+		}
+	}
+	return nil
+}
+
+// MergeGoCoverProfiles overlays updated file block entries onto an existing Go coverprofile.
+func MergeGoCoverProfiles(base, overlay []byte) []byte {
+	overlayCov, baseCov := parseCoverProfileLines(string(overlay)), parseCoverProfileLines(string(base))
+	modeLine := overlayCov.mode
+	if modeLine == "" {
+		modeLine = baseCov.mode
+	}
+	if modeLine == "" {
+		modeLine = "mode: set"
+	}
+	var b strings.Builder
+	b.WriteString(modeLine + "\n")
+	for _, line := range baseCov.blocks {
+		if fk := extractCoverLineFile(line); fk != "" && !overlayCov.files[fk] {
+			b.WriteString(line + "\n")
+		}
+	}
+	for _, line := range overlayCov.blocks {
+		b.WriteString(line + "\n")
+	}
+	return []byte(b.String())
+}
+
+type parsedCoverProfile struct {
+	mode   string
+	blocks []string
+	files  map[string]bool
+}
+
+func parseCoverProfileLines(raw string) parsedCoverProfile {
+	res := parsedCoverProfile{files: make(map[string]bool)}
+	for _, line := range NonEmptyLines(raw) {
+		if strings.HasPrefix(line, coverProfileModePrefix) {
+			res.mode = line
+		} else if fk := extractCoverLineFile(line); fk != "" {
+			res.blocks = append(res.blocks, line)
+			res.files[fk] = true
+		}
+	}
+	return res
+}
+
+func extractCoverLineFile(line string) string {
+	if idx := strings.LastIndex(line, ":"); idx > 0 {
+		return line[:idx]
+	}
+	return ""
 }

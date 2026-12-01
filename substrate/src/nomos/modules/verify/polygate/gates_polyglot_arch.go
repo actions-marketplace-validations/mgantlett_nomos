@@ -6,27 +6,34 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
+const maxSatelliteMicroFileLOC = 90
+
 var (
-	pyFromImportSpecRe  = regexp.MustCompile(`^\s*from\s+([A-Za-z0-9_.]+)\s+import\b`)
-	pyImportSpecRe      = regexp.MustCompile(`^\s*import\s+([A-Za-z0-9_.,\s]+)`)
-	jsImportSpecRe      = regexp.MustCompile(`(?:from\s+|import\s*\(\s*|require\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]`)
-	rbRequireSpecRe     = regexp.MustCompile(`\brequire(?:_relative)?\s*\(?\s*['"]([^'"]+)['"]`)
-	rustUseSpecRe       = regexp.MustCompile(`^\s*(?:pub\s+)?(?:use|extern\s+crate)\s+([A-Za-z0-9_:]+)`)
-	jvmImportSpecRe     = regexp.MustCompile(`^\s*import\s+(?:static\s+)?([A-Za-z0-9_.*]+)`)
-	csUsingSpecRe       = regexp.MustCompile(`^\s*using\s+(?:static\s+)?([A-Za-z0-9_.]+)\s*;`)
-	cIncludeSpecRe      = regexp.MustCompile(`^\s*#\s*include\s*[<"]([^>"]+)[>"]`)
-	orphanEntrypointSet = map[string]bool{
-		"main": true, "index": true, "mod": true, "lib": true, "build": true,
-		"__init__": true, "__main__": true, "conftest": true, "manage": true, "setup": true,
-		"app": true, "server": true, "cli": true, "root": true, "config": true, "types": true,
+	pyFromImportSpecRe     = regexp.MustCompile(`^\s*from\s+([A-Za-z0-9_.]+)\s+import\b`)
+	pyImportSpecRe         = regexp.MustCompile(`^\s*import\s+([A-Za-z0-9_.,\s]+)`)
+	jsImportSpecRe         = regexp.MustCompile(`(?:from\s+|import\s*\(\s*|require\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]`)
+	rbRequireSpecRe        = regexp.MustCompile(`\brequire(?:_relative)?\s*\(?\s*['"]([^'"]+)['"]`)
+	rustUseSpecRe          = regexp.MustCompile(`^\s*(?:pub\s+)?(?:use|extern\s+crate)\s+([A-Za-z0-9_:]+)`)
+	jvmImportSpecRe        = regexp.MustCompile(`^\s*import\s+(?:static\s+)?([A-Za-z0-9_.*]+)`)
+	csUsingSpecRe          = regexp.MustCompile(`^\s*using\s+(?:static\s+)?([A-Za-z0-9_.]+)\s*;`)
+	cIncludeSpecRe         = regexp.MustCompile(`^\s*#\s*include\s*[<"]([^>"]+)[>"]`)
+	singleImportRegexByExt = map[string]*regexp.Regexp{
+		astdebt.ExtRB: rbRequireSpecRe, astdebt.ExtRake: rbRequireSpecRe,
+		astdebt.ExtRS: rustUseSpecRe, astdebt.ExtCS: csUsingSpecRe,
+		astdebt.ExtJava: jvmImportSpecRe, astdebt.ExtKT: jvmImportSpecRe, astdebt.ExtKTS: jvmImportSpecRe,
+		astdebt.ExtC: cIncludeSpecRe, astdebt.ExtH: cIncludeSpecRe, astdebt.ExtCPP: cIncludeSpecRe,
+		astdebt.ExtCC: cIncludeSpecRe, astdebt.ExtCXX: cIncludeSpecRe, astdebt.ExtHPP: cIncludeSpecRe,
+	}
+	orphanExtraIgnoredStems = map[string]bool{
+		"build": true, "__main__": true, "conftest": true, "manage": true,
+		"setup": true, "app": true, "server": true, "cli": true,
 	}
 	entrypointRootStems = map[string]bool{
 		"main": true, "index": true, "app": true, "server": true, "cli": true, "lib": true, "__main__": true,
@@ -34,6 +41,10 @@ var (
 	orphanFrameworkDirs = []string{
 		"/cmd/", "/bin/", "/routes/", "/pages/", "/controllers/", "/views/",
 		"/migrations/", "/plugins/", "/scripts/", "/public/", "/static/",
+	}
+	orphanEligibleExts = map[string]bool{
+		astdebt.ExtPy: true, astdebt.ExtTS: true, astdebt.ExtJS: true,
+		astdebt.ExtMJS: true, astdebt.ExtRB: true, astdebt.ExtRS: true,
 	}
 )
 
@@ -43,42 +54,25 @@ func ScanPolyglotBoundaryLeaks(root string, prohibited []string) []string {
 		return nil
 	}
 	var violations []string
-	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d == nil {
-			return nil
-		}
-		if d.IsDir() {
-			if impact.IsSkippableSecurityDir(d.Name()) && path != root {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	walkWorkspaceMatch(root, func(path string, _ fs.DirEntry) bool {
 		if strings.HasSuffix(path, astdebt.ExtGo) || !IsPolyglotTargetFile(path) {
-			return nil
+			return false
 		}
-		raw, rErr := os.ReadFile(path)
-		if rErr != nil {
-			return nil
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
 		}
 		ext := strings.ToLower(filepath.Ext(path))
-		for _, spec := range extractPolyglotImportSpecs(ext, string(raw)) {
-			if matchesProhibitedBoundarySpec(spec, prohibited) {
-				violations = append(violations, fmt.Sprintf("%s: imports %s", path, spec))
+		for _, line := range strings.Split(string(raw), "\n") {
+			for _, spec := range extractLineImportSpecs(ext, line) {
+				if matchesProhibitedBoundarySpec(spec, prohibited) {
+					violations = append(violations, fmt.Sprintf("%s: imports %s", path, spec))
+				}
 			}
 		}
-		return nil
-	}); err != nil {
-		return violations
-	}
+		return false
+	})
 	return violations
-}
-
-func extractPolyglotImportSpecs(ext, content string) []string {
-	var specs []string
-	for _, line := range strings.Split(content, "\n") {
-		specs = append(specs, extractLineImportSpecs(ext, line)...)
-	}
-	return specs
 }
 
 func extractLineImportSpecs(ext, line string) []string {
@@ -86,14 +80,18 @@ func extractLineImportSpecs(ext, line string) []string {
 		return extractPyLineImports(line)
 	}
 	if astdebt.IsJSFamilyExt(ext) {
-		return extractJSLineImports(line)
+		var out []string
+		for _, m := range jsImportSpecRe.FindAllStringSubmatch(line, -1) {
+			if len(m) > 1 {
+				out = append(out, m[1])
+			}
+		}
+		return out
 	}
-	re := selectSingleGroupImportRegex(ext)
-	if re == nil {
-		return nil
-	}
-	if m := re.FindStringSubmatch(line); len(m) > 1 {
-		return []string{strings.TrimSuffix(m[1], ".*")}
+	if re := singleImportRegexByExt[ext]; re != nil {
+		if m := re.FindStringSubmatch(line); len(m) > 1 {
+			return []string{strings.TrimSuffix(m[1], ".*")}
+		}
 	}
 	return nil
 }
@@ -115,39 +113,10 @@ func extractPyLineImports(line string) []string {
 	return out
 }
 
-func extractJSLineImports(line string) []string {
-	var out []string
-	for _, m := range jsImportSpecRe.FindAllStringSubmatch(line, -1) {
-		if len(m) > 1 {
-			out = append(out, m[1])
-		}
-	}
-	return out
-}
-
-func selectSingleGroupImportRegex(ext string) *regexp.Regexp {
-	switch ext {
-	case astdebt.ExtRB, astdebt.ExtRake:
-		return rbRequireSpecRe
-	case astdebt.ExtRS:
-		return rustUseSpecRe
-	case astdebt.ExtJava, astdebt.ExtKT, astdebt.ExtKTS:
-		return jvmImportSpecRe
-	case astdebt.ExtCS:
-		return csUsingSpecRe
-	case astdebt.ExtC, astdebt.ExtH, astdebt.ExtCPP, astdebt.ExtCC, astdebt.ExtCXX, astdebt.ExtHPP:
-		return cIncludeSpecRe
-	default:
-		return nil
-	}
-}
-
 func matchesProhibitedBoundarySpec(spec string, prohibited []string) bool {
 	clean := strings.TrimPrefix(strings.TrimSpace(spec), "./")
 	for _, p := range prohibited {
-		if spec == p || clean == p ||
-			strings.HasPrefix(spec, p+"/") || strings.HasPrefix(clean, p+"/") ||
-			strings.HasPrefix(spec, p+".") || strings.HasPrefix(spec, p+"::") {
+		if spec == p || clean == p || strings.HasPrefix(spec, p+"/") || strings.HasPrefix(clean, p+"/") || strings.HasPrefix(spec, p+".") || strings.HasPrefix(spec, p+"::") {
 			return true
 		}
 	}
@@ -157,89 +126,52 @@ func matchesProhibitedBoundarySpec(spec string, prohibited []string) bool {
 // FindUnimportedPolyglotModules returns unreferenced internal polyglot module paths under root.
 func FindUnimportedPolyglotModules(ctx *vscope.VerifyContext, root string) []string {
 	scanRoot := resolvePolyglotDeadCodeRoot(ctx, root)
-	if scanRoot == "" || !hasPolyglotEntrypointRoot(scanRoot) {
+	if scanRoot == "" || !walkWorkspaceMatch(scanRoot, func(path string, _ fs.DirEntry) bool {
+		return strings.ToLower(filepath.Ext(path)) != astdebt.ExtGo && IsPolyglotTargetFile(path) && entrypointRootStems[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))]
+	}) {
 		return nil
 	}
-	candidates := collectOrphanPolyglotCandidates(ctx, root, scanRoot)
+	candidates := make(map[string]string)
+	walkWorkspaceMatch(scanRoot, func(path string, _ fs.DirEntry) bool {
+		recordOrphanPolyglotCandidate(ctx, root, path, candidates)
+		return false
+	})
 	if len(candidates) == 0 {
 		return nil
 	}
-	referencedRels := markReferencedPolyglotCandidates(root, candidates)
-	var orphans []string
+	referenced := make(map[string]bool)
+	walkWorkspaceMatch(root, func(path string, _ fs.DirEntry) bool {
+		if vscope.IsSupportedPolyglotSourceFile(path) {
+			if raw, err := os.ReadFile(path); err == nil {
+				relSlash, text := RelativeOrFullPath(root, path), string(raw)
+				for ownerRel, stem := range candidates {
+					if relSlash != ownerRel && strings.Contains(text, stem) {
+						referenced[ownerRel] = true
+					}
+				}
+			}
+		}
+		return false
+	})
+	unreferenced := make(map[string]bool)
 	for rel := range candidates {
-		if !referencedRels[rel] {
-			orphans = append(orphans, rel)
+		if !referenced[rel] {
+			unreferenced[rel] = true
 		}
 	}
-	sort.Strings(orphans)
-	return orphans
+	return SortedSetKeys(unreferenced)
 }
 
 func resolvePolyglotDeadCodeRoot(ctx *vscope.VerifyContext, root string) string {
-	subSrc := filepath.Join(root, "substrate", "src")
-	if fi, err := os.Stat(subSrc); err == nil && fi.IsDir() {
+	if subSrc := filepath.Join(root, "substrate", "src"); vscope.DirExists(subSrc) {
 		return subSrc
 	}
 	if !vscope.IsBrownfieldRatchetActive(ctx) {
-		plainSrc := filepath.Join(root, "src")
-		if fi, err := os.Stat(plainSrc); err == nil && fi.IsDir() {
+		if plainSrc := filepath.Join(root, "src"); vscope.DirExists(plainSrc) {
 			return plainSrc
 		}
 	}
 	return ""
-}
-
-func hasPolyglotEntrypointRoot(scanRoot string) bool {
-	found := false
-	if err := filepath.WalkDir(scanRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d == nil {
-			return nil
-		}
-		if d.IsDir() {
-			if impact.IsSkippableSecurityDir(d.Name()) && path != scanRoot {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		ext := strings.ToLower(filepath.Ext(path))
-		if ext == astdebt.ExtGo || !IsPolyglotTargetFile(path) {
-			return nil
-		}
-		stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		if entrypointRootStems[stem] {
-			found = true
-			return fs.SkipAll
-		}
-		return nil
-	}); err != nil {
-		return found
-	}
-	return found
-}
-
-var orphanEligibleExts = map[string]bool{
-	astdebt.ExtPy: true, astdebt.ExtTS: true, astdebt.ExtJS: true,
-	astdebt.ExtMJS: true, astdebt.ExtRB: true, astdebt.ExtRS: true,
-}
-
-func collectOrphanPolyglotCandidates(ctx *vscope.VerifyContext, root, scanRoot string) map[string]string {
-	candidates := make(map[string]string)
-	if err := filepath.WalkDir(scanRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d == nil {
-			return nil
-		}
-		if d.IsDir() {
-			if impact.IsSkippableSecurityDir(d.Name()) && path != scanRoot {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		recordOrphanPolyglotCandidate(ctx, root, path, candidates)
-		return nil
-	}); err != nil {
-		return candidates
-	}
-	return candidates
 }
 
 func recordOrphanPolyglotCandidate(ctx *vscope.VerifyContext, root, path string, candidates map[string]string) {
@@ -253,17 +185,13 @@ func recordOrphanPolyglotCandidate(ctx *vscope.VerifyContext, root, path string,
 		}
 	}
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	if len(stem) < 3 || orphanEntrypointSet[stem] {
-		return
-	}
-	if rel, err := filepath.Rel(root, path); err == nil {
-		candidates[filepath.ToSlash(rel)] = stem
+	if len(stem) >= 3 && !workspace.IsBarrelOrEntryStem(stem) && !orphanExtraIgnoredStems[stem] {
+		candidates[RelativeOrFullPath(root, path)] = stem
 	}
 }
 
 func isPolyglotEntrypointOrFrameworkFile(path, ext string) bool {
-	slash := "/" + filepath.ToSlash(path)
-	base := filepath.Base(path)
+	slash, base := "/" + filepath.ToSlash(path), filepath.Base(path)
 	if strings.HasPrefix(base, "+") || strings.Contains(base, ".config.") {
 		return true
 	}
@@ -280,38 +208,164 @@ func isPolyglotEntrypointOrFrameworkFile(path, ext string) bool {
 	return false
 }
 
-func markReferencedPolyglotCandidates(root string, candidates map[string]string) map[string]bool {
-	referenced := make(map[string]bool)
-	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d == nil {
-			return nil
-		}
-		if d.IsDir() {
-			if impact.IsSkippableSecurityDir(d.Name()) && path != root {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !vscope.IsSupportedPolyglotSourceFile(path) {
-			return nil
-		}
-		relSlash := ""
-		if rel, rErr := filepath.Rel(root, path); rErr == nil {
-			relSlash = filepath.ToSlash(rel)
-		}
-		raw, rErr := os.ReadFile(path)
-		if rErr != nil {
-			return nil
-		}
-		text := string(raw)
-		for ownerRel, stem := range candidates {
-			if relSlash != ownerRel && strings.Contains(text, stem) {
-				referenced[ownerRel] = true
-			}
-		}
-		return nil
-	}); err != nil {
-		return referenced
+// EvaluatePackageFanOutViolations enforces MaxPackageFiles per directory with brownfield ratcheting (@intent polyglot_ast_gate_spec.md #Thresholds).
+func EvaluatePackageFanOutViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, thresh astdebt.Thresholds) []string {
+	maxFiles := thresh.MaxPackageFiles
+	if maxFiles <= 0 {
+		maxFiles = astdebt.DefaultThresholds().MaxPackageFiles
 	}
-	return referenced
+	seen := make(map[string]bool, len(metrics))
+	for _, m := range metrics {
+		seen[filepath.ToSlash(filepath.Dir(m.Name))] = true
+	}
+	var violations []string
+	for _, relDir := range SortedSetKeys(seen) {
+		if v := evaluateSingleDirFanOut(ctx, root, relDir, maxFiles); v != "" {
+			violations = append(violations, v)
+		}
+	}
+	for _, m := range metrics {
+		if v := EvaluateNetNewMicroFileViolation(ctx, root, filepath.Join(root, m.Name), maxFiles, thresh.MaxFileLOC, m.LOC); v != "" {
+			violations = append(violations, v)
+		}
+	}
+	return violations
+}
+
+func evaluateSingleDirFanOut(ctx *vscope.VerifyContext, root, relDir string, maxFiles int) string {
+	absDir := filepath.Join(root, filepath.FromSlash(relDir))
+	curCount := countDirNonTestSourceFiles(absDir)
+	if curCount <= maxFiles {
+		return ""
+	}
+	ratchet := vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && !ctx.Strict && !ctx.AllFiles && vscope.IsWorktreeContext(ctx, root))
+	if ratchet {
+		if baseCount, ok := countBaselineDirSourceFiles(ctx, root, absDir); ok {
+			ceil := MaxInt(maxFiles, baseCount)
+			if curCount <= ceil {
+				return ""
+			}
+			return fmt.Sprintf("%s has %d non-test source files (exceeds brownfield ceiling %d, max %d) -> [1-TURN RECIPE: extract >=%d cohesive file(s) from %s into a sub-package]",
+				relDir, curCount, ceil, maxFiles, curCount-ceil, relDir)
+		}
+	}
+	return fmt.Sprintf("%s has %d non-test source files (exceeds max %d) -> [1-TURN RECIPE: extract >=%d cohesive file(s) from %s into focused sub-packages]",
+		relDir, curCount, maxFiles, curCount-maxFiles, relDir)
+}
+
+func countDirNonTestSourceFiles(absDir string) int {
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, e := range entries {
+		if !e.IsDir() && IsPolyglotTargetFile(filepath.Join(absDir, e.Name())) {
+			count++
+		}
+	}
+	return count
+}
+
+func countBaselineDirSourceFiles(ctx *vscope.VerifyContext, fallbackRoot, absDir string) (int, bool) {
+	gitRoot, baseRef, relSlash, ok := resolveBaselineGitRel(ctx, fallbackRoot, absDir)
+	if !ok {
+		return 0, false
+	}
+	treeSpec := baseRef
+	if relSlash != "." {
+		treeSpec = baseRef + ":" + relSlash
+	}
+	out, lErr := workspace.RunSafeGit(gitRoot, "ls-tree", "--name-only", treeSpec)
+	if lErr != nil {
+		return 0, false
+	}
+	count := 0
+	for _, name := range NonEmptyLines(string(out)) {
+		if IsPolyglotTargetFile(filepath.Join(absDir, name)) {
+			count++
+		}
+	}
+	return count, true
+}
+
+// EvaluateNetNewMicroFileViolation flags net-new micro-files in crowded packages when a sibling can absorb them.
+func EvaluateNetNewMicroFileViolation(ctx *vscope.VerifyContext, root, absPath string, maxFiles, maxFileLOC, fileLOC int) string {
+	if maxFiles <= 0 {
+		maxFiles = astdebt.DefaultThresholds().MaxPackageFiles
+	}
+	if maxFiles < 10 || fileLOC <= 0 || fileLOC >= maxSatelliteMicroFileLOC || !isNetNewMicroFileCandidate(ctx, root, absPath) {
+		return ""
+	}
+	curCount := countDirNonTestSourceFiles(filepath.Dir(absPath))
+	if curCount < (maxFiles*65+99)/100 {
+		return ""
+	}
+	bestName, bestLOC := findSmallestReceptiveSibling(absPath, maxFileLOC, fileLOC)
+	if bestName == "" {
+		return ""
+	}
+	relSlash := RelativeOrFullPath(root, absPath)
+	return fmt.Sprintf("%s (%d LOC) is a net-new micro-file fragment in high-fanout package %s (%d/%d files) -> [1-TURN RECIPE: fold %s into cohesive sibling %s (%d LOC) or extract a sub-package (Law 6)]",
+		relSlash, fileLOC, filepath.ToSlash(filepath.Dir(relSlash)), curCount, maxFiles, filepath.Base(absPath), bestName, bestLOC)
+}
+
+func isNetNewMicroFileCandidate(ctx *vscope.VerifyContext, root, absPath string) bool {
+	if ctx != nil && (ctx.AllFiles || ctx.IsBaseline || IsUpstreamSurgicalRatchet(ctx)) {
+		return false
+	}
+	ext, base := filepath.Ext(absPath), strings.ToLower(filepath.Base(absPath))
+	stem := strings.TrimSuffix(base, strings.ToLower(ext))
+	if strings.EqualFold(ext, astdebt.ExtSvelte) || workspace.IsBarrelOrEntryStem(stem) || base == "doc.go" || base == "errors.go" || receptiveSiblingLOC(absPath) == 0 {
+		return false
+	}
+	if _, _, _, ok := resolveBaselineGitRel(ctx, root, absPath); !ok {
+		return false
+	}
+	_, existed := LoadBaselineFileBytes(ctx, root, absPath)
+	return !existed
+}
+
+func hasLeadingGoBuildTag(raw []byte) bool {
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "/*") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "//go:build ") || strings.HasPrefix(trimmed, "// +build ") {
+			return true
+		}
+		if !strings.HasPrefix(trimmed, "//") {
+			return false
+		}
+	}
+	return false
+}
+
+func findSmallestReceptiveSibling(absPath string, maxFileLOC, fileLOC int) (string, int) {
+	entries, err := os.ReadDir(filepath.Dir(absPath))
+	if err != nil || maxFileLOC <= 15 {
+		return "", 0
+	}
+	dir, targetBase, targetExt := filepath.Dir(absPath), filepath.Base(absPath), filepath.Ext(absPath)
+	bestName, bestLOC := "", 0
+	for _, e := range entries {
+		if !e.IsDir() && e.Name() != targetBase && strings.EqualFold(filepath.Ext(e.Name()), targetExt) {
+			if sibLOC := receptiveSiblingLOC(filepath.Join(dir, e.Name())); sibLOC > 0 && sibLOC+fileLOC <= maxFileLOC-15 && (bestName == "" || sibLOC < bestLOC) {
+				bestName, bestLOC = e.Name(), sibLOC
+			}
+		}
+	}
+	return bestName, bestLOC
+}
+
+func receptiveSiblingLOC(sibAbs string) int {
+	if !IsPolyglotTargetFile(sibAbs) {
+		return 0
+	}
+	raw, err := os.ReadFile(sibAbs)
+	if err != nil || (strings.EqualFold(filepath.Ext(sibAbs), astdebt.ExtGo) && hasLeadingGoBuildTag(raw)) {
+		return 0
+	}
+	return CountBytesLines(raw)
 }

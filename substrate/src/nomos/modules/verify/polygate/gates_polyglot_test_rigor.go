@@ -1,7 +1,11 @@
 package polygate
 
 import (
+	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,7 +15,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -19,16 +23,14 @@ const (
 	minProdLOCForBreadthGate = 100
 	minPolyglotTestCases     = 8
 	minPolyglotAssertions    = 8
+	maxTestComplexity        = 25
 )
 
 var (
-	rigorTestCaseRe = regexp.MustCompile(`(?:\bdef\s+test_[A-Za-z0-9_]*|\.subTest\s*\(|\b(?:it|test)\s*\(|^\s*it\s+['"]|#\[test\]|\bfunc\s+Test[A-Za-z0-9_]*|t\.Run\s*\()`)
-	rigorAssertRe   = regexp.MustCompile(`(?:\bself\.assert[A-Za-z_]*\s*\(|\bassert\s+|\bpytest\.raises\s*\(|\bassertRaises\s*\(|\bexpect\s*\(|\bassert[._][A-Za-z_]*|\bassert(?:_eq|_ne)?!\s*\(|\btoThrow\b|\brejects\.|\bassert_raises\b)`)
-	rigorSkipDirs   = map[string]bool{
-		".git": true, ".venv": true, "venv": true, "node_modules": true, "__pycache__": true,
-		"vendor": true, ".tmp": true, ".nomos": true, "worktrees": true, "tests": true, "test": true,
-		"__tests__": true, "spec": true, "testdata": true, "fixtures": true, "examples": true,
-		"samples": true, "files": true, "assets": true,
+	rigorTestCaseRe  = regexp.MustCompile(`(?:\bdef\s+test_[A-Za-z0-9_]*|\.subTest\s*\(|\b(?:it|test)\s*\(|^\s*it\s+['"]|#\[test\]|\bfunc\s+Test[A-Za-z0-9_]*|t\.Run\s*\()`)
+	rigorAssertRe    = regexp.MustCompile(`(?:\bself\.assert[A-Za-z_]*\s*\(|\bassert\s+|\bpytest\.raises\s*\(|\bassertRaises\s*\(|\bexpect\s*\(|\bassert[._][A-Za-z_]*|\bassert(?:_eq|_ne)?!\s*\(|\btoThrow\b|\brejects\.|\bassert_raises\b)`)
+	rigorFixtureDirs = map[string]bool{
+		"testdata": true, "fixtures": true, "examples": true, "samples": true, "files": true, "assets": true,
 	}
 	rigorImplExts = map[string]bool{
 		astdebt.ExtPy: true, astdebt.ExtRB: true, astdebt.ExtRake: true, astdebt.ExtRS: true,
@@ -36,6 +38,118 @@ var (
 		astdebt.ExtMJS: true, astdebt.ExtCJS: true,
 	}
 )
+
+// IsPolyglotTargetFile reports whether path is a non-test supported source file across all 11 languages.
+func IsPolyglotTargetFile(path string) bool {
+	if !vscope.IsSupportedPolyglotSourceFile(path) || vscope.IsExcludedPolyglotDir(filepath.ToSlash(path)) {
+		return false
+	}
+	if strings.EqualFold(filepath.Ext(path), astdebt.ExtSvelte) {
+		return true
+	}
+	return !workspace.IsTypeDeclarationFile(path) && !workspace.IsTestFileName(path) && !vscope.IsRubyTestFile(path) && !vscope.IsNativeTestFile(path)
+}
+
+// ResolveThresholds merges statutory DefaultThresholds with active nomos.yaml overrides.
+func ResolveThresholds(ctx *vscope.VerifyContext) astdebt.Thresholds {
+	out := astdebt.DefaultThresholds()
+	out.MaxMagicStringDuplication = 10
+	cfg := vscope.ResolveVerifyConfig(ctx)
+	if cfg == nil {
+		return out
+	}
+	ct := cfg.Governance.QualityGates.Thresholds
+	dsts := []*int{&out.MaxFileLOC, &out.MaxFuncLOC, &out.MaxComplexity, &out.MaxCDS, &out.MinCloneLines, &out.MaxFuncParams, &out.MaxMagicStringDuplication, &out.MaxPackageFiles}
+	vals := []int{ct.MaxFileLOC, ct.MaxFuncLOC, ct.MaxCyclomaticComplexity, ct.MaxCognitiveDebtScore, ct.MinCloneLines, ct.MaxFuncParams, ct.MaxMagicStringDuplication, ct.MaxPackageFiles}
+	for i, v := range vals {
+		if v > 0 {
+			*dsts[i] = v
+		}
+	}
+	if ct.MinCommentDensityPct >= 0 {
+		out.MinDocstringDensity = ct.MinCommentDensityPct
+	}
+	if ct.MinTestCoveragePct >= 0 {
+		out.MinCoverage = float64(ct.MinTestCoveragePct)
+	}
+	return out
+}
+
+// CollectFunctionMetrics extracts Go function LOC and cyclomatic complexity from a parsed AST file.
+func CollectFunctionMetrics(node *ast.File, fset *token.FileSet, relPath string, out *[]astdebt.FunctionMetric) {
+	for _, decl := range node.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			start, end := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
+			*out = append(*out, astdebt.FunctionMetric{
+				File: relPath, Line: start, Name: fn.Name.Name,
+				Complexity: astdebt.CalculateCyclomaticComplexity(fn), LOC: end - start + 1,
+			})
+		}
+	}
+}
+
+// CollectPolyglotComplexity reads path and extracts Tree-sitter function metrics.
+func CollectPolyglotComplexity(path, rel string, out *[]astdebt.FunctionMetric) {
+	if content, err := os.ReadFile(path); err == nil {
+		CollectPolyglotComplexityFromBytes(path, rel, content, out)
+	}
+}
+
+// CollectPolyglotComplexityFromBytes extracts Tree-sitter function metrics from in-memory source bytes.
+func CollectPolyglotComplexityFromBytes(path, rel string, content []byte, out *[]astdebt.FunctionMetric) {
+	if engine, err := polyast.GetDefaultEngine(); err == nil {
+		if rep, pErr := engine.ParseAndEvaluate(context.Background(), path, content); pErr == nil && rep != nil {
+			for _, fn := range rep.Functions {
+				*out = append(*out, astdebt.FunctionMetric{File: rel, Line: fn.Line, Name: fn.Name, Complexity: fn.Complexity, LOC: fn.LOC})
+			}
+		}
+	}
+}
+
+// EvaluateTestComplexityViolations enforces cyclomatic complexity ceilings on test functions.
+func EvaluateTestComplexityViolations(ctx *vscope.VerifyContext, root string) []string {
+	var testFuncs []astdebt.FunctionMetric
+	fset := token.NewFileSet()
+	if vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, err error) error {
+		collectSingleTestFileMetrics(root, path, info, err, fset, &testFuncs)
+		return nil
+	}) != nil {
+		return nil
+	}
+	ratchetActive := vscope.IsBrownfieldRatchetActive(ctx)
+	baseCache := make(map[string]map[string]astdebt.FunctionMetric)
+	var out []string
+	for _, fn := range testFuncs {
+		if fn.Complexity <= maxTestComplexity {
+			continue
+		}
+		if ratchetActive {
+			if adj, keep := adjustFuncAgainstBaseline(ctx, root, fn, maxTestComplexity, fn.LOC+1, baseCache); !keep || adj.Complexity <= maxTestComplexity {
+				continue
+			}
+		}
+		out = append(out, fmt.Sprintf("%s:%d test function %s cyclomatic complexity %d exceeds max %d (decompose into modular table-driven subtests)",
+			filepath.ToSlash(fn.File), fn.Line, fn.Name, fn.Complexity, maxTestComplexity))
+	}
+	return out
+}
+
+func collectSingleTestFileMetrics(root, path string, info os.FileInfo, err error, fset *token.FileSet, dst *[]astdebt.FunctionMetric) {
+	if err != nil || info == nil || info.IsDir() || vscope.IsExcludedPolyglotDir(filepath.ToSlash(path)) {
+		return
+	}
+	rel := RelativeOrFullPath(root, path)
+	if !isPolyglotTestFilePath(rel) {
+		return
+	}
+	if strings.HasSuffix(path, astdebt.ExtGo) {
+		if node, pErr := parser.ParseFile(fset, path, nil, 0); pErr == nil {
+			CollectFunctionMetrics(node, fset, rel, dst)
+		}
+		return
+	}
+	CollectPolyglotComplexity(path, rel, dst)
+}
 
 func hasZeroBaselineTrackedTests(root string) bool {
 	if strings.TrimSpace(root) == "" || !vscope.HasGitMetadata(root) {
@@ -45,9 +159,8 @@ func hasZeroBaselineTrackedTests(root string) bool {
 	if err != nil {
 		return true
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		rel := strings.TrimSpace(line)
-		if rel != "" && isPolyglotTestFilePath(rel) {
+	for _, rel := range NonEmptyLines(string(out)) {
+		if isPolyglotTestFilePath(rel) {
 			return false
 		}
 	}
@@ -63,118 +176,100 @@ func ResolveTDDRemedy(root string) string {
 }
 
 func resolvePolyglotCoverageRemedy(root string, threshold float64) string {
+	loc := ""
 	if hasZeroBaselineTrackedTests(root) {
-		return fmt.Sprintf("author additional unit tests in .tmp/tests/ to raise statement coverage to >= %.1f%%", threshold)
+		loc = " in .tmp/tests/"
 	}
-	return fmt.Sprintf("author additional unit tests to raise statement coverage to >= %.1f%%", threshold)
+	return fmt.Sprintf("author additional unit tests%s to raise statement coverage to >= %.1f%%", loc, threshold)
 }
 
 func evaluatePolyglotTestRigor(ctx *vscope.VerifyContext, root, source string) *vscope.GateResult {
 	if source == "" || source == "Python(diff-scoped skip)" || source == "LCOV" || source == "SimpleCov" {
 		return nil
 	}
-	isZeroBase := hasZeroBaselineTrackedTests(root)
-	if !isZeroBase && (ctx == nil || !ctx.Strict) {
+	if !hasZeroBaselineTrackedTests(root) && (ctx == nil || !ctx.Strict) {
 		return nil
 	}
 	_, prodLOC := collectRigorImplFilesAndLOC(ctx, root)
 	if prodLOC < minProdLOCForBreadthGate {
 		return nil
 	}
-	testFiles := collectWorkspaceAndScratchTests(root)
-	cases, asserts := countPolyglotTestsAndAssertions(testFiles)
+	cases, asserts := countPolyglotTestsAndAssertions(collectWorkspaceAndScratchTests(root))
 	if cases < minPolyglotTestCases || asserts < minPolyglotAssertions {
-		return &vscope.GateResult{
-			GateName: "Statement Coverage Invariant (Law 2)", ProbeID: ProbeIDCoverage, Law: 2, Ring: ringDynamic,
-			Passed:  false,
-			Message: fmt.Sprintf("shallow polyglot test breadth for %d production LOC (%d test case(s), %d assertion(s)); minimum %d test cases and %d assertions required", prodLOC, cases, asserts, minPolyglotTestCases, minPolyglotAssertions),
-			Remedy:  "add >= 8 distinct test cases in .tmp/tests/ covering exact boundary inclusivity (<= vs <), multi-item/multi-trigger sequences, wildcard globs, and invalid inputs",
-		}
+		return coverageGateResult("Statement Coverage Invariant (Law 2)", false,
+			fmt.Sprintf("shallow polyglot test breadth for %d production LOC (%d test case(s), %d assertion(s)); minimum %d test cases and %d assertions required", prodLOC, cases, asserts, minPolyglotTestCases, minPolyglotAssertions),
+			"add >= 8 distinct test cases in .tmp/tests/ covering exact boundary inclusivity (<= vs <), multi-item/multi-trigger sequences, wildcard globs, and invalid inputs")
 	}
 	return nil
 }
 
+func isSkippedRigorDir(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(name, ".") || workspace.IsIgnoredScanDir(name) || workspace.IsDefaultIntermediateDir(name) ||
+		workspace.IsTestDirName(lower) || rigorFixtureDirs[lower]
+}
+
+func isRigorImplRel(slash string) bool {
+	if !rigorImplExts[strings.ToLower(filepath.Ext(slash))] || isPolyglotTestFilePath(slash) {
+		return false
+	}
+	for _, part := range strings.Split(slash, "/") {
+		if part != "" && part != "." && isSkippedRigorDir(part) {
+			return false
+		}
+	}
+	return true
+}
+
 func collectRigorImplFilesAndLOC(ctx *vscope.VerifyContext, root string) ([]string, int) {
-	if scoped := collectModifiedRigorImplFiles(ctx, root); len(scoped) > 0 {
+	if scoped := collectScopedRigorImplFiles(ctx, root); len(scoped) > 0 {
 		return scoped, sumNonEmptyCodeLOC(scoped)
 	}
 	var files []string
-	if walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		return visitRigorImplEntry(root, path, d, err, &files)
-	}); walkErr != nil {
-		sort.Strings(files)
-		return files, sumNonEmptyCodeLOC(files)
+	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, wErr error) error {
+		if wErr != nil || d == nil {
+			return nil
+		}
+		if d.IsDir() && path != root && isSkippedRigorDir(d.Name()) {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && len(files) < 64 && isRigorImplRel(d.Name()) {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if walkErr != nil && len(files) == 0 {
+		return nil, 0
 	}
 	sort.Strings(files)
 	return files, sumNonEmptyCodeLOC(files)
 }
 
-func collectModifiedRigorImplFiles(ctx *vscope.VerifyContext, root string) []string {
+func collectScopedRigorImplFiles(ctx *vscope.VerifyContext, root string) []string {
 	if !vscope.HasGitMetadata(root) {
 		return nil
 	}
-	var out []string
+	var scoped []string
 	for _, rel := range vscope.GetModifiedFilesInScope(ctx, root) {
-		slash := filepath.ToSlash(filepath.Clean(rel))
-		if hasSkippedRigorSegment(slash) || isPolyglotTestFilePath(slash) {
-			continue
-		}
-		if !rigorImplExts[strings.ToLower(filepath.Ext(slash))] {
-			continue
-		}
-		abs := filepath.Join(root, filepath.FromSlash(slash))
-		if info, err := os.Stat(abs); err == nil && !info.IsDir() {
-			out = append(out, abs)
+		if slash := filepath.ToSlash(filepath.Clean(rel)); isRigorImplRel(slash) {
+			if abs := filepath.Join(root, filepath.FromSlash(slash)); vscope.FileExists(abs) {
+				scoped = append(scoped, abs)
+			}
 		}
 	}
-	sort.Strings(out)
-	return out
-}
-
-func visitRigorImplEntry(root, path string, d fs.DirEntry, err error, files *[]string) error {
-	if err != nil || d == nil {
-		return nil
-	}
-	if d.IsDir() {
-		if path != root && (rigorSkipDirs[strings.ToLower(d.Name())] || strings.HasPrefix(d.Name(), ".")) {
-			return filepath.SkipDir
-		}
-		return nil
-	}
-	if len(*files) >= 64 || !rigorImplExts[strings.ToLower(filepath.Ext(d.Name()))] {
-		return nil
-	}
-	if !isPolyglotTestFilePath(d.Name()) {
-		*files = append(*files, path)
-	}
-	return nil
-}
-
-func hasSkippedRigorSegment(slash string) bool {
-	for _, part := range strings.Split(slash, "/") {
-		if part == "" || part == "." {
-			continue
-		}
-		if strings.HasPrefix(part, ".") || rigorSkipDirs[strings.ToLower(part)] {
-			return true
-		}
-	}
-	return false
+	sort.Strings(scoped)
+	return scoped
 }
 
 func sumNonEmptyCodeLOC(absFiles []string) int {
 	total := 0
 	for _, abs := range absFiles {
-		data, err := os.ReadFile(abs)
-		if err != nil {
-			continue
-		}
-		for _, raw := range strings.Split(string(data), "\n") {
-			t := strings.TrimSpace(raw)
-			if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") {
-				continue
+		if data, err := os.ReadFile(abs); err == nil {
+			for _, t := range NonEmptyLines(string(data)) {
+				if !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "//") {
+					total++
+				}
 			}
-			total++
 		}
 	}
 	return total
@@ -183,7 +278,12 @@ func sumNonEmptyCodeLOC(absFiles []string) int {
 func collectWorkspaceAndScratchTests(root string) []string {
 	var tests []string
 	for _, sub := range []string{filepath.Join(".tmp", "tests"), filepath.Join(".tmp", "test"), "tests", "test"} {
-		walkTestFilesUnder(filepath.Join(root, sub), &tests)
+		walkWorkspaceMatch(filepath.Join(root, sub), func(path string, d fs.DirEntry) bool {
+			if isPolyglotTestFilePath(d.Name()) {
+				tests = append(tests, path)
+			}
+			return len(tests) >= 64
+		})
 	}
 	if entries, err := os.ReadDir(root); err == nil {
 		for _, e := range entries {
@@ -195,36 +295,14 @@ func collectWorkspaceAndScratchTests(root string) []string {
 	return tests
 }
 
-func walkTestFilesUnder(dir string, dst *[]string) {
-	if walkErr := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d == nil {
-			return nil
-		}
-		if d.IsDir() {
-			if path != dir && impact.IsSkippableSecurityDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if len(*dst) < 64 && isPolyglotTestFilePath(d.Name()) {
-			*dst = append(*dst, path)
-		}
-		return nil
-	}); walkErr != nil {
-		return
-	}
-}
-
 func countPolyglotTestsAndAssertions(absFiles []string) (int, int) {
 	cases, asserts := 0, 0
 	for _, abs := range absFiles {
-		raw, err := os.ReadFile(abs)
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(string(raw), "\n") {
-			cases += len(rigorTestCaseRe.FindAllStringIndex(line, -1))
-			asserts += len(rigorAssertRe.FindAllStringIndex(line, -1))
+		if raw, err := os.ReadFile(abs); err == nil {
+			for _, line := range strings.Split(string(raw), "\n") {
+				cases += len(rigorTestCaseRe.FindAllStringIndex(line, -1))
+				asserts += len(rigorAssertRe.FindAllStringIndex(line, -1))
+			}
 		}
 	}
 	return cases, asserts
@@ -251,13 +329,13 @@ func EvaluateCDSViolations(files []astdebt.FileMetric, maxCDS int) []string {
 
 // EvaluateDocstringViolations checks docstring density threshold.
 func EvaluateDocstringViolations(density, minDensity, documented, total int, missing []string) []string {
-	if density < minDensity {
-		if len(missing) > 0 {
-			return []string{fmt.Sprintf("docstring density is %d%% (%d/%d), minimum required is %d%%\nMissing:\n    - %s", density, documented, total, minDensity, strings.Join(missing, "\n    - "))}
-		}
-		return []string{fmt.Sprintf("docstring density is %d%% (%d/%d), minimum required is %d%%", density, documented, total, minDensity)}
+	if density >= minDensity {
+		return nil
 	}
-	return nil
+	if len(missing) > 0 {
+		return []string{fmt.Sprintf("docstring density is %d%% (%d/%d), minimum required is %d%%\nMissing:\n    - %s", density, documented, total, minDensity, strings.Join(missing, "\n    - "))}
+	}
+	return []string{fmt.Sprintf("docstring density is %d%% (%d/%d), minimum required is %d%%", density, documented, total, minDensity)}
 }
 
 // EvaluateComplexityViolations checks cyclomatic complexity and function LOC.
