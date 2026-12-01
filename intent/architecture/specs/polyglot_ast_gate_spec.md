@@ -438,6 +438,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Composite-Set Jaccard taxonomy sensor & corpus snapshot (`ScanTaxonomyJaccardClusters`, `MemoizedCorpusSourceMap`) | `substrate/src/nomos/modules/verify/sensorsummary/taxonomy_jaccard.go`, `vscope/corpus_snapshot.go`, `core/workspace/taxonomy.go` | `Cell 5.1 (magic_string_duplication)`, `Cell 4.1 (ssot)` |
 | Core primitive shadowing sensor & unified POSIX shell AST (`ScanCorePrimitiveShadowing`, `ParseShellCommandSegments`) | `substrate/src/nomos/modules/verify/sensorsummary/primitive_shadowing.go`, `core/capbac/shell_ast.go` | `Cell 1.1 (cognitive_debt)`, `Cell 4.1 (ssot)` |
 | Intra-package cohesion & diff-scope singularity (`ScanPackageCohesionViolations`, `ResolveDiffScope`) | `substrate/src/nomos/modules/verify/sensorsummary/package_cohesion.go`, `vscope/gates_tdd_exclude.go` | `Cell 1.1 (max_file_loc)`, `Cell 6.3 (canonical_singularity)` |
+| Polyglot toolchain drivers & unified baseline ratchet (`PolyglotToolchainSpec`, `EvaluateRatchetedCDSViolations`) | `substrate/src/nomos/modules/verify/polygate/toolchain_runner.go`, `brownfield_ratchet.go` | `Cell 2.2 (go_toolchain / coverage)`, `Cell 7.1 (brownfield_ratchet)` |
 | Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
 
 Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.
