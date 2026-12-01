@@ -111,20 +111,26 @@ import "context"
 
 // FunctionMetric captures per-function complexity and line count metrics.
 type FunctionMetric struct {
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Name       string `json:"name"`
-	Complexity int    `json:"complexity"`
-	LOC        int    `json:"loc"`
-	Documented bool   `json:"documented"`
-	EmptyBlock bool   `json:"empty_block,omitempty"`
+	File           string `json:"file"`
+	Line           int    `json:"line"`
+	Name           string `json:"name"`
+	Complexity     int    `json:"complexity"`
+	Cognitive      int    `json:"cognitive,omitempty"`
+	MaxNesting     int    `json:"max_nesting,omitempty"`
+	NPath          int    `json:"npath,omitempty"`
+	Exits          int    `json:"exits,omitempty"`
+	TrivialWrapper bool   `json:"trivial_wrapper,omitempty"`
+	LOC            int    `json:"loc"`
+	Documented     bool   `json:"documented"`
+	EmptyBlock     bool   `json:"empty_block,omitempty"`
 }
 
 // FileMetric captures per-file line count and cognitive debt metrics.
 type FileMetric struct {
-	Name string `json:"name"`
-	LOC  int    `json:"loc"`
-	CDS  int    `json:"cds"`
+	Name         string `json:"name"`
+	LOC          int    `json:"loc"`
+	CDS          int    `json:"cds"`
+	WrapperBurst bool   `json:"wrapper_burst,omitempty"`
 }
 
 // GateEvaluationReport aggregates polyglot AST verification findings.
@@ -143,11 +149,13 @@ type GateEvaluationReport struct {
 
 // EngineThresholds holds DoD thresholds for polyglot evaluation (#EngineThresholds).
 type EngineThresholds struct {
-	MaxComplexity       int
-	MaxFuncLOC          int
-	MaxFileLOC          int
-	MaxCDS              int
-	MinDocstringDensity int
+	MaxComplexity        int
+	MaxFuncLOC           int
+	MaxFileLOC           int
+	MaxCDS               int
+	MinDocstringDensity  int
+	MaxNPath             int
+	BlockTrivialWrappers bool
 }
 
 // PolyglotASTEngine executes pure-Go polyglot lexical and structural AST analysis (#PolyglotASTEngine).
@@ -426,6 +434,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-XRAY-06` | `polyglot` | Repository with `CLAUDE.md` and `SKILL.md` citing missing paths, scripts, and symbols | `ScanInstructionDrift` classifies drift items | Bounded `<= 6` `HangoverScore` penalty | `FAIL` | Stale agent instructions fail closed above baseline |
 | `TC-XRAY-07` | `polyglot` | Source with untracked `HACK`/`WORKAROUND` comments plus diff stripping `WORKAROUND` only | `ScanRepository` counts `UntrackedWorkarounds` | Comment-only `WORKAROUND` deletion rejected | `FAIL` | Untracked workarounds and Chesterton's-fence stripping fail closed |
 | `TC-XRAY-08` | `polyglot` | Repository with `go.mod` / `package.json` direct dependencies across unused, 1-package, and multi-package callers | `ScanDependencyLeverage` computes `XrayDependencyLeverage` | `ZeroImportDeps`, `SingleSiteDeps`, and `HangoverScore == 0` on clean adapters | `PASS` | Dependency fan-in telemetry emitted without penalizing 1-package adapters |
+| `TC-XRAY-09` | `polyglot` | Sequential `if` chains and unexported forwarding wrappers across 11 languages | `nomos xray --functions` computes `NPath`, `Cognitive`, `Exits`, `TrivialWrapper` | Compact `<4 KB` table + JSON; opt-in thresholds enforce `exit 1` | `PASS` | Agent-first mid-turn function table and anti-hill-climbing parity |
 | `TC-MUT-02` | `go` | Modified Go function tested with boundary assertions | `prproof.EvaluateDiffMutations` flips AST operators | `KillScorePct == 100` | `PASS` | Boundary tests kill every diff AST mutant |
 
 ---
