@@ -175,6 +175,9 @@ type XrayReport struct {
 	NeverCoverage          *XrayNeverCoverage      `json:"never_coverage,omitempty"`
 	InstructionDrift       *XrayInstructionDrift   `json:"instruction_drift,omitempty"`
 	DependencyLeverage     *XrayDependencyLeverage `json:"dependency_leverage,omitempty"`
+	ComplexitySummary      []ComplexityMetricRow   `json:"complexity_summary,omitempty"`
+	TrivialWrappers        int                     `json:"trivial_wrappers,omitempty"`
+	WrapperBurstFiles      []string                `json:"wrapper_burst_files,omitempty"`
 	Hotspots               []XrayHotspot           `json:"hotspots,omitempty"`
 	BaselineEnvelope       XrayBaselineEnvelope    `json:"baseline_envelope"`
 	RampSteps              []string                `json:"ramp_steps,omitempty"`

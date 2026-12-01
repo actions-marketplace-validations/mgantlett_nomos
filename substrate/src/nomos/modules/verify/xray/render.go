@@ -25,6 +25,7 @@ func FormatTerminal(rep *XrayReport) string {
 		rep.CloneGroups, rep.MonolithFiles, effectiveMaxFileLOC(rep), rep.OversizedFuncs, effectiveMaxFuncLOC(rep), effectiveMaxComplexity(rep)))
 	sb.WriteString(fmt.Sprintf("  Signature & Reuse : %d high-arity func(s) · %d deep-nesting func(s) · %d magic-string cluster(s)\n",
 		rep.HighArityFuncs, rep.DeepNestingFuncs, rep.MagicStringGroups))
+	appendTerminalComplexitySummary(&sb, rep)
 	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d untracked workaround(s) · %d secret/path leak(s) · %d CWE sink(s)\n",
 		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.UntrackedWorkarounds, rep.SecretPathLeaks, rep.SecuritySinks))
 	sb.WriteString(fmt.Sprintf("  Clean Boundaries  : %d zero-violation architecture boundary rule(s) ready\n", rep.InferredBoundaries))
@@ -36,6 +37,24 @@ func FormatTerminal(rep *XrayReport) string {
 	sb.WriteString(strings.Repeat("─", 76) + "\n")
 	appendTerminalRamp(&sb, rep)
 	return sb.String()
+}
+
+func appendTerminalComplexitySummary(sb *strings.Builder, rep *XrayReport) {
+	if len(rep.ComplexitySummary) == 0 && rep.TrivialWrappers == 0 {
+		return
+	}
+	var parts []string
+	for _, row := range rep.ComplexitySummary {
+		if row.Metric == "cognitive" || row.Metric == "npath" || row.Metric == "exits" {
+			parts = append(parts, fmt.Sprintf("%s max %d (avg %.1f)", row.Metric, row.Max, row.Avg))
+		}
+	}
+	if rep.TrivialWrappers > 0 {
+		parts = append(parts, fmt.Sprintf("%d trivial wrapper(s)", rep.TrivialWrappers))
+	}
+	if len(parts) > 0 {
+		sb.WriteString(fmt.Sprintf("  Function Profile  : %s\n", strings.Join(parts, " · ")))
+	}
 }
 
 func appendTerminalInstructionDrift(sb *strings.Builder, drift *XrayInstructionDrift) {

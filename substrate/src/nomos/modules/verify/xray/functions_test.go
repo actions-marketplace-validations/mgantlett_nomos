@@ -56,4 +56,16 @@ func wrapC(x int) int { return inner(x) }
 	if strict.Passed || len(strict.Violations) < 4 {
 		t.Fatalf("expected strict opt-in gates to fail with violations, got %+v", strict)
 	}
+
+	repoRep, err := ScanRepository(dir, XrayScanOptions{})
+	if err != nil {
+		t.Fatalf("ScanRepository: %v", err)
+	}
+	if len(repoRep.ComplexitySummary) != 5 || repoRep.TrivialWrappers != 3 || len(repoRep.WrapperBurstFiles) != 1 {
+		t.Fatalf("expected ScanRepository complexity parity, got summary=%d wrappers=%d bursts=%v",
+			len(repoRep.ComplexitySummary), repoRep.TrivialWrappers, repoRep.WrapperBurstFiles)
+	}
+	if term := FormatTerminal(repoRep); !strings.Contains(term, "Function Profile") || !strings.Contains(term, "npath max 8") {
+		t.Fatalf("expected FormatTerminal to render Function Profile with npath max 8, got:\n%s", term)
+	}
 }

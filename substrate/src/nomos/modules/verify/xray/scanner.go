@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ type scanAccumulator struct {
 	testSources    map[string][]byte
 	dirFileCounts  map[string]int
 	hotspotsByFile map[string]*XrayHotspot
+	allFuncs       []polyast.FunctionMetric
 	report         *XrayReport
 }
 
@@ -57,6 +59,7 @@ type fileEvalMetrics struct {
 	highArity    int
 	deepNest     int
 	workarounds  int
+	funcs        []polyast.FunctionMetric
 }
 
 // ScanRepository executes a read-only 11-language structural scan of targetDir without writing files or touching SQLite (@intent polyglot_ast_gate_spec.md #XrayReport).
@@ -239,7 +242,7 @@ func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, t
 		maxComp: maxComp, maxFnLOC: maxFnLOC, maxParams: maxParams, maxNesting: maxNesting,
 		stubs: stubs, sinks: sinks, unchecked: unchecked,
 		secretLeak: secretTokens + pathLeaks, secretTokens: secretTokens, pathLeaks: pathLeaks,
-		highArity: highArity, deepNest: deepNest, workarounds: workarounds,
+		highArity: highArity, deepNest: deepNest, workarounds: workarounds, funcs: funcs,
 	}
 	return fm, oversized
 }
@@ -256,6 +259,17 @@ func applyImplementationMetrics(fm fileEvalMetrics, oversized int, hotspot *Xray
 		acc.report.MonolithFiles++
 	}
 	acc.report.OversizedFuncs += oversized
+	fileWrappers := 0
+	for _, fn := range fm.funcs {
+		if fn.TrivialWrapper {
+			fileWrappers++
+			acc.report.TrivialWrappers++
+		}
+	}
+	if fileWrappers >= defaultWrapperBurstCount {
+		acc.report.WrapperBurstFiles = append(acc.report.WrapperBurstFiles, fm.relSlash)
+	}
+	acc.allFuncs = append(acc.allFuncs, fm.funcs...)
 	updateBaselineEnvelope(&acc.report.BaselineEnvelope, fm)
 	acc.hotspotsByFile[fm.relSlash] = hotspot
 }
@@ -300,6 +314,10 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	}
 	acc.report.HangoverScore = computeHangoverScore(acc.report)
 	acc.report.Grade = computeHangoverGrade(acc.report.HangoverScore)
+	if len(acc.allFuncs) > 0 {
+		acc.report.ComplexitySummary = buildComplexitySummaryRows(acc.allFuncs)
+	}
+	sort.Strings(acc.report.WrapperBurstFiles)
 	acc.report.RampSteps = buildThreeStepRamp(acc.report)
 	acc.report.Hotspots = selectTopHotspots(acc.hotspotsByFile, topLimit)
 	acc.report.DurationMillis = time.Since(start).Milliseconds()
