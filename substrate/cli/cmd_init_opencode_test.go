@@ -201,6 +201,11 @@ await plugin["event"]({ event: { type: "session.idle", properties: { sessionID: 
 
 // Verify OpenCode v2 default plugin definition ({ id, setup }) hooks: context, execute.before, execute.after, experimental.idle
 const v2mod = await import("../.opencode/plugins/nomos.ts");
+for (const [, exportedVal] of Object.entries(v2mod)) {
+  if (typeof exportedVal !== "function") {
+    process.exit(9);
+  }
+}
 const v2 = v2mod.default;
 if (!v2 || v2.id !== "nomos-governance" || typeof v2.setup !== "function") {
   process.exit(5);

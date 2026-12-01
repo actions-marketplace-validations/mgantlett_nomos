@@ -323,60 +323,59 @@ function evaluateOpenCodeV2After(cwd: string, ev: OpenCodeV2AfterEvent): void {
   appendV2ResultAdvisory(ev, extractAdvisoryText(parsed));
 }
 
-/** Ambient Nomos indirect-control plugin for OpenCode v1 (Law 1, Law 2 & Law 3). */
-export const NomosGovernancePlugin = async (ctx?: OpenCodePluginContext) => {
-  const state: OpenCodeRuntimeState = {
-    cwd: ctx?.worktree || ctx?.directory || process.cwd(),
-    pendingArgs: new Map<string, Record<string, unknown>>(),
-    orientedSessions: new Set<string>(),
-  };
+/** Registers OpenCode v2 (`@opencode/cli@2`) context, pre/post tool, and idle synthetic hooks. */
+async function setupOpenCodeV2(ctx: OpenCodeV2Context): Promise<void> {
+  const cwd = ctx?.location?.directory || process.cwd();
+  const orientationCache = new Map<string, string>();
 
-  return {
-    "tool.execute.before": async (input: OpenCodeHookInput, output: OpenCodeBeforeOutput) => {
-      evaluateOpenCodeBefore(state.cwd, state.pendingArgs, input, output);
-    },
-    "tool.execute.after": async (input: OpenCodeHookInput, output: OpenCodeAfterOutput) => {
-      evaluateOpenCodeAfter(state, input, output);
-    },
-    "event": async (payload?: OpenCodeEventEnvelope) => {
-      evaluateOpenCodeEvent(state.cwd, payload);
-    },
-  };
-};
+  if (ctx?.session?.hook) {
+    await ctx.session.hook("context", async (req: OpenCodeV2SessionContextEvent) => {
+      const text = resolveCachedOrientation(cwd, orientationCache, String(req?.sessionID || ""));
+      if (text && Array.isArray(req?.system)) {
+        req.system.push({ type: "text", text });
+      }
+    });
+    await ctx.session.hook("experimental.idle", async (ev: OpenCodeV2IdleEvent) => {
+      const sid = String(ev?.sessionID || "");
+      const reason = resolveStopBlockReason(cwd, sid);
+      if (reason && sid && ctx.session?.synthetic) {
+        await ctx.session.synthetic({ sessionID: sid, text: reason });
+      }
+    });
+  }
 
-/** Ambient Nomos indirect-control plugin definition for OpenCode v2 (`@opencode/cli@2`). */
-export const NomosOpenCodeV2Plugin = {
-  id: "nomos-governance",
-  async setup(ctx: OpenCodeV2Context): Promise<void> {
-    const cwd = ctx?.location?.directory || process.cwd();
-    const orientationCache = new Map<string, string>();
+  if (ctx?.tool?.hook) {
+    await ctx.tool.hook("execute.before", async (ev: OpenCodeV2BeforeEvent) => {
+      enforcePreToolDecision(cwd, String(ev?.sessionID || ""), ev.tool, resolveToolArgs(ev.input));
+    });
+    await ctx.tool.hook("execute.after", async (ev: OpenCodeV2AfterEvent) => {
+      evaluateOpenCodeV2After(cwd, ev);
+    });
+  }
+}
 
-    if (ctx?.session?.hook) {
-      await ctx.session.hook("context", async (req: OpenCodeV2SessionContextEvent) => {
-        const text = resolveCachedOrientation(cwd, orientationCache, String(req?.sessionID || ""));
-        if (text && Array.isArray(req?.system)) {
-          req.system.push({ type: "text", text });
-        }
-      });
-      await ctx.session.hook("experimental.idle", async (ev: OpenCodeV2IdleEvent) => {
-        const sid = String(ev?.sessionID || "");
-        const reason = resolveStopBlockReason(cwd, sid);
-        if (reason && sid && ctx.session?.synthetic) {
-          await ctx.session.synthetic({ sessionID: sid, text: reason });
-        }
-      });
-    }
-
-    if (ctx?.tool?.hook) {
-      await ctx.tool.hook("execute.before", async (ev: OpenCodeV2BeforeEvent) => {
-        enforcePreToolDecision(cwd, String(ev?.sessionID || ""), ev.tool, resolveToolArgs(ev.input));
-      });
-      await ctx.tool.hook("execute.after", async (ev: OpenCodeV2AfterEvent) => {
-        evaluateOpenCodeV2After(cwd, ev);
-      });
-    }
+/** Dual-callable OpenCode 1.x factory + OpenCode v2 `{ id, setup }` plugin definition. */
+export const NomosGovernancePlugin = Object.assign(
+  async (ctx?: OpenCodePluginContext) => {
+    const state: OpenCodeRuntimeState = {
+      cwd: ctx?.worktree || ctx?.directory || process.cwd(),
+      pendingArgs: new Map<string, Record<string, unknown>>(),
+      orientedSessions: new Set<string>(),
+    };
+    return {
+      "tool.execute.before": async (input: OpenCodeHookInput, output: OpenCodeBeforeOutput) => {
+        evaluateOpenCodeBefore(state.cwd, state.pendingArgs, input, output);
+      },
+      "tool.execute.after": async (input: OpenCodeHookInput, output: OpenCodeAfterOutput) => {
+        evaluateOpenCodeAfter(state, input, output);
+      },
+      "event": async (payload?: OpenCodeEventEnvelope) => {
+        evaluateOpenCodeEvent(state.cwd, payload);
+      },
+    };
   },
-};
+  { id: "nomos-governance", setup: setupOpenCodeV2 },
+);
 
-export default NomosOpenCodeV2Plugin;
+export default NomosGovernancePlugin;
 // NOMOS_OPEN_CORE_PLUGIN_END
