@@ -5,13 +5,14 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 // AgentSession captures the live state, telemetry, and coordinates of an agent conversation arc (#AgentSession).
@@ -27,7 +28,7 @@ type AgentSession struct {
 	TurnCount     int       `json:"turn_count"`
 	ToolCallCount int       `json:"tool_call_count"`
 	LastActiveAt  time.Time `json:"last_active_at"`
-	Status        string    `json:"status"` // ACTIVE, IDLE, COMPLETED
+	Status        string    `json:"status"`
 	RecentSummary string    `json:"recent_summary,omitempty"`
 }
 
@@ -38,31 +39,25 @@ type SessionVisualGraph struct {
 }
 
 type transcriptMetrics struct {
-	turns     int
-	toolCalls int
-	taskKey   string
-	worktree  string
-	summary   string
+	turns, toolCalls           int
+	taskKey, worktree, summary string
 }
 
 var (
 	taskKeyRegex  = regexp.MustCompile(`\b(INT|SUB)-\d+\b`)
 	worktreeRegex = regexp.MustCompile(`worktrees/([a-zA-Z0-9_\-\.]+)`)
 	uuidRegex     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	repoRegex     = regexp.MustCompile(`(?:workstations|gsi)/([a-zA-Z0-9_\-]+)`)
 )
 
 // DiscoverSessions inspects all registered Tier 1 agent providers and repo worktrees to discover active sessions.
 func DiscoverSessions(rootOverride, repoRoot string) ([]AgentSession, error) {
 	activeWorktrees := discoverActiveWorktrees(repoRoot)
-	providers := DefaultProviders(rootOverride)
-
 	var allSessions []AgentSession
-	for _, p := range providers {
-		sessions, err := p.Discover(repoRoot, activeWorktrees)
-		if err != nil {
-			continue
+	for _, p := range DefaultProviders(rootOverride) {
+		if sessions, err := p.Discover(repoRoot, activeWorktrees); err == nil {
+			allSessions = append(allSessions, sessions...)
 		}
-		allSessions = append(allSessions, sessions...)
 	}
 	sortSessionsByActive(allSessions)
 	return allSessions, nil
@@ -77,33 +72,27 @@ func sortSessionsByActive(sessions []AgentSession) {
 	})
 }
 
-var repoRegex = regexp.MustCompile(`(?:workstations|gsi)/([a-zA-Z0-9_\-]+)`)
-
 func detectSessionRepo(worktreePath, transcriptHead, repoRoot string) string {
 	if worktreePath != "" {
 		if m := repoRegex.FindStringSubmatch(worktreePath); len(m) > 1 {
-			return normalizeRepoName(m[1])
+			return strings.TrimSpace(m[1])
 		}
 		parts := strings.Split(filepath.Clean(worktreePath), string(filepath.Separator))
 		for i := len(parts) - 1; i >= 0; i-- {
 			if parts[i] == "worktrees" && i > 0 {
-				return normalizeRepoName(parts[i-1])
+				return strings.TrimSpace(parts[i-1])
 			}
 		}
 	}
 	if transcriptHead != "" {
 		if m := repoRegex.FindStringSubmatch(transcriptHead); len(m) > 1 {
-			return normalizeRepoName(m[1])
+			return strings.TrimSpace(m[1])
 		}
 	}
 	if repoRoot != "" {
-		return normalizeRepoName(filepath.Base(repoRoot))
+		return strings.TrimSpace(filepath.Base(repoRoot))
 	}
 	return "nomos"
-}
-
-func normalizeRepoName(r string) string {
-	return strings.TrimSpace(r)
 }
 
 func resolveSessionWorktree(taskKey, worktree string, activeWorktrees map[string]string) (string, string, string) {
@@ -134,35 +123,28 @@ func calculateSessionStatus(modTime time.Time, phase string) (string, string) {
 	return "COMPLETED", phase
 }
 
-// discoverActiveWorktrees parses worktrees in the target repository.
 func discoverActiveWorktrees(repoRoot string) map[string]string {
 	result := make(map[string]string)
 	if repoRoot == "" {
 		repoRoot = "."
 	}
-	cmd := workspace.SafeGitCommand(repoRoot, "worktree", "list", "--porcelain")
-	out, err := cmd.Output()
+	out, err := workspace.SafeGitCommand(repoRoot, "worktree", "list", "--porcelain").Output()
 	if err != nil {
 		return result
 	}
-	parseWorktreePorcelain(string(out), result)
-	return result
-}
-
-func parseWorktreePorcelain(output string, result map[string]string) {
 	var currentPath string
-	scanner := bufio.NewScanner(strings.NewReader(output))
+	scanner := bufio.NewScanner(strings.NewReader(string(out)))
 	for scanner.Scan() {
 		line := scanner.Text()
 		if strings.HasPrefix(line, "worktree ") {
 			currentPath = strings.TrimPrefix(line, "worktree ")
 		} else if strings.HasPrefix(line, "branch refs/heads/") {
-			branch := strings.TrimPrefix(line, "branch refs/heads/")
-			if matches := taskKeyRegex.FindString(branch); matches != "" {
-				result[matches] = currentPath
+			if m := taskKeyRegex.FindString(strings.TrimPrefix(line, "branch refs/heads/")); m != "" {
+				result[m] = currentPath
 			}
 		}
 	}
+	return result
 }
 
 // SessionMetadata represents persistent, operator-assigned metadata for an agent session.
@@ -176,18 +158,40 @@ type SessionMetadata struct {
 // SessionMetaFileName defines the canonical filename for local session metadata.
 const SessionMetaFileName = "session_meta.json"
 
-// readSessionCustomName reads session_meta.json from the session directory if present.
-func readSessionCustomName(sessDir string) string {
-	metaPath := filepath.Join(sessDir, SessionMetaFileName)
+func readMetadataFileName(metaPath string) string {
 	data, err := os.ReadFile(metaPath)
 	if err != nil {
 		return ""
 	}
 	var meta SessionMetadata
-	if err := json.Unmarshal(data, &meta); err != nil {
+	if json.Unmarshal(data, &meta) != nil {
 		return ""
 	}
 	return strings.TrimSpace(meta.Name)
+}
+
+func readSessionCustomName(sessDir string) string {
+	return readMetadataFileName(filepath.Join(sessDir, SessionMetaFileName))
+}
+
+func writeSessionMetadataFile(metaPath, id, name string) (*SessionMetadata, error) {
+	var meta SessionMetadata
+	if data, err := os.ReadFile(metaPath); err == nil {
+		if json.Unmarshal(data, &meta) != nil {
+			meta = SessionMetadata{}
+		}
+	}
+	meta.ID = id
+	meta.Name = name
+	meta.UpdatedAt = time.Now().UTC()
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed marshaling session metadata: %w", err)
+	}
+	if wErr := os.WriteFile(metaPath, data, 0644); wErr != nil {
+		return nil, fmt.Errorf("failed writing session metadata: %w", wErr)
+	}
+	return &meta, nil
 }
 
 // SaveSessionName persists a custom name to metadata inside the session store of the matching provider.
@@ -196,10 +200,8 @@ func SaveSessionName(rootOverride, sessionID, name string) (*SessionMetadata, er
 	if trimmedName == "" {
 		return nil, fmt.Errorf("session title/name is required")
 	}
-	providers := DefaultProviders(rootOverride)
-	for _, p := range providers {
-		meta, err := p.SaveName(sessionID, trimmedName)
-		if err == nil && meta != nil {
+	for _, p := range DefaultProviders(rootOverride) {
+		if meta, err := p.SaveName(sessionID, trimmedName); err == nil && meta != nil {
 			return meta, nil
 		}
 	}

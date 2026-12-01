@@ -1,32 +1,19 @@
 package inspectcmd
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
+	"html"
+	"os"
+	"path/filepath"
 	"strings"
-)
 
-const (
-	statelessMCPProtocolVersion = "2026-07-28"
-	mcpProtocol20251125         = "2025-11-25"
-	modernMCPProtocolVersion    = "2025-06-18"
-	mcpProtocol20250326         = "2025-03-26"
-	mcpMetaVersionKey           = "io.modelcontextprotocol/protocolVersion"
-	rpcErrInvalidParams         = -32602
-	rpcErrUnsupportedVersion    = -32022
-	mcpServerInstructions       = "Read-only local Nomos MCP server. Use nomos_capabilities (or resources nomos://capabilities, nomos://skill, ui://nomos/xray), nomos_handshake, nomos_xray, nomos_verify_impact, and nomos_mem_recall to inspect repository governance without mutating files."
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
 )
 
 func supportedMCPVersions() []string {
-	return []string{
-		statelessMCPProtocolVersion,
-		mcpProtocol20251125,
-		modernMCPProtocolVersion,
-		mcpProtocol20250326,
-		mcpProtocolVersion,
-	}
+	return []string{statelessMCPProtocolVersion, mcpProtocol20251125, modernMCPProtocolVersion, mcpProtocol20250326, mcpProtocolVersion}
 }
 
 func isSupportedMCPVersion(v string) bool {
@@ -38,32 +25,26 @@ func isSupportedMCPVersion(v string) bool {
 	return false
 }
 
-type mcpMetaEnvelope struct {
-	Meta map[string]any `json:"_meta"`
-}
-
 type mcpInitParams struct {
 	ProtocolVersion string         `json:"protocolVersion"`
 	Meta            map[string]any `json:"_meta,omitempty"`
 }
 
-func extractMetaProtocolVersion(req MCPRequest) string {
+func validateStatelessMeta(req MCPRequest) (MCPResponse, bool) {
+	requested := ""
 	if len(req.Params) > 0 {
-		var env mcpMetaEnvelope
-		if err := json.Unmarshal(req.Params, &env); err == nil {
-			if v, ok := env.Meta[mcpMetaVersionKey].(string); ok && strings.TrimSpace(v) != "" {
-				return strings.TrimSpace(v)
+		var p mcpInitParams
+		if err := json.Unmarshal(req.Params, &p); err == nil {
+			if v, ok := p.Meta[mcpMetaVersionKey].(string); ok {
+				requested = strings.TrimSpace(v)
 			}
 		}
 	}
-	if v, ok := req.Meta[mcpMetaVersionKey].(string); ok && strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
+	if requested == "" {
+		if v, ok := req.Meta[mcpMetaVersionKey].(string); ok {
+			requested = strings.TrimSpace(v)
+		}
 	}
-	return ""
-}
-
-func validateStatelessMeta(req MCPRequest) (MCPResponse, bool) {
-	requested := extractMetaProtocolVersion(req)
 	if requested == "" || isSupportedMCPVersion(requested) {
 		return MCPResponse{}, false
 	}
@@ -71,32 +52,6 @@ func validateStatelessMeta(req MCPRequest) (MCPResponse, bool) {
 		"supported": supportedMCPVersions(),
 		"requested": requested,
 	}), true
-}
-
-func routeResourceOrPromptMethod(req MCPRequest) (MCPResponse, bool) {
-	switch req.Method {
-	case "resources/list":
-		return okResponse(req.ID, map[string]any{"resources": listReadOnlyResources()}), true
-	case "resources/templates/list":
-		return okResponse(req.ID, map[string]any{"resourceTemplates": []any{}}), true
-	case "resources/read":
-		return handleResourceRead(req), true
-	case "prompts/list":
-		return okResponse(req.ID, map[string]any{"prompts": listReadOnlyPrompts()}), true
-	case "prompts/get":
-		return handlePromptGet(req), true
-	default:
-		return MCPResponse{}, false
-	}
-}
-
-type mcpResourceReadParams struct {
-	URI string `json:"uri"`
-}
-
-type mcpPromptGetParams struct {
-	Name      string         `json:"name"`
-	Arguments map[string]any `json:"arguments,omitempty"`
 }
 
 func negotiateProtocolVersion(rawParams json.RawMessage) string {
@@ -116,28 +71,22 @@ func negotiateProtocolVersion(rawParams json.RawMessage) string {
 	if isSupportedMCPVersion(req) {
 		return req
 	}
-	if req == "" {
+	switch {
+	case strings.HasPrefix(req, "2026-") || strings.HasPrefix(req, "2027-"):
+		return statelessMCPProtocolVersion
+	case strings.HasPrefix(req, "2025-"):
+		return modernMCPProtocolVersion
+	default:
 		return mcpProtocolVersion
 	}
-	if strings.HasPrefix(req, "2026-") || strings.HasPrefix(req, "2027-") {
-		return statelessMCPProtocolVersion
-	}
-	if strings.HasPrefix(req, "2025-") {
-		return modernMCPProtocolVersion
-	}
-	return mcpProtocolVersion
 }
 
 func mcpCapabilitiesMap() map[string]any {
 	return map[string]any{
-		"tools":     map[string]any{"listChanged": false},
-		"resources": map[string]any{"subscribe": false, "listChanged": false},
-		"prompts":   map[string]any{"listChanged": false},
-		"extensions": map[string]any{
-			"io.modelcontextprotocol/ui": map[string]any{
-				"mimeTypes": []string{mcpAppMimeType},
-			},
-		},
+		"tools":      map[string]any{"listChanged": false},
+		"resources":  map[string]any{"subscribe": false, "listChanged": false},
+		"prompts":    map[string]any{"listChanged": false},
+		"extensions": map[string]any{"io.modelcontextprotocol/ui": map[string]any{"mimeTypes": []string{mcpAppMimeType}}},
 	}
 }
 
@@ -145,212 +94,182 @@ func buildInitializePayload(rawParams json.RawMessage, version string) map[strin
 	return map[string]any{
 		"protocolVersion": negotiateProtocolVersion(rawParams),
 		"capabilities":    mcpCapabilitiesMap(),
-		"serverInfo":      map[string]any{"name": "nomos", "version": version},
+		"serverInfo":      map[string]any{schemaKeyName: "nomos", "version": version},
 		"instructions":    mcpServerInstructions,
 	}
 }
 
 func buildServerDiscoverPayload(version string) map[string]any {
-	return map[string]any{
-		"protocolVersion":   statelessMCPProtocolVersion,
-		"supportedVersions": supportedMCPVersions(),
-		"capabilities":      mcpCapabilitiesMap(),
-		"serverInfo":        map[string]any{"name": "nomos", "version": version},
-		"instructions":      mcpServerInstructions,
-		"_meta": map[string]any{
-			mcpMetaVersionKey: statelessMCPProtocolVersion,
-		},
+	payload := buildInitializePayload(nil, version)
+	payload["protocolVersion"] = statelessMCPProtocolVersion
+	payload["supportedVersions"] = supportedMCPVersions()
+	payload["_meta"] = map[string]any{mcpMetaVersionKey: statelessMCPProtocolVersion}
+	return payload
+}
+
+func routeResourceOrPromptMethod(req MCPRequest) (MCPResponse, bool) {
+	switch req.Method {
+	case "resources/list":
+		return okResponse(req.ID, map[string]any{"resources": listReadOnlyResources()}), true
+	case "resources/templates/list":
+		return okResponse(req.ID, map[string]any{"resourceTemplates": []any{}}), true
+	case "resources/read":
+		return handleResourceRead(req), true
+	case "prompts/list":
+		return okResponse(req.ID, map[string]any{"prompts": listReadOnlyPrompts()}), true
+	case "prompts/get":
+		return handlePromptGet(req), true
+	default:
+		return MCPResponse{}, false
 	}
 }
 
-const propTitleKey = "title"
+func resourceDescriptor(uri, name, title, desc, mime string) map[string]any {
+	return map[string]any{schemaKeyURI: uri, schemaKeyName: name, schemaKeyTitle: title, schemaKeyDesc: desc, schemaKeyMime: mime}
+}
 
 func listReadOnlyResources() []map[string]any {
 	return []map[string]any{
-		{
-			"uri":        "nomos://status",
-			"name":       "nomos-workspace-status",
-			propTitleKey: "Nomos Workspace Status & Wavefront",
-			propDescKey:  "Current governance phase, active branch, database health, and unblocked task wavefront.",
-			"mimeType":   "application/json",
-		},
-		{
-			"uri":        "nomos://capabilities",
-			"name":       "nomos-capabilities-catalog",
-			propTitleKey: "Nomos Quality Gates, Hooks & Directives Catalog",
-			propDescKey:  "Authoritative JSON catalog of active quality gates, ambient hooks, engines, and directives.",
-			"mimeType":   "application/json",
-		},
-		{
-			"uri":        "nomos://directives",
-			"name":       "nomos-jit-directives",
-			propTitleKey: "Embedded JIT Phase Directives",
-			propDescKey:  "List of embedded and workspace Just-In-Time (JIT) phase steering playbooks.",
-			"mimeType":   "application/json",
-		},
-		{
-			"uri":        mcpSkillURI,
-			"name":       "nomos-agent-skill",
-			propTitleKey: "Nomos Agent Skill (Thin Binary Bootstrapper)",
-			propDescKey:  "Canonical Nomos Agent Skill Markdown instructions exposed via MCP for VS Code Agent Host Protocol 1.1.",
-			"mimeType":   "text/markdown",
-		},
-		{
-			"uri":        mcpAppXrayURI,
-			"name":       "nomos-xray-app",
-			propTitleKey: "Nomos Codebase X-Ray (Interactive MCP App)",
-			propDescKey:  "Read-only interactive HTML X-Ray scorecard and hotspot filter rendered inline or fullscreen via MCP Apps.",
-			"mimeType":   mcpAppMimeType,
-		},
+		resourceDescriptor("nomos://status", "nomos-workspace-status", "Nomos Workspace Status & Wavefront",
+			"Current governance phase, active branch, database health, and unblocked task wavefront.", mimeJSON),
+		resourceDescriptor("nomos://capabilities", "nomos-capabilities-catalog", "Nomos Quality Gates, Hooks & Directives Catalog",
+			"Authoritative JSON catalog of active quality gates, ambient hooks, engines, and directives.", mimeJSON),
+		resourceDescriptor("nomos://directives", "nomos-jit-directives", "Embedded JIT Phase Directives",
+			"List of embedded and workspace Just-In-Time (JIT) phase steering playbooks.", mimeJSON),
+		resourceDescriptor(mcpSkillURI, "nomos-agent-skill", "Nomos Agent Skill (Thin Binary Bootstrapper)",
+			"Canonical Nomos Agent Skill Markdown instructions exposed via MCP for VS Code Agent Host Protocol 1.1.", "text/markdown"),
+		resourceDescriptor(mcpAppXrayURI, "nomos-xray-app", "Nomos Codebase X-Ray (Interactive MCP App)",
+			"Read-only interactive HTML X-Ray scorecard and hotspot filter rendered inline or fullscreen via MCP Apps.", mcpAppMimeType),
+	}
+}
+
+func promptDescriptor(name, title, desc, argName, argDesc string, req bool) map[string]any {
+	return map[string]any{
+		schemaKeyName: name, schemaKeyTitle: title, schemaKeyDesc: desc,
+		"arguments": []map[string]any{{schemaKeyName: argName, schemaKeyDesc: argDesc, schemaKeyReq: req}},
 	}
 }
 
 func listReadOnlyPrompts() []map[string]any {
 	return []map[string]any{
-		{
-			"name":       "xray-audit",
-			propTitleKey: "Run Zero-Write Brownfield X-Ray",
-			propDescKey:  "Audit repository structural health via nomos_xray and summarize the AI Hangover Score and top hotspots.",
-			"arguments": []map[string]any{
-				{"name": "dir", propDescKey: "Optional repository path", "required": false},
-			},
-		},
-		{
-			"name":       "verify-impact",
-			propTitleKey: "Inspect 1-Hop AST Blast Radius",
-			propDescKey:  "Inspect reverse-dependency blast radius for modified files via nomos_verify_impact.",
-			"arguments": []map[string]any{
-				{"name": "dir", propDescKey: "Optional repository path", "required": false},
-			},
-		},
-		{
-			"name":       "recall-pitfalls",
-			propTitleKey: "Recall Verified Mneme Pitfalls",
-			propDescKey:  "Query verified episodic trap-to-fix lessons via nomos_mem_recall before editing.",
-			"arguments": []map[string]any{
-				{"name": "query", propDescKey: "Search keyword or package name", "required": true},
-			},
-		},
+		promptDescriptor("xray-audit", "Run Zero-Write Brownfield X-Ray",
+			"Audit repository structural health via nomos_xray and summarize the AI Hangover Score and top hotspots.", "dir", "Optional repository path", false),
+		promptDescriptor("verify-impact", "Inspect 1-Hop AST Blast Radius",
+			"Inspect reverse-dependency blast radius for modified files via nomos_verify_impact.", "dir", "Optional repository path", false),
+		promptDescriptor("recall-pitfalls", "Recall Verified Mneme Pitfalls",
+			"Query verified episodic trap-to-fix lessons via nomos_mem_recall before editing.", "query", "Search keyword or package name", true),
 	}
 }
 
 func handleResourceRead(req MCPRequest) MCPResponse {
-	var p mcpResourceReadParams
-	if len(req.Params) > 0 {
-		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return errorResponse(req.ID, rpcErrInvalidParams, fmt.Sprintf("invalid resources/read params: %v", err))
-		}
+	p, errResp := decodeRPCParams[struct {
+		URI string `json:"uri"`
+	}](req, rpcErrInvalidParams, "resources/read")
+	if errResp != nil {
+		return *errResp
 	}
 	uri := strings.TrimSpace(p.URI)
-	mimeType := "application/json"
+	mimeType := mimeJSON
 	var text string
+	var isErr bool
 	switch uri {
 	case "nomos://status":
-		raw, isErr := marshalToolJSON(CollectStatusReport())
-		if isErr {
-			return errorResponse(req.ID, rpcErrInvalidParams, raw)
-		}
-		text = raw
+		text, isErr = marshalToolJSON(CollectStatusReport())
 	case "nomos://capabilities", "nomos://capabilities/catalog":
-		raw, isErr := execCapabilitiesTool(nil)
-		if isErr {
-			return errorResponse(req.ID, rpcErrInvalidParams, raw)
-		}
-		text = raw
+		text, isErr = execCapabilitiesTool(nil)
 	case "nomos://directives":
 		dirs, err := handshake.ListDirectives(resolveTargetDir(""))
 		if err != nil {
 			return errorResponse(req.ID, rpcErrInvalidParams, err.Error())
 		}
-		raw, isErr := marshalToolJSON(dirs)
-		if isErr {
-			return errorResponse(req.ID, rpcErrInvalidParams, raw)
-		}
-		text = raw
+		text, isErr = marshalToolJSON(dirs)
 	case mcpSkillURI:
-		mimeType = "text/markdown"
-		text = readAgentSkillMarkdown("")
+		mimeType, text = "text/markdown", readAgentSkillMarkdown("")
 	case mcpAppXrayURI:
 		htmlDoc, err := renderXrayMCPAppHTML("")
 		if err != nil {
 			return errorResponse(req.ID, rpcErrInvalidParams, err.Error())
 		}
-		mimeType = mcpAppMimeType
-		text = htmlDoc
+		mimeType, text = mcpAppMimeType, htmlDoc
 	default:
 		return errorResponse(req.ID, rpcErrInvalidParams, fmt.Sprintf("unknown MCP resource URI: %s", uri))
 	}
+	if isErr {
+		return errorResponse(req.ID, rpcErrInvalidParams, text)
+	}
 	return okResponse(req.ID, map[string]any{
-		"contents": []map[string]any{
-			{"uri": uri, "mimeType": mimeType, "text": text},
-		},
+		"contents": []map[string]any{{schemaKeyURI: uri, schemaKeyMime: mimeType, "text": text}},
 	})
 }
 
 func handlePromptGet(req MCPRequest) MCPResponse {
-	var p mcpPromptGetParams
-	if len(req.Params) > 0 {
-		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return errorResponse(req.ID, rpcErrInvalidParams, fmt.Sprintf("invalid prompts/get params: %v", err))
-		}
+	p, errResp := decodeRPCParams[MCPToolCallParams](req, rpcErrInvalidParams, "prompts/get")
+	if errResp != nil {
+		return *errResp
 	}
-	name := strings.TrimSpace(p.Name)
 	var desc, body string
-	switch name {
+	switch strings.TrimSpace(p.Name) {
 	case "xray-audit":
-		dir := coreOrDefault(stringArg(p.Arguments, "dir"), ".")
+		dir := nonEmptyOr(stringArg(p.Arguments, "dir"), ".")
 		desc = "Audit repository structural health via nomos_xray."
 		body = fmt.Sprintf("Call nomos_xray on dir=%q, report the AI Hangover Score (0-100), Grade, and top 3 structural hotspots without modifying any files.", dir)
 	case "verify-impact":
-		dir := coreOrDefault(stringArg(p.Arguments, "dir"), ".")
+		dir := nonEmptyOr(stringArg(p.Arguments, "dir"), ".")
 		desc = "Inspect 1-hop AST reverse-dependency blast radius."
 		body = fmt.Sprintf("Call nomos_verify_impact on dir=%q and inspect affected downstream packages and paired unit tests before mutating shared exports.", dir)
 	case "recall-pitfalls":
-		q := coreOrDefault(stringArg(p.Arguments, "query"), "verify")
+		q := nonEmptyOr(stringArg(p.Arguments, "query"), "verify")
 		desc = "Recall verified Mneme pitfalls and patterns."
 		body = fmt.Sprintf("Call nomos_mem_recall with query=%q and apply any recorded trap-to-fix lessons.", q)
 	default:
-		return errorResponse(req.ID, rpcErrInvalidParams, fmt.Sprintf("unknown MCP prompt: %s", name))
+		return errorResponse(req.ID, rpcErrInvalidParams, fmt.Sprintf("unknown MCP prompt: %s", strings.TrimSpace(p.Name)))
 	}
 	return okResponse(req.ID, map[string]any{
-		"description": desc,
-		"messages": []map[string]any{
-			{
-				"role":    "user",
-				"content": map[string]any{"type": "text", "text": body},
-			},
-		},
+		schemaKeyDesc: desc,
+		"messages": []map[string]any{{
+			"role":    "user",
+			"content": map[string]any{schemaKeyType: "text", "text": body},
+		}},
 	})
 }
 
-func coreOrDefault(val, fallback string) string {
-	trimmed := strings.TrimSpace(val)
-	if trimmed == "" {
-		return fallback
+const fallbackAgentSkillMarkdown = "---\nname: nomos\ndescription: Thin binary bootstrapper for Nomos (zero-token AST and Git guardrails across 11 languages).\n---\n\n# Nomos Thin Binary Bootstrapper\n\n" +
+	"1. Verify `nomos` is on PATH (or run via `npx --yes @mgantlett/nomos`).\n" +
+	"2. Run zero-write audit: `nomos xray .` (or read MCP App `ui://nomos/xray`).\n" +
+	"3. Enable Branch Guard: `nomos init` (or `nomos init --local --agents vscode` for stealth VS Code hooks).\n" +
+	"4. Inspect compiled quality gates and contracts: `nomos capabilities --json` or MCP resource `nomos://capabilities`.\n"
+
+func readAgentSkillMarkdown(repoDir string) string {
+	skillPath := filepath.Join(resolveTargetDir(repoDir), "skills", "nomos", "SKILL.md")
+	if raw, err := os.ReadFile(skillPath); err == nil && strings.TrimSpace(string(raw)) != "" {
+		return string(raw)
 	}
-	return trimmed
+	return fallbackAgentSkillMarkdown
 }
 
-func execCapabilitiesTool(args map[string]any) (string, bool) {
-	if id := strings.TrimSpace(stringArg(args, "id")); id != "" {
-		targetDir := resolveTargetDir(stringArg(args, "dir"))
-		detail, err := ResolveCapabilityDetailInDir(targetDir, id)
-		if err != nil {
-			return err.Error(), true
+func renderXrayMCPAppHTML(repoDir string) (string, error) {
+	report, err := xray.ScanRepository(resolveTargetDir(repoDir), xray.DefaultScanOptions())
+	if err != nil {
+		return "", err
+	}
+	return buildXrayMCPAppDocument(report), nil
+}
+
+const xrayMCPAppTemplate = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nomos Codebase X-Ray</title><style>body{margin:0;padding:20px;background:#0d1117;color:#e6edf3;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}.hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #30363d;padding-bottom:12px;margin-bottom:16px}.badge{padding:4px 10px;border-radius:6px;background:#1f6feb;color:#fff;font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px;margin-bottom:16px}.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px}.lbl{color:#8b949e;font-size:11px;text-transform:uppercase}.val{font-size:18px;font-weight:700;margin-top:2px}input{width:100%%;box-sizing:border-box;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:7px 10px;margin-bottom:12px}table{width:100%%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #21262d}th{color:#8b949e;font-size:11px;text-transform:uppercase}</style></head><body><div class="hdr"><div><strong>Nomos Codebase X-Ray</strong> · %s</div><span class="badge">Grade %s · %d/100</span></div><div class="grid"><div class="card"><div class="lbl">AI Hangover</div><div class="val">%d/100</div></div><div class="card"><div class="lbl">Files Scanned</div><div class="val">%d</div></div><div class="card"><div class="lbl">Total LOC</div><div class="val">%d</div></div><div class="card"><div class="lbl">Scan Latency</div><div class="val">%dms</div></div></div><input id="flt" type="search" placeholder="Filter structural hotspots by file or reason..." aria-label="Filter hotspots"><table><thead><tr><th>File</th><th>LOC</th><th>CDS</th><th>Reasons</th></tr></thead><tbody id="rows">%s</tbody></table><script>const f=document.getElementById('flt'),r=Array.from(document.querySelectorAll('#rows tr'));f.addEventListener('input',()=>{const q=f.value.toLowerCase();r.forEach(tr=>{tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';});});window.parent&&window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');</script></body></html>`
+
+func buildXrayMCPAppDocument(rep *xray.XrayReport) string {
+	rows := "<tr><td colspan=\"4\">Zero structural hotspots detected (clean baseline).</td></tr>"
+	if len(rep.Hotspots) > 0 {
+		var b strings.Builder
+		for _, h := range rep.Hotspots {
+			reasons := nonEmptyOr(html.EscapeString(strings.Join(h.Reasons, "; ")), "structural debt")
+			b.WriteString(fmt.Sprintf("<tr><td>%s</td><td>%d</td><td>%d</td><td>%s</td></tr>",
+				html.EscapeString(h.File), h.LOC, h.CDS, reasons))
 		}
-		return marshalToolJSON(detail)
+		rows = b.String()
 	}
-	cmd := NewCapabilitiesCmd()
-	var outBuf, errBuf bytes.Buffer
-	cmd.SetOut(&outBuf)
-	cmd.SetErr(&errBuf)
-	cliArgs := []string{"--json"}
-	if fType := strings.TrimSpace(stringArg(args, "type")); fType != "" {
-		cliArgs = []string{"--type", fType, "--json"}
-	}
-	cmd.SetArgs(cliArgs)
-	if err := cmd.Execute(); err != nil {
-		return err.Error(), true
-	}
-	return strings.TrimSpace(outBuf.String()), false
+	return fmt.Sprintf(xrayMCPAppTemplate,
+		html.EscapeString(rep.ProjectName), html.EscapeString(rep.Grade), rep.HangoverScore,
+		rep.HangoverScore, rep.FilesScanned, rep.TotalLOC, rep.DurationMillis, rows)
 }

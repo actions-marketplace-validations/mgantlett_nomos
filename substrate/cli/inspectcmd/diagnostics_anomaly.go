@@ -5,16 +5,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 )
 
+// Substrate anomaly classification and ring buffer constants.
 const (
 	AnomalyKindPanic          = "internal_panic"
 	AnomalyKindSubstrateError = "substrate_error"
@@ -61,9 +64,7 @@ func RecordSubstrateAnomaly(repoRoot, taskKey, command, kind, component, summary
 		if !ev.Surfaced && ev.TaskKey == cleanTask && ev.Kind == kind && ev.Component == component {
 			ev.Timestamp = now
 			ev.Occurrences++
-			if durationMillis > ev.DurationMillis {
-				ev.DurationMillis = durationMillis
-			}
+			ev.DurationMillis = max(ev.DurationMillis, durationMillis)
 			if cleanSummary != "" {
 				ev.Summary = cleanSummary
 			}
@@ -71,17 +72,10 @@ func RecordSubstrateAnomaly(repoRoot, taskKey, command, kind, component, summary
 			return
 		}
 	}
-
 	st.Events = append(st.Events, SubstrateAnomalyEvent{
-		Timestamp:      now,
-		NomosVersion:   tui.ResolveAppVersion(),
-		TaskKey:        cleanTask,
-		Command:        strings.TrimSpace(command),
-		Kind:           kind,
-		Component:      strings.TrimSpace(component),
-		Summary:        cleanSummary,
-		Occurrences:    1,
-		DurationMillis: durationMillis,
+		Timestamp: now, NomosVersion: tui.ResolveAppVersion(), TaskKey: cleanTask,
+		Command: strings.TrimSpace(command), Kind: kind, Component: strings.TrimSpace(component),
+		Summary: cleanSummary, Occurrences: 1, DurationMillis: durationMillis,
 	})
 	if len(st.Events) > maxAnomalyRingEntries {
 		st.Events = st.Events[len(st.Events)-maxAnomalyRingEntries:]
@@ -89,7 +83,7 @@ func RecordSubstrateAnomaly(repoRoot, taskKey, command, kind, component, summary
 	saveAnomalyLedger(path, st)
 }
 
-// recordVerificationAnomalies captures internal pipeline errors, slow gates (>=5000ms), and >=4x gate thrash.
+// RecordVerificationAnomalies captures internal pipeline errors, slow gates (>=5000ms), and >=4x gate thrash.
 func RecordVerificationAnomalies(repoRoot, taskKey, command string, report *verify.PipelineReport, execErr error) {
 	if execErr != nil {
 		RecordSubstrateAnomaly(repoRoot, taskKey, command, AnomalyKindSubstrateError, "verify.Pipeline", execErr.Error(), 0)
@@ -99,15 +93,10 @@ func RecordVerificationAnomalies(repoRoot, taskKey, command string, report *veri
 		return
 	}
 	for _, res := range report.GateResults {
-		if res == nil {
-			continue
-		}
-		if res.DurationMicros >= slowGateThresholdMicros {
+		if res != nil && res.DurationMicros >= slowGateThresholdMicros {
 			ms := res.DurationMicros / 1000
-			RecordSubstrateAnomaly(
-				repoRoot, taskKey, command, anomalyKindGateSlow, res.GateName,
-				fmt.Sprintf("gate evaluation took %dms", ms), ms,
-			)
+			RecordSubstrateAnomaly(repoRoot, taskKey, command, anomalyKindGateSlow, res.GateName,
+				fmt.Sprintf("gate evaluation took %dms", ms), ms)
 		}
 	}
 	recordTaskGateThrash(repoRoot, taskKey, command, report)
@@ -115,11 +104,8 @@ func RecordVerificationAnomalies(repoRoot, taskKey, command string, report *veri
 
 func recordTaskGateThrash(repoRoot, taskKey, command string, report *verify.PipelineReport) {
 	cleanTask := normalizeDiagnosticTaskKey(taskKey)
-	if cleanTask == "" || report == nil {
-		return
-	}
 	path := resolveAnomalyLedgerFilePath(repoRoot)
-	if path == "" {
+	if cleanTask == "" || report == nil || path == "" {
 		return
 	}
 	st := loadAnomalyLedger(path)
@@ -140,17 +126,14 @@ func recordTaskGateThrash(repoRoot, taskKey, command string, report *verify.Pipe
 		if res != nil && !res.Passed && !res.Skipped {
 			taskMap[res.GateName]++
 			if taskMap[res.GateName] >= gateThrashStrikeFloor {
-				thrashed = append(thrashed, fmt.Sprintf("%s (%dx)", res.GateName, taskMap[res.GateName]))
+				thrashed = append(thrashed, res.GateName)
 			}
 		}
 	}
 	saveAnomalyLedger(path, st)
-	for _, label := range thrashed {
-		gateName := strings.TrimSpace(strings.SplitN(label, " (", 2)[0])
-		RecordSubstrateAnomaly(
-			repoRoot, cleanTask, command, anomalyKindGateThrash, gateName,
-			fmt.Sprintf("gate failed %d times during active task", taskMap[gateName]), 0,
-		)
+	for _, gateName := range thrashed {
+		RecordSubstrateAnomaly(repoRoot, cleanTask, command, anomalyKindGateThrash, gateName,
+			fmt.Sprintf("gate failed %d times during active task", taskMap[gateName]), 0)
 	}
 }
 
@@ -178,8 +161,7 @@ func ClearSubstrateAnomalies(repoRoot string) error {
 	return nil
 }
 
-// renderTaskSyncAnomalyAlert prints a deterministic warning during 'nomos task sync' when unsurfaced
-// anomalies occurred during taskKey, preventing coding agents from silently masking substrate friction.
+// RenderTaskSyncAnomalyAlert prints a deterministic warning during 'nomos task sync' when unsurfaced anomalies occurred.
 func RenderTaskSyncAnomalyAlert(out io.Writer, repoRoot, taskKey string) {
 	path := resolveAnomalyLedgerFilePath(repoRoot)
 	if path == "" || out == nil {
@@ -190,13 +172,9 @@ func RenderTaskSyncAnomalyAlert(out io.Writer, repoRoot, taskKey string) {
 	matchedCount := 0
 	kindSet := make(map[string]bool)
 	var kinds []string
-
 	for i := range st.Events {
 		ev := &st.Events[i]
-		if ev.Surfaced {
-			continue
-		}
-		if ev.TaskKey == cleanTask || ev.TaskKey == "" {
+		if !ev.Surfaced && (ev.TaskKey == cleanTask || ev.TaskKey == "") {
 			matchedCount++
 			ev.Surfaced = true
 			if !kindSet[ev.Kind] {
@@ -212,12 +190,8 @@ func RenderTaskSyncAnomalyAlert(out io.Writer, repoRoot, taskKey string) {
 		return
 	}
 	saveAnomalyLedger(path, st)
-	fmt.Fprintf(out, "⚠️  %s %d anomaly event(s) recorded during %s (%s)\n",
-		tui.UiWarnStyle.Render("Substrate Diagnostics:"),
-		matchedCount,
-		tui.StyleTaskKey(cleanTask),
-		strings.Join(kinds, ", "))
-	fmt.Fprintf(out, "    %s\n",
+	fmt.Fprintf(out, "⚠️  %s %d anomaly event(s) recorded during %s (%s)\n    %s\n",
+		tui.UiWarnStyle.Render("Substrate Diagnostics:"), matchedCount, tui.StyleTaskKey(cleanTask), strings.Join(kinds, ", "),
 		tui.UiMutedStyle.Render("Inspect & export a scrubbed offline report: nomos issue \"Anomaly during "+cleanTask+"\""))
 }
 
@@ -244,9 +218,9 @@ func resolveDiagnosticsCacheDir() string {
 	if baseDir == "" {
 		baseDir = strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
 		if baseDir == "" {
-			var err error
-			baseDir, err = os.UserCacheDir()
-			if err != nil || baseDir == "" {
+			if uDir, err := os.UserCacheDir(); err == nil && uDir != "" {
+				baseDir = uDir
+			} else {
 				baseDir = filepath.Join(os.TempDir(), fmt.Sprintf("nomos-cache-%d", os.Getuid()))
 			}
 		}
@@ -255,8 +229,7 @@ func resolveDiagnosticsCacheDir() string {
 	if mkErr := os.MkdirAll(baseDir, 0700); mkErr != nil {
 		return ""
 	}
-	fi, statErr := os.Lstat(baseDir)
-	if statErr != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+	if fi, statErr := os.Lstat(baseDir); statErr != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
 		return ""
 	}
 	return baseDir
@@ -268,10 +241,7 @@ func loadAnomalyLedger(path string) anomalyLedgerState {
 		return st
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		return st
-	}
-	if uErr := json.Unmarshal(data, &st); uErr != nil {
+	if err != nil || json.Unmarshal(data, &st) != nil {
 		return anomalyLedgerState{}
 	}
 	return st
@@ -281,11 +251,11 @@ func saveAnomalyLedger(path string, st anomalyLedgerState) {
 	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
 		return
 	}
-	data, err := json.Marshal(st)
-	if err != nil {
-		return
+	if data, err := json.Marshal(st); err == nil {
+		if wErr := os.WriteFile(path, data, 0600); wErr != nil {
+			return
+		}
 	}
-	_ = os.WriteFile(path, data, 0600)
 }
 
 func normalizeDiagnosticTaskKey(taskKey string) string {
@@ -296,10 +266,111 @@ func normalizeDiagnosticTaskKey(taskKey string) string {
 	return ""
 }
 
-func truncateRunes(s string, max int) string {
-	runes := []rune(s)
-	if len(runes) <= max {
-		return s
+func truncateRunes(s string, maxLen int) string {
+	if runes := []rune(s); len(runes) > maxLen {
+		return string(runes[:maxLen]) + "..."
 	}
-	return string(runes[:max]) + "..."
+	return s
+}
+
+// ValidateSyncWalkthroughFlags enforces mutually exclusive -F/--file vs -m/--message walkthrough inputs.
+// @intent task_lifecycle_cli_spec.md
+func ValidateSyncWalkthroughFlags(key, walkthroughPath, inlineSummary string) error {
+	hasFile := strings.TrimSpace(walkthroughPath) != ""
+	hasMsg := strings.TrimSpace(inlineSummary) != ""
+	if hasFile && hasMsg {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "-F / --file and -m / --message are mutually exclusive").
+			WithRemedy(fmt.Sprintf("pass either 'nomos task sync %s -m \"<summary>\"' or 'nomos task sync %s -F .tmp/walkthrough-%s.md'", key, key, key))
+	}
+	if !hasFile && !hasMsg {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "walkthrough summary is mandatory (-m \"<summary>\" or -F <file>)").
+			WithRemedy(fmt.Sprintf("run 'nomos task sync %s -m \"<summary>\"' (1-turn fast sync) or 'nomos task sync %s -F .tmp/walkthrough-%s.md'", key, key, key))
+	}
+	return nil
+}
+
+// SanitizeAndValidateWalkthrough normalizes workspace paths, scrubs host directories, and rejects live credentials or prohibited packages.
+// @intent intent.md task_lifecycle_cli_spec.md #ReleaseNotePayload
+func SanitizeAndValidateWalkthrough(repoRoot, wtPath, raw string, touchedFiles []string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	if secretKind := detectRawCredentialInWalkthrough(raw); secretKind != "" {
+		return "", types.NewNomosError(types.ErrCodeBoundary, "walkthrough contains raw credential material (%s)", secretKind).
+			WithRemedy("remove all tokens, API keys, and private keys from the walkthrough file before running 'nomos task sync'")
+	}
+	scrubbed := NormalizeAndScrubWalkthrough(repoRoot, wtPath, raw)
+	if err := checkWalkthroughProhibitedPackages(repoRoot, scrubbed, touchedFiles); err != nil {
+		return "", err
+	}
+	return scrubbed, nil
+}
+
+// NormalizeAndScrubWalkthrough normalizes workspace paths and scrubs host user directories and secrets.
+func NormalizeAndScrubWalkthrough(repoRoot, wtPath, raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	out := stripWorkspacePrefixVariants(stripWorkspacePrefixVariants(raw, wtPath), repoRoot)
+	dashReplacer := strings.NewReplacer(" \u2014 ", " - ", "\u2014", " - ", " \u2013 ", " - ", "\u2013", "-")
+	return SanitizeDiagnosticText(dashReplacer.Replace(out), repoRoot)
+}
+
+func detectRawCredentialInWalkthrough(raw string) string {
+	switch {
+	case pemBlockRe.MatchString(raw) || pemHeaderRe.MatchString(raw):
+		return "PEM private key"
+	case ghTokenRe.MatchString(raw):
+		return "GitHub personal access token"
+	case cloudKeyRe.MatchString(raw):
+		return "cloud API key"
+	default:
+		return ""
+	}
+}
+
+func stripWorkspacePrefixVariants(text, rootPath string) string {
+	clean := strings.TrimSpace(rootPath)
+	if clean == "" || clean == "." || clean == "/" {
+		return text
+	}
+	abs := clean
+	if resolved, err := filepath.Abs(clean); err == nil && resolved != "" {
+		abs = resolved
+	}
+	slash := strings.TrimRight(filepath.ToSlash(abs), "/")
+	if slash == "" {
+		return text
+	}
+	out := strings.ReplaceAll(text, "file://"+slash+"/", "")
+	out = strings.ReplaceAll(out, "file://"+slash, "")
+	out = strings.ReplaceAll(out, slash+"/", "")
+	return strings.ReplaceAll(out, slash, ".")
+}
+
+func checkWalkthroughProhibitedPackages(repoRoot, scrubbed string, touchedFiles []string) error {
+	if strings.TrimSpace(repoRoot) == "" {
+		return nil
+	}
+	cfg, err := config.LoadConfig(repoRoot)
+	if err != nil || cfg == nil || !cfg.Governance.Boundary.Enforce {
+		return nil
+	}
+	for _, pkg := range cfg.Governance.Boundary.ProhibitedPackages {
+		trimmed := strings.TrimSpace(pkg)
+		if trimmed != "" && strings.Contains(scrubbed, trimmed) && !touchedFilesJustifyToken(touchedFiles, trimmed) {
+			return types.NewNomosError(types.ErrCodeBoundary, "walkthrough references prohibited boundary package %q (Law 7)", trimmed).
+				WithRemedy("remove prohibited internal package references from the walkthrough summary before running 'nomos task sync'")
+		}
+	}
+	return nil
+}
+
+func touchedFilesJustifyToken(touchedFiles []string, token string) bool {
+	for _, rel := range touchedFiles {
+		if cleanRel := filepath.Clean(rel); !strings.HasPrefix(cleanRel, "..") && strings.Contains(filepath.ToSlash(cleanRel), token) {
+			return true
+		}
+	}
+	return false
 }

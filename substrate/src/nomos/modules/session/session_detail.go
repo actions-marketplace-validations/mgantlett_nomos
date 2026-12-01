@@ -50,15 +50,50 @@ func GetSessionDetail(rootOverride, repoRoot, sessionID string) (*SessionDetail,
 		return nil, fmt.Errorf("session ID cannot be empty")
 	}
 	activeWorktrees := discoverActiveWorktrees(repoRoot)
-	providers := DefaultProviders(rootOverride)
-
-	for _, p := range providers {
-		detail, err := p.GetDetail(sessionID, repoRoot, activeWorktrees)
-		if err == nil && detail != nil {
+	for _, p := range DefaultProviders(rootOverride) {
+		if detail, err := p.GetDetail(sessionID, repoRoot, activeWorktrees); err == nil && detail != nil {
 			return detail, nil
 		}
 	}
 	return nil, fmt.Errorf("session %q not found across supported Tier 1 agent providers", sessionID)
+}
+
+func newSessionDetail(baseSess *AgentSession, repoRoot string) *SessionDetail {
+	return &SessionDetail{
+		AgentSession: *baseSess,
+		ToolsSummary: make(map[string]int),
+		Events:       make([]SessionEvent, 0),
+		Persona:      detectPersona(baseSess, repoRoot),
+	}
+}
+
+func finalizeSessionDetail(detail *SessionDetail, sentinelLines []string, repoRoot string) {
+	detail.Deliberation = ComputeDeliberationFromEvents(detail.Events)
+	trimDetailHistory(detail)
+	detail.Sentinel = EvaluateSentinel(detail, sentinelLines, repoRoot)
+	detail.Trajectory = InferTrajectory(detail, sentinelLines)
+}
+
+func appendUserRequestEvent(detail *SessionDetail, ts, content string) {
+	title := cleanSummary(content)
+	if title == "" {
+		return
+	}
+	detail.RecentPrompts = append(detail.RecentPrompts, title)
+	detail.Events = append(detail.Events, SessionEvent{
+		Type: "USER_REQUEST", Timestamp: ts, Title: title, Detail: cleanFullPrompt(content),
+	})
+}
+
+func marshalSyntheticAssistantLine(ts string, calls []rawToolCallItem) string {
+	if len(calls) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(map[string]any{"type": "assistant", "created_at": ts, "tool_calls": calls})
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 // detectPersona classifies the active session persona from workspace boundaries and prompt keywords.
@@ -163,17 +198,7 @@ func processDetailItem(detail *SessionDetail, item *transcriptLine) {
 
 // recordUserEvent appends a normalized user prompt summary and full request event.
 func recordUserEvent(detail *SessionDetail, item *transcriptLine) {
-	title := cleanSummary(item.Content)
-	fullPrompt := cleanFullPrompt(item.Content)
-	if title != "" {
-		detail.RecentPrompts = append(detail.RecentPrompts, title)
-		detail.Events = append(detail.Events, SessionEvent{
-			Type:      "USER_REQUEST",
-			Timestamp: item.CreatedAt,
-			Title:     title,
-			Detail:    fullPrompt,
-		})
-	}
+	appendUserRequestEvent(detail, item.CreatedAt, item.Content)
 }
 
 // cleanFullPrompt extracts bounded user prompt text and strips wrapper tags.

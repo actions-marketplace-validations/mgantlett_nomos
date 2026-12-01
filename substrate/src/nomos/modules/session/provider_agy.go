@@ -1,10 +1,14 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+const brainTranscriptRelPath = ".system_generated/logs/transcript.jsonl"
 
 // SessionProvider encapsulates discovery, inspection, and metadata mutations
 // for a specific Tier 1 coding agent family (AGY-IDE, AGY-CLI, Claude Code, OpenCode).
@@ -26,6 +30,90 @@ func DefaultProviders(rootOverride string) []SessionProvider {
 	}
 }
 
+func parseBrainSessionDirWithRepo(sessDir, id, agentType, repoRoot string, activeWorktrees map[string]string) (*AgentSession, error) {
+	transcriptPath := filepath.Join(sessDir, filepath.FromSlash(brainTranscriptRelPath))
+	info, err := os.Stat(transcriptPath)
+	if err != nil {
+		return nil, err
+	}
+	tailLines, err := readTailLines(transcriptPath, 256*1024)
+	if err != nil {
+		return nil, err
+	}
+	metrics := inspectTranscriptTail(tailLines)
+	var transcriptHead string
+	if headLines, errHead := readHeadLines(transcriptPath, 128*1024); errHead == nil && len(headLines) > 0 {
+		transcriptHead = headLines[0]
+		if metrics.turns == 0 || metrics.summary == "" {
+			supplementHeadMetrics(headLines, &metrics)
+		}
+	}
+	applyFullScanMetrics(transcriptPath, &metrics)
+
+	worktreePath, taskKey, phase := resolveSessionWorktree(metrics.taskKey, metrics.worktree, activeWorktrees)
+	status, finalPhase := calculateSessionStatus(info.ModTime(), phase)
+	return &AgentSession{
+		ID:            id,
+		Name:          readSessionCustomName(sessDir),
+		AgentType:     agentType,
+		TaskKey:       taskKey,
+		WorktreePath:  worktreePath,
+		Repo:          detectSessionRepo(worktreePath, transcriptHead, repoRoot),
+		Phase:         finalPhase,
+		TurnCount:     metrics.turns,
+		ToolCallCount: metrics.toolCalls,
+		LastActiveAt:  info.ModTime(),
+		Status:        status,
+		RecentSummary: metrics.summary,
+	}, nil
+}
+
+func resolveBrainSessionDir(brainRoot, sessionID string) (string, string, error) {
+	if brainRoot == "" {
+		return "", "", fmt.Errorf("brain root is empty")
+	}
+	target := strings.ToLower(strings.TrimSpace(sessionID))
+	exactPath := filepath.Join(brainRoot, target)
+	if info, err := os.Stat(exactPath); err == nil && info.IsDir() {
+		return exactPath, target, nil
+	}
+	entries, err := os.ReadDir(brainRoot)
+	if err != nil {
+		return "", "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(strings.ToLower(e.Name()), target) {
+			return filepath.Join(brainRoot, e.Name()), e.Name(), nil
+		}
+	}
+	return "", "", fmt.Errorf("session %q not found in brain root %s", sessionID, brainRoot)
+}
+
+func resolveBrainSessionAcrossRoots(roots []string, sessionID string) (string, string, error) {
+	if len(roots) == 0 {
+		return "", "", os.ErrNotExist
+	}
+	var bestDir, bestID string
+	var bestMod time.Time
+	for _, root := range roots {
+		dir, fullID, err := resolveBrainSessionDir(root, sessionID)
+		if err != nil {
+			continue
+		}
+		var mod time.Time
+		if info, sErr := os.Stat(filepath.Join(dir, filepath.FromSlash(brainTranscriptRelPath))); sErr == nil {
+			mod = info.ModTime()
+		}
+		if bestDir == "" || mod.After(bestMod) {
+			bestDir, bestID, bestMod = dir, fullID, mod
+		}
+	}
+	if bestDir == "" {
+		return "", "", fmt.Errorf("session %q not found across brain roots", sessionID)
+	}
+	return bestDir, bestID, nil
+}
+
 func discoverBrainSessionsAcrossRoots(roots []string, agentType, repoRoot string, activeWorktrees map[string]string, strictSingleRootErr bool) ([]AgentSession, error) {
 	if len(roots) == 0 {
 		return nil, nil
@@ -40,16 +128,7 @@ func discoverBrainSessionsAcrossRoots(roots []string, agentType, repoRoot string
 			continue
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() || !uuidRegex.MatchString(entry.Name()) {
-				continue
-			}
-			sess, pErr := parseBrainSessionDirWithRepo(filepath.Join(root, entry.Name()), entry.Name(), agentType, repoRoot, activeWorktrees)
-			if pErr != nil || sess == nil {
-				continue
-			}
-			if prev, exists := byID[sess.ID]; !exists || sess.LastActiveAt.After(prev.LastActiveAt) {
-				byID[sess.ID] = *sess
-			}
+			collectBrainRootEntry(root, entry, agentType, repoRoot, activeWorktrees, byID)
 		}
 	}
 	sessions := make([]AgentSession, 0, len(byID))
@@ -57,6 +136,18 @@ func discoverBrainSessionsAcrossRoots(roots []string, agentType, repoRoot string
 		sessions = append(sessions, s)
 	}
 	return sessions, nil
+}
+
+func collectBrainRootEntry(root string, entry os.DirEntry, agentType, repoRoot string, activeWorktrees map[string]string, byID map[string]AgentSession) {
+	if !entry.IsDir() || !uuidRegex.MatchString(entry.Name()) {
+		return
+	}
+	sess, err := parseBrainSessionDirWithRepo(filepath.Join(root, entry.Name()), entry.Name(), agentType, repoRoot, activeWorktrees)
+	if err == nil && sess != nil {
+		if prev, exists := byID[sess.ID]; !exists || sess.LastActiveAt.After(prev.LastActiveAt) {
+			byID[sess.ID] = *sess
+		}
+	}
 }
 
 func getBrainSessionDetailAcrossRoots(roots []string, agentType, sessionID, repoRoot string, activeWorktrees map[string]string) (*SessionDetail, error) {
@@ -68,23 +159,25 @@ func getBrainSessionDetailAcrossRoots(roots []string, agentType, sessionID, repo
 	if err != nil {
 		return nil, err
 	}
-	detail := &SessionDetail{
-		AgentSession: *baseSess,
-		ToolsSummary: make(map[string]int),
-		Events:       make([]SessionEvent, 0),
-		Persona:      detectPersona(baseSess, repoRoot),
+	detail := newSessionDetail(baseSess, repoRoot)
+	transcriptPath := filepath.Join(targetDir, filepath.FromSlash(brainTranscriptRelPath))
+	lines, errRead := readTailLines(transcriptPath, 4*1024*1024)
+	if errRead != nil {
+		return nil, errRead
 	}
-	transcriptPath := filepath.Join(targetDir, ".system_generated", "logs", "transcript.jsonl")
-	if errPop := populateBrainDetail(detail, transcriptPath, repoRoot); errPop != nil {
-		return nil, errPop
-	}
+	populateDetailFromLines(detail, lines)
+	enrichBrainDeliberationFromFullTranscript(transcriptPath, lines, detail.Deliberation)
+	detail.Sentinel = EvaluateSentinel(detail, lines, repoRoot)
+	detail.Trajectory = InferTrajectory(detail, lines)
 	return detail, nil
 }
 
 func saveBrainSessionNameAcrossRoots(roots []string, sessionID, name string) (*SessionMetadata, error) {
 	for _, root := range roots {
-		if meta, err := saveBrainSessionName(root, sessionID, name); err == nil {
-			return meta, nil
+		if targetDir, fullID, err := resolveBrainSessionDir(root, sessionID); err == nil {
+			if meta, wErr := writeSessionMetadataFile(filepath.Join(targetDir, SessionMetaFileName), fullID, name); wErr == nil {
+				return meta, nil
+			}
 		}
 	}
 	return nil, os.ErrNotExist
@@ -99,8 +192,7 @@ func appendExistingDir(out []string, candidate string) []string {
 	if candidate == "" {
 		return out
 	}
-	info, err := os.Stat(candidate)
-	if err != nil || !info.IsDir() {
+	if info, err := os.Stat(candidate); err != nil || !info.IsDir() {
 		return out
 	}
 	for _, existing := range out {

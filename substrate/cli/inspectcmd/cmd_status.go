@@ -1,13 +1,12 @@
 package inspectcmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"strconv"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
@@ -53,18 +52,14 @@ type StatusReport struct {
 }
 
 type statusPhaseSnapshot struct {
-	phase      string
-	activeTask string
-	assignee   string
-	stepBudget int
-	tokensUsed int
-	actions    []types.ActionAffordance
+	phase, activeTask, assignee string
+	stepBudget, tokensUsed      int
+	actions                     []types.ActionAffordance
 }
 
 // NewStatusCmd constructs the top-level 'nomos status' command.
 func NewStatusCmd() *cobra.Command {
 	var jsonOutput, allProjects bool
-
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Display unified operational status, phase state, and task wavefront",
@@ -73,20 +68,13 @@ trunk branch, database connectivity, and repository-scoped Living Ledger task wa
 		Example: tui.HelpStatusExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := collectStatusReportWithScope(allProjects)
-			out := cmd.OutOrStdout()
 			if jsonOutput {
-				data, err := json.MarshalIndent(report, "", "  ")
-				if err != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling status JSON: %v", err)
-				}
-				fmt.Fprintln(out, string(data))
-				return nil
+				return writeIndentedJSON(cmd.OutOrStdout(), report)
 			}
-			renderStatusReport(out, report)
+			renderStatusReport(cmd.OutOrStdout(), report)
 			return nil
 		},
 	}
-
 	cmd.Flags().BoolVar(&jsonOutput, tui.FlagNameJSON, false, "Emit status as structured JSON")
 	cmd.Flags().BoolVarP(&allProjects, tui.FlagNameAllProjects, "A", false, "Aggregate Living Ledger metrics across all workstation repositories")
 	return cmd
@@ -104,13 +92,10 @@ func collectStatusReportWithScope(allProjects bool) *StatusReport {
 	if err != nil {
 		repoRoot = "."
 	}
-
 	treeRoot, tErr := workspace.FindWorkingTreeRoot("")
 	if tErr != nil {
 		treeRoot = repoRoot
 	}
-
-	activeBranch := resolveBranchName(treeRoot)
 	isWorktree := strings.Contains(treeRoot, "worktrees")
 	project := task.ResolveRepoProject(repoRoot)
 	if allProjects {
@@ -124,30 +109,14 @@ func collectStatusReportWithScope(allProjects bool) *StatusReport {
 		dbStatus = "DEGRADED"
 		total, active, pending, wavefront = 0, 0, 0, 0
 	}
-
 	snap := resolveStatusPhaseSnapshot(treeRoot, isWorktree)
-	remoteAhead := resolveRemoteAheadCount(repoRoot)
-	staleObligations := ResolveStaleObligations(repoRoot)
-
 	report := &StatusReport{
-		Phase:            snap.phase,
-		ActiveTask:       snap.activeTask,
-		Assignee:         snap.assignee,
-		StepBudget:       snap.stepBudget,
-		TokensUsed:       snap.tokensUsed,
-		Project:          project,
-		RepoRoot:         repoRoot,
-		ActiveBranch:     activeBranch,
-		IsWorktree:       isWorktree,
-		DatabasePath:     dbPath,
-		DatabaseStatus:   dbStatus,
-		TotalTasks:       total,
-		ActiveTasks:      active,
-		PendingTasks:     pending,
-		WavefrontCount:   wavefront,
-		RemoteAheadCount: remoteAhead,
-		StaleObligations: staleObligations,
-		NextActions:      snap.actions,
+		Phase: snap.phase, ActiveTask: snap.activeTask, Assignee: snap.assignee,
+		StepBudget: snap.stepBudget, TokensUsed: snap.tokensUsed, Project: project,
+		RepoRoot: repoRoot, ActiveBranch: resolveBranchName(treeRoot), IsWorktree: isWorktree,
+		DatabasePath: dbPath, DatabaseStatus: dbStatus, TotalTasks: total, ActiveTasks: active,
+		PendingTasks: pending, WavefrontCount: wavefront, RemoteAheadCount: resolveRemoteAheadCount(repoRoot),
+		StaleObligations: ResolveStaleObligations(repoRoot), NextActions: snap.actions,
 	}
 	if !allProjects {
 		enrichBranchGuardStatus(report, repoRoot, isWorktree)
@@ -158,12 +127,8 @@ func collectStatusReportWithScope(allProjects bool) *StatusReport {
 func resolveStatusPhaseSnapshot(treeRoot string, isWorktree bool) statusPhaseSnapshot {
 	if ev, hErr := handshake.SynthesizeDynamicHandshake(treeRoot); hErr == nil && ev != nil {
 		return statusPhaseSnapshot{
-			phase:      string(ev.Phase),
-			activeTask: ev.ActiveTask,
-			assignee:   ev.Seat,
-			stepBudget: ev.StepBudget,
-			tokensUsed: ev.TokensUsed,
-			actions:    ev.NextActions,
+			phase: string(ev.Phase), activeTask: ev.ActiveTask, assignee: ev.Seat,
+			stepBudget: ev.StepBudget, tokensUsed: ev.TokensUsed, actions: ev.NextActions,
 		}
 	}
 	if isWorktree {
@@ -188,25 +153,17 @@ func ResolveStaleObligations(repoRoot string) []task.StaleSpecObligation {
 }
 
 func resolveBranchName(repoRoot string) string {
-	cmd := workspace.SafeGitCommand(repoRoot, "rev-parse", "--abbrev-ref", "HEAD")
-	out, err := cmd.Output()
+	out, err := workspace.SafeGitCommand(repoRoot, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
-		return "unknown"
+		return BranchTopologyUnknown
 	}
 	return strings.TrimSpace(string(out))
 }
 
 func resolveRemoteAheadCount(repoRoot string) int {
-	cmd := workspace.SafeGitCommand(repoRoot, "rev-list", "@{u}..HEAD", "--count")
-	if out, err := cmd.Output(); err == nil {
-		if count, cErr := strconv.Atoi(strings.TrimSpace(string(out))); cErr == nil {
-			return count
-		}
-	}
-	for _, ref := range []string{"origin/main..HEAD", "origin/master..HEAD"} {
-		c := workspace.SafeGitCommand(repoRoot, "rev-list", ref, "--count")
-		if o, oErr := c.Output(); oErr == nil {
-			if count, cErr := strconv.Atoi(strings.TrimSpace(string(o))); cErr == nil {
+	for _, ref := range []string{"@{u}..HEAD", "origin/main..HEAD", "origin/master..HEAD"} {
+		if out, err := workspace.SafeGitCommand(repoRoot, "rev-list", ref, "--count").Output(); err == nil {
+			if count, cErr := strconv.Atoi(strings.TrimSpace(string(out))); cErr == nil {
 				return count
 			}
 		}
@@ -221,10 +178,9 @@ func queryTaskMetrics(dbPath, project string, allProjects bool) (int, int, int, 
 	}
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
-			// ignore on query completion
+			// Best-effort close on status query.
 		}
 	}()
-
 	store := task.NewSQLiteTaskStore(db)
 	tasks := store.ListTasks()
 	if !allProjects {
@@ -239,18 +195,12 @@ func queryTaskMetrics(dbPath, project string, allProjects bool) (int, int, int, 
 			pending++
 		}
 	}
-
-	wf, err := store.GetWavefront()
 	wfCount := 0
-	if err == nil {
+	if wf, wfErr := store.GetWavefront(); wfErr == nil {
 		for _, cand := range wf {
-			if task.IsInProgressStatus(cand.Status) {
-				continue
+			if !task.IsInProgressStatus(cand.Status) && (allProjects || task.MatchesProject(cand.Project, project, true)) {
+				wfCount++
 			}
-			if !allProjects && !task.MatchesProject(cand.Project, project, true) {
-				continue
-			}
-			wfCount++
 		}
 	}
 	return len(tasks), active, pending, wfCount
@@ -264,38 +214,6 @@ func renderStatusReport(out io.Writer, r *StatusReport) {
 	fmt.Fprintln(out, tui.RenderBrandTitle("📋 Nomos Operational Status"))
 	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 	fmt.Fprintln(out, tui.KvLine("Active Phase", 15, tui.StyleSemanticBadge(r.Phase)))
-	renderActiveLeaseLines(out, r)
-	if r.Project != "" {
-		fmt.Fprintln(out, tui.KvLine("Project Scope", 15, tui.UiBoldValueStyle.Render(r.Project)))
-	}
-	fmt.Fprintln(out, tui.KvLine("Active Branch", 15, tui.UiBoldValueStyle.Render(r.ActiveBranch)))
-	fmt.Fprintln(out, tui.KvLine("Is Worktree", 15, formatWorktreeFlag(r.IsWorktree)))
-	fmt.Fprintln(out, tui.KvLine("Database Status", 15, fmt.Sprintf("%s %s",
-		tui.StyleSemanticBadge(r.DatabaseStatus),
-		tui.UiMutedStyle.Render("("+r.DatabasePath+")"))))
-	ledgerVal := fmt.Sprintf("%s Total %s %s In Progress %s %s Pending %s %s Wavefront Ready",
-		tui.UiBoldValueStyle.Render(strconv.Itoa(r.TotalTasks)),
-		tui.UiMutedStyle.Render("|"),
-		tui.UiSubstrateStyle.Render(strconv.Itoa(r.ActiveTasks)),
-		tui.UiMutedStyle.Render("|"),
-		tui.UiValueStyle.Render(strconv.Itoa(r.PendingTasks)),
-		tui.UiMutedStyle.Render("|"),
-		tui.UiSuccessStyle.Render(strconv.Itoa(r.WavefrontCount)))
-	fmt.Fprintln(out, tui.KvLine("Living Ledger", 15, ledgerVal))
-	if r.RemoteAheadCount > 0 {
-		syncWarn := fmt.Sprintf("%s  %s",
-			tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d unpushed commit(s) ahead of origin", r.RemoteAheadCount)),
-			tui.UiMutedStyle.Render("(run 'git push origin main refs/notes/nomos/releases')"))
-		fmt.Fprintln(out, tui.KvLine("Remote Sync", 15, syncWarn))
-	} else {
-		fmt.Fprintln(out, tui.KvLine("Remote Sync", 15, tui.UiSuccessStyle.Render("✅ Synced with origin")))
-	}
-	renderStaleObligationsLine(out, r.StaleObligations)
-	tui.RenderNextActions(out, r.NextActions)
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
-}
-
-func renderActiveLeaseLines(out io.Writer, r *StatusReport) {
 	if r.ActiveTask != "" {
 		fmt.Fprintln(out, tui.KvLine("Active Task", 15, tui.StyleTaskKey(r.ActiveTask)))
 	}
@@ -306,21 +224,35 @@ func renderActiveLeaseLines(out io.Writer, r *StatusReport) {
 		}
 		fmt.Fprintln(out, tui.KvLine("CapBAC Lease", 15, tui.UiValueStyle.Render(budgetLine)))
 	}
-}
-
-func renderStaleObligationsLine(out io.Writer, stale []task.StaleSpecObligation) {
-	if len(stale) == 0 {
-		return
+	if r.Project != "" {
+		fmt.Fprintln(out, tui.KvLine("Project Scope", 15, tui.UiBoldValueStyle.Render(r.Project)))
 	}
-	warn := fmt.Sprintf("%s  %s",
-		tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d spec(s) updated since last SUB-* receipt", len(stale))),
-		tui.UiMutedStyle.Render("("+stale[0].SpecPath+")"))
-	fmt.Fprintln(out, tui.KvLine("Obligations", 15, warn))
-}
-
-func formatWorktreeFlag(isWT bool) string {
-	if isWT {
-		return tui.UiSubstrateStyle.Render("true")
+	fmt.Fprintln(out, tui.KvLine("Active Branch", 15, tui.UiBoldValueStyle.Render(r.ActiveBranch)))
+	wtLabel := tui.UiMutedStyle.Render("false")
+	if r.IsWorktree {
+		wtLabel = tui.UiSubstrateStyle.Render("true")
 	}
-	return tui.UiMutedStyle.Render("false")
+	fmt.Fprintln(out, tui.KvLine("Is Worktree", 15, wtLabel))
+	fmt.Fprintln(out, tui.KvLine("Database Status", 15, fmt.Sprintf("%s %s",
+		tui.StyleSemanticBadge(r.DatabaseStatus), tui.UiMutedStyle.Render("("+r.DatabasePath+")"))))
+	sep := tui.UiMutedStyle.Render("|")
+	fmt.Fprintln(out, tui.KvLine("Living Ledger", 15, fmt.Sprintf("%s Total %s %s In Progress %s %s Pending %s %s Wavefront Ready",
+		tui.UiBoldValueStyle.Render(strconv.Itoa(r.TotalTasks)), sep,
+		tui.UiSubstrateStyle.Render(strconv.Itoa(r.ActiveTasks)), sep,
+		tui.UiValueStyle.Render(strconv.Itoa(r.PendingTasks)), sep,
+		tui.UiSuccessStyle.Render(strconv.Itoa(r.WavefrontCount)))))
+	syncStatus := tui.UiSuccessStyle.Render("✅ Synced with origin")
+	if r.RemoteAheadCount > 0 {
+		syncStatus = fmt.Sprintf("%s  %s",
+			tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d unpushed commit(s) ahead of origin", r.RemoteAheadCount)),
+			tui.UiMutedStyle.Render("(run 'git push origin main refs/notes/nomos/releases')"))
+	}
+	fmt.Fprintln(out, tui.KvLine("Remote Sync", 15, syncStatus))
+	if len(r.StaleObligations) > 0 {
+		fmt.Fprintln(out, tui.KvLine("Obligations", 15, fmt.Sprintf("%s  %s",
+			tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d spec(s) updated since last SUB-* receipt", len(r.StaleObligations))),
+			tui.UiMutedStyle.Render("("+r.StaleObligations[0].SpecPath+")"))))
+	}
+	tui.RenderNextActions(out, r.NextActions)
+	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 }

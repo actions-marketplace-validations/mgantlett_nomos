@@ -1,17 +1,32 @@
 package inspectcmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/ncte"
-	"github.com/spf13/cobra"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/ncte"
+	"github.com/spf13/cobra"
 )
+
+func withMnemeStore(fn func(*mem.Store) error) error {
+	store, err := mem.NewStore(config.ResolveMnemeDBPath())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cErr := store.Close(); cErr != nil {
+			// Best-effort close on CLI exit path.
+		}
+	}()
+	return fn(store)
+}
 
 // NewDirectiveCmd constructs the canonical 'nomos directive' command.
 func NewDirectiveCmd() *cobra.Command {
@@ -27,19 +42,18 @@ query the 36-term NCTE-100 Succinct Action Lexicon (--lexicon / --term), or audi
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if lintFile != "" {
-				return executeDirectiveLint(cmd, lintFile, jsonOutput)
+				return executeDirectiveLint(cmd.OutOrStdout(), lintFile, jsonOutput)
 			}
 			if showLexicon || termQuery != "" || domainFilter != "" {
-				return executeDirectiveLexicon(cmd, domainFilter, termQuery, jsonOutput)
+				return executeDirectiveLexicon(cmd.OutOrStdout(), domainFilter, termQuery, jsonOutput)
 			}
 			repoRoot := resolveTargetDir("")
 			if len(args) == 0 || args[0] == "list" {
-				return executeDirectiveList(cmd, repoRoot, jsonOutput)
+				return executeDirectiveList(cmd.OutOrStdout(), repoRoot, jsonOutput)
 			}
-			return executeDirectiveShow(cmd, repoRoot, args[0], jsonOutput)
+			return executeDirectiveShow(cmd.OutOrStdout(), repoRoot, args[0], jsonOutput)
 		},
 	}
-
 	cmd.Flags().BoolVar(&jsonOutput, tui.FlagNameJSON, false, "Output directive or lexicon in machine-readable JSON format")
 	cmd.Flags().BoolVar(&showLexicon, "lexicon", false, "Display the 36-term NCTE-100 Succinct Action Lexicon")
 	cmd.Flags().StringVar(&domainFilter, "domain", "", "Filter lexicon by steering domain (lifecycle|verification|isolation|memory|steering)")
@@ -48,25 +62,17 @@ query the 36-term NCTE-100 Succinct Action Lexicon (--lexicon / --term), or audi
 	return cmd
 }
 
-func executeDirectiveList(cmd *cobra.Command, repoRoot string, jsonOutput bool) error {
+func executeDirectiveList(out io.Writer, repoRoot string, jsonOutput bool) error {
 	directives, err := handshake.ListDirectives(repoRoot)
 	if err != nil {
 		return err
 	}
-
 	if jsonOutput {
-		data, mErr := json.MarshalIndent(directives, "", "  ")
-		if mErr != nil {
-			return types.NewNomosError(types.ErrCodeCore, "failed marshaling directive JSON: %v", mErr)
-		}
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
-		return nil
+		return writeIndentedJSON(out, directives)
 	}
-
-	out := cmd.OutOrStdout()
-	fmt.Fprintln(out, tui.RenderBrandTitle("📋 Nomos Just-In-Time (JIT) Directives"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
-	fmt.Fprintf(out, "  %s %s:\n\n",
+	fmt.Fprintf(out, "%s\n%s\n  %s %s:\n\n",
+		tui.RenderBrandTitle("📋 Nomos Just-In-Time (JIT) Directives"),
+		tui.UiRule(tui.RuleNarrow),
 		tui.UiHeaderStyle.Render("Authoritative Directives"),
 		tui.UiMutedStyle.Render(fmt.Sprintf("(%d discovered)", len(directives))))
 
@@ -77,58 +83,43 @@ func executeDirectiveList(cmd *cobra.Command, repoRoot string, jsonOutput bool) 
 		}
 		var meta []string
 		if d.Category != "" {
-			meta = append(meta, fmt.Sprintf("category: %s", d.Category))
+			meta = append(meta, "category: "+d.Category)
 		}
 		if len(d.Phases) > 0 {
-			var phases []string
+			phases := make([]string, 0, len(d.Phases))
 			for _, p := range d.Phases {
 				phases = append(phases, string(p))
 			}
 			meta = append(meta, fmt.Sprintf("phases: [%s]", strings.Join(phases, ", ")))
 		}
-		meta = append(meta, fmt.Sprintf("source: %s", tui.UiSuccessStyle.Render(d.Source)))
+		meta = append(meta, "source: "+tui.UiSuccessStyle.Render(d.Source))
 		fmt.Fprintf(out, "    %s : %s\n", tui.PadStyled("Details", 7, tui.UiLabelStyle), tui.UiMutedStyle.Render(strings.Join(meta, " · ")))
 		if d.Summary != "" {
 			fmt.Fprintf(out, "    %s : %s\n", tui.PadStyled("Summary", 7, tui.UiLabelStyle), tui.UiValueStyle.Render(d.Summary))
 		}
 		fmt.Fprintln(out)
 	}
-
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
-	fmt.Fprintln(out, tui.UiFooterStyle.Render("  Run 'nomos directive <name>' to inspect full directive content."))
+	fmt.Fprintf(out, "%s\n%s\n", tui.UiRule(tui.RuleNarrow),
+		tui.UiFooterStyle.Render("  Run 'nomos directive <name>' to inspect full directive content."))
 	return nil
 }
 
-func executeDirectiveShow(cmd *cobra.Command, repoRoot, name string, jsonOutput bool) error {
+func executeDirectiveShow(out io.Writer, repoRoot, name string, jsonOutput bool) error {
 	content, source, err := handshake.GetDirective(repoRoot, name)
 	if err != nil {
 		return err
 	}
-
 	if jsonOutput {
-		resp := map[string]string{
-			"name":    name,
-			"source":  source,
-			"content": string(content),
-		}
-		data, mErr := json.MarshalIndent(resp, "", "  ")
-		if mErr != nil {
-			return types.NewNomosError(types.ErrCodeCore, "failed marshaling directive show JSON: %v", mErr)
-		}
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
-		return nil
+		return writeIndentedJSON(out, map[string]string{schemaKeyName: name, "source": source, "content": string(content)})
 	}
-
-	fmt.Fprint(cmd.OutOrStdout(), string(content))
+	fmt.Fprint(out, string(content))
 	return nil
 }
 
-func executeDirectiveLexicon(cmd *cobra.Command, domainFilter, termQuery string, jsonOutput bool) error {
-	out := cmd.OutOrStdout()
+func executeDirectiveLexicon(out io.Writer, domainFilter, termQuery string, jsonOutput bool) error {
 	if strings.TrimSpace(termQuery) != "" {
 		return renderLexiconLookup(out, termQuery, jsonOutput)
 	}
-
 	entries := ncte.CanonicalLexicon()
 	if d := strings.ToLower(strings.TrimSpace(domainFilter)); d != "" {
 		filtered := make([]ncte.VocabularyEntry, 0, len(entries))
@@ -138,23 +129,15 @@ func executeDirectiveLexicon(cmd *cobra.Command, domainFilter, termQuery string,
 			}
 		}
 		if len(filtered) == 0 {
-			err := types.NewNomosError(types.ErrCodeValidationFailed,
-				"unknown lexicon domain %q: must be lifecycle, verification, isolation, memory, or steering", domainFilter)
-			err.Remedy = "Run 'nomos directive --lexicon' to inspect all 5 succinct steering domains"
-			return err
+			return types.NewNomosError(types.ErrCodeValidationFailed,
+				"unknown lexicon domain %q: must be lifecycle, verification, isolation, memory, or steering", domainFilter).
+				WithRemedy("Run 'nomos directive --lexicon' to inspect all 5 succinct steering domains")
 		}
 		entries = filtered
 	}
-
 	if jsonOutput {
-		data, err := json.MarshalIndent(entries, "", "  ")
-		if err != nil {
-			return types.NewNomosError(types.ErrCodeCore, "failed marshaling lexicon JSON: %v", err)
-		}
-		fmt.Fprintln(out, string(data))
-		return nil
+		return writeIndentedJSON(out, entries)
 	}
-
 	renderLexiconTable(out, entries)
 	return nil
 }
@@ -162,19 +145,13 @@ func executeDirectiveLexicon(cmd *cobra.Command, domainFilter, termQuery string,
 func renderLexiconLookup(out io.Writer, query string, jsonOutput bool) error {
 	entry, isSyn := ncte.LookupTerm(query)
 	if entry == nil {
-		err := types.NewNomosError(types.ErrCodeValidationFailed, "term %q not registered in NCTE-100 lexicon", query)
-		err.Remedy = "Run 'nomos directive --lexicon' to view approved canonical terms and banned synonyms"
-		return err
+		return types.NewNomosError(types.ErrCodeValidationFailed, "term %q not registered in NCTE-100 lexicon", query).
+			WithRemedy("Run 'nomos directive --lexicon' to view approved canonical terms and banned synonyms")
 	}
 	if jsonOutput {
-		payload := map[string]any{"query": query, "matched_banned_synonym": isSyn, "entry": entry}
-		if data, mErr := json.MarshalIndent(payload, "", "  "); mErr == nil {
-			fmt.Fprintln(out, string(data))
-		}
-		return nil
+		return writeIndentedJSON(out, map[string]any{"query": query, "matched_banned_synonym": isSyn, "entry": entry})
 	}
-	fmt.Fprintln(out, tui.RenderBrandTitle("📖 NCTE-100 Succinct Action Lexicon Lookup"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintf(out, "%s\n%s\n", tui.RenderBrandTitle("📖 NCTE-100 Succinct Action Lexicon Lookup"), tui.UiRule(tui.RuleNarrow))
 	if isSyn {
 		fmt.Fprintln(out, tui.KvLine("Synonym Trap", 15, tui.UiDangerStyle.Render(fmt.Sprintf("%q is banned -> use %q", query, entry.CanonicalTerm))))
 	}
@@ -190,22 +167,21 @@ func renderLexiconLookup(out io.Writer, query string, jsonOutput bool) error {
 }
 
 func renderLexiconTable(out io.Writer, entries []ncte.VocabularyEntry) {
-	fmt.Fprintln(out, tui.RenderBrandTitle(fmt.Sprintf("📖 NCTE-100 Succinct Action Lexicon (%d Canonical Terms)", len(entries))))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
-	fmt.Fprintf(out, "  %s %s %s %s\n",
+	fmt.Fprintf(out, "%s\n%s\n  %s %s %s %s\n%s\n",
+		tui.RenderBrandTitle(fmt.Sprintf("📖 NCTE-100 Succinct Action Lexicon (%d Canonical Terms)", len(entries))),
+		tui.UiRule(tui.RuleWide),
 		tui.PadStyled("TERM", 12, tui.UiHeaderStyle),
 		tui.PadStyled("DOMAIN", 14, tui.UiHeaderStyle),
 		tui.PadStyled("POS", 6, tui.UiHeaderStyle),
-		tui.UiHeaderStyle.Render("APPROVED MEANING & BANNED SYNONYMS"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
+		tui.UiHeaderStyle.Render("APPROVED MEANING & BANNED SYNONYMS"),
+		tui.UiRule(tui.RuleWide))
 	for _, e := range entries {
-		syns := tui.UiMutedStyle.Render("[avoid: " + strings.Join(e.BannedSynonyms, ", ") + "]")
 		fmt.Fprintf(out, "  %s %s %s %s %s\n",
 			tui.PadStyled(e.CanonicalTerm, 12, tui.UiBoldValueStyle),
 			tui.PadStyled(e.Domain, 14, tui.UiSubstrateStyle),
 			tui.PadStyled(e.PartOfSpeech, 6, tui.UiIntentStyle),
 			tui.UiValueStyle.Render(e.ApprovedMeaning),
-			syns)
+			tui.UiMutedStyle.Render("[avoid: "+strings.Join(e.BannedSynonyms, ", ")+"]"))
 	}
 	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
 	tui.RenderNextActions(out, []types.ActionAffordance{
@@ -214,7 +190,7 @@ func renderLexiconTable(out io.Writer, entries []ncte.VocabularyEntry) {
 	})
 }
 
-func executeDirectiveLint(cmd *cobra.Command, targetPath string, jsonOutput bool) error {
+func executeDirectiveLint(out io.Writer, targetPath string, jsonOutput bool) error {
 	raw, err := os.ReadFile(targetPath)
 	if err != nil {
 		return types.NewNomosError(types.ErrCodeBoundary, "failed reading %s: %v", targetPath, err)
@@ -223,10 +199,9 @@ func executeDirectiveLint(cmd *cobra.Command, targetPath string, jsonOutput bool
 	if lErr != nil {
 		return lErr
 	}
-	out := cmd.OutOrStdout()
 	if jsonOutput {
-		if data, mErr := json.MarshalIndent(rep, "", "  "); mErr == nil {
-			fmt.Fprintln(out, string(data))
+		if jErr := writeIndentedJSON(out, rep); jErr != nil {
+			return jErr
 		}
 	} else {
 		fmt.Fprintln(out, tui.RenderBrandTitle("🔍 NCTE-100 Controlled English Audit"))

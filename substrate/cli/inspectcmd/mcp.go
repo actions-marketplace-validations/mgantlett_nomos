@@ -13,12 +13,39 @@ import (
 )
 
 const (
-	jsonRPCVersion     = "2.0"
-	mcpProtocolVersion = "2024-11-05"
-	maxRPCFrameBytes   = 4 * 1024 * 1024
-	rpcErrParse        = -32700
-	rpcErrInvalidReq   = -32600
-	rpcErrMethodFound  = -32601
+	jsonRPCVersion              = "2.0"
+	mcpProtocolVersion          = "2024-11-05"
+	statelessMCPProtocolVersion = "2026-07-28"
+	mcpProtocol20251125         = "2025-11-25"
+	modernMCPProtocolVersion    = "2025-06-18"
+	mcpProtocol20250326         = "2025-03-26"
+	mcpMetaVersionKey           = "io.modelcontextprotocol/protocolVersion"
+	maxRPCFrameBytes            = 4 * 1024 * 1024
+	rpcErrParse                 = -32700
+	rpcErrInvalidReq            = -32600
+	rpcErrMethodFound           = -32601
+	rpcErrInvalidParams         = -32602
+	rpcErrUnsupportedVersion    = -32022
+
+	mcpSkillURI           = "nomos://skill"
+	mcpAppXrayURI         = "ui://nomos/xray"
+	mcpAppMimeType        = "text/html;profile=mcp-app"
+	mimeJSON              = "application/json"
+	mcpServerInstructions = "Read-only local Nomos MCP server. Use nomos_capabilities (or resources nomos://capabilities, nomos://skill, ui://nomos/xray), nomos_handshake, nomos_xray, nomos_verify_impact, and nomos_mem_recall to inspect repository governance without mutating files."
+
+	schemaKeyType  = "type"
+	schemaKeyDesc  = "description"
+	schemaKeyProps = "properties"
+	schemaKeyTitle = "title"
+	schemaKeyName  = "name"
+	schemaKeyURI   = "uri"
+	schemaKeyMime  = "mimeType"
+	schemaKeyReq   = "required"
+	schemaTypeObj  = "object"
+	schemaTypeStr  = "string"
+	schemaTypeInt  = "integer"
+	schemaTypeArr  = "array"
+	schemaTypeBool = "boolean"
 )
 
 // MCPRequest models a single JSON-RPC 2.0 request or notification frame (#MCPRequest).
@@ -82,9 +109,8 @@ func NewMCPCmd(version string) *cobra.Command {
 		Short: "Serve read-only Model Context Protocol (MCP) JSON-RPC 2.0 over stdio",
 		Long: `Start a zero-dependency stdio MCP server exposing read-only orientation,
 backlog DAG, Mneme memory recall, blast-radius impact, and X-Ray tools.`,
-		Example: `  # Connect an MCP client over stdio:
-  nomos mcp`,
-		Args: cobra.NoArgs,
+		Example: "  # Connect an MCP client over stdio:\n  nomos mcp",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := emitInteractiveHint(cmd.InOrStdin(), cmd.ErrOrStderr(), version); err != nil {
 				return err
@@ -101,18 +127,19 @@ func ServeStdio(in io.Reader, out io.Writer, version string) error {
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxRPCFrameBytes)
-
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
-		resp, shouldRespond := dispatchRPCFrame([]byte(line), version)
-		if !shouldRespond {
-			continue
-		}
-		if err := writeRPCFrame(out, resp); err != nil {
-			return err
+		if resp, ok := dispatchRPCFrame([]byte(line), version); ok {
+			payload, err := json.Marshal(resp)
+			if err != nil {
+				return fmt.Errorf("marshal mcp response: %w", err)
+			}
+			if _, wErr := fmt.Fprintf(out, "%s\n", payload); wErr != nil {
+				return wErr
+			}
 		}
 	}
 	return scanner.Err()
@@ -126,7 +153,6 @@ func dispatchRPCFrame(raw []byte, version string) (MCPResponse, bool) {
 	if req.Method == "" {
 		return errorResponse(req.ID, rpcErrInvalidReq, "invalid request: missing method"), true
 	}
-	// JSON-RPC notifications omit ID or use the notifications/ prefix and emit no response.
 	if strings.HasPrefix(req.Method, "notifications/") || len(req.ID) == 0 || string(req.ID) == "null" {
 		return MCPResponse{}, false
 	}
@@ -156,12 +182,21 @@ func routeRPCMethod(req MCPRequest, version string) MCPResponse {
 	}
 }
 
-func handleToolCall(req MCPRequest) MCPResponse {
-	var params MCPToolCallParams
+func decodeRPCParams[T any](req MCPRequest, errCode int, label string) (T, *MCPResponse) {
+	var out T
 	if len(req.Params) > 0 {
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return errorResponse(req.ID, rpcErrInvalidReq, fmt.Sprintf("invalid tools/call params: %v", err))
+		if err := json.Unmarshal(req.Params, &out); err != nil {
+			resp := errorResponse(req.ID, errCode, fmt.Sprintf("invalid %s params: %v", label, err))
+			return out, &resp
 		}
+	}
+	return out, nil
+}
+
+func handleToolCall(req MCPRequest) MCPResponse {
+	params, errResp := decodeRPCParams[MCPToolCallParams](req, rpcErrInvalidReq, "tools/call")
+	if errResp != nil {
+		return *errResp
 	}
 	if strings.TrimSpace(params.Name) == "" {
 		return errorResponse(req.ID, rpcErrInvalidReq, "invalid tools/call params: missing tool name")
@@ -192,11 +227,7 @@ func parseStructuredToolContent(raw string) map[string]any {
 }
 
 func okResponse(id json.RawMessage, result any) MCPResponse {
-	return MCPResponse{
-		JSONRPC: jsonRPCVersion,
-		ID:      id,
-		Result:  result,
-	}
+	return MCPResponse{JSONRPC: jsonRPCVersion, ID: id, Result: result}
 }
 
 func errorResponse(id json.RawMessage, code int, msg string) MCPResponse {
@@ -204,47 +235,23 @@ func errorResponse(id json.RawMessage, code int, msg string) MCPResponse {
 }
 
 func errorDataResponse(id json.RawMessage, code int, msg string, data any) MCPResponse {
-	return MCPResponse{
-		JSONRPC: jsonRPCVersion,
-		ID:      id,
-		Error:   &MCPError{Code: code, Message: msg, Data: data},
-	}
-}
-
-func writeRPCFrame(out io.Writer, resp MCPResponse) error {
-	payload, err := json.Marshal(resp)
-	if err != nil {
-		return fmt.Errorf("marshal mcp response: %w", err)
-	}
-	_, err = fmt.Fprintf(out, "%s\n", payload)
-	return err
-}
-
-type statReader interface {
-	io.Reader
-	Stat() (os.FileInfo, error)
-}
-
-func isCharDevice(r io.Reader) bool {
-	sr, ok := r.(statReader)
-	if !ok {
-		return false
-	}
-	info, err := sr.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
+	return MCPResponse{JSONRPC: jsonRPCVersion, ID: id, Error: &MCPError{Code: code, Message: msg, Data: data}}
 }
 
 func emitInteractiveHint(in io.Reader, errOut io.Writer, version string) error {
-	if errOut == nil || !isCharDevice(in) {
+	sr, ok := in.(interface {
+		io.Reader
+		Stat() (os.FileInfo, error)
+	})
+	if errOut == nil || !ok {
 		return nil
 	}
-	_, err := fmt.Fprintf(
-		errOut,
+	info, err := sr.Stat()
+	if err != nil || (info.Mode()&os.ModeCharDevice) == 0 {
+		return nil
+	}
+	_, wErr := fmt.Fprintf(errOut,
 		"nomos mcp (v%s): stdio JSON-RPC 2.0 server ready; waiting for MCP client frames on stdin (Ctrl+C or Ctrl+D to exit)\n",
-		strings.TrimSpace(version),
-	)
-	return err
+		strings.TrimSpace(version))
+	return wErr
 }
