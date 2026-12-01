@@ -26,10 +26,7 @@ interface OpenCodePluginContext {
 }
 
 interface OpenCodeEventEnvelope {
-  event?: {
-    type?: string;
-    properties?: Record<string, unknown>;
-  };
+  event?: { type?: string; properties?: Record<string, unknown> };
 }
 
 interface OpenCodeV2TextPart {
@@ -69,19 +66,23 @@ interface OpenCodeV2IdleEvent {
 interface OpenCodeV2Context {
   location?: { directory?: string };
   tool?: {
-    hook: (name: string, cb: (ev: any) => Promise<void> | void) => Promise<unknown>;
+    hook: <T = Record<string, unknown>>(name: string, cb: (ev: T) => Promise<void> | void) => Promise<unknown>;
   };
   session?: {
-    hook: (name: string, cb: (ev: any) => Promise<void> | void) => Promise<unknown>;
+    hook: <T = Record<string, unknown>>(name: string, cb: (ev: T) => Promise<void> | void) => Promise<unknown>;
     synthetic: (input: { sessionID: string; text: string }) => Promise<unknown>;
   };
 }
 
+interface OpenCodeRuntimeState {
+  cwd: string;
+  pendingArgs: Map<string, Record<string, unknown>>;
+  orientedSessions: Set<string>;
+}
+
 let cachedNomosBin = "";
 
-/**
- * Resolves standard Go/XDG fallback binary paths when GUI IDEs omit user PATH entries.
- */
+/** Resolves standard Go/XDG fallback binary paths when GUI IDEs omit user PATH entries. */
 function resolveFallbackNomosBinary(): string {
   const home = homedir();
   const candidates = [
@@ -98,9 +99,7 @@ function resolveFallbackNomosBinary(): string {
   return "nomos";
 }
 
-/**
- * Invokes a compiled Nomos hook subcommand synchronously with bounded latency.
- */
+/** Invokes a compiled Nomos hook subcommand synchronously with bounded latency. */
 function runNomosHook(subcmd: string, payload: Record<string, unknown>): Record<string, unknown> | null {
   const bin = cachedNomosBin || "nomos";
   const opts = { input: JSON.stringify(payload), encoding: "utf8" as const, timeout: 5000 };
@@ -125,9 +124,7 @@ function runNomosHook(subcmd: string, payload: Record<string, unknown>): Record<
   }
 }
 
-/**
- * Extracts systemMessage, additionalContext, or ephemeralMessage from a Nomos hook JSON payload.
- */
+/** Extracts systemMessage, additionalContext, or ephemeralMessage from a Nomos hook JSON payload. */
 function extractAdvisoryText(parsed: Record<string, unknown> | null): string {
   if (!parsed) {
     return "";
@@ -144,51 +141,39 @@ function extractAdvisoryText(parsed: Record<string, unknown> | null): string {
   if (sys && typeof sys.systemMessage === "string") {
     return sys.systemMessage.trim();
   }
-  if (typeof steps[0].ephemeralMessage === "string") {
-    return steps[0].ephemeralMessage.trim();
-  }
-  return "";
+  return typeof steps[0].ephemeralMessage === "string" ? steps[0].ephemeralMessage.trim() : "";
 }
 
-/**
- * Collects Turn-0 session-start orientation once per sessionID without burning an extra tool turn.
- */
+/** Queries Nomos SessionStart orientation text for a given workspace directory and session ID. */
+function fetchSessionStartText(cwd: string, sessionID: string): string {
+  return extractAdvisoryText(
+    runNomosHook("session-start", { hook_event_name: "SessionStart", session_id: sessionID, cwd }),
+  );
+}
+
+/** Collects Turn-0 session-start orientation once per sessionID without burning an extra tool turn. */
 function collectSessionStartOnce(cwd: string, oriented: Set<string>, sessionID: string): string {
   const key = sessionID || "__default__";
   if (oriented.has(key)) {
     return "";
   }
   oriented.add(key);
-  const parsed = runNomosHook("session-start", {
-    hook_event_name: "SessionStart",
-    session_id: sessionID,
-    cwd,
-  });
-  return extractAdvisoryText(parsed);
+  return fetchSessionStartText(cwd, sessionID);
 }
 
-/**
- * Caches Turn-0 session-start orientation per sessionID so OpenCode v2 system prompts remain cache-stable.
- */
+/** Caches Turn-0 session-start orientation per sessionID so OpenCode v2 system prompts remain cache-stable. */
 function resolveCachedOrientation(cwd: string, cache: Map<string, string>, sessionID: string): string {
   const key = sessionID || "__default__";
   const existing = cache.get(key);
   if (existing !== undefined) {
     return existing;
   }
-  const parsed = runNomosHook("session-start", {
-    hook_event_name: "SessionStart",
-    session_id: sessionID,
-    cwd,
-  });
-  const text = extractAdvisoryText(parsed);
+  const text = fetchSessionStartText(cwd, sessionID);
   cache.set(key, text);
   return text;
 }
 
-/**
- * Resolves cached or live tool arguments without empty brace literals.
- */
+/** Resolves cached or live tool arguments without empty brace literals. */
 function resolveToolArgs(raw: unknown): Record<string, unknown> {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     return raw as Record<string, unknown>;
@@ -196,25 +181,7 @@ function resolveToolArgs(raw: unknown): Record<string, unknown> {
   return Object.create(null) as Record<string, unknown>;
 }
 
-/**
- * Evaluates pre-tool governance and throws on fail-closed deny decisions.
- */
-function evaluateOpenCodeBefore(
-  cwd: string,
-  pendingArgs: Map<string, Record<string, unknown>>,
-  input: OpenCodeHookInput,
-  output?: OpenCodeBeforeOutput,
-): void {
-  const args = resolveToolArgs(output?.args);
-  if (input.callID) {
-    pendingArgs.set(input.callID, args);
-  }
-  enforcePreToolDecision(cwd, input.sessionID || "", input.tool, args);
-}
-
-/**
- * Invokes Nomos pre-tool governance and throws a clean tool error when denied.
- */
+/** Invokes Nomos pre-tool governance and throws a clean tool error when denied. */
 function enforcePreToolDecision(
   cwd: string,
   sessionID: string,
@@ -236,15 +203,21 @@ function enforcePreToolDecision(
   }
 }
 
-interface OpenCodeRuntimeState {
-  cwd: string;
-  pendingArgs: Map<string, Record<string, unknown>>;
-  orientedSessions: Set<string>;
+/** Evaluates pre-tool governance and throws on fail-closed deny decisions. */
+function evaluateOpenCodeBefore(
+  cwd: string,
+  pendingArgs: Map<string, Record<string, unknown>>,
+  input: OpenCodeHookInput,
+  output?: OpenCodeBeforeOutput,
+): void {
+  const args = resolveToolArgs(output?.args);
+  if (input.callID) {
+    pendingArgs.set(input.callID, args);
+  }
+  enforcePreToolDecision(cwd, input.sessionID || "", input.tool, args);
 }
 
-/**
- * Evaluates post-tool AST and host advisories plus Turn-0 orientation and appends non-empty guidance.
- */
+/** Evaluates post-tool AST and host advisories plus Turn-0 orientation and appends non-empty guidance. */
 function evaluateOpenCodeAfter(
   state: OpenCodeRuntimeState,
   input: OpenCodeHookInput,
@@ -270,9 +243,18 @@ function evaluateOpenCodeAfter(
   }
 }
 
-/**
- * Evaluates anti-phantom stop verification when an OpenCode v1 session transitions to session.idle.
- */
+/** Runs Nomos stop verification and returns the blocking reason when continuation is required. */
+function resolveStopBlockReason(cwd: string, sessionID: string): string {
+  const parsed = runNomosHook("stop", { hook_event_name: "Stop", session_id: sessionID, cwd });
+  if (parsed && (parsed.decision === "block" || parsed.decision === "deny")) {
+    return typeof parsed.reason === "string" && parsed.reason !== ""
+      ? parsed.reason
+      : "Blocked by Nomos stop verification.";
+  }
+  return "";
+}
+
+/** Evaluates anti-phantom stop verification when an OpenCode v1 session transitions to session.idle. */
 function evaluateOpenCodeEvent(cwd: string, payload?: OpenCodeEventEnvelope): void {
   if (payload?.event?.type !== "session.idle") {
     return;
@@ -285,26 +267,7 @@ function evaluateOpenCodeEvent(cwd: string, payload?: OpenCodeEventEnvelope): vo
   }
 }
 
-/**
- * Runs Nomos stop verification and returns the blocking reason when continuation is required.
- */
-function resolveStopBlockReason(cwd: string, sessionID: string): string {
-  const parsed = runNomosHook("stop", {
-    hook_event_name: "Stop",
-    session_id: sessionID,
-    cwd,
-  });
-  if (parsed && (parsed.decision === "block" || parsed.decision === "deny")) {
-    return typeof parsed.reason === "string" && parsed.reason !== ""
-      ? parsed.reason
-      : "Blocked by Nomos stop verification.";
-  }
-  return "";
-}
-
-/**
- * Extracts flattened text and exit-code context from an OpenCode v2 Tool.Result object.
- */
+/** Extracts flattened text and exit-code context from an OpenCode v2 Tool.Result object. */
 function extractV2ToolResponseText(result?: OpenCodeV2ToolResult): string {
   if (!result) {
     return "";
@@ -330,9 +293,7 @@ function extractV2ToolResponseText(result?: OpenCodeV2ToolResult): string {
   return text;
 }
 
-/**
- * Appends a Nomos post-tool advisory onto an OpenCode v2 Tool.Result payload.
- */
+/** Appends a Nomos post-tool advisory onto an OpenCode v2 Tool.Result payload. */
 function appendV2ResultAdvisory(ev: OpenCodeV2AfterEvent, advisory: string): void {
   if (!advisory || !ev.result) {
     return;
@@ -346,9 +307,7 @@ function appendV2ResultAdvisory(ev: OpenCodeV2AfterEvent, advisory: string): voi
   }
 }
 
-/**
- * Evaluates post-tool advisories for OpenCode v2 completed tool executions.
- */
+/** Evaluates post-tool advisories for OpenCode v2 completed tool executions. */
 function evaluateOpenCodeV2After(cwd: string, ev: OpenCodeV2AfterEvent): void {
   if (ev.status !== "completed" || !ev.result) {
     return;
@@ -364,9 +323,7 @@ function evaluateOpenCodeV2After(cwd: string, ev: OpenCodeV2AfterEvent): void {
   appendV2ResultAdvisory(ev, extractAdvisoryText(parsed));
 }
 
-/**
- * Ambient Nomos indirect-control plugin for OpenCode v1 (Law 1, Law 2 & Law 3).
- */
+/** Ambient Nomos indirect-control plugin for OpenCode v1 (Law 1, Law 2 & Law 3). */
 export const NomosGovernancePlugin = async (ctx?: OpenCodePluginContext) => {
   const state: OpenCodeRuntimeState = {
     cwd: ctx?.worktree || ctx?.directory || process.cwd(),
@@ -387,9 +344,7 @@ export const NomosGovernancePlugin = async (ctx?: OpenCodePluginContext) => {
   };
 };
 
-/**
- * Ambient Nomos indirect-control plugin definition for OpenCode v2 (`@opencode/cli@2`).
- */
+/** Ambient Nomos indirect-control plugin definition for OpenCode v2 (`@opencode/cli@2`). */
 export const NomosOpenCodeV2Plugin = {
   id: "nomos-governance",
   async setup(ctx: OpenCodeV2Context): Promise<void> {
@@ -403,7 +358,6 @@ export const NomosOpenCodeV2Plugin = {
           req.system.push({ type: "text", text });
         }
       });
-
       await ctx.session.hook("experimental.idle", async (ev: OpenCodeV2IdleEvent) => {
         const sid = String(ev?.sessionID || "");
         const reason = resolveStopBlockReason(cwd, sid);
@@ -417,7 +371,6 @@ export const NomosOpenCodeV2Plugin = {
       await ctx.tool.hook("execute.before", async (ev: OpenCodeV2BeforeEvent) => {
         enforcePreToolDecision(cwd, String(ev?.sessionID || ""), ev.tool, resolveToolArgs(ev.input));
       });
-
       await ctx.tool.hook("execute.after", async (ev: OpenCodeV2AfterEvent) => {
         evaluateOpenCodeV2After(cwd, ev);
       });
