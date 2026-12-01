@@ -176,6 +176,7 @@ type ThresholdsConfig struct {
 	MaxFuncParams             int `yaml:"max_func_params,omitempty" json:"max_func_params,omitempty"`
 	MaxMagicStringDuplication int `yaml:"max_magic_string_duplication,omitempty" json:"max_magic_string_duplication,omitempty"`
 	MaxPackageFiles           int `yaml:"max_package_files,omitempty" json:"max_package_files,omitempty"`
+	MaxPackageLOC             int `yaml:"max_package_loc,omitempty" json:"max_package_loc,omitempty"`
 }
 
 // JSONSchemaNode models a deterministic JSON Schema Draft 2020-12 node (#JSONSchemaNode).
