@@ -199,15 +199,19 @@ if (secondOut.output.includes("Nomos JIT Session Handshake")) {
 }
 await plugin["event"]({ event: { type: "session.idle", properties: { sessionID: sid } } });
 
-// Verify OpenCode v2 default plugin definition ({ id, setup }) hooks: context, execute.before, execute.after, experimental.idle
-const v2mod = await import("../.opencode/plugins/nomos.ts");
-for (const [, exportedVal] of Object.entries(v2mod)) {
+// Verify OpenCode 1.x default module exports ONLY callable functions when @opencode/plugin is absent
+const v1mod = await import("../.opencode/plugins/nomos.ts");
+for (const [, exportedVal] of Object.entries(v1mod)) {
   if (typeof exportedVal !== "function") {
     process.exit(9);
   }
 }
+
+// Verify OpenCode v2 default export is a plain object ({ id, setup }, typeof === "object") matching Effect Schema
+process.env.NOMOS_OPENCODE_API = "v2";
+const v2mod = await import("../.opencode/plugins/nomos.ts?v2");
 const v2 = v2mod.default;
-if (!v2 || v2.id !== "nomos-governance" || typeof v2.setup !== "function") {
+if (typeof v2 !== "object" || v2 === null || v2.id !== "nomos-governance" || typeof v2.setup !== "function") {
   process.exit(5);
 }
 const sessionHooks = new Map();

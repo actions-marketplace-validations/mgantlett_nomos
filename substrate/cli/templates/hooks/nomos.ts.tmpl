@@ -4,64 +4,17 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-interface OpenCodeHookInput {
-  tool: string;
-  sessionID?: string;
-  callID?: string;
-}
-
-interface OpenCodeBeforeOutput {
-  args?: Record<string, unknown>;
-}
-
-interface OpenCodeAfterOutput {
-  title?: string;
-  output?: string;
-  metadata?: Record<string, unknown>;
-}
-
-interface OpenCodePluginContext {
-  directory?: string;
-  worktree?: string;
-}
-
-interface OpenCodeEventEnvelope {
-  event?: { type?: string; properties?: Record<string, unknown> };
-}
-
-interface OpenCodeV2TextPart {
-  type?: string;
-  text?: string;
-}
-
-interface OpenCodeV2ToolResult {
-  output?: unknown;
-  content?: string | Array<OpenCodeV2TextPart>;
-  metadata?: Record<string, unknown>;
-}
-
-interface OpenCodeV2BeforeEvent {
-  tool: string;
-  sessionID?: string;
-  input?: Record<string, unknown>;
-}
-
-interface OpenCodeV2AfterEvent {
-  tool: string;
-  sessionID?: string;
-  input?: Record<string, unknown>;
-  status?: string;
-  result?: OpenCodeV2ToolResult;
-}
-
-interface OpenCodeV2SessionContextEvent {
-  sessionID?: string;
-  system?: Array<{ type: string; text: string }>;
-}
-
-interface OpenCodeV2IdleEvent {
-  sessionID?: string;
-}
+interface OpenCodeHookInput { tool: string; sessionID?: string; callID?: string; }
+interface OpenCodeBeforeOutput { args?: Record<string, unknown>; }
+interface OpenCodeAfterOutput { title?: string; output?: string; metadata?: Record<string, unknown>; }
+interface OpenCodePluginContext { directory?: string; worktree?: string; }
+interface OpenCodeEventEnvelope { event?: { type?: string; properties?: Record<string, unknown> }; }
+interface OpenCodeV2TextPart { type?: string; text?: string; }
+interface OpenCodeV2ToolResult { output?: unknown; content?: string | Array<OpenCodeV2TextPart>; metadata?: Record<string, unknown>; }
+interface OpenCodeV2BeforeEvent { tool: string; sessionID?: string; input?: Record<string, unknown>; }
+interface OpenCodeV2AfterEvent { tool: string; sessionID?: string; input?: Record<string, unknown>; status?: string; result?: OpenCodeV2ToolResult; }
+interface OpenCodeV2SessionContextEvent { sessionID?: string; system?: Array<{ type: string; text: string }>; }
+interface OpenCodeV2IdleEvent { sessionID?: string; }
 
 interface OpenCodeV2Context {
   location?: { directory?: string };
@@ -354,28 +307,44 @@ async function setupOpenCodeV2(ctx: OpenCodeV2Context): Promise<void> {
   }
 }
 
-/** Dual-callable OpenCode 1.x factory + OpenCode v2 `{ id, setup }` plugin definition. */
-export const NomosGovernancePlugin = Object.assign(
-  async (ctx?: OpenCodePluginContext) => {
-    const state: OpenCodeRuntimeState = {
-      cwd: ctx?.worktree || ctx?.directory || process.cwd(),
-      pendingArgs: new Map<string, Record<string, unknown>>(),
-      orientedSessions: new Set<string>(),
-    };
-    return {
-      "tool.execute.before": async (input: OpenCodeHookInput, output: OpenCodeBeforeOutput) => {
-        evaluateOpenCodeBefore(state.cwd, state.pendingArgs, input, output);
-      },
-      "tool.execute.after": async (input: OpenCodeHookInput, output: OpenCodeAfterOutput) => {
-        evaluateOpenCodeAfter(state, input, output);
-      },
-      "event": async (payload?: OpenCodeEventEnvelope) => {
-        evaluateOpenCodeEvent(state.cwd, payload);
-      },
-    };
-  },
-  { id: "nomos-governance", setup: setupOpenCodeV2 },
-);
+/** Detects OpenCode v2 host runtime (`@opencode/plugin` virtual module or `NOMOS_OPENCODE_API=v2`). */
+async function isOpenCodeV2Runtime(): Promise<boolean> {
+  if (process.env.NOMOS_OPENCODE_API === "v2") {
+    return true;
+  }
+  try {
+    const mod = (await import("@opencode/plugin")) as { Plugin?: { define?: unknown } };
+    return Boolean(mod && typeof mod.Plugin?.define === "function");
+  } catch (err) {
+    if (process.env.NOMOS_DEBUG_HOOKS === "1") {
+      process.stderr.write(`[nomos-hook] @opencode/plugin unavailable (OpenCode 1.x mode): ${String(err)}\n`);
+    }
+    return false;
+  }
+}
 
-export default NomosGovernancePlugin;
+/** OpenCode 1.x callable plugin factory (Law 1, Law 2 & Law 3). */
+export const NomosGovernancePlugin = async (ctx?: OpenCodePluginContext) => {
+  const state: OpenCodeRuntimeState = {
+    cwd: ctx?.worktree || ctx?.directory || process.cwd(),
+    pendingArgs: new Map<string, Record<string, unknown>>(),
+    orientedSessions: new Set<string>(),
+  };
+  return {
+    "tool.execute.before": async (input: OpenCodeHookInput, output: OpenCodeBeforeOutput) => {
+      evaluateOpenCodeBefore(state.cwd, state.pendingArgs, input, output);
+    },
+    "tool.execute.after": async (input: OpenCodeHookInput, output: OpenCodeAfterOutput) => {
+      evaluateOpenCodeAfter(state, input, output);
+    },
+    "event": async (payload?: OpenCodeEventEnvelope) => {
+      evaluateOpenCodeEvent(state.cwd, payload);
+    },
+  };
+};
+
+const nomosV2Plugin = { id: "nomos-governance", setup: setupOpenCodeV2 };
+const openCodeV2Detected = await isOpenCodeV2Runtime();
+
+export default openCodeV2Detected ? nomosV2Plugin : NomosGovernancePlugin;
 // NOMOS_OPEN_CORE_PLUGIN_END
