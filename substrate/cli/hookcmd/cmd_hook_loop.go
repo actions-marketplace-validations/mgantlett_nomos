@@ -3,12 +3,15 @@ package hookcmd
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -36,52 +39,42 @@ func EvaluateLoopCircuitBreaker(p *shellguard.HookPayload, hermeticDir string) s
 // and flag-permuted no-edit verification runner circuit-breaker.
 func EvaluateLoopCircuitBreakerWithStrikes(p *shellguard.HookPayload, hermeticDir string, strikes int) shellguard.HookDecision {
 	if p == nil || !isLoopTrackedInvocation(p) {
-		return shellguard.HookDecision{Decision: "allow"}
+		return shellguard.AllowDecision()
 	}
 	wsDir := resolveLoopTrackingDir(p, hermeticDir)
 	fp := computeInvocationFingerprint(p)
 	wsDigest := computeWorkspaceMtimeDigest(wsDir)
 	runner := detectVerificationRunnerFamily(p.CommandLine)
-	statePath := resolveLoopStateFilePath(wsDir)
+	statePath := hookCacheFilePath("nomos-hook-loop-", filepath.Clean(wsDir), ".json")
 
-	prev := loadLoopBreakerState(statePath)
+	var prev loopBreakerState
+	readRegularHookJSON(statePath, &prev)
 	next := advanceLoopBreakerState(prev, fp, wsDigest, runner)
-	saveLoopBreakerState(statePath, next)
+	writeRegularHookJSON(statePath, next)
 
 	threshold := maxLoopStrikesWithThreshold(p, strikes)
 	if next.ConsecutiveCount >= threshold {
-		return shellguard.HookDecision{
-			Decision: "deny",
-			Reason:   formatLoopBreakerReason(threshold),
-		}
+		return shellguard.DenyDecision(formatLoopBreakerReason(threshold))
 	}
 	if runner != "" && (next.NoEditRunnerCount >= threshold || next.TestedDigests[wsDigest] >= threshold) {
-		return shellguard.HookDecision{
-			Decision: "deny",
-			Reason:   formatNoEditRunnerBreakerReason(runner, threshold),
-		}
+		return shellguard.DenyDecision(fmt.Sprintf(
+			"Loop Circuit-Breaker (Law 1): Verification runner '%s' executed %d consecutive times without any workspace file modification. Edit source or inspect failure root cause before re-running.",
+			runner, threshold,
+		))
 	}
-	return shellguard.HookDecision{Decision: "allow"}
-}
-
-func copyTestedDigests(prev map[string]int) map[string]int {
-	out := make(map[string]int, len(prev)+1)
-	if len(prev) >= maxTrackedRunnerDigests {
-		return out
-	}
-	for k, v := range prev {
-		out[k] = v
-	}
-	return out
+	return shellguard.AllowDecision()
 }
 
 func advanceLoopBreakerState(prev loopBreakerState, fp, wsDigest, runner string) loopBreakerState {
+	tested := make(map[string]int, len(prev.TestedDigests)+1)
+	if len(prev.TestedDigests) < maxTrackedRunnerDigests {
+		for k, v := range prev.TestedDigests {
+			tested[k] = v
+		}
+	}
 	next := loopBreakerState{
-		Fingerprint:      fp,
-		WorkspaceDigest:  wsDigest,
-		ConsecutiveCount: 1,
-		RunnerFamily:     runner,
-		TestedDigests:    copyTestedDigests(prev.TestedDigests),
+		Fingerprint: fp, WorkspaceDigest: wsDigest, ConsecutiveCount: 1,
+		RunnerFamily: runner, TestedDigests: tested,
 	}
 	if runner != "" {
 		next.NoEditRunnerCount = 1
@@ -116,22 +109,19 @@ var verificationRunnerRules = []struct {
 		return exe == "cargo" && len(args) > 0 && args[0] == "test"
 	}},
 	{family: "js-test", match: isJSVerificationSegment},
-	{family: "ctest", match: func(exe string, args []string) bool {
-		return exe == "ctest"
-	}},
+	{family: "ctest", match: func(exe string, _ []string) bool { return exe == "ctest" }},
 }
 
 func detectVerificationRunnerFamily(cmdLine string) string {
-	trimmed := strings.TrimSpace(cmdLine)
-	if trimmed == "" {
-		return ""
-	}
-	for _, seg := range shellguard.SplitUnquotedShellSegments(trimmed) {
+	for _, seg := range shellguard.SplitUnquotedShellSegments(strings.TrimSpace(cmdLine)) {
 		exe, _, rawArgs := shellguard.ExtractLeadingExeAndArgs(seg)
 		if exe == "" {
 			continue
 		}
-		args := lowerSlice(rawArgs)
+		args := make([]string, len(rawArgs))
+		for i, v := range rawArgs {
+			args[i] = strings.ToLower(v)
+		}
 		for _, rule := range verificationRunnerRules {
 			if rule.match(exe, args) {
 				return rule.family
@@ -148,10 +138,7 @@ func isJSVerificationSegment(exe string, args []string) bool {
 	if exe == "vitest" || exe == "jest" {
 		return true
 	}
-	if exe == "npm" || exe == "pnpm" || exe == "yarn" || exe == "bun" {
-		return len(args) > 0 && args[0] == "test"
-	}
-	return false
+	return (exe == "npm" || exe == "pnpm" || exe == "yarn" || exe == "bun") && len(args) > 0 && args[0] == "test"
 }
 
 func hasPythonModuleArg(exe string, args []string, mod string) bool {
@@ -185,49 +172,20 @@ func isPythonTestScriptSegment(exe string, args []string) bool {
 	return false
 }
 
-func lowerSlice(vals []string) []string {
-	out := make([]string, len(vals))
-	for i, v := range vals {
-		out[i] = strings.ToLower(v)
-	}
-	return out
-}
-
 func formatLoopBreakerReason(threshold int) string {
 	if threshold == defaultLoopStrikes {
 		return loopBreakerReason
 	}
-	return fmt.Sprintf(
-		"Loop Circuit-Breaker (Law 1): Identical tool call repeated %d consecutive times without workspace state change. Alter parameters or inspect workspace state before retrying.",
-		threshold,
-	)
-}
-
-func formatNoEditRunnerBreakerReason(runner string, threshold int) string {
-	return fmt.Sprintf(
-		"Loop Circuit-Breaker (Law 1): Verification runner '%s' executed %d consecutive times without any workspace file modification. Edit source or inspect failure root cause before re-running.",
-		runner, threshold,
-	)
+	return fmt.Sprintf("Loop Circuit-Breaker (Law 1): Identical tool call repeated %d consecutive times without workspace state change. Alter parameters or inspect workspace state before retrying.", threshold)
 }
 
 func isLoopTrackedInvocation(p *shellguard.HookPayload) bool {
-	if strings.TrimSpace(p.CommandLine) != "" {
-		return true
-	}
-	if strings.TrimSpace(p.TargetFile) != "" {
-		return true
-	}
-	return strings.TrimSpace(p.ArgsDigest) != ""
+	return strings.TrimSpace(p.CommandLine) != "" || strings.TrimSpace(p.TargetFile) != "" || strings.TrimSpace(p.ArgsDigest) != ""
 }
 
 func maxLoopStrikesWithThreshold(p *shellguard.HookPayload, strikes int) int {
-	cmd := strings.ToLower(strings.TrimSpace(p.CommandLine))
-	if cmd != "" {
-		for _, tok := range []string{"status", "poll", "wait", "ps ", "jobs"} {
-			if strings.Contains(cmd, tok) {
-				return 12
-			}
-		}
+	if cmd := strings.ToLower(strings.TrimSpace(p.CommandLine)); cmd != "" && hasAnySubstring(cmd, "status", "poll", "wait", "ps ", "jobs") {
+		return 12
 	}
 	if strikes <= 0 {
 		return defaultLoopStrikes
@@ -236,44 +194,150 @@ func maxLoopStrikesWithThreshold(p *shellguard.HookPayload, strikes int) int {
 }
 
 func computeInvocationFingerprint(p *shellguard.HookPayload) string {
-	raw := strings.ToLower(strings.TrimSpace(p.ToolName)) + "|" +
-		strings.TrimSpace(p.TargetFile) + "|" +
-		strings.TrimSpace(p.CommandLine) + "|" +
-		strings.TrimSpace(p.ArgsDigest)
+	raw := strings.ToLower(strings.TrimSpace(p.ToolName)) + "|" + strings.TrimSpace(p.TargetFile) + "|" + strings.TrimSpace(p.CommandLine) + "|" + strings.TrimSpace(p.ArgsDigest)
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:16])
 }
 
-func resolveLoopStateFilePath(wsDir string) string {
-	sum := sha256.Sum256([]byte(filepath.Clean(wsDir)))
-	name := fmt.Sprintf("nomos-hook-loop-%s.json", hex.EncodeToString(sum[:8]))
-	hookDir := resolveHookStateCacheDir()
-	if hookDir == "" {
+func resolveLoopTrackingDir(p *shellguard.HookPayload, hermeticDir string) string {
+	baseDir := shellguard.ResolveWorkspaceDir(p, hermeticDir)
+	if p == nil {
+		return normalizeLoopWorkingTreeDir(baseDir)
+	}
+	if cdTarget := extractLeadingCdTarget(p.CommandLine, baseDir); cdTarget != "" {
+		return normalizeLoopWorkingTreeDir(cdTarget)
+	}
+	if strings.TrimSpace(p.TargetFile) != "" {
+		resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseDir)
+		if _, wtRoot, _, ok := extractWorktreeContextFromFile(resolved); ok {
+			return filepath.Clean(wtRoot)
+		}
+	}
+	return normalizeLoopWorkingTreeDir(baseDir)
+}
+
+func normalizeLoopWorkingTreeDir(dir string) string {
+	clean := filepath.Clean(dir)
+	if wtRoot, err := workspace.FindWorkingTreeRoot(clean); err == nil && wtRoot != "" {
+		return filepath.Clean(wtRoot)
+	}
+	return clean
+}
+
+func extractLeadingCdTarget(cmdLine, baseDir string) string {
+	segs := shellguard.SplitUnquotedShellSegments(strings.TrimSpace(cmdLine))
+	if len(segs) == 0 {
 		return ""
 	}
-	return filepath.Join(hookDir, name)
+	exe, _, rawArgs := shellguard.ExtractLeadingExeAndArgs(segs[0])
+	if exe != "cd" || len(rawArgs) == 0 {
+		return ""
+	}
+	candidate := strings.TrimSpace(rawArgs[0])
+	if candidate == "" || candidate == "-" {
+		return ""
+	}
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(baseDir, candidate)
+	}
+	if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+		return filepath.Clean(candidate)
+	}
+	return ""
 }
 
-func loadLoopBreakerState(path string) loopBreakerState {
-	var st loopBreakerState
-	if !readRegularHookJSON(path, &st) {
-		return loopBreakerState{}
+func hashWorkspaceFileStamp(path string, info os.FileInfo) string {
+	if info.Size() <= maxDigestFileBytes && info.Mode().IsRegular() {
+		if data, err := os.ReadFile(path); err == nil {
+			sum := sha256.Sum256(data)
+			return fmt.Sprintf("%d:%x", info.Size(), sum[:8])
+		}
 	}
-	return st
+	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
 }
 
-func saveLoopBreakerState(path string, st loopBreakerState) {
-	if path == "" {
-		return
+func computeWorkspaceMtimeDigest(rootDir string) string {
+	cleanRoot := normalizeLoopWorkingTreeDir(rootDir)
+	if gitDigest, ok := computeGitWorkspaceDigest(cleanRoot); ok {
+		return gitDigest
 	}
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return
+	var records []string
+	walkErr := filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if workspace.IsIgnoredScanDir(d.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if len(records) >= 512 {
+			return fs.SkipAll
+		}
+		if info, iErr := d.Info(); iErr == nil {
+			rel, rErr := filepath.Rel(cleanRoot, path)
+			if rErr != nil {
+				rel = path
+			}
+			records = append(records, fmt.Sprintf("%s:%s", filepath.ToSlash(rel), hashWorkspaceFileStamp(path, info)))
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return "walk-err"
 	}
-	data, err := json.Marshal(st)
+	return digestSortedRecords(records)
+}
+
+func computeGitWorkspaceDigest(cleanRoot string) (string, bool) {
+	records, ok := collectSingleGitTreeRecords(cleanRoot, "")
+	if !ok {
+		return "", false
+	}
+	if entries, err := os.ReadDir(filepath.Join(cleanRoot, "worktrees")); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				if wtRecs, wtOK := collectSingleGitTreeRecords(filepath.Join(cleanRoot, "worktrees", entry.Name()), "wt:"+entry.Name()+":"); wtOK {
+					records = append(records, wtRecs...)
+				}
+			}
+		}
+	}
+	return digestSortedRecords(records), true
+}
+
+func collectSingleGitTreeRecords(treeDir, prefix string) ([]string, bool) {
+	if _, err := os.Stat(filepath.Join(treeDir, ".git")); err != nil {
+		return nil, false
+	}
+	out, err := workspace.SafeGitCommand(treeDir, "status", "--porcelain", "-uall").Output()
 	if err != nil {
-		return
+		return nil, false
 	}
-	if wErr := os.WriteFile(path, data, 0600); wErr != nil {
-		return
+	var records []string
+	if headOut, hErr := workspace.SafeGitCommand(treeDir, "rev-parse", "HEAD").Output(); hErr == nil {
+		records = append(records, prefix+"HEAD:"+strings.TrimSpace(string(headOut)))
 	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		rel := shellguard.ParsePorcelainRelPath(line)
+		if rel != "" {
+			full := filepath.Join(treeDir, filepath.FromSlash(rel))
+			if info, sErr := os.Stat(full); sErr == nil {
+				records = append(records, fmt.Sprintf("%s%s:%s", prefix, line, hashWorkspaceFileStamp(full, info)))
+				continue
+			}
+		}
+		records = append(records, prefix+line+":deleted")
+	}
+	return records, true
+}
+
+func digestSortedRecords(records []string) string {
+	sort.Strings(records)
+	sum := sha256.Sum256([]byte(strings.Join(records, "\n")))
+	return hex.EncodeToString(sum[:16])
 }

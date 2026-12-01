@@ -2,22 +2,22 @@ package hookcmd
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"io"
 	"io/fs"
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/spf13/cobra"
 )
 
 const (
-	hookDecisionBlock                = "block"
-	hookDecisionContinue             = "continue"
-	agyNormalStopReason              = "NO_TOOL_CALL"
+	hookDecisionBlock                  = shellguard.DecisionBlock
+	agyNormalStopReason                = "NO_TOOL_CALL"
 	maxStopAuditFiles                  = 128
 	maxUnconfiguredContainerStopBlocks = 2
 	maxContainerStopBlocks             = 4
@@ -33,28 +33,16 @@ func newHookStopCmd(hermeticDir *string, containerSandbox *bool, budgetSec *int)
 		Short:   "Evaluate Law 2 anti-phantom deliverable gate on Stop or AfterAgent turn exit",
 		Long:    tui.HelpHookStopLong,
 		Example: tui.HelpHookStopExample,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
-				return writeEmptyJSON(cmd.OutOrStdout())
+				return shellguard.WriteEmptyJSON(cmd.OutOrStdout())
 			}
-			payload := parseHookPayload(raw)
+			payload := shellguard.ParseHookPayload(raw)
 			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
 			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
 			dec := EvaluateStopHookWithBudget(payload, *hermeticDir, effContainer, effBudget)
-			if dec.Decision != hookDecisionBlock {
-				return writeEmptyJSON(cmd.OutOrStdout())
-			}
-			if payload != nil && payload.IsAntigravityEvent {
-				return writeHookDecision(cmd.OutOrStdout(), shellguard.HookDecision{
-					Decision: hookDecisionContinue,
-					Reason:   dec.Reason,
-				})
-			}
-			if payload != nil && payload.IsCursorEvent {
-				return writeCursorStopResponse(cmd.OutOrStdout(), dec.Reason)
-			}
-			return writeHookDecision(cmd.OutOrStdout(), dec)
+			return shellguard.EncodeStopDecision(cmd.OutOrStdout(), payload, dec)
 		},
 	}
 }
@@ -70,13 +58,13 @@ func EvaluateStopHook(p *shellguard.HookPayload, hermeticDir string, containerSa
 // deadline safety valve (<45s remaining or >=90% elapsed) in container-sandbox mode.
 func EvaluateStopHookWithBudget(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool, budgetSec int) shellguard.HookDecision {
 	if p == nil || (!containerSandbox && p.StopHookActive) {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	if p.TerminationReason != "" && p.TerminationReason != agyNormalStopReason {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	if containerSandbox && hermeticDir == "" && isNearContainerBudgetDeadline(p, hermeticDir, budgetSec, 0) {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	if containerSandbox && hermeticDir == "" && !p.StopHookActive {
 		if dec := evaluateContainerStopHook(p); dec.Decision == hookDecisionBlock {
@@ -89,23 +77,23 @@ func EvaluateStopHookWithBudget(p *shellguard.HookPayload, hermeticDir string, c
 func evaluateTracedStopHook(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) shellguard.HookDecision {
 	traceKey, wsRoot, branchLabel := resolveTraceScopeWithContainer(p, hermeticDir, containerSandbox)
 	if traceKey == "" {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	tr := loadOrSyncStopTrace(traceKey, wsRoot)
 	if tr == nil || len(tr.MutatedFiles) == 0 {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	if isContainerTraceKey(traceKey) && !hasExplicitNomosConfig(wsRoot, wsRoot) {
 		return evaluateUnconfiguredContainerStop(wsRoot, traceKey, tr)
 	}
 	needsVerify := tr.DirtyUnverifiedEdits
-	needsBehavior := tr.DirtyBehavioralEdits && !hasWorkspaceAutomatedTests(wsRoot)
+	needsBehavior := tr.DirtyBehavioralEdits && !handshake.HasWorkspaceAutomatedTests(wsRoot)
 	if !needsVerify && !needsBehavior {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	maxBlocks := resolveContainerStopLimit(wsRoot, containerSandbox)
 	if p.StopHookActive && tr.StopBlockStrikes >= maxBlocks {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	tr.StopBlockStrikes++
 	if path := resolveTraceStateFilePath(traceKey); path != "" {
@@ -122,7 +110,7 @@ func evaluateTracedStopHook(p *shellguard.HookPayload, hermeticDir string, conta
 
 func evaluateUnconfiguredContainerStop(wsRoot, traceKey string, tr *HookSessionTrace) shellguard.HookDecision {
 	if !tr.DirtyBehavioralEdits || tr.StopBlockStrikes >= maxUnconfiguredContainerStopBlocks {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	tr.StopBlockStrikes++
 	if path := resolveTraceStateFilePath(traceKey); path != "" {
@@ -150,9 +138,7 @@ func isNearContainerBudgetDeadline(p *shellguard.HookPayload, hermeticDir string
 		return false
 	}
 	elapsed := resolveStopElapsedSec(st.StartedUnix, nowUnix)
-	remaining := budgetSec - elapsed
-	pct := (elapsed * 100) / budgetSec
-	return remaining < minStopBudgetSafetyRemainingSec || pct >= maxStopBudgetSafetyPct
+	return (budgetSec-elapsed) < minStopBudgetSafetyRemainingSec || (elapsed*100)/budgetSec >= maxStopBudgetSafetyPct
 }
 
 func recordAndReturnStopBlock(wsRoot, branchLabel string, containerSandbox bool, dec shellguard.HookDecision) shellguard.HookDecision {
@@ -207,14 +193,42 @@ func buildUnverifiedStopDecision(wsRoot, branchLabel string, fileCount, strike, 
 	return shellguard.HookDecision{Decision: hookDecisionBlock, Reason: reason}
 }
 
+func collectStopInlineRadarSummary(wsRoot string, mutated []string) string {
+	if wsRoot == "" || len(mutated) == 0 {
+		return ""
+	}
+	var breaches []string
+	checked := 0
+	for _, rel := range mutated {
+		if checked >= maxShellRadarFiles {
+			break
+		}
+		absPath := filepath.Join(wsRoot, filepath.FromSlash(rel))
+		if !hasExplicitNomosConfig(absPath, wsRoot) {
+			continue
+		}
+		checked++
+		for _, line := range strings.Split(evaluateFastRadarInMemory(absPath, wsRoot), "\n") {
+			if strings.Contains(line, "Radar Breach") {
+				breaches = append(breaches, line)
+			}
+		}
+	}
+	joined := strings.Join(breaches, "\n")
+	if len(joined) > 1600 {
+		return joined[:1600] + "\n..."
+	}
+	return joined
+}
+
 func evaluateContainerStopHook(p *shellguard.HookPayload) shellguard.HookDecision {
-	baseCwd := firstNonEmpty(p.Cwd, resolveHookWorkspaceDir(p, ""))
+	baseCwd := shellguard.FirstNonEmpty(p.Cwd, shellguard.ResolveWorkspaceDir(p, ""))
 	if baseCwd == "" || baseCwd == "." {
 		baseCwd = containerAppWorkdir
 	}
 	cleanRoot := filepath.Clean(baseCwd)
 	if isProtectedContainerVerifierPath(filepath.ToSlash(cleanRoot)) {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	scanned := 0
 	var fault string
@@ -242,7 +256,7 @@ func evaluateContainerStopHook(p *shellguard.HookPayload) shellguard.HookDecisio
 		return nil
 	})
 	if walkErr != nil && fault == "" {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	if fault != "" {
 		return shellguard.HookDecision{
@@ -250,7 +264,7 @@ func evaluateContainerStopHook(p *shellguard.HookPayload) shellguard.HookDecisio
 			Reason:   fmt.Sprintf("❌ [Nomos Anti-Phantom Gate] Cannot complete turn with broken or non-compliant workspace artifact: %s", fault),
 		}
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
+	return shellguard.AllowDecision()
 }
 
 func isStopAuditableFile(path string) bool {

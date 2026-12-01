@@ -5,15 +5,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 )
 
-// sessionBudgetState persists wall-clock budget warnings and deduplicated host-health snapshots per session.
 type sessionBudgetState struct {
 	StartedUnix     int64           `json:"started_unix"`
 	LastPreToolUnix int64           `json:"last_pre_tool_unix,omitempty"`
@@ -28,11 +29,7 @@ func resolveEffectiveBudgetSeconds(flagSec int) int {
 	if flagSec > 0 {
 		return flagSec
 	}
-	raw := strings.TrimSpace(os.Getenv("NOMOS_BUDGET_SECONDS"))
-	if raw == "" {
-		return 0
-	}
-	parsed, err := strconv.Atoi(raw)
+	parsed, err := strconv.Atoi(strings.TrimSpace(os.Getenv("NOMOS_BUDGET_SECONDS")))
 	if err != nil || parsed <= 0 {
 		return 0
 	}
@@ -56,13 +53,6 @@ func ensureSessionBudgetStamp(p *shellguard.HookPayload, hermeticDir string, bud
 	saveBudgetState(path, st)
 }
 
-// evaluateSessionBudgetRadar evaluates wall-clock session budget checkpoints using the active advisory profile.
-func evaluateSessionBudgetRadar(p *shellguard.HookPayload, hermeticDir string, budgetSec int) string {
-	return evaluateSessionBudgetRadarWithProfile(p, hermeticDir, budgetSec, resolveHookAdvisoryProfile(0, 0, 0, ""))
-}
-
-// evaluateSessionBudgetRadarWithProfile emits deduplicated warn and critical budget advisories
-// according to the clamped HookAdvisoryProfile thresholds and verbosity style.
 func evaluateSessionBudgetRadarWithProfile(p *shellguard.HookPayload, hermeticDir string, budgetSec int, profile HookAdvisoryProfile) string {
 	if p == nil || p.IsPostInvoke || budgetSec <= 0 {
 		return ""
@@ -86,24 +76,12 @@ func evaluateSessionBudgetRadarWithProfile(p *shellguard.HookPayload, hermeticDi
 	checkpointMsg := evaluateBudgetThresholdCheckpoint(&st, elapsed, budgetSec, profile, &dirty)
 	slowMsg := evaluateSlowStepBurn(&st, p, nowUnix, elapsed, budgetSec, profile.AdvisoryStyle, &dirty)
 	if st.LastPreToolUnix != nowUnix {
-		st.LastPreToolUnix = nowUnix
-		dirty = true
+		st.LastPreToolUnix, dirty = nowUnix, true
 	}
 	if dirty {
 		saveBudgetState(path, st)
 	}
 	return joinHookAdvisories(checkpointMsg, slowMsg)
-}
-
-func resolveFinalBudgetPct(critPct int) int {
-	finalPct := critPct + 8
-	if finalPct < 92 {
-		finalPct = 92
-	}
-	if finalPct > 98 {
-		finalPct = 98
-	}
-	return finalPct
 }
 
 func evaluateBudgetThresholdCheckpoint(st *sessionBudgetState, elapsed, budgetSec int, profile HookAdvisoryProfile, dirty *bool) string {
@@ -115,51 +93,33 @@ func evaluateBudgetThresholdCheckpoint(st *sessionBudgetState, elapsed, budgetSe
 	if critPct <= warnPct {
 		critPct = defaultBudgetCritPct
 	}
-	finalPct := resolveFinalBudgetPct(critPct)
+	finalPct := clampAdvisoryInt(critPct+8, 92, 98)
 	pct := (elapsed * 100) / budgetSec
 	if pct >= finalPct && !st.WarnedFinal {
-		st.Warned75 = true
-		st.Warned90 = true
-		st.WarnedFinal = true
-		*dirty = true
+		st.Warned75, st.Warned90, st.WarnedFinal, *dirty = true, true, true, true
 		return formatBudgetFinalDeadlineAdvisory(pct, elapsed, budgetSec, profile.AdvisoryStyle)
 	}
 	if pct >= critPct && !st.Warned90 {
-		st.Warned75 = true
-		st.Warned90 = true
-		*dirty = true
+		st.Warned75, st.Warned90, *dirty = true, true, true
 		return formatBudgetCheckpointAdvisory(pct, elapsed, budgetSec, true, profile.AdvisoryStyle)
 	}
 	if pct >= warnPct && !st.Warned75 {
-		st.Warned75 = true
-		*dirty = true
+		st.Warned75, *dirty = true, true
 		return formatBudgetCheckpointAdvisory(pct, elapsed, budgetSec, false, profile.AdvisoryStyle)
 	}
 	return ""
 }
 
 func evaluateSlowStepBurn(st *sessionBudgetState, p *shellguard.HookPayload, nowUnix int64, elapsed, budgetSec int, style string, dirty *bool) string {
-	if st.WarnedSlowStep || st.LastPreToolUnix <= 0 || strings.TrimSpace(p.CommandLine) == "" {
-		return ""
-	}
-	if commandUsesExplicitTimeout(p.CommandLine) {
+	if st.WarnedSlowStep || st.LastPreToolUnix <= 0 || strings.TrimSpace(p.CommandLine) == "" || commandUsesExplicitTimeout(p.CommandLine) {
 		return ""
 	}
 	stepSec := int(nowUnix - st.LastPreToolUnix)
-	threshold := budgetSec / 4
-	if threshold < 45 {
-		threshold = 45
-	}
-	if stepSec < threshold {
+	if stepSec < max(budgetSec/4, 45) {
 		return ""
 	}
-	st.WarnedSlowStep = true
-	*dirty = true
-	rem := budgetSec - elapsed
-	if rem < 0 {
-		rem = 0
-	}
-	return formatSlowStepTimeoutAdvisory(stepSec, rem, style)
+	st.WarnedSlowStep, *dirty = true, true
+	return formatSlowStepTimeoutAdvisory(stepSec, max(budgetSec-elapsed, 0), style)
 }
 
 func commandUsesExplicitTimeout(cmdLine string) bool {
@@ -173,20 +133,19 @@ func commandUsesExplicitTimeout(cmdLine string) bool {
 }
 
 func resolveBudgetStateFilePath(p *shellguard.HookPayload, hermeticDir string) string {
-	keySeed := strings.TrimSpace(p.SessionID)
-	if keySeed == "" {
-		keySeed = filepath.Clean(resolveLoopTrackingDir(p, hermeticDir))
-	}
-	sum := sha256.Sum256([]byte(keySeed))
-	name := fmt.Sprintf("nomos-hook-budget-%s.json", hex.EncodeToString(sum[:8]))
+	keySeed := shellguard.FirstNonEmpty(strings.TrimSpace(p.SessionID), filepath.Clean(resolveLoopTrackingDir(p, hermeticDir)))
+	return hookCacheFilePath("nomos-hook-budget-", keySeed, ".json")
+}
+
+func hookCacheFilePath(prefix, seed, ext string) string {
 	hookDir := resolveHookStateCacheDir()
 	if hookDir == "" {
 		return ""
 	}
-	return filepath.Join(hookDir, name)
+	sum := sha256.Sum256([]byte(seed))
+	return filepath.Join(hookDir, prefix+hex.EncodeToString(sum[:8])+ext)
 }
 
-// resolveHookStateCacheDir returns a verified non-symlink 0700 user cache directory for hook state files.
 func resolveHookStateCacheDir() string {
 	hookDir := filepath.Join(resolveHookBaseCacheDir(), "nomos", "hooks")
 	if mkErr := os.MkdirAll(hookDir, 0700); mkErr != nil {
@@ -223,6 +182,22 @@ func readRegularHookJSON[T any](path string, dst *T) bool {
 	return json.Unmarshal(data, dst) == nil
 }
 
+func writeRegularHookJSON(path string, v any) {
+	if path == "" {
+		return
+	}
+	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
+		return
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	if wErr := capbac.WriteStateFileAtomically(path, data); wErr != nil {
+		return
+	}
+}
+
 func loadBudgetState(path string) sessionBudgetState {
 	var st sessionBudgetState
 	if !readRegularHookJSON(path, &st) {
@@ -232,14 +207,7 @@ func loadBudgetState(path string) sessionBudgetState {
 }
 
 func saveBudgetState(path string, st sessionBudgetState) {
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return
-	}
-	data, err := json.Marshal(st)
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(path, data, 0600)
+	writeRegularHookJSON(path, st)
 }
 
 func joinHookAdvisories(a, b string) string {
@@ -252,14 +220,6 @@ func joinHookAdvisories(a, b string) string {
 	return a + "\n" + b
 }
 
-// evaluateVerifiedHostHealth inspects PostToolUse error outputs for verified environmental faults
-// and emits a single deduplicated host-state advisory per fault class in the session.
-func evaluateVerifiedHostHealth(p *shellguard.HookPayload, hermeticDir string) string {
-	return evaluateVerifiedHostHealthWithStyle(p, hermeticDir, resolveHookAdvisoryProfile(0, 0, 0, "").AdvisoryStyle)
-}
-
-// evaluateVerifiedHostHealthWithStyle records verified environmental faults once per session
-// and formats the single-turn host-state advisory using the active advisory style.
 func evaluateVerifiedHostHealthWithStyle(p *shellguard.HookPayload, hermeticDir, style string) string {
 	if p == nil || p.IsPostInvoke || strings.TrimSpace(p.ToolResponseText) == "" {
 		return ""
@@ -274,7 +234,7 @@ func evaluateVerifiedHostHealthWithStyle(p *shellguard.HookPayload, hermeticDir,
 		return rendered
 	}
 	st := loadBudgetState(path)
-	if st.HealthAlerts != nil && st.HealthAlerts[faultKey] {
+	if st.HealthAlerts[faultKey] {
 		return ""
 	}
 	if st.HealthAlerts == nil {
@@ -285,19 +245,12 @@ func evaluateVerifiedHostHealthWithStyle(p *shellguard.HookPayload, hermeticDir,
 	return rendered
 }
 
-// classifyHostHealthFault maps deterministic OS, filesystem, and network failure signatures to remedies.
 func classifyHostHealthFault(respText, cmdLine string) (string, string) {
 	lower := strings.ToLower(respText)
-	if hasAnySubstring(lower,
-		"temporary failure in name resolution",
-		"could not resolve host",
-		"network is unreachable",
-		"name or service not known",
-	) {
+	if hasAnySubstring(lower, "temporary failure in name resolution", "could not resolve host", "network is unreachable", "name or service not known") {
 		return "egress_dns_offline", "🩺 [Nomos Verified Host State] Network egress or DNS resolution is unavailable: avoid remote downloads and use local cached wheels, vendor directories, or offline flags (--offline / --no-index)."
 	}
-	if hasAnySubstring(lower, "deb.debian.org", "security.debian.org") &&
-		hasAnySubstring(lower, "does not have a release file", "404  not found", "404 not found") {
+	if hasAnySubstring(lower, "deb.debian.org", "security.debian.org") && hasAnySubstring(lower, "does not have a release file", "404  not found", "404 not found") {
 		return "apt_archive_mirror", "🩺 [Nomos Verified Host State] Container APT sources target an archived EOL Debian mirror: rewrite /etc/apt/sources.list to archive.debian.org with Acquire::Check-Valid-Until \"false\" or use installed language toolchains."
 	}
 	if hasAnySubstring(lower, "read-only file system", "erofs") {
@@ -334,11 +287,7 @@ func extractPrimaryCommandToken(cmdLine string) string {
 	if idx >= len(fields) {
 		return "command"
 	}
-	base := filepath.Base(strings.Trim(fields[idx], "\"'`;|&"))
-	if base == "" {
-		return "command"
-	}
-	return base
+	return shellguard.FirstNonEmpty(filepath.Base(strings.Trim(fields[idx], "\"'`;|&")), "command")
 }
 
 func evaluatePreToolBudgetTimeoutGuard(p *shellguard.HookPayload, hermeticDir string, budgetSec int, nowUnix int64) shellguard.HookDecision {
@@ -346,16 +295,12 @@ func evaluatePreToolBudgetTimeoutGuard(p *shellguard.HookPayload, hermeticDir st
 	if path == "" {
 		return shellguard.AllowDecision()
 	}
-	st := loadBudgetState(path)
-	return shellguard.EvaluateBudgetTimeoutGuard(p, st.StartedUnix, budgetSec, nowUnix)
+	return shellguard.EvaluateBudgetTimeoutGuard(p, loadBudgetState(path).StartedUnix, budgetSec, nowUnix)
 }
 
 func resolveStopElapsedSec(startedUnix, nowUnix int64) int {
 	if nowUnix <= 0 {
 		nowUnix = time.Now().Unix()
 	}
-	if nowUnix < startedUnix {
-		return 0
-	}
-	return int(nowUnix - startedUnix)
+	return max(int(nowUnix-startedUnix), 0)
 }

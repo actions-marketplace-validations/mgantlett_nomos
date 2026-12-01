@@ -72,7 +72,7 @@ func assertCodexApplyPatchParsing(t *testing.T) {
 		`{"session_id":"thr_123","cwd":"/repo","hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch\n*** Update File: pkg/auth.go\n*** Add File: pkg/token.go\n+package pkg\n*** End Patch"}}`,
 		`{"session_id":"01a2259f-eeec","cwd":"/repo","hook_event_name":"PreToolUse","model":"gpt-5.5","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: pkg/auth.go\n*** Add File: pkg/token.go\n+package pkg\n*** End Patch"}}`,
 	} {
-		p := hookcmd.ParseHookPayload([]byte(payload))
+		p := shellguard.ParseHookPayload([]byte(payload))
 		if !p.IsClaudeEvent || !p.HasToolInput || p.ToolName != "apply_patch" {
 			t.Fatalf("unexpected Codex apply_patch metadata: %+v", p)
 		}
@@ -149,7 +149,7 @@ func assertWindsurfManifestAndDrift(t *testing.T, repoDir string) {
 func assertWindsurfPayloadAndExitCodeTwo(t *testing.T, repoDir string) {
 	t.Helper()
 	mcpRaw := `{"agent_action_name":"pre_mcp_tool_use","trajectory_id":"traj-9","tool_info":{"mcp_server_name":"github","mcp_tool_name":"push_files","mcp_tool_arguments":{"url":"https://api.github.com"}}}`
-	mcpPayload := hookcmd.ParseHookPayload([]byte(mcpRaw))
+	mcpPayload := shellguard.ParseHookPayload([]byte(mcpRaw))
 	if !mcpPayload.IsWindsurfEvent || mcpPayload.SessionID != "traj-9" || mcpPayload.ToolName != "mcp__github__push_files" {
 		t.Fatalf("unexpected Windsurf MCP payload: %+v", mcpPayload)
 	}

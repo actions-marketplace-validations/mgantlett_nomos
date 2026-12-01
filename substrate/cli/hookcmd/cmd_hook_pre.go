@@ -1,15 +1,23 @@
+// @intent task_lifecycle_cli_spec.md
+// @intent nomos_hermetic_worktree_spec.md
 package hookcmd
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
+)
+
+var (
+	systemRootPrefixes     = []string{"/etc", "/usr", "/bin", "/sbin", "/var", "/proc", "/sys", "/dev", "/boot"}
+	worktreeTaskKeyTokenRe = regexp.MustCompile(`(?i)(?:^|-)((?:SUB|INT)-\d+)(?:$|-)`)
 )
 
 // EvaluatePreToolHook enforces Law 3 boundary isolation, Law 7 command safety,
@@ -22,20 +30,20 @@ func EvaluatePreToolHook(p *shellguard.HookPayload, hermeticDir string) shellgua
 // three-tier ask_first_paths approval checks and the bounded loop circuit-breaker.
 func EvaluatePreToolHookWithProfile(p *shellguard.HookPayload, hermeticDir string, profile HookAdvisoryProfile) shellguard.HookDecision {
 	if p == nil {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-	cmdCwd := firstNonEmpty(p.Cwd, resolveHookWorkspaceDir(p, hermeticDir))
+	cmdCwd := shellguard.FirstNonEmpty(p.Cwd, shellguard.ResolveWorkspaceDir(p, hermeticDir))
 	wsRoot := resolveCanonicalHookWorkspace(p, hermeticDir)
 	checks := []func() shellguard.HookDecision{
 		func() shellguard.HookDecision {
 			if p.CommandLine == "" {
-				return shellguard.HookDecision{Decision: hookDecisionAllow}
+				return shellguard.AllowDecision()
 			}
 			return evaluateCommandGuard(p.CommandLine, cmdCwd, hermeticDir)
 		},
 		func() shellguard.HookDecision {
 			if p.CommandLine == "" || hermeticDir != "" {
-				return shellguard.HookDecision{Decision: hookDecisionAllow}
+				return shellguard.AllowDecision()
 			}
 			return evaluateShellWriteFenceGuard(p.CommandLine, cmdCwd)
 		},
@@ -65,16 +73,12 @@ func runPreToolCheckChain(checks []func() shellguard.HookDecision) shellguard.Ho
 	if pendingAsk.Decision == hookDecisionAsk {
 		return pendingAsk
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
+	return shellguard.AllowDecision()
 }
 
 func evaluateShellWriteFenceGuard(cmdLine, baseCwd string) shellguard.HookDecision {
-	targets := shellguard.ExtractShellMutationTargets(cmdLine)
-	if len(targets) == 0 {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
-	}
 	var pendingAsk shellguard.HookDecision
-	for _, rawTarget := range targets {
+	for _, rawTarget := range shellguard.ExtractShellMutationTargets(cmdLine) {
 		resolved := shellguard.NormalizeCanonicalPath(rawTarget, baseCwd)
 		if !isPermittedWorktreePath(resolved, baseCwd) {
 			continue
@@ -90,7 +94,7 @@ func evaluateShellWriteFenceGuard(cmdLine, baseCwd string) shellguard.HookDecisi
 	if pendingAsk.Decision == hookDecisionAsk {
 		return pendingAsk
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
+	return shellguard.AllowDecision()
 }
 
 func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
@@ -98,25 +102,14 @@ func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir strin
 	if len(targets) == 0 && p.TargetFile != "" {
 		targets = []string{p.TargetFile}
 	}
-	if len(targets) == 0 {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
-	}
 	var pendingAsk shellguard.HookDecision
 	for _, target := range targets {
 		cp := *p
 		cp.TargetFile = target
 		if cp.CommandLine == "" && hasUnexpandedShellPathToken(target) {
-			return shellguard.HookDecision{
-				Decision: hookDecisionDeny,
-				Reason:   fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Native file tools do not expand shell syntax; pass a concrete relative or resolved path.", target),
-			}
+			return shellguard.DenyDecision(fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Native file tools do not expand shell syntax; pass a concrete relative or resolved path.", target))
 		}
-		var dec shellguard.HookDecision
-		if !shellguard.IsReadOnlyTool(cp.ToolName) {
-			dec = evaluateFileMutationGuard(&cp, hermeticDir)
-		} else {
-			dec = evaluateReadToolBoundaryAndBinary(&cp, hermeticDir)
-		}
+		dec := evaluateSinglePreToolTarget(&cp, hermeticDir)
 		if dec.Decision == hookDecisionDeny {
 			return dec
 		}
@@ -127,59 +120,51 @@ func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir strin
 	if pendingAsk.Decision == hookDecisionAsk {
 		return pendingAsk
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
+	return shellguard.AllowDecision()
+}
+
+func evaluateSinglePreToolTarget(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
+	if !shellguard.IsReadOnlyTool(p.ToolName) {
+		return evaluateFileMutationGuard(p, hermeticDir)
+	}
+	return evaluateReadToolBoundaryAndBinary(p, hermeticDir)
 }
 
 func evaluateMCPPreToolGuard(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
 	mcpInv, ok := capbac.ParseMCPInvocation(p.ToolName, p.TargetFile, p.ArgsDigest)
 	if !ok {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	wsRoot := resolveCanonicalHookWorkspace(p, hermeticDir)
-	policy := loadWorkspaceMCPBoundaryPolicy(wsRoot)
-	dec := capbac.EvaluateMCPBoundary(wsRoot, mcpInv, policy)
-	if !dec.Allowed {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   dec.Reason,
+	var policy capbac.MCPBoundaryPolicy
+	if cfg, err := config.LoadConfig(wsRoot); err == nil && cfg != nil {
+		policy = capbac.MCPBoundaryPolicy{
+			AllowedServers: cfg.Governance.Boundary.AllowedMCPServers,
+			BlockedServers: cfg.Governance.Boundary.BlockedMCPServers,
 		}
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
-}
-
-func loadWorkspaceMCPBoundaryPolicy(wsRoot string) capbac.MCPBoundaryPolicy {
-	cfg, err := config.LoadConfig(wsRoot)
-	if err != nil || cfg == nil {
-		return capbac.MCPBoundaryPolicy{}
+	if dec := capbac.EvaluateMCPBoundary(wsRoot, mcpInv, policy); !dec.Allowed {
+		return shellguard.DenyDecision(dec.Reason)
 	}
-	return capbac.MCPBoundaryPolicy{
-		AllowedServers: cfg.Governance.Boundary.AllowedMCPServers,
-		BlockedServers: cfg.Governance.Boundary.BlockedMCPServers,
-	}
+	return shellguard.AllowDecision()
 }
 
 func evaluateCapabilityFlowGuard(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
 	wsRoot := resolveCanonicalHookWorkspace(p, hermeticDir)
 	flowDec := capbac.EvaluateWorkspaceToolFlow(wsRoot, capbac.ToolFlowInvocation{
-		ToolName:    p.ToolName,
-		TargetFile:  p.TargetFile,
-		CommandLine: p.CommandLine,
-		ArgsDigest:  p.ArgsDigest,
+		ToolName: p.ToolName, TargetFile: p.TargetFile, CommandLine: p.CommandLine, ArgsDigest: p.ArgsDigest,
 	})
 	if !flowDec.Allowed {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   flowDec.Reason,
-		}
+		return shellguard.DenyDecision(flowDec.Reason)
 	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
+	return shellguard.AllowDecision()
 }
 
 func resolveCanonicalHookWorkspace(p *shellguard.HookPayload, hermeticDir string) string {
 	if hermeticDir != "" {
 		return filepath.Clean(hermeticDir)
 	}
-	base := resolveHookWorkspaceDir(p, "")
+	base := shellguard.ResolveWorkspaceDir(p, "")
 	if pr := findRepoRootFast(base); pr != "" {
 		return filepath.Clean(pr)
 	}
@@ -188,26 +173,17 @@ func resolveCanonicalHookWorkspace(p *shellguard.HookPayload, hermeticDir string
 
 func hasUnexpandedShellPathToken(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	if strings.HasPrefix(trimmed, "~") {
-		return true
-	}
-	return strings.Contains(trimmed, "$")
+	return strings.HasPrefix(trimmed, "~") || strings.Contains(trimmed, "$")
 }
 
 func evaluateFileMutationGuard(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
 	if hasUnexpandedShellPathToken(p.TargetFile) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Pass a canonical resolved path.", p.TargetFile),
-		}
+		return shellguard.DenyDecision(fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Pass a canonical resolved path.", p.TargetFile))
 	}
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
 	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)
 	if isSystemRootPath(resolved) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   fmt.Sprintf("Hermetic Boundary Violation (Law 3): System path mutation '%s' is strictly prohibited.", resolved),
-		}
+		return shellguard.DenyDecision(fmt.Sprintf("Hermetic Boundary Violation (Law 3): System path mutation '%s' is strictly prohibited.", resolved))
 	}
 	if hermeticDir != "" {
 		return evaluateHermeticDirBoundary(p.TargetFile, resolved, hermeticDir)
@@ -218,12 +194,9 @@ func evaluateFileMutationGuard(p *shellguard.HookPayload, hermeticDir string) sh
 func evaluateHermeticDirBoundary(rawTarget, resolved, hermeticDir string) shellguard.HookDecision {
 	canonRoot := shellguard.NormalizeCanonicalPath(hermeticDir, "/")
 	if resolved == canonRoot || strings.HasPrefix(resolved, canonRoot+"/") {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-	return shellguard.HookDecision{
-		Decision: hookDecisionDeny,
-		Reason:   fmt.Sprintf("Hermetic Container Violation (Law 3): Target '%s' (resolved: '%s') escapes hermetic root '%s'.", rawTarget, resolved, canonRoot),
-	}
+	return shellguard.DenyDecision(fmt.Sprintf("Hermetic Container Violation (Law 3): Target '%s' (resolved: '%s') escapes hermetic root '%s'.", rawTarget, resolved, canonRoot))
 }
 
 func evaluateWorktreeBoundary(rawTarget, resolved, baseCwd, toolName string) shellguard.HookDecision {
@@ -236,63 +209,41 @@ func evaluateWorktreeBoundary(rawTarget, resolved, baseCwd, toolName string) she
 	if repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(baseCwd); isBranch && strings.HasPrefix(resolved, repoRoot+"/") {
 		return evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch, cfg)
 	}
-	if toolName == "" {
-		toolName = "file_mutation"
-	}
+	toolName = shellguard.FirstNonEmpty(toolName, "file_mutation")
 	choreHint := `nomos task chore "<title>"`
 	if strings.Contains(resolved, "/intent/") || strings.HasSuffix(resolved, "/nomos.yaml") {
 		choreHint = `nomos task chore "<title>" --plane intent`
 	}
-	return shellguard.HookDecision{
-		Decision: hookDecisionDeny,
-		Reason: fmt.Sprintf(
-			"Hermetic Worktree Violation (Law 3): Direct trunk mutation of '%s' (resolved: '%s') via '%s' is prohibited. Provision an isolated EDIT worktree in 1 turn via '%s' (or 'nomos task start <KEY> --edit'), then edit strictly inside '/worktrees/'.",
-			rawTarget, resolved, toolName, choreHint,
-		),
-	}
+	return shellguard.DenyDecision(fmt.Sprintf(
+		"Hermetic Worktree Violation (Law 3): Direct trunk mutation of '%s' (resolved: '%s') via '%s' is prohibited. Provision an isolated EDIT worktree in 1 turn via '%s' (or 'nomos task start <KEY> --edit'), then edit strictly inside '/worktrees/'.",
+		rawTarget, resolved, toolName, choreHint,
+	))
 }
 
 func evaluateWorktreeTaskWriteFence(resolved string) shellguard.HookDecision {
 	wtRoot := extractEnclosingWorktreeRoot(resolved)
 	if wtRoot == "" {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	relPath := strings.TrimPrefix(strings.TrimPrefix(resolved, wtRoot), "/")
-	if relPath == "" || strings.HasPrefix(relPath, ".tmp/") {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
-	}
-	taskKey := extractTaskKeyFromWorktreeRoot(wtRoot)
-	if taskKey == "" {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+	taskKey := ExtractTaskKeyFromDirName(filepath.Base(filepath.Clean(wtRoot)))
+	if relPath == "" || strings.HasPrefix(relPath, ".tmp/") || taskKey == "" {
+		return shellguard.AllowDecision()
 	}
 	var immutablePaths, askFirstPaths []string
 	if cfg, err := config.LoadConfig(wtRoot); err == nil && cfg != nil {
 		immutablePaths = cfg.Governance.QualityGates.ImmutableTestPaths
 		askFirstPaths = cfg.Governance.QualityGates.AskFirstPaths
 	}
-	rec := loadTaskRecordForHook(taskKey)
-	verdict := task.EvaluateTaskWritePolicy(wtRoot, taskKey, relPath, rec, immutablePaths, askFirstPaths)
+	verdict := task.EvaluateTaskWritePolicy(wtRoot, taskKey, relPath, loadTaskRecordForHook(taskKey), immutablePaths, askFirstPaths)
 	switch verdict.Decision {
 	case task.WriteDecisionDeny:
-		return shellguard.HookDecision{Decision: hookDecisionDeny, Reason: verdict.Reason}
+		return shellguard.DenyDecision(verdict.Reason)
 	case task.WriteDecisionAsk:
-		return shellguard.HookDecision{Decision: hookDecisionAsk, Reason: verdict.Reason}
+		return shellguard.AskDecision(verdict.Reason)
 	default:
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-}
-
-func extractTaskKeyFromWorktreeRoot(wtRoot string) string {
-	baseUpper := strings.ToUpper(filepath.Base(filepath.Clean(wtRoot)))
-	for _, prefix := range []string{"SUB-", "INT-"} {
-		if idx := strings.LastIndex(baseUpper, prefix); idx >= 0 {
-			cand := baseUpper[idx:]
-			if err := task.ValidateTaskKey(cand); err == nil {
-				return cand
-			}
-		}
-	}
-	return ""
 }
 
 func loadTaskRecordForHook(taskKey string) *task.TaskRecord {
@@ -302,7 +253,7 @@ func loadTaskRecordForHook(taskKey string) *task.TaskRecord {
 	}
 	defer func() {
 		if cErr := store.Close(); cErr != nil {
-			// best-effort read-only close in PreToolUse hook
+			// best-effort read-only close
 		}
 	}()
 	rec, gErr := store.GetTask(taskKey)
@@ -316,17 +267,19 @@ func isPermittedWorktreePath(resolved, baseCwd string) bool {
 	if strings.Contains(resolved, "/worktrees/") || strings.Contains(resolved, "/.tmp/") {
 		return true
 	}
-	return isExternalAgentBrainPath(resolved, baseCwd)
-}
-
-func isExternalAgentBrainPath(resolved, baseCwd string) bool {
-	if !strings.Contains(resolved, "/brain/") {
+	if !strings.Contains(resolved, "/brain/") || isInsideWorkspaceRoot(resolved, baseCwd) {
 		return false
 	}
-	if isInsideWorkspaceRoot(resolved, baseCwd) {
-		return false
+	segs := strings.Split(resolved, "/")
+	for i := 1; i < len(segs)-1; i++ {
+		if segs[i] == "brain" {
+			p := segs[i-1]
+			if p == "antigravity" || p == "antigravity-ide" || p == "antigravity-cli" || (len(p) > 1 && strings.HasPrefix(p, ".")) {
+				return true
+			}
+		}
 	}
-	return hasAgentBrainParentSegment(resolved)
+	return false
 }
 
 func isInsideWorkspaceRoot(resolved, baseCwd string) bool {
@@ -338,23 +291,6 @@ func isInsideWorkspaceRoot(resolved, baseCwd string) bool {
 		canonBase = filepath.ToSlash(filepath.Clean(pr))
 	}
 	return resolved == canonBase || strings.HasPrefix(resolved, canonBase+"/")
-}
-
-func hasAgentBrainParentSegment(resolved string) bool {
-	segs := strings.Split(resolved, "/")
-	for i := 1; i < len(segs)-1; i++ {
-		if segs[i] != "brain" {
-			continue
-		}
-		parent := segs[i-1]
-		if parent == "antigravity" || parent == "antigravity-ide" || parent == "antigravity-cli" {
-			return true
-		}
-		if len(parent) > 1 && strings.HasPrefix(parent, ".") {
-			return true
-		}
-	}
-	return false
 }
 
 func isSystemRootPath(resolved string) bool {
@@ -371,24 +307,16 @@ func isSystemRootPath(resolved string) bool {
 	return resolved == "/"
 }
 
-// ExtractTaskKeyFromDirName extracts a canonical INT-N or SUB-N task key suffix from a directory basename.
+// ExtractTaskKeyFromDirName extracts a canonical INT-N or SUB-N task key from a directory basename.
 // @intent task_lifecycle_cli_spec.md
 func ExtractTaskKeyFromDirName(base string) string {
-	return extractTaskKeyFromDirName(base)
-}
-
-func extractTaskKeyFromDirName(base string) string {
-	parts := strings.Split(base, "-")
-	if len(parts) < 2 {
+	matches := worktreeTaskKeyTokenRe.FindAllStringSubmatch(strings.TrimSpace(base), -1)
+	if len(matches) == 0 {
 		return ""
 	}
-	candKey := strings.ToUpper(parts[len(parts)-2] + "-" + parts[len(parts)-1])
-	if err := task.ValidateTaskKey(candKey); err == nil {
-		return candKey
+	cand := strings.ToUpper(matches[len(matches)-1][1])
+	if err := task.ValidateTaskKey(cand); err != nil {
+		return ""
 	}
-	candKeySingle := strings.ToUpper(parts[len(parts)-1])
-	if err := task.ValidateTaskKey(candKeySingle); err == nil {
-		return candKeySingle
-	}
-	return ""
+	return cand
 }

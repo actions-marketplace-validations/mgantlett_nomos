@@ -117,10 +117,10 @@ func TestEvaluatePreToolHook_AskFirstRolesAndShellParity(t *testing.T) {
 		t.Fatalf("expected ask decision for ask_first_paths, got %+v", decAsk)
 	}
 	var claudeOut, cursorOut bytes.Buffer
-	if err := writePreToolResponse(&claudeOut, &shellguard.HookPayload{IsClaudeEvent: true}, decAsk); err != nil || !strings.Contains(claudeOut.String(), `"permissionDecision":"ask"`) {
+	if err := shellguard.EncodePreToolDecision(&claudeOut, &shellguard.HookPayload{IsClaudeEvent: true}, decAsk); err != nil || !strings.Contains(claudeOut.String(), `"permissionDecision":"ask"`) {
 		t.Fatalf("expected Claude permissionDecision ask, err=%v out=%s", err, claudeOut.String())
 	}
-	if err := writePreToolResponse(&cursorOut, &shellguard.HookPayload{IsCursorEvent: true}, decAsk); err != nil || !strings.Contains(cursorOut.String(), `"permission":"ask"`) {
+	if err := shellguard.EncodePreToolDecision(&cursorOut, &shellguard.HookPayload{IsCursorEvent: true}, decAsk); err != nil || !strings.Contains(cursorOut.String(), `"permission":"ask"`) {
 		t.Fatalf("expected Cursor permission ask, err=%v out=%s", err, cursorOut.String())
 	}
 

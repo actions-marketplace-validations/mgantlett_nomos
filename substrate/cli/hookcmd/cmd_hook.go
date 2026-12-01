@@ -1,23 +1,31 @@
 // Package hookcmd enforces PreToolUse, PostToolUse, SessionStart, and Stop agent lifecycle hooks.
+// @intent task_lifecycle_cli_spec.md
+// @intent nomos_hermetic_worktree_spec.md
 package hookcmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"github.com/mgantlett/nomos/substrate/cli/initcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 	"github.com/spf13/cobra"
+)
+
+// Canonical Cursor and agent hook manifest path tokens.
+const (
+	CursorDirToken = ".cursor"
+	AgentsDirToken = ".agents"
+	HooksFileName  = "hooks.json"
 )
 
 // NewHookCmd constructs the canonical 'nomos hook' command group.
@@ -65,32 +73,18 @@ func newHookSessionStartCmd(hermeticDir *string, containerSandbox *bool, budgetS
 		Short:   "Execute SessionStart orientation handshake from JSON stdin payload",
 		Long:    tui.HelpHookSessionStartLong,
 		Example: tui.HelpHookSessionStartExample,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
-				return writeEmptyJSON(cmd.OutOrStdout())
+				return shellguard.WriteEmptyJSON(cmd.OutOrStdout())
 			}
-			payload := parseHookPayload(raw)
+			payload := shellguard.ParseHookPayload(raw)
 			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
 			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
 			ensureSessionBudgetStamp(payload, *hermeticDir, effBudget)
-			targetDir := resolveHookWorkspaceDir(payload, *hermeticDir)
+			targetDir := shellguard.ResolveWorkspaceDir(payload, *hermeticDir)
 			banner := resolveSessionStartBanner(targetDir, *hermeticDir, effContainer, effBudget, rootVersion, cmd.ErrOrStderr())
-			if banner == "" {
-				return writeEmptyJSON(cmd.OutOrStdout())
-			}
-			if payload.IsCursorEvent {
-				return writeCursorSessionStartResponse(cmd.OutOrStdout(), banner)
-			}
-			if payload.IsClaudeEvent && !payload.IsAntigravityEvent {
-				return writeJSONMap(cmd.OutOrStdout(), map[string]any{
-					"hookSpecificOutput": map[string]string{
-						"hookEventName":     "SessionStart",
-						"additionalContext": banner,
-					},
-				})
-			}
-			return writeSessionStartInjection(cmd.OutOrStdout(), banner)
+			return shellguard.EncodeSessionStart(cmd.OutOrStdout(), payload, banner)
 		},
 	}
 }
@@ -101,12 +95,12 @@ func newHookPreToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *i
 		Short:   "Evaluate Law 3 boundary isolation and Law 7 command safety on PreToolUse payload",
 		Long:    tui.HelpHookPreToolLong,
 		Example: tui.HelpHookPreToolExample,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
-				return writeHookDecision(cmd.OutOrStdout(), shellguard.HookDecision{Decision: "allow"})
+				return shellguard.EncodePreToolDecision(cmd.OutOrStdout(), nil, shellguard.AllowDecision())
 			}
-			payload := parseHookPayload(raw)
+			payload := shellguard.ParseHookPayload(raw)
 			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
 			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
 			ensureSessionBudgetStamp(payload, *hermeticDir, effBudget)
@@ -118,7 +112,7 @@ func newHookPreToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *i
 			if dec.Decision == hookDecisionDeny {
 				recordPreToolShieldDeny(payload, *hermeticDir, dec.Reason)
 			}
-			return writePreToolResponse(cmd.OutOrStdout(), payload, dec)
+			return shellguard.EncodePreToolDecision(cmd.OutOrStdout(), payload, dec)
 		},
 	}
 }
@@ -129,29 +123,22 @@ func newHookPostToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *
 		Short:   "Evaluate Law 4 zero-footprint in-memory AST and syntax radar on PostToolUse payload",
 		Long:    tui.HelpHookPostToolLong,
 		Example: tui.HelpHookPostToolExample,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
-				return writeEmptyJSON(cmd.OutOrStdout())
+				return shellguard.WriteEmptyJSON(cmd.OutOrStdout())
 			}
-			payload := parseHookPayload(raw)
+			payload := shellguard.ParseHookPayload(raw)
 			if payload.IsPostInvoke {
-				pending := popAntigravityAdvisory(payload, *hermeticDir)
-				if pending == "" {
-					return writeEmptyJSON(cmd.OutOrStdout())
-				}
-				return writeSessionStartInjection(cmd.OutOrStdout(), pending)
+				return shellguard.EncodeSessionStart(cmd.OutOrStdout(), payload, popAntigravityAdvisory(payload, *hermeticDir))
 			}
 			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
 			msg := dispatchPostToolHook(payload, *hermeticDir, effContainer, resolveEffectiveBudgetSeconds(*budgetSec), advFlags.resolve())
 			if payload.IsAntigravityEvent && payload.SessionID != "" {
 				queueAntigravityAdvisory(payload, *hermeticDir, msg)
-				return writeEmptyJSON(cmd.OutOrStdout())
+				return shellguard.WriteEmptyJSON(cmd.OutOrStdout())
 			}
-			if msg == "" {
-				return writeEmptyJSON(cmd.OutOrStdout())
-			}
-			return writePostToolAdvisory(cmd.OutOrStdout(), payload, msg)
+			return shellguard.EncodePostToolAdvisory(cmd.OutOrStdout(), payload, msg)
 		},
 	}
 }
@@ -172,115 +159,91 @@ func dispatchPreToolHook(payload *shellguard.HookPayload, hermeticDir string, co
 func dispatchPostToolHook(payload *shellguard.HookPayload, hermeticDir string, containerSandbox bool, budgetSec int, profile HookAdvisoryProfile) string {
 	recordPostToolSessionTraceWithMode(payload, hermeticDir, containerSandbox)
 	budgetMsg := evaluateSessionBudgetRadarWithProfile(payload, hermeticDir, budgetSec, profile)
+	wsDir := shellguard.ResolveWorkspaceDir(payload, hermeticDir)
 	var churnMsg string
-	if !containerSandbox || hasExplicitNomosConfig(resolveHookWorkspaceDir(payload, hermeticDir), resolveHookWorkspaceDir(payload, hermeticDir)) {
+	if !containerSandbox || hasExplicitNomosConfig(wsDir, wsDir) {
 		churnMsg = evaluateWorktreeChurnAdvisory(payload, hermeticDir, profile.AdvisoryStyle)
 	}
 	pacingMsg := evaluateReadSpiralAdvisoryWithMode(payload, hermeticDir, containerSandbox, profile)
-	healthMsg := evaluatePostToolHostHealth(payload, hermeticDir, profile.AdvisoryStyle)
+	healthMsg := evaluateVerifiedHostHealthWithStyle(payload, hermeticDir, profile.AdvisoryStyle)
 	var syntaxMsg string
 	if containerSandbox && hermeticDir == "" {
 		syntaxMsg = EvaluateContainerPostToolHook(payload)
 	} else {
 		syntaxMsg = EvaluatePostToolHook(payload, hermeticDir)
 	}
-	combined := joinHookAdvisories(joinHookAdvisories(budgetMsg, churnMsg), pacingMsg)
-	return joinHookAdvisories(joinHookAdvisories(combined, healthMsg), syntaxMsg)
+	return joinHookAdvisories(joinHookAdvisories(joinHookAdvisories(joinHookAdvisories(budgetMsg, churnMsg), pacingMsg), healthMsg), syntaxMsg)
 }
 
-func writeEmptyJSON(w io.Writer) error {
-	_, err := fmt.Fprintln(w, "{}")
-	return err
+func resolveAntigravityPendingPath(p *shellguard.HookPayload, hermeticDir string) string {
+	if p == nil {
+		return ""
+	}
+	seed := shellguard.FirstNonEmpty(strings.TrimSpace(p.SessionID), filepath.Clean(shellguard.ResolveWorkspaceDir(p, hermeticDir)))
+	return hookCacheFilePath("nomos-hook-agy-adv-", seed, ".txt")
 }
 
-func writePreToolResponse(w io.Writer, payload *shellguard.HookPayload, dec shellguard.HookDecision) error {
-	if payload != nil && payload.IsWindsurfEvent {
-		return shellguard.WriteWindsurfPreToolResponse(w, dec)
+func queueAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir, msg string) {
+	trimmed := strings.TrimSpace(msg)
+	path := resolveAntigravityPendingPath(p, hermeticDir)
+	if trimmed == "" || path == "" {
+		return
 	}
-	if payload != nil && payload.IsCursorEvent {
-		return writeCursorPreToolResponse(w, dec)
-	}
-	if payload != nil && payload.IsClaudeEvent {
-		if dec.Decision != hookDecisionDeny && dec.Decision != hookDecisionAsk {
-			return writeEmptyJSON(w)
+	var existing string
+	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
+		if raw, rErr := os.ReadFile(path); rErr == nil {
+			existing = strings.TrimSpace(string(raw))
 		}
-		out := map[string]any{
-			"hookSpecificOutput": map[string]string{
-				"hookEventName":            "PreToolUse",
-				"permissionDecision":       dec.Decision,
-				"permissionDecisionReason": dec.Reason,
-			},
-		}
-		data, err := json.Marshal(out)
-		if err != nil {
-			return writeEmptyJSON(w)
-		}
-		_, wErr := fmt.Fprintln(w, string(data))
-		return wErr
 	}
-	return writeHookDecision(w, dec)
+	combined := trimmed
+	if existing != "" && !strings.Contains(existing, trimmed) {
+		combined = existing + "\n" + trimmed
+	} else if existing != "" {
+		combined = existing
+	}
+	if wErr := os.WriteFile(path, []byte(combined), 0600); wErr != nil {
+		return
+	}
 }
 
-func writeHookDecision(w io.Writer, dec shellguard.HookDecision) error {
-	data, err := json.Marshal(dec)
-	if err != nil {
-		_, wErr := fmt.Fprintln(w, `{"decision":"allow"}`)
-		return wErr
+func popAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir string) string {
+	path := resolveAntigravityPendingPath(p, hermeticDir)
+	if path == "" {
+		return ""
 	}
-	_, wErr := fmt.Fprintln(w, string(data))
-	return wErr
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	data, rErr := os.ReadFile(path)
+	if rmErr := os.Remove(path); rmErr != nil && rErr != nil {
+		return ""
+	}
+	if rErr != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
 
-func writeSessionStartInjection(w io.Writer, msg string) error {
-	out := map[string]any{
-		"injectSteps": []map[string]any{
-			{
-				"systemMessage": map[string]string{
-					"systemMessage": msg,
-				},
-			},
-		},
+func resolveSessionStartBanner(targetDir, hermeticDir string, effContainer bool, effBudget int, rootVersion string, errOut io.Writer) string {
+	hookRoot := targetDir
+	if pr, pErr := workspace.FindRepoRoot(targetDir); pErr == nil {
+		hookRoot = pr
 	}
-	data, err := json.Marshal(out)
-	if err != nil {
-		return writeEmptyJSON(w)
+	if effContainer && hermeticDir == "" && !hasExplicitNomosConfig(hookRoot, hookRoot) {
+		return shellguard.FormatContainerRuntimeBrief(targetDir, effBudget, rootVersion)
 	}
-	_, wErr := fmt.Fprintln(w, string(data))
-	return wErr
-}
-
-func writePostToolAdvisory(w io.Writer, payload *shellguard.HookPayload, msg string) error {
-	if payload != nil && payload.IsWindsurfEvent {
-		return shellguard.WriteWindsurfPostToolResponse(w, msg)
+	if _, hErr := workspace.EnsureHooksInstalled(hookRoot); hErr != nil && errOut != nil {
+		// non-fatal in read-only containers
 	}
-	if payload != nil && payload.IsCursorEvent {
-		return writeCursorPostToolResponse(w, msg)
+	if rErr := capbac.ResetWorkspaceFlowState(hookRoot); rErr != nil && errOut != nil {
+		// non-fatal in read-only containers
 	}
-	if payload != nil && payload.IsGeminiEvent {
-		return writeJSONMap(w, map[string]any{
-			"hookSpecificOutput": map[string]string{
-				"additionalContext": msg,
-			},
-		})
+	ev, sErr := handshake.SynthesizeDynamicHandshake(targetDir)
+	if sErr != nil || ev == nil {
+		return ""
 	}
-	if payload != nil && payload.HasToolInput {
-		return writeJSONMap(w, map[string]any{
-			"hookSpecificOutput": map[string]string{
-				"hookEventName":     "PostToolUse",
-				"additionalContext": msg,
-			},
-		})
-	}
-	return writeSessionStartInjection(w, msg)
-}
-
-func writeJSONMap(w io.Writer, out map[string]any) error {
-	data, err := json.Marshal(out)
-	if err != nil {
-		return writeEmptyJSON(w)
-	}
-	_, wErr := fmt.Fprintln(w, string(data))
-	return wErr
+	return formatHandshakeBanner(ev, hookRoot, hermeticDir == "" && !effContainer, effContainer, rootVersion)
 }
 
 // FormatPlainHandshakeBanner renders a plain-text SessionStart handshake banner without update checks.
@@ -308,13 +271,13 @@ func formatHandshakeBanner(ev *handshake.HandshakeEvent, hookRoot string, allowU
 		b.WriteString(fmt.Sprintf("  Active Worktrees  : [%s] (isolated - safe to run parallel tasks)\n", strings.Join(ev.ActiveWorktrees, ", ")))
 	}
 	b.WriteString(fmt.Sprintf("  DoD Quality Gates : %d deterministic gates active\n", ev.GateCount))
-	appendPlainBrownfieldTopology(&b, ev)
+	handshake.AppendPlainBrownfieldTopology(&b, ev)
 	if len(ev.ReadyWavefront) > 0 {
 		b.WriteString(fmt.Sprintf("  Ready Wavefront   : [%s]\n", strings.Join(ev.ReadyWavefront, ", ")))
 	}
 	appendPlainUpdateAndDriftAdvisories(&b, hookRoot, allowUpdateCheck, rootVersion)
-	appendPlainWorkspaceHullWithMode(&b, hookRoot, containerSandbox)
-	appendPlainTurnZeroTelemetryWithMode(&b, ev, containerSandbox)
+	handshake.AppendPlainWorkspaceHull(&b, hookRoot, containerSandbox)
+	handshake.AppendPlainTurnZeroTelemetry(&b, ev, containerSandbox)
 	return b.String()
 }
 
@@ -367,11 +330,10 @@ func EvaluatePrePushIFCGate(targetDir string) error {
 		repoRoot = discovered
 	}
 	for _, candidate := range []string{repoRoot, cleanDir} {
-		if candidate == "" {
-			continue
-		}
-		if dec := capbac.CheckWorkspaceReleaseTaint(candidate); !dec.Allowed {
-			return types.NewNomosError(types.ErrCodeBoundary, "%s", dec.Reason)
+		if candidate != "" {
+			if dec := capbac.CheckWorkspaceReleaseTaint(candidate); !dec.Allowed {
+				return types.NewNomosError(types.ErrCodeBoundary, "%s", dec.Reason)
+			}
 		}
 	}
 	return nil

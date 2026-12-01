@@ -1,4 +1,5 @@
 // @intent task_lifecycle_cli_spec.md
+// @intent nomos_hermetic_worktree_spec.md
 package shellguard
 
 import (
@@ -6,6 +7,108 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 )
+
+var mutatingShellHints = []string{
+	">", "tee ", "sed ", "perl ", "cat ", "python", "node", "ruby",
+	"cp ", "mv ", "patch", "apply", "touch ", "sh ", "bash ", "gofmt", "ruff", "black",
+}
+
+// TrackedRedirect pairs an unquoted shell output redirect target with the effective working directory at that segment.
+type TrackedRedirect struct {
+	Target string
+	Cwd    string
+}
+
+// IsPotentialMutatingShellCommand reports whether cmdLine contains shell redirection or file-modifying tool tokens.
+func IsPotentialMutatingShellCommand(cmdLine string) bool {
+	lower := strings.ToLower(strings.TrimSpace(cmdLine))
+	if lower == "" {
+		return false
+	}
+	for _, hint := range mutatingShellHints {
+		if strings.Contains(lower, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+// ExtractTrackedShellRedirects walks compound shell segments, nested command substitutions, and cd transitions
+// while stripping non-shell heredoc bodies so only genuine output redirect targets are returned.
+func ExtractTrackedShellRedirects(cmdLine, baseCwd string) []TrackedRedirect {
+	if !strings.Contains(cmdLine, ">") {
+		return nil
+	}
+	sanitized := stripNonShellHeredocBodies(cmdLine)
+	if !strings.Contains(sanitized, ">") {
+		return nil
+	}
+	var out []TrackedRedirect
+	collectTrackedRedirects(sanitized, ResolveInitialEvalDir(baseCwd), 0, &out)
+	return out
+}
+
+func collectTrackedRedirects(sanitized, startCwd string, depth int, out *[]TrackedRedirect) {
+	if depth > 4 {
+		return
+	}
+	cwd := startCwd
+	for _, rawSeg := range capbac.SplitUnquotedShellSegments(sanitized) {
+		segs, subs := capbac.ParseShellCommandSegments(rawSeg)
+		for _, sub := range subs {
+			collectTrackedRedirects(sub, cwd, depth+1, out)
+		}
+		if len(segs) > 0 {
+			if nextCwd, ok := capbac.MatchCdCommand(segs[0], cwd); ok {
+				cwd = nextCwd
+				continue
+			}
+		}
+		for _, target := range capbac.ExtractUnquotedRedirectTargets(rawSeg) {
+			if !isBenignRedirectSink(target) {
+				*out = append(*out, TrackedRedirect{Target: target, Cwd: cwd})
+			}
+		}
+	}
+}
+
+func isBenignRedirectSink(raw string) bool {
+	return raw == "" || raw == "-" || strings.HasPrefix(raw, "&") || strings.Contains(raw, "$") || strings.HasPrefix(raw, "/dev/")
+}
+
+func stripNonShellHeredocBodies(cmdLine string) string {
+	if !strings.Contains(cmdLine, "<<") || !strings.Contains(cmdLine, "\n") {
+		return cmdLine
+	}
+	var b strings.Builder
+	activeDelim := ""
+	for idx, line := range strings.Split(cmdLine, "\n") {
+		if activeDelim != "" {
+			if strings.TrimSpace(line) == activeDelim {
+				activeDelim = ""
+			}
+			continue
+		}
+		if idx > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(line)
+		if delim := capbac.FindUnquotedHeredocTag(line); delim != "" && !headerInvokesShellInterpreter(line) {
+			activeDelim = delim
+		}
+	}
+	return b.String()
+}
+
+func headerInvokesShellInterpreter(headerLine string) bool {
+	for _, clause := range capbac.SplitUnquotedShellSegments(headerLine) {
+		exe, rawExe, rawArgs := ExtractLeadingExeAndArgs(strings.TrimSpace(clause))
+		if (rawExe != "" || len(rawArgs) > 0) && isShellWrapperExe(exe) {
+			return true
+		}
+	}
+	return false
+}
 
 // ExtractShellMutationTargets parses shell redirections and in-place file mutation commands
 // to return candidate file paths modified by cmdLine.
@@ -34,10 +137,7 @@ func ExtractShellMutationTargets(cmdLine string) []string {
 
 func cleanShellTargetToken(raw string) string {
 	tok := strings.Trim(strings.TrimSpace(raw), `"'`)
-	if tok == "" || tok == "-" || tok == "/dev/null" {
-		return ""
-	}
-	if strings.HasPrefix(tok, "&") || strings.HasPrefix(tok, "$") {
+	if isBenignRedirectSink(tok) {
 		return ""
 	}
 	return tok
@@ -85,10 +185,9 @@ func extractCopyMoveTarget(args []string) []string {
 		if (a == "-t" || a == "--target-directory") && i+1 < len(args) {
 			return []string{args[i+1]}
 		}
-		if strings.HasPrefix(a, "-") || isRedirArg(a) {
-			continue
+		if !strings.HasPrefix(a, "-") && !isRedirArg(a) {
+			pos = append(pos, a)
 		}
-		pos = append(pos, a)
 	}
 	if len(pos) < 2 {
 		return nil

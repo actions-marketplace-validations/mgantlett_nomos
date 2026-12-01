@@ -3,6 +3,7 @@ package handshake
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,58 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
+
+// BrownfieldKV represents a single label-value line in brownfield handshake banners.
+type BrownfieldKV struct {
+	Label string
+	Value string
+}
+
+// EffectiveBriefScope returns the configured brownfield verify_scope or "diff".
+// @intent task_lifecycle_cli_spec.md
+func EffectiveBriefScope(bf *BrownfieldTopologyBrief) string {
+	if bf != nil && strings.TrimSpace(bf.VerifyScope) != "" {
+		return bf.VerifyScope
+	}
+	return "diff"
+}
+
+// BuildBrownfieldTopologyPairs formats stack, topology, shared modules, boundaries, and hotspots.
+// @intent task_lifecycle_cli_spec.md
+func BuildBrownfieldTopologyPairs(bf *BrownfieldTopologyBrief) []BrownfieldKV {
+	if bf == nil {
+		return nil
+	}
+	var pairs []BrownfieldKV
+	stack := strings.Join(bf.Languages, ", ")
+	if len(bf.TestRunners) > 0 {
+		stack += " | test: " + strings.Join(bf.TestRunners, "; ")
+	}
+	if stack != "" {
+		pairs = append(pairs, BrownfieldKV{Label: "Stack & Runners", Value: stack})
+	}
+	if len(bf.SourceRoots) > 0 {
+		topo := strings.Join(bf.SourceRoots, ", ")
+		if len(bf.TestRoots) > 0 {
+			topo += " (tests: " + strings.Join(bf.TestRoots, ", ") + ")"
+		}
+		pairs = append(pairs, BrownfieldKV{Label: "Source Topology", Value: topo})
+	}
+	if len(bf.SharedModules) > 0 {
+		pairs = append(pairs, BrownfieldKV{Label: "Shared Modules", Value: strings.Join(bf.SharedModules, ", ")})
+	}
+	if len(bf.ActiveBoundaries) > 0 {
+		pairs = append(pairs, BrownfieldKV{Label: "Layer Boundaries", Value: strings.Join(bf.ActiveBoundaries, "; ")})
+	}
+	if len(bf.Hotspots) > 0 {
+		spots := make([]string, 0, len(bf.Hotspots))
+		for _, h := range bf.Hotspots {
+			spots = append(spots, fmt.Sprintf("%s (%d LOC)", h.Path, h.Lines))
+		}
+		pairs = append(pairs, BrownfieldKV{Label: "Core Modules", Value: strings.Join(spots, ", ")})
+	}
+	return pairs
+}
 
 var bundledAssetHashRe = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.(?:js|mjs|cjs)$`)
 

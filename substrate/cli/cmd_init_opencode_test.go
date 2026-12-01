@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"os"
@@ -108,7 +109,7 @@ func TestOpenCodeHookPayloadParsingAndSub5msEvaluation(t *testing.T) {
 
 	// Warm sub-5ms check on in-process pre-tool dispatch
 	warmStart := time.Now()
-	p := hookcmd.ParseHookPayload(rawBefore)
+	p := shellguard.ParseHookPayload(rawBefore)
 	dec := hookcmd.EvaluatePreToolHook(p, "")
 	warmElapsed := time.Since(warmStart)
 	if warmElapsed >= 5*time.Millisecond {
@@ -119,7 +120,7 @@ func TestOpenCodeHookPayloadParsingAndSub5msEvaluation(t *testing.T) {
 	}
 
 	// Verify apply_patch patchText target extraction
-	patchPayload := hookcmd.ParseHookPayload([]byte(`{
+	patchPayload := shellguard.ParseHookPayload([]byte(`{
 		"hook_event_name":"tool.execute.before",
 		"tool":"apply_patch",
 		"cwd":"` + filepath.ToSlash(trunkDir) + `",

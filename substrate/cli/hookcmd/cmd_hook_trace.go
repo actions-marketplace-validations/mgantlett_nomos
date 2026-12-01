@@ -1,17 +1,13 @@
 package hookcmd
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 )
 
 // HookSessionTrace summarizes verified tool and shell activity inside an active task worktree.
@@ -39,7 +35,6 @@ type HookSessionTrace struct {
 
 var standaloneVerifyCmdRe = regexp.MustCompile(`(?i)^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S+/)?nomos\s+(?:verify|task\s+review|task\s+sync)(?:\s|$)`)
 
-// recordPreToolSessionTrace records allowed or denied PreToolUse activity scoped to an active worktree or branch.
 func recordPreToolSessionTrace(p *shellguard.HookPayload, hermeticDir string, denied bool) {
 	recordPreToolSessionTraceWithMode(p, hermeticDir, false, denied)
 }
@@ -70,13 +65,11 @@ func recordPreToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir st
 	saveHookSessionTrace(path, tr)
 }
 
-// evaluateWorktreeChurnAdvisory tracks unverified PostToolUse calls inside an active task worktree or feature branch
-// and emits non-blocking advisories at 75 and 150 calls since the last 'nomos verify' run.
 func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style string) string {
 	if p == nil || p.IsPostInvoke {
 		return ""
 	}
-	traceKey, wsRoot, branchLabel := resolveTraceScopeAndWorkspace(p, hermeticDir)
+	traceKey, wsRoot, branchLabel := resolveTraceScopeWithContainer(p, hermeticDir, false)
 	if traceKey == "" && branchLabel == "" {
 		return ""
 	}
@@ -84,7 +77,7 @@ func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style
 	if path == "" {
 		return ""
 	}
-	tr := loadOrInitHookSessionTrace(path, wsRoot)
+	tr := loadOrInitScopedSessionTrace(path, wsRoot, wsRoot)
 	if isNomosVerificationCommand(p.CommandLine) {
 		if hasFailedVerificationResponse(p.ToolResponseText) {
 			tr.DirtyUnverifiedEdits = true
@@ -99,8 +92,7 @@ func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style
 	tr.UnverifiedCalls++
 	var msg string
 	if tr.UnverifiedCalls >= 150 && !tr.WarnedChurn150 {
-		tr.WarnedChurn75 = true
-		tr.WarnedChurn150 = true
+		tr.WarnedChurn75, tr.WarnedChurn150 = true, true
 		msg = formatWorktreeChurnAdvisory(tr.UnverifiedCalls, style)
 	} else if tr.UnverifiedCalls >= 75 && !tr.WarnedChurn75 {
 		tr.WarnedChurn75 = true
@@ -110,18 +102,17 @@ func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style
 	return msg
 }
 
-func resolveWorktreeOrBranchTraceTarget(worktreeDir string) (traceKey, wsRoot, path string) {
-	traceKey = extractEnclosingWorktreeRoot(shellguard.NormalizeCanonicalPath(worktreeDir, "/"))
-	wsRoot = traceKey
+func resolveWorktreeOrBranchTraceTarget(worktreeDir string) (string, string, string) {
+	traceKey := extractEnclosingWorktreeRoot(shellguard.NormalizeCanonicalPath(worktreeDir, "/"))
+	wsRoot := traceKey
 	if traceKey == "" {
 		repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(worktreeDir)
 		if !isBranch || IsProtectedTrunkForConfig(branch, cfg) {
 			return "", "", ""
 		}
-		traceKey = BranchTraceKey(repoRoot, branch)
-		wsRoot = repoRoot
+		traceKey, wsRoot = BranchTraceKey(repoRoot, branch), repoRoot
 	}
-	path = resolveTraceStateFilePath(traceKey)
+	path := resolveTraceStateFilePath(traceKey)
 	if path == "" {
 		return "", "", ""
 	}
@@ -146,7 +137,7 @@ func MarkWorktreeVerificationPassed(worktreeDir string) {
 }
 
 func clearBehavioralIfTested(wsRoot string, tr *HookSessionTrace) {
-	if tr != nil && hasWorkspaceAutomatedTests(wsRoot) {
+	if tr != nil && handshake.HasWorkspaceAutomatedTests(wsRoot) {
 		tr.DirtyBehavioralEdits = false
 	}
 }
@@ -154,16 +145,11 @@ func clearBehavioralIfTested(wsRoot string, tr *HookSessionTrace) {
 // MarkWorktreeVerificationFailed preserves DirtyUnverifiedEdits when 'nomos verify' fails in-process.
 // @intent task_lifecycle_cli_spec.md
 func MarkWorktreeVerificationFailed(worktreeDir string) {
-	markWorktreeVerificationFailed(worktreeDir)
-}
-
-// markWorktreeVerificationFailed preserves DirtyUnverifiedEdits when 'nomos verify' fails in-process.
-func markWorktreeVerificationFailed(worktreeDir string) {
 	traceKey, wsRoot, path := resolveWorktreeOrBranchTraceTarget(worktreeDir)
 	if path == "" || traceKey == "" {
 		return
 	}
-	tr := loadOrInitHookSessionTrace(path, wsRoot)
+	tr := loadOrInitScopedSessionTrace(path, wsRoot, wsRoot)
 	tr.DirtyUnverifiedEdits = true
 	saveHookSessionTrace(path, tr)
 }
@@ -181,46 +167,12 @@ func isNomosVerificationCommand(cmdLine string) bool {
 	if trimmed == "" || !standaloneVerifyCmdRe.MatchString(trimmed) || strings.ContainsAny(trimmed, ";|") {
 		return false
 	}
-	lower := strings.ToLower(trimmed)
-	return !hasAnySubstring(lower, "--impact", "--fast-file", "--help", " -h")
+	return !hasAnySubstring(strings.ToLower(trimmed), "--impact", "--fast-file", "--help", " -h")
 }
 
 func hasFailedVerificationResponse(resp string) bool {
 	lower := strings.ToLower(strings.TrimSpace(resp))
-	if lower == "" {
-		return false
-	}
-	return hasAnySubstring(lower,
-		"verification failed",
-		"dod verification failed",
-		"exited with code 1",
-		"exit status 1",
-	)
-}
-
-func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, wsRoot string) {
-	if p.CommandLine == "" {
-		return
-	}
-	var changedAbs []string
-	if isPotentialMutatingShellCommand(p.CommandLine) {
-		changedAbs = discoverShellMutatedFiles(wsRoot, tr)
-	}
-	if !hasBehavioralExecutionFailure(p.ToolResponseText) {
-		if (isBehavioralExecShellCommand(p.CommandLine) && len(changedAbs) == 0) ||
-			(len(changedAbs) > 0 && hasTrailingBehavioralSubcommand(p.CommandLine)) {
-			tr.DirtyBehavioralEdits = false
-			tr.StopBlockStrikes = 0
-		}
-	}
-	if isNomosVerificationCommand(p.CommandLine) && hasFailedVerificationResponse(p.ToolResponseText) {
-		tr.DirtyUnverifiedEdits = true
-	}
-}
-
-// recordPostToolSessionTrace records PostToolUse file mutations or shell runs when PreToolUse was not invoked.
-func recordPostToolSessionTrace(p *shellguard.HookPayload, hermeticDir string) {
-	recordPostToolSessionTraceWithMode(p, hermeticDir, false)
+	return lower != "" && hasAnySubstring(lower, "verification failed", "dod verification failed", "exited with code 1", "exit status 1")
 }
 
 func recordPostToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) {
@@ -245,30 +197,24 @@ func recordPostToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir s
 	saveHookSessionTrace(path, tr)
 }
 
-func recordTargetFileMutation(tr *HookSessionTrace, resolved, rel, wtRoot string) {
-	recordTargetFileMutationWithKey(tr, resolved, rel, wtRoot, wtRoot)
-}
-
-func recordTargetFileMutationWithKey(tr *HookSessionTrace, resolved, rel, traceKey, wtRoot string) {
-	tr.MutatedFiles = appendUniqueBounded(tr.MutatedFiles, rel, 64)
-	tr.DirtyUnverifiedEdits = true
-	if isContainerTraceKey(traceKey) {
-		if isContainerExecutableRelPath(rel) {
-			tr.DirtyBehavioralEdits = true
-		}
-	} else if isExecutableSourceRelPath(rel) && !hasWorkspaceAutomatedTests(wtRoot) {
-		tr.DirtyBehavioralEdits = true
+func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, wsRoot string) {
+	if p.CommandLine == "" {
+		return
 	}
-	if dig := computeFileContentDigest(resolved); dig != "" {
-		if tr.ObservedDigests == nil {
-			tr.ObservedDigests = make(map[string]string, 8)
-		}
-		tr.ObservedDigests[rel] = dig
+	var changedAbs []string
+	if !isNomosVerificationCommand(p.CommandLine) && shellguard.IsPotentialMutatingShellCommand(p.CommandLine) {
+		changedAbs = discoverShellMutatedFiles(wsRoot, tr)
 	}
-}
-
-func recordTracePayloadDetails(tr *HookSessionTrace, p *shellguard.HookPayload, wtRoot string) {
-	recordTracePayloadDetailsWithKey(tr, p, wtRoot, wtRoot)
+	if !hasBehavioralExecutionFailure(p.ToolResponseText) {
+		if (isBehavioralExecShellCommand(p.CommandLine) && len(changedAbs) == 0) ||
+			(len(changedAbs) > 0 && hasTrailingBehavioralSubcommand(p.CommandLine)) {
+			tr.DirtyBehavioralEdits = false
+			tr.StopBlockStrikes = 0
+		}
+	}
+	if isNomosVerificationCommand(p.CommandLine) && hasFailedVerificationResponse(p.ToolResponseText) {
+		tr.DirtyUnverifiedEdits = true
+	}
 }
 
 func recordTracePayloadDetailsWithKey(tr *HookSessionTrace, p *shellguard.HookPayload, traceKey, wtRoot string) {
@@ -287,14 +233,73 @@ func recordTracePayloadDetailsWithKey(tr *HookSessionTrace, p *shellguard.HookPa
 	}
 	for _, rawTarget := range targets {
 		resolved := shellguard.NormalizeCanonicalPath(rawTarget, wtRoot)
-		if !strings.HasPrefix(resolved, wtRoot+"/") {
-			continue
-		}
-		rel := strings.TrimPrefix(resolved, wtRoot+"/")
-		if rel != "" && !strings.HasPrefix(rel, ".tmp/") {
+		if rel, ok := strings.CutPrefix(resolved, wtRoot+"/"); ok && rel != "" && !strings.HasPrefix(rel, ".tmp/") {
 			recordTargetFileMutationWithKey(tr, resolved, rel, traceKey, wtRoot)
 		}
 	}
+}
+
+func recordTargetFileMutationWithKey(tr *HookSessionTrace, resolved, rel, traceKey, wtRoot string) {
+	tr.MutatedFiles = appendUniqueBounded(tr.MutatedFiles, rel, 64)
+	tr.DirtyUnverifiedEdits = true
+	if isContainerTraceKey(traceKey) {
+		if isContainerExecutableRelPath(rel) {
+			tr.DirtyBehavioralEdits = true
+		}
+	} else if isExecutableSourceRelPath(rel) && !handshake.HasWorkspaceAutomatedTests(wtRoot) {
+		tr.DirtyBehavioralEdits = true
+	}
+	if dig := shellguard.ComputeFileContentDigest(resolved); dig != "" {
+		if tr.ObservedDigests == nil {
+			tr.ObservedDigests = make(map[string]string, 8)
+		}
+		tr.ObservedDigests[rel] = dig
+	}
+}
+
+func refreshTraceObservedDigests(wsRoot string, tr *HookSessionTrace) {
+	if wsRoot == "" || tr == nil {
+		return
+	}
+	candidates := append(append([]string{}, tr.MutatedFiles...), shellguard.ListWorkspaceDirtyCandidateFiles(wsRoot)...)
+	if tr.ObservedDigests == nil {
+		tr.ObservedDigests = make(map[string]string, len(candidates))
+	}
+	for _, rel := range candidates {
+		if dig := shellguard.ComputeFileContentDigest(filepath.Join(wsRoot, filepath.FromSlash(rel))); dig != "" {
+			tr.ObservedDigests[rel] = dig
+			tr.MutatedFiles = appendUniqueBounded(tr.MutatedFiles, rel, 64)
+		}
+	}
+	tr.PendingShellRadar = nil
+}
+
+func discoverShellMutatedFiles(wsRoot string, tr *HookSessionTrace) []string {
+	if wsRoot == "" || tr == nil {
+		return nil
+	}
+	if tr.ObservedDigests == nil {
+		tr.ObservedDigests = make(map[string]string, 16)
+	}
+	var changedAbs []string
+	for _, rel := range shellguard.ListWorkspaceDirtyCandidateFiles(wsRoot) {
+		absPath := filepath.Join(wsRoot, filepath.FromSlash(rel))
+		dig := shellguard.ComputeFileContentDigest(absPath)
+		if dig == "" || tr.ObservedDigests[rel] == dig {
+			continue
+		}
+		tr.ObservedDigests[rel] = dig
+		tr.MutatedFiles = appendUniqueBounded(tr.MutatedFiles, rel, 64)
+		tr.PendingShellRadar = appendUniqueBounded(tr.PendingShellRadar, rel, 8)
+		tr.DirtyUnverifiedEdits = true
+		if isExecutableSourceRelPath(rel) && !handshake.HasWorkspaceAutomatedTests(wsRoot) {
+			tr.DirtyBehavioralEdits = true
+		}
+		if len(changedAbs) < maxShellRadarFiles {
+			changedAbs = append(changedAbs, absPath)
+		}
+	}
+	return changedAbs
 }
 
 func resolveTraceStateFilePath(wtRoot string) string {
@@ -302,21 +307,13 @@ func resolveTraceStateFilePath(wtRoot string) string {
 	if canon == "" {
 		return ""
 	}
-	hookDir := resolveHookStateCacheDir()
-	if hookDir == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(canon))
-	return filepath.Join(hookDir, fmt.Sprintf("nomos-hook-trace-%s.json", hex.EncodeToString(sum[:8])))
-}
-
-func loadOrInitHookSessionTrace(path, wtRoot string) HookSessionTrace {
-	return loadOrInitScopedSessionTrace(path, wtRoot, wtRoot)
+	return hookCacheFilePath("nomos-hook-trace-", canon, ".json")
 }
 
 func loadOrInitScopedSessionTrace(path, traceKey, wtRoot string) HookSessionTrace {
-	if existing := loadHookSessionTraceByFile(path); existing != nil {
-		return *existing
+	var existing HookSessionTrace
+	if readRegularHookJSON(path, &existing) {
+		return existing
 	}
 	tr := HookSessionTrace{WorktreeRoot: wtRoot}
 	if isContainerTraceKey(traceKey) && wtRoot != "" {
@@ -335,38 +332,20 @@ func loadHookSessionTrace(wtPath string) *HookSessionTrace {
 	if strings.TrimSpace(wtPath) == "" {
 		return nil
 	}
-	return loadHookSessionTraceByFile(resolveTraceStateFilePath(wtPath))
-}
-
-func loadHookSessionTraceByFile(path string) *HookSessionTrace {
 	var tr HookSessionTrace
-	if !readRegularHookJSON(path, &tr) {
+	if !readRegularHookJSON(resolveTraceStateFilePath(wtPath), &tr) {
 		return nil
 	}
 	return &tr
 }
 
 func saveHookSessionTrace(path string, tr HookSessionTrace) {
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return
-	}
-	data, err := json.Marshal(tr)
-	if err != nil {
-		return
-	}
-	if wErr := capbac.WriteStateFileAtomically(path, data); wErr != nil {
-		return
-	}
+	writeRegularHookJSON(path, tr)
 }
 
 // ClearHookSessionTrace removes transient worktree hook trace state after 2PC release or abort.
 // @intent task_lifecycle_cli_spec.md
 func ClearHookSessionTrace(wtPath string) {
-	clearHookSessionTrace(wtPath)
-}
-
-// clearHookSessionTrace removes transient worktree hook trace state after 2PC release or abort.
-func clearHookSessionTrace(wtPath string) {
 	if path := resolveTraceStateFilePath(wtPath); path != "" {
 		if rErr := os.Remove(path); rErr != nil {
 			return

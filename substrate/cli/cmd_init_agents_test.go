@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 )
 
@@ -159,11 +160,11 @@ func assertVSCodeStealthAndToolArgsPayload(t *testing.T) {
 	if !foundVSCodeExclude {
 		t.Fatalf("expected /.github/hooks/nomos.json in LocalStealthPatterns: %v", patterns)
 	}
-	pObj := hookcmd.ParseHookPayload([]byte(`{"hook_event_name":"PreToolUse","toolName":"bash","toolArgs":{"command":"git push --force origin main","filePath":"src/app.ts"}}`))
+	pObj := shellguard.ParseHookPayload([]byte(`{"hook_event_name":"PreToolUse","toolName":"bash","toolArgs":{"command":"git push --force origin main","filePath":"src/app.ts"}}`))
 	if !pObj.IsClaudeEvent || !pObj.HasToolInput || pObj.ToolName != "bash" || pObj.CommandLine != "git push --force origin main" || pObj.TargetFile != "src/app.ts" {
 		t.Fatalf("unexpected object toolArgs parse result: %+v", pObj)
 	}
-	pStr := hookcmd.ParseHookPayload([]byte(`{"hook_event_name":"PreToolUse","toolName":"editFile","toolArgs":"{\"file_path\":\"pkg/main.go\",\"content\":\"package main\"}"}`))
+	pStr := shellguard.ParseHookPayload([]byte(`{"hook_event_name":"PreToolUse","toolName":"editFile","toolArgs":"{\"file_path\":\"pkg/main.go\",\"content\":\"package main\"}"}`))
 	if !pStr.HasToolInput || pStr.TargetFile != "pkg/main.go" || pStr.WrittenContent != "package main" {
 		t.Fatalf("unexpected string toolArgs parse result: %+v", pStr)
 	}

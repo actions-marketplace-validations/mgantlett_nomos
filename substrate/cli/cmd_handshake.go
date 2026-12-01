@@ -227,9 +227,9 @@ func renderBrownfieldHandshakeBanner(event *handshake.HandshakeEvent, bf *handsh
 	}
 	renderHandshakeActiveWorktrees(event.ActiveWorktrees)
 	govVal := fmt.Sprintf("BROWNFIELD (scope=%s, tdd=%s, cov=%s, %d gates)",
-		hookcmd.EffectiveBriefScope(bf), bf.TDDMode, bf.CoverageMode, event.GateCount)
+		handshake.EffectiveBriefScope(bf), bf.TDDMode, bf.CoverageMode, event.GateCount)
 	fmt.Println(tui.KvLine("Governance Mode", 17, tui.UiBoldValueStyle.Render(govVal)))
-	for _, item := range hookcmd.BuildBrownfieldTopologyPairs(bf) {
+	for _, item := range handshake.BuildBrownfieldTopologyPairs(bf) {
 		fmt.Println(tui.KvLine(item.Label, 17, tui.UiValueStyle.Render(item.Value)))
 	}
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)

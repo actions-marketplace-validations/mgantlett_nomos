@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mtpo"
@@ -25,57 +25,37 @@ var (
 )
 
 const (
-	hookDecisionDeny  = "deny"
-	hookDecisionAsk   = "ask"
-	hookDecisionAllow = "allow"
+	hookDecisionDeny   = shellguard.DecisionDeny
+	hookDecisionAsk    = shellguard.DecisionAsk
+	hookDecisionAllow  = shellguard.DecisionAllow
+	maxShellRadarFiles = 4
 )
 
 func evaluateCommandGuard(cmdLine, baseCwd, hermeticDir string) shellguard.HookDecision {
 	if wildRmPattern.MatchString(cmdLine) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Wildcard or root/parent deletion ('rm ... *', 'rm -rf /', 'rm -rf ~', 'rm -rf ..') is strictly prohibited (Law 7). Verify item-level eligibility and remove explicit file paths only.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Wildcard or root/parent deletion ('rm ... *', 'rm -rf /', 'rm -rf ~', 'rm -rf ..') is strictly prohibited (Law 7). Verify item-level eligibility and remove explicit file paths only.")
 	}
 	if shellguard.IsForbiddenNomosGoInstall(cmdLine, baseCwd, hermeticDir) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Manual binary installation ('go install' of nomos) outside a clean IDLE 'main' trunk is prohibited by Law 4 (Single Source of Truth). Sync active tasks to 'main' first or invoke the installed 'nomos' CLI binary directly.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Manual binary installation ('go install' of nomos) outside a clean IDLE 'main' trunk is prohibited by Law 4 (Single Source of Truth). Sync active tasks to 'main' first or invoke the installed 'nomos' CLI binary directly.")
 	}
 	if isForbiddenSQLiteCmd(cmdLine) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Direct SQLite access prohibited (Law 1 Database Encapsulation). Use canonical CLI commands: 'nomos mem recall', 'nomos mem list', or 'nomos task show'.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Direct SQLite access prohibited (Law 1 Database Encapsulation). Use canonical CLI commands: 'nomos mem recall', 'nomos mem list', or 'nomos task show'.")
 	}
 	if isForbiddenGitStashCmd(cmdLine) {
 		remedy := "Use 'nomos task chore \"<title>\"' or 'git restore <file>'."
 		if _, _, _, isBranch := ResolveBranchGuardContext(baseCwd); isBranch {
 			remedy = "Switch to a feature branch ('git switch -c feat/<topic>') or run 'git restore <file>'."
 		}
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] 'git stash' is prohibited (Law 2 & Law 3). " + remedy,
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] 'git stash' is prohibited (Law 2 & Law 3). " + remedy)
 	}
 	if isForbiddenGitHooksCmd(cmdLine) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Tampering with CapBAC Git defense hooks (.git/hooks) is strictly prohibited (Law 3 & Law 7).",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Tampering with CapBAC Git defense hooks (.git/hooks) is strictly prohibited (Law 3 & Law 7).")
 	}
-	if isForbiddenHookBypassCmd(cmdLine) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Bypassing CapBAC Git verification hooks ('--no-verify', 'git commit -n', or internal NOMOS_*_IN_PROGRESS env spoofing) is strictly prohibited (Law 2 & Law 7).",
-		}
+	if gitNoVerifyPattern.MatchString(cmdLine) || bypassEnvPattern.MatchString(cmdLine) {
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Bypassing CapBAC Git verification hooks ('--no-verify', 'git commit -n', or internal NOMOS_*_IN_PROGRESS env spoofing) is strictly prohibited (Law 2 & Law 7).")
 	}
 	if hermeticDir != "" && strings.Contains(cmdLine, "/etc/") {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Hermetic Container Violation (Law 3): System directory access outside hermetic root is prohibited.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Hermetic Container Violation (Law 3): System directory access outside hermetic root is prohibited.")
 	}
 	if hermeticDir != "" {
 		if dec := shellguard.EvaluateInteractiveCommandGuard(cmdLine); dec.Decision == hookDecisionDeny {
@@ -86,47 +66,20 @@ func evaluateCommandGuard(cmdLine, baseCwd, hermeticDir string) shellguard.HookD
 }
 
 func isForbiddenSQLiteCmd(cmdLine string) bool {
-	if !strings.Contains(cmdLine, "sqlite3") {
-		return false
-	}
-	return strings.Contains(cmdLine, ".nomos") || strings.Contains(cmdLine, ".db")
+	return strings.Contains(cmdLine, "sqlite3") && (strings.Contains(cmdLine, ".nomos") || strings.Contains(cmdLine, ".db"))
 }
 
 func isForbiddenGitStashCmd(cmdLine string) bool {
-	if !strings.Contains(cmdLine, "git stash") {
-		return false
-	}
-	if strings.Contains(cmdLine, "git stash clear") || strings.Contains(cmdLine, "git stash list") {
-		return false
-	}
-	return true
+	return strings.Contains(cmdLine, "git stash") && !strings.Contains(cmdLine, "git stash clear") && !strings.Contains(cmdLine, "git stash list")
 }
 
 func isForbiddenGitHooksCmd(cmdLine string) bool {
 	norm := strings.ReplaceAll(cmdLine, `\`, `/`)
-	if !strings.Contains(norm, ".git/hooks") {
-		return false
-	}
-	for _, verb := range []string{"rm ", "unlink ", "chmod ", "mv "} {
-		if strings.Contains(norm, verb) {
-			return true
-		}
-	}
-	return false
-}
-
-func isForbiddenHookBypassCmd(cmdLine string) bool {
-	return gitNoVerifyPattern.MatchString(cmdLine) || bypassEnvPattern.MatchString(cmdLine)
-}
-
-// evaluatePostToolHostHealth surfaces deduplicated host/tool-health snapshots on verified PostToolUse faults.
-func evaluatePostToolHostHealth(p *shellguard.HookPayload, hermeticDir, style string) string {
-	return evaluateVerifiedHostHealthWithStyle(p, hermeticDir, style)
+	return strings.Contains(norm, ".git/hooks") && hasAnySubstring(norm, "rm ", "unlink ", "chmod ", "mv ")
 }
 
 // EvaluatePostToolHook runs Law 4 zero-footprint in-memory syntax, AST radar, and one-time
 // JIT directory-scoped Mneme pitfall recall on mutated worktree files (@intent mneme_memory_spec.md).
-// It returns an empty string (100% silent) on Bash/Read/MCP channels and clean mutations without matching pitfalls.
 func EvaluatePostToolHook(p *shellguard.HookPayload, hermeticDir string) string {
 	if p == nil || p.IsPostInvoke || capbac.IsMCPToolName(p.ToolName) {
 		return ""
@@ -137,29 +90,103 @@ func EvaluatePostToolHook(p *shellguard.HookPayload, hermeticDir string) string 
 	if p.TargetFile == "" || shellguard.IsReadOnlyTool(p.ToolName) {
 		return ""
 	}
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
 	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)
 	if !isPostToolTargetInScope(resolved, hermeticDir) {
 		return ""
 	}
 	pitfallMsg := joinHookAdvisories(
-		joinHookAdvisories(
-			evaluateJITDirectoryPitfallAdvisory(p, hermeticDir),
-			evaluateFirstEditImpactAdvisory(p, hermeticDir),
-		),
+		joinHookAdvisories(evaluateJITDirectoryPitfallAdvisory(p, hermeticDir), evaluateFirstEditImpactAdvisory(p, hermeticDir)),
 		evaluateMTPOPostToolAdvisory(resolved),
 	)
 	if syntaxMsg := validateStructuredFileInMemory(resolved); syntaxMsg != "" {
 		return joinHookAdvisories(syntaxMsg, pitfallMsg)
 	}
 	radarAndHygiene := joinHookAdvisories(
-		joinHookAdvisories(
-			evaluateFastRadarInMemory(resolved, baseCwd),
-			evaluateTwinSurfaceRadarAdvisory(resolved),
-		),
+		joinHookAdvisories(evaluateFastRadarInMemory(resolved, baseCwd), evaluateTwinSurfaceRadarAdvisory(resolved)),
 		evaluateTestPlacementHygieneAdvisory(resolved, baseCwd),
 	)
 	return joinHookAdvisories(radarAndHygiene, pitfallMsg)
+}
+
+func evaluateShellMutatedPaths(p *shellguard.HookPayload, hermeticDir string, containerMode bool) string {
+	if p == nil || isNomosVerificationCommand(p.CommandLine) || !shellguard.IsPotentialMutatingShellCommand(p.CommandLine) {
+		return ""
+	}
+	wsRoot, targets := popShellMutatedFilesForRadar(p, hermeticDir, containerMode)
+	var msgs []string
+	for _, resolved := range targets {
+		if msg := inspectMutatedFilePath(resolved, wsRoot, hermeticDir, containerMode); msg != "" {
+			msgs = append(msgs, msg)
+		}
+	}
+	return strings.Join(msgs, "\n")
+}
+
+func popShellMutatedFilesForRadar(p *shellguard.HookPayload, hermeticDir string, containerMode bool) (string, []string) {
+	traceKey, wsRoot, branchLabel := resolveTraceScopeWithContainer(p, hermeticDir, false)
+	if wsRoot == "" && (hermeticDir != "" || containerMode || branchLabel != "") {
+		wsRoot = shellguard.FirstNonEmpty(p.Cwd, shellguard.ResolveWorkspaceDir(p, hermeticDir))
+	}
+	if wsRoot == "" {
+		return "", nil
+	}
+	if traceKey == "" {
+		var out []string
+		for _, rel := range shellguard.ListWorkspaceDirtyCandidateFiles(wsRoot) {
+			if len(out) >= maxShellRadarFiles {
+				break
+			}
+			out = append(out, filepath.Join(wsRoot, filepath.FromSlash(rel)))
+		}
+		return wsRoot, out
+	}
+	path := resolveTraceStateFilePath(traceKey)
+	if path == "" {
+		return wsRoot, nil
+	}
+	tr := loadOrInitScopedSessionTrace(path, traceKey, wsRoot)
+	discoverShellMutatedFiles(wsRoot, &tr)
+	var out []string
+	seen := make(map[string]bool, len(tr.PendingShellRadar))
+	for _, rel := range tr.PendingShellRadar {
+		if len(out) >= maxShellRadarFiles {
+			break
+		}
+		if absPath := filepath.Join(wsRoot, filepath.FromSlash(rel)); !seen[absPath] {
+			seen[absPath] = true
+			out = append(out, absPath)
+		}
+	}
+	tr.PendingShellRadar = nil
+	saveHookSessionTrace(path, tr)
+	return wsRoot, out
+}
+
+func inspectMutatedFilePath(resolved, baseCwd, hermeticDir string, containerMode bool) string {
+	hygieneMsg := evaluateTestPlacementHygieneAdvisory(resolved, baseCwd)
+	if containerMode {
+		if snoop := validateContainerFileVerifierClean(resolved); snoop != "" {
+			return snoop
+		}
+		if syn := validateStructuredFileInMemory(resolved); syn != "" {
+			return joinHookAdvisories(syn, hygieneMsg)
+		}
+		if shim := evaluateContainerAntiShimInMemory(resolved, baseCwd); shim != "" {
+			return joinHookAdvisories(shim, hygieneMsg)
+		}
+		if hasExplicitNomosConfig(resolved, baseCwd) {
+			return joinHookAdvisories(evaluateFastRadarInMemory(resolved, baseCwd), hygieneMsg)
+		}
+		return hygieneMsg
+	}
+	if !isPostToolTargetInScope(resolved, hermeticDir) {
+		return ""
+	}
+	if syn := validateStructuredFileInMemory(resolved); syn != "" {
+		return joinHookAdvisories(syn, hygieneMsg)
+	}
+	return joinHookAdvisories(evaluateFastRadarInMemory(resolved, baseCwd), hygieneMsg)
 }
 
 func isPostToolTargetInScope(resolved, hermeticDir string) bool {
@@ -176,10 +203,7 @@ func isPostToolTargetInScope(resolved, hermeticDir string) bool {
 	}
 	canonRoot := filepath.ToSlash(filepath.Clean(repoRoot))
 	canonTarget := filepath.ToSlash(filepath.Clean(resolved))
-	if canonTarget != canonRoot && !strings.HasPrefix(canonTarget, canonRoot+"/") {
-		return false
-	}
-	return !isProtectedGovernanceTarget(canonTarget, canonRoot)
+	return (canonTarget == canonRoot || strings.HasPrefix(canonTarget, canonRoot+"/")) && !isProtectedGovernanceTarget(canonTarget, canonRoot)
 }
 
 func validateStructuredFileInMemory(resolved string) string {
@@ -233,13 +257,8 @@ func validateJSONFileInMemory(resolved, ext string) string {
 		}
 		return ""
 	}
-	lines := bytes.Split(data, []byte("\n"))
-	for i, line := range lines {
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 {
-			continue
-		}
-		if !json.Valid(trimmed) {
+	for i, line := range bytes.Split(data, []byte("\n")) {
+		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 && !json.Valid(trimmed) {
 			return fmt.Sprintf("🚨 [Nomos Syntax Guard] %s:%d: invalid JSONL record syntax detected", filepath.Base(resolved), i+1)
 		}
 	}
@@ -302,7 +321,7 @@ func extractWorktreeContextFromFile(resolved string) (string, string, string, bo
 		return "", "", "", false
 	}
 	wtDirName := rest[:segEnd]
-	taskKey := extractTaskKeyFromDirName(wtDirName)
+	taskKey := ExtractTaskKeyFromDirName(wtDirName)
 	if taskKey == "" {
 		return "", "", "", false
 	}

@@ -4,26 +4,21 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 )
-
-var worktreeTaskKeyTokenRe = regexp.MustCompile(`(?i)(?:^|-)((?:SUB|INT)-\d+)(?:$|-)`)
 
 type scopeMutationPair struct {
 	relDir  string
 	relFile string
 }
 
-// evaluateJITDirectoryPitfallAdvisory recalls matching directory-scoped pitfalls from Nomos Mneme
-// at most once per directory in a worktree session trace (@intent mneme_memory_spec.md).
 func evaluateJITDirectoryPitfallAdvisory(p *shellguard.HookPayload, hermeticDir string) string {
 	wtRoot := resolveWorktreeTraceRoot(p, hermeticDir)
 	if wtRoot == "" {
@@ -34,8 +29,8 @@ func evaluateJITDirectoryPitfallAdvisory(p *shellguard.HookPayload, hermeticDir 
 		return ""
 	}
 	canonWt := shellguard.NormalizeCanonicalPath(wtRoot, "/")
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
-	tr := loadOrInitHookSessionTrace(tracePath, wtRoot)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
+	tr := loadOrInitScopedSessionTrace(tracePath, wtRoot, wtRoot)
 	pairs, dirty := collectUnseenMutationScopes(p, &tr, canonWt, baseCwd)
 	if dirty {
 		saveHookSessionTrace(tracePath, tr)
@@ -47,7 +42,7 @@ func evaluateJITDirectoryPitfallAdvisory(p *shellguard.HookPayload, hermeticDir 
 		return ""
 	}
 	repoRoot := resolveWorktreePrimaryRepoRoot(wtRoot)
-	taskKey := extractWorktreeTaskKeyFromRoot(wtRoot)
+	taskKey := ExtractTaskKeyFromDirName(filepath.Base(filepath.Clean(wtRoot)))
 	var lines []string
 	for _, pair := range pairs {
 		for _, item := range recallScopedDirectoryPitfalls(repoRoot, taskKey, pair.relFile, pair.relDir) {
@@ -57,8 +52,6 @@ func evaluateJITDirectoryPitfallAdvisory(p *shellguard.HookPayload, hermeticDir 
 	return strings.Join(lines, "\n")
 }
 
-// collectUnseenMutationScopes records newly mutated worktree directories in HookSessionTrace
-// so subsequent edits in the same package never repeat Mneme queries or spam advisories.
 func collectUnseenMutationScopes(p *shellguard.HookPayload, tr *HookSessionTrace, canonWt, baseCwd string) ([]scopeMutationPair, bool) {
 	targets := p.TargetFiles
 	if len(targets) == 0 && p.TargetFile != "" {
@@ -68,11 +61,8 @@ func collectUnseenMutationScopes(p *shellguard.HookPayload, tr *HookSessionTrace
 	dirty := false
 	for _, rawTarget := range targets {
 		resolved := shellguard.NormalizeCanonicalPath(rawTarget, baseCwd)
-		if !strings.HasPrefix(resolved, canonWt+"/") {
-			continue
-		}
-		relFile := strings.TrimPrefix(resolved, canonWt+"/")
-		if isIgnoredPitfallScopeFile(relFile) {
+		relFile, ok := strings.CutPrefix(resolved, canonWt+"/")
+		if !ok || isIgnoredPitfallScopeFile(relFile) {
 			continue
 		}
 		relDir := mem.DeriveDirectoryScope("", []string{relFile})
@@ -86,12 +76,10 @@ func collectUnseenMutationScopes(p *shellguard.HookPayload, tr *HookSessionTrace
 	return unseen, dirty
 }
 
-// isIgnoredPitfallScopeFile skips hidden dotfiles and scratch .tmp directories from Mneme scoping.
 func isIgnoredPitfallScopeFile(relFile string) bool {
 	return relFile == "" || strings.HasPrefix(relFile, ".") || strings.Contains(relFile, "/.tmp/")
 }
 
-// containsTraceItem checks whether target already exists in items.
 func containsTraceItem(items []string, target string) bool {
 	for _, item := range items {
 		if item == target {
@@ -101,8 +89,6 @@ func containsTraceItem(items []string, target string) bool {
 	return false
 }
 
-// recallScopedDirectoryPitfalls invokes RecallRepoPitfallsForTask when an active directory-scoped
-// pitfall matches relDir and filters results strictly to that directory scope.
 func recallScopedDirectoryPitfalls(repoRoot, taskKey, relFile, relDir string) []string {
 	matchedSet := collectMatchingScopedPitfallSet(repoRoot, relDir)
 	if len(matchedSet) == 0 {
@@ -117,7 +103,6 @@ func recallScopedDirectoryPitfalls(repoRoot, taskKey, relFile, relDir string) []
 	return scoped
 }
 
-// collectMatchingScopedPitfallSet returns active pitfall/dead-end entries scoped to relDir.
 func collectMatchingScopedPitfallSet(repoRoot, relDir string) map[string]bool {
 	store, err := mem.NewStore("")
 	if err != nil {
@@ -140,38 +125,23 @@ func collectMatchingScopedPitfallSet(repoRoot, relDir string) map[string]bool {
 		if m == nil || m.Status != mem.StatusActive || (m.Kind != mem.KindPitfall && m.Kind != mem.KindDeadEnd) || strings.ToLower(strings.TrimSpace(m.RepoID)) != repoID {
 			continue
 		}
-		lowerTopic := strings.ToLower(strings.TrimSpace(m.Topic))
-		if strings.HasSuffix(lowerTopic, topicSuffix) || strings.Contains(m.Content, inBracketTag) {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(m.Topic)), topicSuffix) || strings.Contains(m.Content, inBracketTag) {
 			matched[m.Content] = true
 		}
 	}
 	return matched
 }
 
-// resolveWorktreePrimaryRepoRoot resolves the parent trunk repo path owning wtRoot.
 func resolveWorktreePrimaryRepoRoot(wtRoot string) string {
 	if pr, err := workspace.FindRepoRoot(wtRoot); err == nil && pr != "" {
 		return filepath.Clean(pr)
 	}
-	slashWt := filepath.ToSlash(wtRoot)
-	if idx := strings.Index(slashWt, "/worktrees/"); idx > 0 {
-		return filepath.FromSlash(slashWt[:idx])
+	if idx := strings.Index(filepath.ToSlash(wtRoot), "/worktrees/"); idx > 0 {
+		return filepath.FromSlash(filepath.ToSlash(wtRoot)[:idx])
 	}
 	return filepath.Clean(wtRoot)
 }
 
-// extractWorktreeTaskKeyFromRoot parses the trailing SUB-<N> or INT-<N> key from a worktree dir name.
-func extractWorktreeTaskKeyFromRoot(wtRoot string) string {
-	base := filepath.Base(filepath.Clean(wtRoot))
-	matches := worktreeTaskKeyTokenRe.FindAllStringSubmatch(base, -1)
-	if len(matches) == 0 || len(matches[len(matches)-1]) < 2 {
-		return ""
-	}
-	return strings.ToUpper(strings.TrimSpace(matches[len(matches)-1][1]))
-}
-
-// evaluateTestPlacementHygieneAdvisory emits a one-time non-blocking tip when a net-new
-// test file is created outside .tmp/ inside an initialized workspace (nomos.yaml) with zero baseline committed tests.
 func evaluateTestPlacementHygieneAdvisory(resolved, baseCwd string) string {
 	wsRoot := resolveHygieneRoot(resolved, baseCwd)
 	if wsRoot == "" || !isWorkspaceTestPath(resolved, wsRoot) {
@@ -197,13 +167,11 @@ func evaluateTestPlacementHygieneAdvisory(resolved, baseCwd string) string {
 	)
 }
 
-// resolveHygieneRoot discovers the enclosing git root for resolved or baseCwd.
 func resolveHygieneRoot(resolved, baseCwd string) string {
-	if pr, err := workspace.FindRepoRoot(resolved); err == nil && pr != "" {
-		return shellguard.NormalizeCanonicalPath(pr, pr)
-	}
-	if pr, err := workspace.FindRepoRoot(baseCwd); err == nil && pr != "" {
-		return shellguard.NormalizeCanonicalPath(pr, pr)
+	for _, cand := range []string{resolved, baseCwd} {
+		if pr, err := workspace.FindRepoRoot(cand); err == nil && pr != "" {
+			return shellguard.NormalizeCanonicalPath(pr, pr)
+		}
 	}
 	if strings.TrimSpace(baseCwd) == "" {
 		return ""
@@ -211,7 +179,6 @@ func resolveHygieneRoot(resolved, baseCwd string) string {
 	return shellguard.NormalizeCanonicalPath(baseCwd, baseCwd)
 }
 
-// workspaceHasZeroTrackedTests reports whether wsRoot tracks any pre-existing test files in Git.
 func workspaceHasZeroTrackedTests(wsRoot string) bool {
 	if strings.TrimSpace(wsRoot) == "" {
 		return false
@@ -231,7 +198,6 @@ func workspaceHasZeroTrackedTests(wsRoot string) bool {
 	return true
 }
 
-// markTestHygieneAdvisedOnce persists a workspace-keyed one-shot marker in os.TempDir.
 func markTestHygieneAdvisedOnce(wsRoot string) bool {
 	sum := sha256.Sum256([]byte(filepath.Clean(wsRoot)))
 	marker := filepath.Join(os.TempDir(), "nomos-test-hygiene-"+hex.EncodeToString(sum[:8])+".seen")

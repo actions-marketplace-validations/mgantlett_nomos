@@ -1,6 +1,8 @@
 package shellguard
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -45,5 +47,28 @@ func TestExtractShellMutationTargets(t *testing.T) {
 				t.Fatalf("ExtractShellMutationTargets(%q) = %v, want %v", tc.cmd, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTrackedRedirectsAndWorkspaceMutations(t *testing.T) {
+	dir := t.TempDir()
+	srcFile := filepath.Join(dir, "app.py")
+	if err := os.WriteFile(srcFile, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if dig := ComputeFileContentDigest(srcFile); dig == "" {
+		t.Fatalf("expected non-empty file content digest")
+	}
+	cands := ListWorkspaceDirtyCandidateFiles(dir)
+	if !reflect.DeepEqual(cands, []string{"app.py"}) {
+		t.Fatalf("expected app.py candidate, got %v", cands)
+	}
+	heredocCmd := "python3 - <<'PY'\nif a > b:\n    pass\nPY\necho ok > out.txt"
+	redirs := ExtractTrackedShellRedirects(heredocCmd, dir)
+	if len(redirs) != 1 || redirs[0].Target != "out.txt" {
+		t.Fatalf("expected only out.txt redirect after heredoc strip, got %+v", redirs)
+	}
+	if !IsPotentialMutatingShellCommand("sed -i 's/1/2/' app.py") || IsPotentialMutatingShellCommand("git status") {
+		t.Fatalf("unexpected IsPotentialMutatingShellCommand classification")
 	}
 }
