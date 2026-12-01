@@ -290,6 +290,8 @@ During `EDIT`, `nomos hook post-tool` invokes `PreviewWorktreeTwinSurfaceWarning
 
 When a container or hermetic workspace starts with zero tracked baseline unit suites, `EvaluatePostToolHook` monitors net-new verification file creation outside `.tmp/`. On creating `tests/` or root suite files outside `.tmp/`, `nomos hook post-tool` emits a non-blocking deliverable-hygiene advisory recommending `.tmp/tests/` instead.
 
+Under `--container-sandbox`, `containerguard` blocks installing, fetching, or executing pre-built external game engines (`stockfish`, `lc0`, `gnuchess`, `komodo`) while permitting standard libraries like `python-chess`. When `--budget-sec` is active, `nomos hook pre-tool` denies single Bash commands (`>= 120s` timeout) exceeding safe remaining wall-clock budget.
+
 ---
 
 ## 6. Table-Driven Verification Vectors
@@ -352,6 +354,8 @@ When a container or hermetic workspace starts with zero tracked baseline unit su
 | `TC-BG-09` | Post-edit behavioral Stop gate and testless hull guidance | Source edit without tests followed by Stop vs post-edit run | `"Prompts boundary/edge-case unittest.TestCase tests in .tmp/tests/test_<module>.py, blocks un-executed source edits, and clears after behavioral run."` | PASS |
 | `TC-BG-10` | Zero-baseline container scratch suite placement advisory | Creating net-new suite file outside `.tmp/` with empty baseline | `"Emits non-blocking advisory steering scratch suites to .tmp/tests/."` | PASS |
 | `TC-BG-11` | Static heredoc SQL airlock & headless Stop cap | `cat > f.py <<'E'` with `DROP TABLE` and container `stop` | `"Permits static heredoc writes and enforces 6-strike headless refactoring mandate."` | PASS |
+| `TC-BG-12` | Container external game solver guard | `apt-get install stockfish` vs `pip install python-chess` under `--container-sandbox` | `"Denies external solver installs or invocations while allowing python-chess."` | PASS |
+| `TC-BG-13` | Remaining-budget Bash timeout guard | `900s` Bash timeout at `40%` or `75%` elapsed vs `60s` verification | `"Denies runaway single-command timeouts exceeding remaining budget while permitting short verification."` | PASS |
 | `TC-CMT-012` | Pre-latch `PostToolUse` Contract Radar preview | `edit_file` adds export in untwinned `SUB-*` worktree | `"Emits non-latching Contract Radar warning with --twin-of command without arming latch."` | PASS |
 | `TC-LOOP-01` | Worktree-aware loop circuit-breaker digest | Subdirectory `cwd` runs `cd worktrees/... && go test` across edits | `"Resolves worktree root and resets no-edit runner count when worktree files change."` | PASS |
 
