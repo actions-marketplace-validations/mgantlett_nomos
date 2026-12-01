@@ -151,3 +151,4 @@ governance:
             max_func_params: 7
             max_magic_string_duplication: 8
             max_package_files: 20
+            max_package_loc: 5000
