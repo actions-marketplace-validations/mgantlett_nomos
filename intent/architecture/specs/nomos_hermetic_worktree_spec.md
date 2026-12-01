@@ -294,6 +294,8 @@ Under `--container-sandbox` or `NOMOS_CONTAINER_SANDBOX=1`, `SandboxPolicy.Denie
 
 When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-start` emits a pure-Go runtime brief covering workspace entries, resources, toolchains, and budget. Container-scoped `HookSessionTrace` and Read-Spiral pacing (`12/20/22`) persist session state and enforce a two-strike `Stop` gate bypassed below `45s` or `>= 90%` elapsed budget. Container hooks also deny unredirected trailing background `&` commands on `PreToolUse` and emit `Exit 137` OOM and `Exit 124` timeout hints on `PostToolUse`.
 
+`shellguard` centralizes 8-vendor JSON envelope decoding and response encoding (`HookProtocolCodec` across Claude, Gemini, Cursor, Antigravity, VS Code, Codex, Windsurf, and OpenCode). `handshake` encapsulates workspace module and manifest hull synthesis, while `hookcmd` coordinates stateful session trace, loop, pacing, and boundary evaluation without overflow helper shards.
+
 ---
 
 ## 6. Table-Driven Verification Vectors
