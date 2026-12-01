@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.39.1] - 2026-12-01
+
+> Scope container shell mutation tracking to current command diff and handle heredoc behavioral runs; Filter generated files, stories/fixtures/tests dust, and calibrate monorepo hangover score (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos hook`.
+
+### CLI, Distribution & Hooks (`nomos hook`)
+- **Scope container shell mutation tracking to current command diff and handle heredoc behavioral runs (`SUB-4126`)**.
+
+### Release & Packaging
+- **Filter generated files, stories/fixtures/tests dust, and calibrate monorepo hangover score (`SUB-4122`)**: Filter generated files, stories/fixtures/tests dust, script/ roots, and calibrate monorepo hangover score.
+
+---
+
 ## [v4.39.0] - 2026-12-01
 
 > Refactor astdebt below 4.7k LOC, eliminate all *_helpers.go shards, and arm MaxPackageLOC + Type-3 shingle + inline-eval gates; Add first-class OpenCode v2 plugin support with context, tool, and idle synthetic hooks; Deduplicate gate-classifier; Add intra-package cohesion and docstring singularity gate and re-home CLI and verify splinters (Apache 2.0)
