@@ -16,6 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 type scanCandidate struct {
@@ -204,6 +205,9 @@ func parseUniqueGitPaths(raw []byte) []string {
 }
 
 func hasSkippedDirSegment(relSlash string) bool {
+	if vscope.IsExcludedPolyglotDir(relSlash) {
+		return true
+	}
 	dir := filepath.ToSlash(filepath.Dir(relSlash))
 	if dir == "." || dir == "" {
 		return false

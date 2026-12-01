@@ -63,12 +63,13 @@ func buildTopologyIndexes(in topologyBuildInput) ([]string, *topologyIndexMaps) 
 		sort.Strings(dirToFiles[d])
 	}
 	idx := &topologyIndexMaps{
-		fileSet:     fileSet,
-		dirToFiles:  dirToFiles,
-		goPkgDirs:   indexGoModulePackages(in.absRoot, dirToFiles),
-		goAnchor:    selectGoPackageAnchors(dirToFiles, in.hotspotsByFile),
-		cargoCrates: indexCargoWorkspaceCrates(in.absRoot, files),
-		stemIndex:   stemIndex,
+		fileSet:      fileSet,
+		dirToFiles:   dirToFiles,
+		goPkgDirs:    indexGoModulePackages(in.absRoot, dirToFiles),
+		goAnchor:     selectGoPackageAnchors(dirToFiles, in.hotspotsByFile),
+		cargoCrates:  indexCargoWorkspaceCrates(in.absRoot, files),
+		jsWorkspaces: indexJSWorkspacePackages(in.absRoot, fileSet),
+		stemIndex:    stemIndex,
 	}
 	return files, idx
 }

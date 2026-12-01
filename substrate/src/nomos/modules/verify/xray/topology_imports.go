@@ -15,12 +15,13 @@ import (
 var sourceExtsTry = workspace.RelativeImportProbeSuffixes()
 
 type topologyIndexMaps struct {
-	fileSet     map[string]bool
-	dirToFiles  map[string][]string
-	goPkgDirs   map[string]string
-	goAnchor    map[string]string
-	cargoCrates map[string]string
-	stemIndex   map[string][]string
+	fileSet      map[string]bool
+	dirToFiles   map[string][]string
+	goPkgDirs    map[string]string
+	goAnchor     map[string]string
+	cargoCrates  map[string]string
+	jsWorkspaces map[string]jsWorkspacePkg
+	stemIndex    map[string][]string
 }
 
 func indexGoModulePackages(absRoot string, dirToFiles map[string][]string) map[string]string {
@@ -199,6 +200,11 @@ func resolveImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []stri
 		srcPre := findEnclosingSegmentPrefix(path.Dir(relFile), "src")
 		return matchPathCandidates(resolveRustUseCandidates(relFile, strings.TrimSpace(rawImp), srcPre, idx.cargoCrates), idx.fileSet)
 	}
+	if workspace.IsWebScriptOrSvelteExt(relFile) {
+		if wsOut := resolveJSWorkspaceImport(rawImp, idx.jsWorkspaces, idx.fileSet); len(wsOut) > 0 {
+			return wsOut
+		}
+	}
 	out := matchPathCandidates(buildModulePathCandidates(relFile, rawImp), idx.fileSet)
 	if len(out) == 0 && isManagedDotLanguage(relFile) {
 		lastSeg := rawImp[strings.LastIndex(rawImp, ".")+1:]
@@ -253,7 +259,7 @@ func resolveAliasCandidates(trimmed, srcPre string) ([]string, bool) {
 		}
 		return out, true
 	}
-	if strings.HasPrefix(trimmed, "@/") || strings.HasPrefix(trimmed, "~/") {
+	if strings.HasPrefix(trimmed, "@/") || strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, "#/") {
 		rest := trimmed[2:]
 		out := []string{path.Join("src", rest), rest}
 		if srcPre != "" {

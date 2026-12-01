@@ -12,8 +12,13 @@ import (
 
 var scriptPathTokRe = regexp.MustCompile(`([A-Za-z0-9_./-]+\.(?:js|mjs|cjs|ts|tsx|py|rb|go))`)
 
-func discoverManifestEntrypoints(absRoot string, fileSet map[string]bool) map[string]bool {
-	roots := make(map[string]bool)
+type jsWorkspacePkg struct {
+	dir       string
+	entries   []string
+	exportMap map[string][]string
+}
+
+func collectUniqueAncestorDirs(fileSet map[string]bool) []string {
 	seenDir := map[string]bool{".": true}
 	dirs := []string{"."}
 	for f := range fileSet {
@@ -22,10 +27,162 @@ func discoverManifestEntrypoints(absRoot string, fileSet map[string]bool) map[st
 			dirs = append(dirs, cur)
 		}
 	}
-	for _, dir := range dirs {
+	return dirs
+}
+
+func discoverManifestEntrypoints(absRoot string, fileSet map[string]bool) map[string]bool {
+	roots := make(map[string]bool)
+	for _, dir := range collectUniqueAncestorDirs(fileSet) {
 		collectPackageJSONEntrypoints(absRoot, dir, fileSet, roots)
 	}
 	return roots
+}
+
+func indexJSWorkspacePackages(absRoot string, fileSet map[string]bool) map[string]jsWorkspacePkg {
+	pkgs := make(map[string]jsWorkspacePkg)
+	for _, dir := range collectUniqueAncestorDirs(fileSet) {
+		name, pkg, ok := parseJSWorkspacePackage(absRoot, dir)
+		if ok {
+			pkgs[name] = pkg
+		}
+	}
+	return pkgs
+}
+
+func parseJSWorkspacePackage(absRoot, relDir string) (string, jsWorkspacePkg, bool) {
+	pkgPath := filepath.Join(absRoot, filepath.FromSlash(relDir), "package.json")
+	raw, err := os.ReadFile(pkgPath)
+	if err != nil {
+		return "", jsWorkspacePkg{}, false
+	}
+	var parsed struct {
+		Name    string          `json:"name"`
+		Main    string          `json:"main"`
+		Module  string          `json:"module"`
+		Svelte  string          `json:"svelte"`
+		Exports json.RawMessage `json:"exports"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil || strings.TrimSpace(parsed.Name) == "" {
+		return "", jsWorkspacePkg{}, false
+	}
+	exportMap := parsePackageExportsMap(parsed.Exports)
+	entries := []string{parsed.Main, parsed.Module, parsed.Svelte}
+	entries = append(entries, exportMap["."]...)
+	return strings.TrimSpace(parsed.Name), jsWorkspacePkg{
+		dir:       relDir,
+		entries:   entries,
+		exportMap: exportMap,
+	}, true
+}
+
+func parsePackageExportsMap(raw json.RawMessage) map[string][]string {
+	out := make(map[string][]string)
+	if len(raw) == 0 {
+		return out
+	}
+	var single string
+	if json.Unmarshal(raw, &single) == nil && single != "" {
+		out["."] = []string{single}
+		return out
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return out
+	}
+	for k, v := range obj {
+		leaves := extractJSONStringLeaves(v)
+		if len(leaves) == 0 {
+			continue
+		}
+		if strings.HasPrefix(k, ".") {
+			out[k] = append(out[k], leaves...)
+		} else {
+			out["."] = append(out["."], leaves...)
+		}
+	}
+	return out
+}
+
+func resolveJSWorkspaceImport(rawImp string, pkgs map[string]jsWorkspacePkg, fileSet map[string]bool) []string {
+	if len(pkgs) == 0 {
+		return nil
+	}
+	pkgName, subPath := splitJSPackageSpecifier(strings.TrimSpace(rawImp))
+	pkg, ok := pkgs[pkgName]
+	if !ok {
+		return nil
+	}
+	cands := buildWorkspaceImportCandidates(pkg, subPath)
+	return matchPathCandidates(cands, fileSet)
+}
+
+func splitJSPackageSpecifier(spec string) (string, string) {
+	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
+		return "", ""
+	}
+	parts := strings.Split(spec, "/")
+	if strings.HasPrefix(spec, "@") {
+		if len(parts) < 2 {
+			return "", ""
+		}
+		return parts[0] + "/" + parts[1], strings.Join(parts[2:], "/")
+	}
+	return parts[0], strings.Join(parts[1:], "/")
+}
+
+func buildWorkspaceImportCandidates(pkg jsWorkspacePkg, subPath string) []string {
+	var rawTargets []string
+	if subPath == "" {
+		rawTargets = append(rawTargets, pkg.entries...)
+		rawTargets = append(rawTargets, "./src/index", "./index")
+	} else {
+		rawTargets = append(rawTargets, matchWorkspaceExportTargets(pkg.exportMap, subPath)...)
+		rawTargets = append(rawTargets, "./src/"+subPath, "./"+subPath)
+	}
+	out := make([]string, 0, len(rawTargets)*2)
+	for _, t := range rawTargets {
+		out = append(out, expandPackageTargetVariants(pkg.dir, t)...)
+	}
+	return out
+}
+
+func matchWorkspaceExportTargets(exportMap map[string][]string, subPath string) []string {
+	var out []string
+	if exact := exportMap["./"+subPath]; len(exact) > 0 {
+		out = append(out, exact...)
+	}
+	for key, targets := range exportMap {
+		if !strings.HasSuffix(key, "/*") {
+			continue
+		}
+		prefix := strings.TrimPrefix(strings.TrimSuffix(key, "*"), "./")
+		if prefix != "" && !strings.HasPrefix(subPath, prefix) {
+			continue
+		}
+		rest := strings.TrimPrefix(subPath, prefix)
+		for _, tmpl := range targets {
+			out = append(out, strings.Replace(tmpl, "*", rest, 1))
+		}
+	}
+	return out
+}
+
+func expandPackageTargetVariants(relDir, cand string) []string {
+	clean := strings.TrimSpace(cand)
+	if clean == "" || strings.Contains(clean, "*") {
+		return nil
+	}
+	joined := clean
+	if relDir != "." && relDir != "" {
+		joined = path.Join(relDir, clean)
+	}
+	joined = strings.TrimPrefix(path.Clean(joined), "./")
+	variants := []string{joined, stripTypeScriptJSExt(joined)}
+	if strings.Contains(joined, "dist/") || strings.Contains(joined, "build/") {
+		srcSwap := strings.Replace(strings.Replace(joined, "dist/", "src/", 1), "build/", "src/", 1)
+		variants = append(variants, srcSwap, stripTypeScriptJSExt(srcSwap))
+	}
+	return variants
 }
 
 func collectPackageJSONEntrypoints(absRoot, relDir string, fileSet, roots map[string]bool) {
