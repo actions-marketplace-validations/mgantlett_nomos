@@ -20,6 +20,7 @@ type xrayCLIOptions struct {
 	maxFileLOC     int
 	maxFuncLOC     int
 	maxComplexity  int
+	functionsMode  bool
 	jsonOutput     bool
 	markdownOutput bool
 	sarifOutput    bool
@@ -32,14 +33,21 @@ func NewXrayCmd() *cobra.Command {
 	var opts xrayCLIOptions
 
 	cmd := &cobra.Command{
-		Use:     "xray [dir]",
+		Use:     "xray [dir|paths...]",
 		Short:   "Run zero-init read-only brownfield AI-hangover & structural debt diagnostics",
 		Long:    tui.HelpXrayLong,
 		Example: tui.HelpXrayExample,
-		Args:    cobra.MaximumNArgs(1),
+		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateXrayOutputFlags(opts); err != nil {
 				return err
+			}
+			if opts.functionsMode {
+				return executeXrayFunctions(cmd.OutOrStdout(), args, opts)
+			}
+			if len(args) > 1 {
+				return types.NewNomosError(types.ErrCodeValidationFailed, "nomos xray accepts at most 1 directory argument unless --functions is set").
+					WithRemedy("pass a single directory or add --functions for multi-path function inspection")
 			}
 			targetDir, err := resolveXrayTargetDir(args)
 			if err != nil {
@@ -50,6 +58,7 @@ func NewXrayCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&opts.diffBaseRef, "diff", "", "Restrict X-Ray scan to files added or modified since the given Git ref plus untracked files")
+	cmd.Flags().BoolVar(&opts.functionsMode, "functions", false, "Emit compact per-function complexity table (cognitive, cyclomatic, nesting, npath, exits, wrappers)")
 	cmd.Flags().BoolVar(&opts.jsonOutput, tui.FlagNameJSON, false, "Emit structured XrayReport as JSON")
 	cmd.Flags().BoolVar(&opts.markdownOutput, "markdown", false, "Emit shareable GitHub Markdown diagnostic card")
 	cmd.Flags().BoolVar(&opts.sarifOutput, "sarif", false, "Emit OASIS SARIF 2.1.0 JSON report for GitHub Code Scanning")
@@ -92,6 +101,26 @@ func resolveXrayTargetDir(args []string) (string, error) {
 		return "", types.NewNomosError(types.ErrCodeBoundary, "failed resolving target directory %s: %v", target, err)
 	}
 	return absDir, nil
+}
+
+func executeXrayFunctions(out io.Writer, args []string, opts xrayCLIOptions) error {
+	rep, err := xray.ScanFunctions(args, xray.FunctionScanOptions{Top: opts.topHotspots})
+	if err != nil {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "xray --functions scan failed: %v", err)
+	}
+	if opts.jsonOutput {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		if eErr := enc.Encode(rep); eErr != nil {
+			return eErr
+		}
+	} else if _, wErr := fmt.Fprint(out, xray.RenderFunctionsTable(rep)); wErr != nil {
+		return wErr
+	}
+	if !rep.Passed {
+		return types.NewNomosError(types.ErrCodeInvariant, "xray --functions opt-in gate failed (%d violation(s))", len(rep.Violations))
+	}
+	return nil
 }
 
 func executeXray(out io.Writer, targetDir string, opts xrayCLIOptions) error {

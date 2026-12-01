@@ -57,6 +57,7 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 	evaluateFastCWESinks(ctx, wtRoot, absPath, res.File, data, res)
 	evaluateFastIntraPackageClones(ctx, wtRoot, absPath, data, res)
 	evaluateFastDesignSlopAndHygiene(ctx, wtRoot, absPath, res.File, data, res)
+	evaluateFastNPathAndWrapperAdvisory(absPath, data, res)
 	warnPct := applyHotScopeRadarReflex(ctx, repoRoot, wtRoot, absPath, data, res)
 	evaluateFastASTBudgets(ctx, wtRoot, absPath, data, warnPct, res)
 	t := polygate.ResolveThresholds(ctx)
@@ -64,6 +65,29 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 		res.Breaches = append(res.Breaches, v)
 	}
 	return res, nil
+}
+
+func evaluateFastNPathAndWrapperAdvisory(absPath string, data []byte, res *FastFileRadarResult) {
+	lang := polyast.DetectLanguage(absPath)
+	if lang == "" {
+		return
+	}
+	funcs, err := polyast.ExtractFunctions(lang, res.File, data)
+	if err != nil {
+		return
+	}
+	wrappers := 0
+	for _, fn := range funcs {
+		if fn.NPath > 1024 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("func %s npath %d (>1024 advisory; run 'nomos xray --functions %s')", fn.Name, fn.NPath, res.File))
+		}
+		if fn.TrivialWrapper {
+			wrappers++
+		}
+	}
+	if wrappers >= 3 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("wrapper_burst: %d unexported forwarding wrappers detected (anti-hill-climbing advisory)", wrappers))
+	}
 }
 
 func resolveAbsRadarPath(filePath string) string {

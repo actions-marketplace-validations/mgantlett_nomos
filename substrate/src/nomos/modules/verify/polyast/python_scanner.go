@@ -192,9 +192,13 @@ func scanPython(filePath string, content []byte) ([]FunctionMetric, error) {
 		maskedBody := maskNestedLines(cleanLines, sp.headerEnd+1, sp.endIdx, spans)
 		origBody := origLines[sp.headerEnd+1 : sp.endIdx+1]
 		cleanBody := cleanLines[sp.headerEnd+1 : sp.endIdx+1]
+		loc := sp.endIdx - sp.startIdx + 1
+		deep := computePolyglotDeepMetrics("python", sp.name, cleanLines[sp.startIdx], maskedBody, loc)
 		metrics = append(metrics, FunctionMetric{
 			File: filePath, Line: sp.startIdx + 1, Name: sp.name,
-			Complexity: calculatePyComplexity(maskedBody), LOC: sp.endIdx - sp.startIdx + 1,
+			Complexity: calculatePyComplexity(maskedBody), Cognitive: deep.Cognitive,
+			MaxNesting: deep.MaxNesting, NPath: deep.NPath, Exits: deep.Exits,
+			TrivialWrapper: deep.TrivialWrapper, LOC: loc,
 			Documented: checkPyDoc(origLines, sp.startIdx, sp.headerEnd),
 			EmptyBlock: isPyEmptyCleanBody(origBody, cleanBody),
 		})

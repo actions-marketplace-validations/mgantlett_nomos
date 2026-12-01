@@ -82,14 +82,21 @@ func buildRubyMethodMetric(filePath string, origLines, cleanLines []string, sp f
 	}
 	maskedBody := maskNestedLines(cleanLines, sp.startIdx, sp.endIdx, spans)
 	origBody := origLines[sp.startIdx : sp.endIdx+1]
+	loc := sp.endIdx - sp.startIdx + 1
+	deep := computePolyglotDeepMetrics("ruby", sp.name, cleanHeader, maskedBody, loc)
 	return FunctionMetric{
-		File:       filePath,
-		Line:       sp.startIdx + 1,
-		Name:       sp.name,
-		Complexity: calculateRubyComplexity(maskedBody),
-		LOC:        sp.endIdx - sp.startIdx + 1,
-		Documented: hasDoc,
-		EmptyBlock: isRubyEmptyBody(origBody),
+		File:           filePath,
+		Line:           sp.startIdx + 1,
+		Name:           sp.name,
+		Complexity:     calculateRubyComplexity(maskedBody),
+		Cognitive:      deep.Cognitive,
+		MaxNesting:     deep.MaxNesting,
+		NPath:          deep.NPath,
+		Exits:          deep.Exits,
+		TrivialWrapper: deep.TrivialWrapper,
+		LOC:            loc,
+		Documented:     hasDoc,
+		EmptyBlock:     isRubyEmptyBody(origBody),
 	}
 }
 

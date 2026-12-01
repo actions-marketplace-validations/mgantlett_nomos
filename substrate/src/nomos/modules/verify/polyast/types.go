@@ -4,20 +4,26 @@ package polyast
 
 // FunctionMetric captures per-function complexity and line count metrics.
 type FunctionMetric struct {
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Name       string `json:"name"`
-	Complexity int    `json:"complexity"`
-	LOC        int    `json:"loc"`
-	Documented bool   `json:"documented"`
-	EmptyBlock bool   `json:"empty_block,omitempty"`
+	File           string `json:"file"`
+	Line           int    `json:"line"`
+	Name           string `json:"name"`
+	Complexity     int    `json:"complexity"`
+	Cognitive      int    `json:"cognitive,omitempty"`
+	MaxNesting     int    `json:"max_nesting,omitempty"`
+	NPath          int    `json:"npath,omitempty"`
+	Exits          int    `json:"exits,omitempty"`
+	TrivialWrapper bool   `json:"trivial_wrapper,omitempty"`
+	LOC            int    `json:"loc"`
+	Documented     bool   `json:"documented"`
+	EmptyBlock     bool   `json:"empty_block,omitempty"`
 }
 
 // FileMetric captures per-file line count and cognitive debt metrics.
 type FileMetric struct {
-	Name string `json:"name"`
-	LOC  int    `json:"loc"`
-	CDS  int    `json:"cds"`
+	Name         string `json:"name"`
+	LOC          int    `json:"loc"`
+	CDS          int    `json:"cds"`
+	WrapperBurst bool   `json:"wrapper_burst,omitempty"`
 }
 
 // GateEvaluationReport aggregates polyglot AST verification findings.
@@ -36,11 +42,13 @@ type GateEvaluationReport struct {
 
 // EngineThresholds holds DoD thresholds for polyglot evaluation (#EngineThresholds).
 type EngineThresholds struct {
-	MaxComplexity       int
-	MaxFuncLOC          int
-	MaxFileLOC          int
-	MaxCDS              int
-	MinDocstringDensity int
+	MaxComplexity        int
+	MaxFuncLOC           int
+	MaxFileLOC           int
+	MaxCDS               int
+	MinDocstringDensity  int
+	MaxNPath             int
+	BlockTrivialWrappers bool
 }
 
 // DefaultEngineThresholds returns canonical DoD thresholds.

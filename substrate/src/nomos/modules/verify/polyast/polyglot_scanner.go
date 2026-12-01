@@ -93,14 +93,21 @@ func evaluateGoFunc(fn *ast.FuncDecl, fset *token.FileSet, filePath string) Func
 		isEmpty = true
 	}
 
+	loc := end - start + 1
+	deep := computeGoDeepMetrics(fn, loc)
 	return FunctionMetric{
-		File:       filePath,
-		Line:       start,
-		Name:       fn.Name.Name,
-		Complexity: comp,
-		LOC:        end - start + 1,
-		Documented: hasDoc,
-		EmptyBlock: isEmpty,
+		File:           filePath,
+		Line:           start,
+		Name:           fn.Name.Name,
+		Complexity:     comp,
+		Cognitive:      deep.Cognitive,
+		MaxNesting:     deep.MaxNesting,
+		NPath:          deep.NPath,
+		Exits:          deep.Exits,
+		TrivialWrapper: deep.TrivialWrapper,
+		LOC:            loc,
+		Documented:     hasDoc,
+		EmptyBlock:     isEmpty,
 	}
 }
 
@@ -123,14 +130,22 @@ func scanTypeScript(filePath string, content []byte, lineOffset int) ([]Function
 	for _, sp := range spans {
 		masked := maskNestedLines(cleanLines, sp.startIdx, sp.endIdx, spans)
 		origBody := lines[sp.startIdx : sp.endIdx+1]
+		header := strings.Join(cleanLines[sp.startIdx:sp.headerEnd+1], " ")
+		loc := sp.endIdx - sp.startIdx + 1
+		deep := computePolyglotDeepMetrics(langTypeScript, sp.name, header, masked, loc)
 		metrics = append(metrics, FunctionMetric{
-			File:       filePath,
-			Line:       sp.startIdx + 1 + lineOffset,
-			Name:       sp.name,
-			Complexity: calculateTSComplexity(masked),
-			LOC:        sp.endIdx - sp.startIdx + 1,
-			Documented: checkTSDoc(lines, sp.startIdx),
-			EmptyBlock: isTSEmptyBody(origBody),
+			File:           filePath,
+			Line:           sp.startIdx + 1 + lineOffset,
+			Name:           sp.name,
+			Complexity:     calculateTSComplexity(masked),
+			Cognitive:      deep.Cognitive,
+			MaxNesting:     deep.MaxNesting,
+			NPath:          deep.NPath,
+			Exits:          deep.Exits,
+			TrivialWrapper: deep.TrivialWrapper,
+			LOC:            loc,
+			Documented:     checkTSDoc(lines, sp.startIdx),
+			EmptyBlock:     isTSEmptyBody(origBody),
 		})
 	}
 	return metrics, nil

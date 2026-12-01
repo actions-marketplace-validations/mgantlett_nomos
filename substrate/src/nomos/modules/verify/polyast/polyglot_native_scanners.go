@@ -44,14 +44,21 @@ func buildBraceFuncMetric(spec braceScanSpec, filePath string, origLines, cleanL
 	if !empty && (spec.langName == langJava || spec.langName == langCSharp) {
 		empty = isManagedConstantReturnStub(spec.langName, filePath, header, cleanBody, origBody)
 	}
+	loc := sp.endIdx - sp.startIdx + 1
+	deep := computePolyglotDeepMetrics(spec.langName, sp.name, header, masked, loc)
 	return FunctionMetric{
-		File:       filePath,
-		Line:       sp.startIdx + 1,
-		Name:       sp.name,
-		Complexity: calculateBranchCount(masked, spec.branchToks),
-		LOC:        sp.endIdx - sp.startIdx + 1,
-		Documented: checkPrecedingDoc(origLines, sp.startIdx, spec.docPrefixes...),
-		EmptyBlock: empty,
+		File:           filePath,
+		Line:           sp.startIdx + 1,
+		Name:           sp.name,
+		Complexity:     calculateBranchCount(masked, spec.branchToks),
+		Cognitive:      deep.Cognitive,
+		MaxNesting:     deep.MaxNesting,
+		NPath:          deep.NPath,
+		Exits:          deep.Exits,
+		TrivialWrapper: deep.TrivialWrapper,
+		LOC:            loc,
+		Documented:     checkPrecedingDoc(origLines, sp.startIdx, spec.docPrefixes...),
+		EmptyBlock:     empty,
 	}
 }
 

@@ -169,7 +169,7 @@ func DetectLanguage(filePath string) string {
 
 // BuildEvaluationReport calculates docstring density, CDS, and gate verdicts from extracted functions.
 func BuildEvaluationReport(filePath string, totalLines int, funcs []FunctionMetric, thresh EngineThresholds) *GateEvaluationReport {
-	docCount := 0
+	docCount, wrapperCount := 0, 0
 	var emptyBlocks []string
 	for _, fn := range funcs {
 		if fn.Documented {
@@ -177,6 +177,9 @@ func BuildEvaluationReport(filePath string, totalLines int, funcs []FunctionMetr
 		}
 		if fn.EmptyBlock {
 			emptyBlocks = append(emptyBlocks, fn.Name)
+		}
+		if fn.TrivialWrapper {
+			wrapperCount++
 		}
 	}
 
@@ -186,28 +189,30 @@ func BuildEvaluationReport(filePath string, totalLines int, funcs []FunctionMetr
 	}
 
 	cds := CalculateCDS(funcs, density)
-	passed := true
-
-	if cds > thresh.MaxCDS || totalLines > thresh.MaxFileLOC || len(emptyBlocks) > 0 {
-		passed = false
-	}
-	effMaxComp := effectivePolyglotMaxComplexity(filePath, thresh.MaxComplexity)
-	for _, fn := range funcs {
-		if fn.Complexity > effMaxComp || fn.LOC > thresh.MaxFuncLOC {
-			passed = false
-			break
-		}
-	}
+	wrapperBurst := wrapperCount >= 3
+	passed := cds <= thresh.MaxCDS && totalLines <= thresh.MaxFileLOC && len(emptyBlocks) == 0 &&
+		(!thresh.BlockTrivialWrappers || (wrapperCount == 0 && !wrapperBurst)) &&
+		allFunctionsWithinThresholds(filePath, funcs, thresh)
 
 	return &GateEvaluationReport{
 		Functions:   funcs,
-		Files:       []FileMetric{{Name: filePath, LOC: totalLines, CDS: cds}},
+		Files:       []FileMetric{{Name: filePath, LOC: totalLines, CDS: cds, WrapperBurst: wrapperBurst}},
 		Documented:  docCount,
 		Total:       len(funcs),
 		Density:     density,
 		EmptyBlocks: emptyBlocks,
 		Passed:      passed,
 	}
+}
+
+func allFunctionsWithinThresholds(filePath string, funcs []FunctionMetric, thresh EngineThresholds) bool {
+	effMaxComp := effectivePolyglotMaxComplexity(filePath, thresh.MaxComplexity)
+	for _, fn := range funcs {
+		if fn.Complexity > effMaxComp || fn.LOC > thresh.MaxFuncLOC || (thresh.MaxNPath > 0 && fn.NPath > thresh.MaxNPath) {
+			return false
+		}
+	}
+	return true
 }
 
 func effectivePolyglotMaxComplexity(filePath string, configured int) int {
