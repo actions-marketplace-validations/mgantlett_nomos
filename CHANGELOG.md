@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.39.4] - 2026-12-01
+
+> Attach ComplexitySummary, TrivialWrappers, and WrapperBurstFiles to XrayReport for CLI/JSON/Web X-Ray parity; Add 11-language NPath, cognitive/nesting/exit metrics, anti-hill-climbing wrapper detection, and fast xray --functions readout (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`, `nomos cli`.
+
+### Verification & Quality Gates (`nomos verify`, `nomos cli`)
+- **Add 11-language NPath, cognitive/nesting/exit metrics, anti-hill-climbing wrapper detection, and fast xray --functions readout (`INT-2435`, `SUB-4143`)**: Polyast computes Cognitive, MaxNesting, NPath, Exits, and TrivialWrapper across 11 languages; nomos xray --functions [paths...] emits compact <4KB table + JSON; opt-in max_npath/block_trivial_wrappers in `nomos.yaml` and PostToolUse radar.
+
+### Release & Packaging
+- **Attach ComplexitySummary, TrivialWrappers, and WrapperBurstFiles to XrayReport for CLI/JSON/Web X-Ray parity (`INT-2436`, `SUB-4144`)**: XrayReport includes ComplexitySummary, TrivialWrappers, and WrapperBurstFiles populated in ScanRepository with zero extra file reads and rendered in CLI/JSON output.
+
+---
+
 ## [v4.39.3] - 2026-12-01
 
 > Resolve Python, Ruby, JVM, C#, and C/C++ polyglot topology and test-project precision across all 11 languages (Apache 2.0)
