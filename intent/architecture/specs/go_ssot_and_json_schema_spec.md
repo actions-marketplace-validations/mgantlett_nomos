@@ -303,6 +303,7 @@ type SourceRootResolver interface {
 ## 7. Cross-Plane Traceability & DoD Verification
 
 - **Intent Lineage**: `INT-897`.
-- **Substrate SSoT**: `SUB-1672` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/gates_contracts_boundary.go`, `substrate/src/nomos/modules/verify/intent_steelman.go`, `substrate/src/nomos/modules/verify/intent_schema_helpers.go`, `nomos.schema.json`).
+- **Substrate SSoT**: `SUB-1672` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/gates_contracts_boundary.go`, `substrate/src/nomos/modules/verify/intentlint/`, `substrate/cli/inspectcmd/`, `nomos.schema.json`).
+- **Declarative Inspection Surface**: `substrate/cli/inspectcmd/` consolidates read-only MCP tool schemas, resource descriptors, and `nomos capabilities` lookups onto declarative registry tables.
 - **Canonical 7x3 Matrix Coordinates**: `Cell 4.1 (broken_wire)`, `Cell 4.1 (intent_traceability)`, `Cell 4.1 (intent_steelman)`, `Cell 4.2 (contract_parity)`, `Cell 4.3 (intent_parity)`.
 - **Deterministic Verification**: `nomos verify` enforces byte-for-byte `nomos.schema.json` parity, strict YAML frontmatter validation, and bidirectional Go AST traceability with exit code `0`.
