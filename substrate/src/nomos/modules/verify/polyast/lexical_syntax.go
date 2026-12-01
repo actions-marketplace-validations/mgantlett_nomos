@@ -61,6 +61,13 @@ func stripCLikeLiterals(src string, singleQuoteStrings bool) string {
 			i = next
 			continue
 		}
+		if singleQuoteStrings {
+			if next, ok := skipRegexLiteralSpan(src, i, out.String()); ok {
+				out.WriteByte(' ')
+				i = next
+				continue
+			}
+		}
 		if next, ok := skipMultilineStringSpan(src, i, &out); ok {
 			i = next
 			continue

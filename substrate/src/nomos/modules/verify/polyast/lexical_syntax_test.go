@@ -69,4 +69,18 @@ pub fn token_kind<'a>(input: &'a str, ch: char) -> &'a str {
 			t.Errorf("unexpected rust report: %+v", rep)
 		}
 	})
+
+	t.Run("TypeScript Regex Literals With Unbalanced Delimiters Pass", func(t *testing.T) {
+		tsSrc := `/** Strip trailing parens and brackets via regex literals */
+export function stripTitleNoise(rawTitle: string, denom: number): string {
+	const ratio = (rawTitle.length + 1) / (denom || 1);
+	if (ratio < 0) return "";
+	return rawTitle.replace(/\s*\([^)]*\)\s*$/g, '').replace(/\[unclosed/g, '');
+}
+`
+		rep, err := engine.ParseAndEvaluate(ctx, "spec-taxonomy.ts", []byte(tsSrc))
+		if err != nil || !rep.Passed || len(rep.Functions) != 1 {
+			t.Fatalf("expected TypeScript regex literal file to pass cleanly, got err=%v rep=%+v", err, rep)
+		}
+	})
 }
