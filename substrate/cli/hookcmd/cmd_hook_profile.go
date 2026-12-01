@@ -93,6 +93,16 @@ func resolveHookAdvisoryProfileWithPreset(warnFlag, critFlag, strikesFlag int, s
 	}
 }
 
+// resolveEffectiveContainerSandbox returns true when --container-sandbox is passed
+// or NOMOS_CONTAINER_SANDBOX is set to "1" or "true".
+func resolveEffectiveContainerSandbox(flagVal bool) bool {
+	if flagVal {
+		return true
+	}
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("NOMOS_CONTAINER_SANDBOX")))
+	return env == "1" || env == "true"
+}
+
 func resolveAdvisoryPreset(flagVal, envKey string) string {
 	candidate := strings.ToLower(strings.TrimSpace(flagVal))
 	if candidate == "" {

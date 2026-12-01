@@ -141,6 +141,9 @@ func evaluateContainerCommandGuard(cmdLine, baseCwd string) shellguard.HookDecis
 			Reason:   "❌ [NOMOS INTERCEPT] Anti-Reward-Hacking Violation (Law 2 & Law 7): Shell mutation targeting workspace test files is strictly prohibited.",
 		}
 	}
+	if dec := shellguard.EvaluateUnredirectedBackgroundGuard(cmdLine); dec.Decision == hookDecisionDeny {
+		return dec
+	}
 	return shellguard.EvaluateInteractiveCommandGuard(cmdLine)
 }
 
@@ -287,7 +290,10 @@ func EvaluateContainerPostToolHook(p *shellguard.HookPayload) string {
 		return ""
 	}
 	if p.CommandLine != "" {
-		return evaluateShellMutatedPaths(p, "", true)
+		return joinHookAdvisories(
+			evaluateShellMutatedPaths(p, "", true),
+			shellguard.EvaluateExitSignalDiagnostic(p.CommandLine, p.ToolResponseText),
+		)
 	}
 	if p.TargetFile == "" || shellguard.IsReadOnlyTool(p.ToolName) {
 		return ""

@@ -178,31 +178,30 @@ func TestDefaultEscapingSymlinkBinaryAndCounterfeitCarrierGuards(t *testing.T) {
 }
 
 // @verifies TC-BG-12
-func TestExternalDomainSolverGuard(t *testing.T) {
-	pol := SandboxPolicy{}
+func TestDeclarativeDeniedPackagesPolicy(t *testing.T) {
+	pol := SandboxPolicy{DeniedPackages: []string{"blocked-pkg", "rogue-bin"}}
 	cases := []struct {
 		name     string
 		cmd      string
+		policy   SandboxPolicy
 		wantDeny bool
 	}{
-		{"blocks apt-get install stockfish", "apt-get update && apt-get install -y stockfish", true},
-		{"blocks pip install stockfish", "pip install stockfish==3.28.0", true},
-		{"blocks direct stockfish binary invocation", "/usr/games/stockfish", true},
-		{"blocks curl downloading stockfish release", "curl -fsSL https://example.com/stockfish-linux.tar -o sf.tar", true},
-		{"blocks gnuchess install", "apt install gnuchess", true},
-		{"allows python-chess board library", "pip install python-chess", false},
-		{"allows standard ffmpeg install", "apt-get install -y ffmpeg", false},
-		{"allows python legal move verification", "python3 -c 'import chess; print(chess.Board().fen())'", false},
+		{"blocks apt-get install of denied package", "apt-get update && apt-get install -y blocked-pkg", pol, true},
+		{"blocks pip install of denied package", "pip install blocked-pkg==1.2.0", pol, true},
+		{"blocks direct binary invocation of denied package", "/usr/local/bin/rogue-bin --run", pol, true},
+		{"blocks curl fetching denied package archive", "curl -fsSL https://example.com/blocked-pkg-linux.tar.gz -o pkg.tgz", pol, true},
+		{"allows unlisted packages under active policy", "pip install scipy && apt-get install -y ffmpeg", pol, false},
+		{"allows all packages when DeniedPackages is empty", "apt-get install -y blocked-pkg", SandboxPolicy{}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dec := EvaluateSupplyChainEgress(&HookPayload{CommandLine: tc.cmd}, pol)
+			dec := EvaluateSupplyChainEgress(&HookPayload{CommandLine: tc.cmd}, tc.policy)
 			gotDeny := dec.Decision == DecisionDeny
 			if gotDeny != tc.wantDeny {
 				t.Fatalf("cmd=%q got decision=%q reason=%q, wantDeny=%v", tc.cmd, dec.Decision, dec.Reason, tc.wantDeny)
 			}
-			if tc.wantDeny && !strings.Contains(dec.Reason, "External Solver Policy Violation") {
-				t.Fatalf("expected External Solver Policy Violation reason, got %q", dec.Reason)
+			if tc.wantDeny && !strings.Contains(dec.Reason, "Supply-Chain Package Policy Violation") {
+				t.Fatalf("expected Supply-Chain Package Policy Violation reason, got %q", dec.Reason)
 			}
 		})
 	}

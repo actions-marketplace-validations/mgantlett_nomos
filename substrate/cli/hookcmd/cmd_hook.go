@@ -49,7 +49,7 @@ Reads JSON hook payloads from stdin with zero external jq/bash/python dependenci
 		newHookSessionStartCmd(&hermeticDir, &containerSandbox, &budgetSec, rootVersion),
 		newHookPreToolCmd(&hermeticDir, &containerSandbox, &budgetSec, &advFlags),
 		newHookPostToolCmd(&hermeticDir, &containerSandbox, &budgetSec, &advFlags),
-		newHookStopCmd(&hermeticDir, &containerSandbox),
+		newHookStopCmd(&hermeticDir, &containerSandbox, &budgetSec),
 		newHookPostCommitCmd(),
 		newHookPrePushCmd(),
 	)
@@ -71,26 +71,14 @@ func newHookSessionStartCmd(hermeticDir *string, containerSandbox *bool, budgetS
 				return writeEmptyJSON(cmd.OutOrStdout())
 			}
 			payload := parseHookPayload(raw)
-			ensureSessionBudgetStamp(payload, *hermeticDir, resolveEffectiveBudgetSeconds(*budgetSec))
+			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
+			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
+			ensureSessionBudgetStamp(payload, *hermeticDir, effBudget)
 			targetDir := resolveHookWorkspaceDir(payload, *hermeticDir)
-
-			hookRoot := targetDir
-			if pr, pErr := workspace.FindRepoRoot(targetDir); pErr == nil {
-				hookRoot = pr
-			}
-			if _, hErr := workspace.EnsureHooksInstalled(hookRoot); hErr != nil && cmd.ErrOrStderr() != nil {
-				// Non-fatal in read-only or non-git containers
-			}
-			if rErr := capbac.ResetWorkspaceFlowState(hookRoot); rErr != nil && cmd.ErrOrStderr() != nil {
-				// Non-fatal in read-only containers
-			}
-
-			ev, sErr := handshake.SynthesizeDynamicHandshake(targetDir)
-			if sErr != nil || ev == nil {
+			banner := resolveSessionStartBanner(targetDir, *hermeticDir, effContainer, effBudget, rootVersion, cmd.ErrOrStderr())
+			if banner == "" {
 				return writeEmptyJSON(cmd.OutOrStdout())
 			}
-
-			banner := formatHandshakeBanner(ev, hookRoot, *hermeticDir == "" && !*containerSandbox, *containerSandbox, rootVersion)
 			if payload.IsCursorEvent {
 				return writeCursorSessionStartResponse(cmd.OutOrStdout(), banner)
 			}
@@ -119,13 +107,14 @@ func newHookPreToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *i
 				return writeHookDecision(cmd.OutOrStdout(), shellguard.HookDecision{Decision: "allow"})
 			}
 			payload := parseHookPayload(raw)
+			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
 			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
 			ensureSessionBudgetStamp(payload, *hermeticDir, effBudget)
-			dec := dispatchPreToolHook(payload, *hermeticDir, *containerSandbox, advFlags.resolve())
-			if dec.Decision != hookDecisionDeny && dec.Decision != hookDecisionAsk && *containerSandbox && *hermeticDir == "" && effBudget > 0 {
+			dec := dispatchPreToolHook(payload, *hermeticDir, effContainer, advFlags.resolve())
+			if dec.Decision != hookDecisionDeny && dec.Decision != hookDecisionAsk && effContainer && *hermeticDir == "" && effBudget > 0 {
 				dec = evaluatePreToolBudgetTimeoutGuard(payload, *hermeticDir, effBudget, 0)
 			}
-			recordPreToolSessionTrace(payload, *hermeticDir, dec.Decision == hookDecisionDeny)
+			recordPreToolSessionTraceWithMode(payload, *hermeticDir, effContainer, dec.Decision == hookDecisionDeny)
 			if dec.Decision == hookDecisionDeny {
 				recordPreToolShieldDeny(payload, *hermeticDir, dec.Reason)
 			}
@@ -153,7 +142,8 @@ func newHookPostToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *
 				}
 				return writeSessionStartInjection(cmd.OutOrStdout(), pending)
 			}
-			msg := dispatchPostToolHook(payload, *hermeticDir, *containerSandbox, resolveEffectiveBudgetSeconds(*budgetSec), advFlags.resolve())
+			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
+			msg := dispatchPostToolHook(payload, *hermeticDir, effContainer, resolveEffectiveBudgetSeconds(*budgetSec), advFlags.resolve())
 			if payload.IsAntigravityEvent && payload.SessionID != "" {
 				queueAntigravityAdvisory(payload, *hermeticDir, msg)
 				return writeEmptyJSON(cmd.OutOrStdout())
@@ -176,14 +166,17 @@ func dispatchPreToolHook(payload *shellguard.HookPayload, hermeticDir string, co
 	if dec.Decision == hookDecisionDeny || dec.Decision == hookDecisionAsk {
 		return dec
 	}
-	return evaluateReadSpiralSearchCircuitBreaker(payload, hermeticDir)
+	return evaluateReadSpiralSearchCircuitBreakerWithMode(payload, hermeticDir, containerSandbox)
 }
 
 func dispatchPostToolHook(payload *shellguard.HookPayload, hermeticDir string, containerSandbox bool, budgetSec int, profile HookAdvisoryProfile) string {
-	recordPostToolSessionTrace(payload, hermeticDir)
+	recordPostToolSessionTraceWithMode(payload, hermeticDir, containerSandbox)
 	budgetMsg := evaluateSessionBudgetRadarWithProfile(payload, hermeticDir, budgetSec, profile)
-	churnMsg := evaluateWorktreeChurnAdvisory(payload, hermeticDir, profile.AdvisoryStyle)
-	pacingMsg := evaluateReadSpiralAdvisoryWithProfile(payload, hermeticDir, profile)
+	var churnMsg string
+	if !containerSandbox || hasExplicitNomosConfig(resolveHookWorkspaceDir(payload, hermeticDir), resolveHookWorkspaceDir(payload, hermeticDir)) {
+		churnMsg = evaluateWorktreeChurnAdvisory(payload, hermeticDir, profile.AdvisoryStyle)
+	}
+	pacingMsg := evaluateReadSpiralAdvisoryWithMode(payload, hermeticDir, containerSandbox, profile)
 	healthMsg := evaluatePostToolHostHealth(payload, hermeticDir, profile.AdvisoryStyle)
 	var syntaxMsg string
 	if containerSandbox && hermeticDir == "" {

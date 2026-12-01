@@ -287,6 +287,9 @@ func inspectMutatedFilePath(resolved, baseCwd, hermeticDir string, containerMode
 
 func loadOrSyncStopTrace(traceKey, wsRoot string) *HookSessionTrace {
 	tr := loadHookSessionTrace(traceKey)
+	if tr == nil && isContainerTraceKey(traceKey) {
+		return nil
+	}
 	if tr == nil && wsRoot != "" {
 		if dirty := listGitDirtySourceFiles(wsRoot); len(dirty) > 0 {
 			dirtyBeh := anyExecutableSourceRel(dirty) && !hasWorkspaceAutomatedTests(wsRoot)

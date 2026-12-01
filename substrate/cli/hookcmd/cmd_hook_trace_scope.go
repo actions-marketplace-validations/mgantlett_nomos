@@ -6,10 +6,13 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
 const maxAutomatedTestWalkFiles = 256
+
+var nonZeroExitCodeRe = regexp.MustCompile(`(?i)(?:exited\s+with\s+(?:code|status)\s+[1-9][0-9]*|exit\s+(?:code|status)\s+[1-9][0-9]*)`)
 
 func isBehavioralTestSkipDir(name string) bool {
 	return name == constants.DirNomosHome || workspace.IsIgnoredScanDir(name)
@@ -206,7 +209,10 @@ func isBehavioralExecShellCommand(cmdLine string) bool {
 	if isRecognizedTestCommand(trimmed) {
 		return true
 	}
-	for _, tok := range []string{"python ", "python3 ", "uv run", "node ", "tsx ", "ruby ", "cargo run", ".venv/bin/python"} {
+	for _, tok := range []string{
+		"python ", "python3 ", "uv run", "node ", "tsx ", "ruby ", "cargo run",
+		"go run", "bash ", "sh ", "make ", "ctest", "./", "/app/", ".venv/bin/python",
+	} {
 		if strings.Contains(lower, tok) {
 			return true
 		}
@@ -215,7 +221,7 @@ func isBehavioralExecShellCommand(cmdLine string) bool {
 }
 
 func hasBehavioralExecutionFailure(resp string) bool {
-	if hasFailedVerificationResponse(resp) {
+	if hasFailedVerificationResponse(resp) || nonZeroExitCodeRe.MatchString(resp) {
 		return true
 	}
 	lower := strings.ToLower(resp)
@@ -223,9 +229,96 @@ func hasBehavioralExecutionFailure(resp string) bool {
 		"traceback (most recent call last)",
 		"assertionerror",
 		"syntaxerror",
-		"exited with code ",
-		"exit status ",
 	)
+}
+
+func resolveContainerSessionTraceScope(p *shellguard.HookPayload) (string, string) {
+	if p == nil {
+		return "", ""
+	}
+	baseCwd := firstNonEmpty(p.Cwd, resolveHookWorkspaceDir(p, ""))
+	if baseCwd == "" || baseCwd == "." {
+		baseCwd = containerDefaultWorkdir
+	}
+	canonRoot := shellguard.NormalizeCanonicalPath(baseCwd, "/")
+	if canonRoot == "" {
+		return "", ""
+	}
+	sess := strings.TrimSpace(p.SessionID)
+	if sess == "" {
+		sess = "default"
+	}
+	return "/__nomos_container_trace__/" + strings.TrimPrefix(canonRoot, "/") + "/" + sess, canonRoot
+}
+
+func isContainerSourceMutationExt(pathOrExt string) bool {
+	if isBehavioralExecExt(pathOrExt) {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(pathOrExt)) {
+	case ".go", ".c", ".cpp", ".cc", ".cxx", ".rs", ".sh":
+		return true
+	default:
+		return false
+	}
+}
+
+func seedInitialWorkspaceDigests(wsRoot string) map[string]string {
+	cands := listWorkspaceDirtyCandidateFiles(wsRoot)
+	if len(cands) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(cands))
+	for _, rel := range cands {
+		if dig := computeFileContentDigest(filepath.Join(wsRoot, filepath.FromSlash(rel))); dig != "" {
+			out[rel] = dig
+		}
+	}
+	return out
+}
+
+func resolveTraceScopeAndWorkspace(p *shellguard.HookPayload, hermeticDir string) (string, string, string) {
+	return resolveTraceScopeWithContainer(p, hermeticDir, false)
+}
+
+func resolveTraceScopeWithContainer(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) (string, string, string) {
+	if wtRoot := resolveWorktreeTraceRoot(p, hermeticDir); wtRoot != "" {
+		return wtRoot, wtRoot, ""
+	}
+	if key, root, lbl := resolveBranchGuardScopeFromPayload(p, hermeticDir); key != "" || lbl != "" {
+		return key, root, lbl
+	}
+	if containerSandbox && hermeticDir == "" {
+		cKey, cRoot := resolveContainerSessionTraceScope(p)
+		return cKey, cRoot, ""
+	}
+	return "", "", ""
+}
+
+func isContainerTraceKey(traceKey string) bool {
+	return strings.HasPrefix(traceKey, "/__nomos_container_trace__/")
+}
+
+func isContainerExecutableRelPath(rel string) bool {
+	slash := strings.ToLower(filepath.ToSlash(strings.TrimSpace(rel)))
+	if slash == "" || strings.HasPrefix(slash, ".tmp/") || isAutomatedTestRelPath(slash) {
+		return false
+	}
+	return isContainerSourceMutationExt(slash)
+}
+
+func markContainerShellMutations(tr *HookSessionTrace, traceKey, cmdLine string) {
+	if tr == nil || !isContainerTraceKey(traceKey) || len(tr.PendingShellRadar) == 0 {
+		return
+	}
+	if !isPotentialMutatingShellCommand(cmdLine) || hasTrailingBehavioralSubcommand(cmdLine) {
+		return
+	}
+	for _, rel := range tr.PendingShellRadar {
+		if isContainerExecutableRelPath(rel) {
+			tr.DirtyBehavioralEdits = true
+		}
+	}
 }
 
 func hasTrailingBehavioralSubcommand(cmdLine string) bool {

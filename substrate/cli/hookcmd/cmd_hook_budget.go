@@ -349,3 +349,13 @@ func evaluatePreToolBudgetTimeoutGuard(p *shellguard.HookPayload, hermeticDir st
 	st := loadBudgetState(path)
 	return shellguard.EvaluateBudgetTimeoutGuard(p, st.StartedUnix, budgetSec, nowUnix)
 }
+
+func resolveStopElapsedSec(startedUnix, nowUnix int64) int {
+	if nowUnix <= 0 {
+		nowUnix = time.Now().Unix()
+	}
+	if nowUnix < startedUnix {
+		return 0
+	}
+	return int(nowUnix - startedUnix)
+}

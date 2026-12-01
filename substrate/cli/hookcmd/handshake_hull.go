@@ -5,6 +5,7 @@ package hookcmd
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
@@ -340,4 +343,25 @@ func formatModuleSymbols(root, slashRel string) string {
 		return slashRel
 	}
 	return fmt.Sprintf("%s (%s)", slashRel, strings.Join(syms, ", "))
+}
+
+func resolveSessionStartBanner(targetDir, hermeticDir string, effContainer bool, effBudget int, rootVersion string, errOut io.Writer) string {
+	hookRoot := targetDir
+	if pr, pErr := workspace.FindRepoRoot(targetDir); pErr == nil {
+		hookRoot = pr
+	}
+	if effContainer && hermeticDir == "" && !hasExplicitNomosConfig(hookRoot, hookRoot) {
+		return shellguard.FormatContainerRuntimeBrief(targetDir, effBudget, rootVersion)
+	}
+	if _, hErr := workspace.EnsureHooksInstalled(hookRoot); hErr != nil && errOut != nil {
+		// Non-fatal in read-only containers
+	}
+	if rErr := capbac.ResetWorkspaceFlowState(hookRoot); rErr != nil && errOut != nil {
+		// Non-fatal in read-only containers
+	}
+	ev, sErr := handshake.SynthesizeDynamicHandshake(targetDir)
+	if sErr != nil || ev == nil {
+		return ""
+	}
+	return formatHandshakeBanner(ev, hookRoot, hermeticDir == "" && !effContainer, effContainer, rootVersion)
 }

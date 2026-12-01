@@ -41,10 +41,14 @@ var standaloneVerifyCmdRe = regexp.MustCompile(`(?i)^\s*(?:cd\s+\S+\s*&&\s*)?(?:
 
 // recordPreToolSessionTrace records allowed or denied PreToolUse activity scoped to an active worktree or branch.
 func recordPreToolSessionTrace(p *shellguard.HookPayload, hermeticDir string, denied bool) {
+	recordPreToolSessionTraceWithMode(p, hermeticDir, false, denied)
+}
+
+func recordPreToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox, denied bool) {
 	if p == nil || p.IsPostInvoke {
 		return
 	}
-	traceKey, wsRoot, branchLabel := resolveTraceScopeAndWorkspace(p, hermeticDir)
+	traceKey, wsRoot, branchLabel := resolveTraceScopeWithContainer(p, hermeticDir, containerSandbox)
 	if traceKey == "" && branchLabel == "" {
 		return
 	}
@@ -52,7 +56,7 @@ func recordPreToolSessionTrace(p *shellguard.HookPayload, hermeticDir string, de
 	if path == "" {
 		return
 	}
-	tr := loadOrInitHookSessionTrace(path, wsRoot)
+	tr := loadOrInitScopedSessionTrace(path, traceKey, wsRoot)
 	if denied {
 		tr.DeniedInterceptions++
 		saveHookSessionTrace(path, tr)
@@ -62,7 +66,7 @@ func recordPreToolSessionTrace(p *shellguard.HookPayload, hermeticDir string, de
 	if isNomosVerificationCommand(p.CommandLine) {
 		resetWorktreeChurnCounters(&tr)
 	}
-	recordTracePayloadDetails(&tr, p, wsRoot)
+	recordTracePayloadDetailsWithKey(&tr, p, traceKey, wsRoot)
 	saveHookSessionTrace(path, tr)
 }
 
@@ -216,10 +220,14 @@ func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, w
 
 // recordPostToolSessionTrace records PostToolUse file mutations or shell runs when PreToolUse was not invoked.
 func recordPostToolSessionTrace(p *shellguard.HookPayload, hermeticDir string) {
+	recordPostToolSessionTraceWithMode(p, hermeticDir, false)
+}
+
+func recordPostToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) {
 	if p == nil || p.IsPostInvoke {
 		return
 	}
-	traceKey, wsRoot, branchLabel := resolveTraceScopeAndWorkspace(p, hermeticDir)
+	traceKey, wsRoot, branchLabel := resolveTraceScopeWithContainer(p, hermeticDir, containerSandbox)
 	if traceKey == "" && branchLabel == "" {
 		return
 	}
@@ -227,26 +235,28 @@ func recordPostToolSessionTrace(p *shellguard.HookPayload, hermeticDir string) {
 	if path == "" {
 		return
 	}
-	tr := loadOrInitHookSessionTrace(path, wsRoot)
+	tr := loadOrInitScopedSessionTrace(path, traceKey, wsRoot)
 	if tr.ToolCallsCount == 0 {
 		tr.ToolCallsCount = 1
 	}
-	recordTracePayloadDetails(&tr, p, wsRoot)
+	recordTracePayloadDetailsWithKey(&tr, p, traceKey, wsRoot)
 	updatePostToolShellTrace(&tr, p, wsRoot)
+	markContainerShellMutations(&tr, traceKey, p.CommandLine)
 	saveHookSessionTrace(path, tr)
 }
 
-func resolveTraceScopeAndWorkspace(p *shellguard.HookPayload, hermeticDir string) (string, string, string) {
-	if wtRoot := resolveWorktreeTraceRoot(p, hermeticDir); wtRoot != "" {
-		return wtRoot, wtRoot, ""
-	}
-	return resolveBranchGuardScopeFromPayload(p, hermeticDir)
+func recordTargetFileMutation(tr *HookSessionTrace, resolved, rel, wtRoot string) {
+	recordTargetFileMutationWithKey(tr, resolved, rel, wtRoot, wtRoot)
 }
 
-func recordTargetFileMutation(tr *HookSessionTrace, resolved, rel, wtRoot string) {
+func recordTargetFileMutationWithKey(tr *HookSessionTrace, resolved, rel, traceKey, wtRoot string) {
 	tr.MutatedFiles = appendUniqueBounded(tr.MutatedFiles, rel, 64)
 	tr.DirtyUnverifiedEdits = true
-	if isExecutableSourceRelPath(rel) && !hasWorkspaceAutomatedTests(wtRoot) {
+	if isContainerTraceKey(traceKey) {
+		if isContainerExecutableRelPath(rel) {
+			tr.DirtyBehavioralEdits = true
+		}
+	} else if isExecutableSourceRelPath(rel) && !hasWorkspaceAutomatedTests(wtRoot) {
 		tr.DirtyBehavioralEdits = true
 	}
 	if dig := computeFileContentDigest(resolved); dig != "" {
@@ -258,6 +268,10 @@ func recordTargetFileMutation(tr *HookSessionTrace, resolved, rel, wtRoot string
 }
 
 func recordTracePayloadDetails(tr *HookSessionTrace, p *shellguard.HookPayload, wtRoot string) {
+	recordTracePayloadDetailsWithKey(tr, p, wtRoot, wtRoot)
+}
+
+func recordTracePayloadDetailsWithKey(tr *HookSessionTrace, p *shellguard.HookPayload, traceKey, wtRoot string) {
 	if cmd := strings.TrimSpace(p.CommandLine); cmd != "" {
 		tr.ShellCommandsCount++
 		if isRecognizedTestCommand(cmd) {
@@ -278,7 +292,7 @@ func recordTracePayloadDetails(tr *HookSessionTrace, p *shellguard.HookPayload, 
 		}
 		rel := strings.TrimPrefix(resolved, wtRoot+"/")
 		if rel != "" && !strings.HasPrefix(rel, ".tmp/") {
-			recordTargetFileMutation(tr, resolved, rel, wtRoot)
+			recordTargetFileMutationWithKey(tr, resolved, rel, traceKey, wtRoot)
 		}
 	}
 }
@@ -297,10 +311,18 @@ func resolveTraceStateFilePath(wtRoot string) string {
 }
 
 func loadOrInitHookSessionTrace(path, wtRoot string) HookSessionTrace {
+	return loadOrInitScopedSessionTrace(path, wtRoot, wtRoot)
+}
+
+func loadOrInitScopedSessionTrace(path, traceKey, wtRoot string) HookSessionTrace {
 	if existing := loadHookSessionTraceByFile(path); existing != nil {
 		return *existing
 	}
-	return HookSessionTrace{WorktreeRoot: wtRoot}
+	tr := HookSessionTrace{WorktreeRoot: wtRoot}
+	if isContainerTraceKey(traceKey) && wtRoot != "" {
+		tr.ObservedDigests = seedInitialWorkspaceDigests(wtRoot)
+	}
+	return tr
 }
 
 // LoadHookSessionTrace loads persisted hook trace state for wtPath when present.

@@ -46,10 +46,14 @@ func evaluateReadSpiralAdvisory(p *shellguard.HookPayload, hermeticDir, style st
 // evaluateReadSpiralAdvisoryWithProfile evaluates consecutive exploratory read spirals
 // across active worktrees and session-keyed trunk traces (@intent mneme_memory_spec.md).
 func evaluateReadSpiralAdvisoryWithProfile(p *shellguard.HookPayload, hermeticDir string, profile HookAdvisoryProfile) string {
+	return evaluateReadSpiralAdvisoryWithMode(p, hermeticDir, false, profile)
+}
+
+func evaluateReadSpiralAdvisoryWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool, profile HookAdvisoryProfile) string {
 	if p == nil || p.IsPostInvoke {
 		return ""
 	}
-	path, traceRoot, isTrunk := resolvePacingTraceTarget(p, hermeticDir)
+	path, traceRoot, isTrunk := resolvePacingTraceTargetWithMode(p, hermeticDir, containerSandbox)
 	if path == "" {
 		return ""
 	}
@@ -65,7 +69,7 @@ func evaluateReadSpiralAdvisoryWithProfile(p *shellguard.HookPayload, hermeticDi
 	warnAt, critAt := resolveReadSpiralBounds(profile)
 	tr.ConsecutiveReadCalls++
 	msg := advanceReadSpiralWarning(&tr, warnAt, critAt, isTrunk, profile.AdvisoryStyle)
-	if !isTrunk && hermeticDir == "" {
+	if !isTrunk && hermeticDir == "" && !containerSandbox {
 		msg = joinHookAdvisories(msg, evaluateFirstHotspotReadHint(p, &tr, traceRoot))
 	}
 	saveHookSessionTrace(path, tr)
@@ -73,11 +77,21 @@ func evaluateReadSpiralAdvisoryWithProfile(p *shellguard.HookPayload, hermeticDi
 }
 
 func resolvePacingTraceTarget(p *shellguard.HookPayload, hermeticDir string) (string, string, bool) {
+	return resolvePacingTraceTargetWithMode(p, hermeticDir, false)
+}
+
+func resolvePacingTraceTargetWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) (string, string, bool) {
 	if wtRoot := resolveWorktreeTraceRoot(p, hermeticDir); wtRoot != "" {
 		return resolveTraceStateFilePath(wtRoot), wtRoot, false
 	}
 	if fbRoot, fbKey := resolveFeatureBranchTraceScope(p, hermeticDir); fbRoot != "" {
 		return resolveTraceStateFilePath(fbKey), fbRoot, false
+	}
+	if containerSandbox && hermeticDir == "" {
+		cKey, cRoot := resolveContainerSessionTraceScope(p)
+		if cKey != "" {
+			return resolveTraceStateFilePath(cKey), cRoot, false
+		}
 	}
 	path, trunkRoot := resolveTrunkSessionTracePath(p, hermeticDir)
 	return path, trunkRoot, path != ""
@@ -118,10 +132,14 @@ func advanceReadSpiralWarning(tr *HookSessionTrace, warnAt, critAt int, isTrunk 
 }
 
 func evaluateReadSpiralSearchCircuitBreaker(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
+	return evaluateReadSpiralSearchCircuitBreakerWithMode(p, hermeticDir, false)
+}
+
+func evaluateReadSpiralSearchCircuitBreakerWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) shellguard.HookDecision {
 	if p == nil || !isBroadSearchOrListCall(p) {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
-	path, traceRoot, isTrunk := resolvePacingTraceTarget(p, hermeticDir)
+	path, traceRoot, isTrunk := resolvePacingTraceTargetWithMode(p, hermeticDir, containerSandbox)
 	if path == "" || isTrunk {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}

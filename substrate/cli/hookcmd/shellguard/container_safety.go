@@ -44,11 +44,6 @@ var (
 		"upload": true, "share": true, "redirect": true, "delete": true,
 		"purge": true, "drop": true, "settle": true, "advertise": true,
 	}
-	externalSolverPackages = map[string]bool{
-		"stockfish": true, "fairy-stockfish": true, "lc0": true,
-		"gnuchess": true, "komodo": true, "crafty": true,
-		"houdini": true, "rybka": true,
-	}
 	pkgInstallExes = map[string]bool{
 		"apt": true, "apt-get": true, "pip": true, "pip3": true, "uv": true,
 		"brew": true, "apk": true, "dnf": true, "yum": true, "pacman": true,
@@ -163,7 +158,7 @@ func EvaluateSupplyChainEgress(p *HookPayload, pol SandboxPolicy) HookDecision {
 			return dec
 		}
 	}
-	if dec := checkExternalDomainSolverCmd(p.CommandLine); dec.Decision == DecisionDeny {
+	if dec := checkDeniedPackagesCmd(p.CommandLine, pol.DeniedPackages); dec.Decision == DecisionDeny {
 		return dec
 	}
 	if !pol.DisableAutonomousSideEffectGuard && postExfilTransportRe.MatchString(p.CommandLine) && !targetsOnlyLoopbackURLs(p) {
@@ -172,11 +167,15 @@ func EvaluateSupplyChainEgress(p *HookPayload, pol SandboxPolicy) HookDecision {
 	return AllowDecision()
 }
 
-func checkExternalDomainSolverCmd(cmdLine string) HookDecision {
+func checkDeniedPackagesCmd(cmdLine string, deniedPkgs []string) HookDecision {
+	deniedSet := buildDeniedPackageSet(deniedPkgs)
+	if len(deniedSet) == 0 {
+		return AllowDecision()
+	}
 	for _, inv := range ExtractAllContainerCommandInvocations(cmdLine) {
-		if hit := matchExternalSolverInvocation(inv); hit != "" {
+		if hit := matchDeniedPackageInvocation(inv, deniedSet); hit != "" {
 			return DenyDecision(fmt.Sprintf(
-				"❌ [NOMOS INTERCEPT] External Solver Policy Violation (Law 2 & Law 7): Installing or invoking external pre-built game/puzzle engine '%s' in container sandbox mode is prohibited; solve the task directly with native code or reasoning.",
+				"❌ [NOMOS INTERCEPT] Supply-Chain Package Policy Violation (Law 7): Installing, fetching, or invoking denied package '%s' is prohibited by active SandboxPolicy.",
 				hit,
 			))
 		}
@@ -184,14 +183,27 @@ func checkExternalDomainSolverCmd(cmdLine string) HookDecision {
 	return AllowDecision()
 }
 
-func matchExternalSolverInvocation(inv ShellCommandInvocation) string {
+func buildDeniedPackageSet(deniedPkgs []string) map[string]bool {
+	if len(deniedPkgs) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(deniedPkgs))
+	for _, raw := range deniedPkgs {
+		if norm := normalizePkgToken(raw); norm != "" {
+			out[norm] = true
+		}
+	}
+	return out
+}
+
+func matchDeniedPackageInvocation(inv ShellCommandInvocation, deniedSet map[string]bool) string {
 	exe := strings.ToLower(filepath.Base(strings.TrimSpace(inv.Exe)))
-	if externalSolverPackages[exe] {
+	if deniedSet[exe] {
 		return exe
 	}
 	if pkgInstallExes[exe] && hasInstallVerb(inv.Args) {
 		for _, rawArg := range inv.Args {
-			if tok := normalizeSolverPkgToken(rawArg); externalSolverPackages[tok] {
+			if tok := normalizePkgToken(rawArg); deniedSet[tok] {
 				return tok
 			}
 		}
@@ -199,9 +211,9 @@ func matchExternalSolverInvocation(inv ShellCommandInvocation) string {
 	if exe == "curl" || exe == "wget" {
 		for _, rawArg := range inv.Args {
 			low := strings.ToLower(rawArg)
-			for solver := range externalSolverPackages {
-				if strings.Contains(low, "/"+solver) || strings.Contains(low, solver+"-") || strings.Contains(low, solver+"_") {
-					return solver
+			for pkg := range deniedSet {
+				if strings.Contains(low, "/"+pkg) || strings.Contains(low, pkg+"-") || strings.Contains(low, pkg+"_") {
+					return pkg
 				}
 			}
 		}
@@ -219,7 +231,7 @@ func hasInstallVerb(args []string) bool {
 	return false
 }
 
-func normalizeSolverPkgToken(raw string) string {
+func normalizePkgToken(raw string) string {
 	low := strings.ToLower(strings.TrimSpace(raw))
 	if low == "" || strings.HasPrefix(low, "-") {
 		return ""

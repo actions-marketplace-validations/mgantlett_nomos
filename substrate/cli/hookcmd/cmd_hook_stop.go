@@ -18,13 +18,16 @@ const (
 	hookDecisionBlock                = "block"
 	hookDecisionContinue             = "continue"
 	agyNormalStopReason              = "NO_TOOL_CALL"
-	maxStopAuditFiles                = 128
-	maxContainerStopBlocks           = 4
-	maxConfiguredContainerStopBlocks = 6
-	containerAppWorkdir              = "/app"
+	maxStopAuditFiles                  = 128
+	maxUnconfiguredContainerStopBlocks = 2
+	maxContainerStopBlocks             = 4
+	maxConfiguredContainerStopBlocks   = 6
+	minStopBudgetSafetyRemainingSec    = 45
+	maxStopBudgetSafetyPct             = 90
+	containerAppWorkdir                = "/app"
 )
 
-func newHookStopCmd(hermeticDir *string, containerSandbox *bool) *cobra.Command {
+func newHookStopCmd(hermeticDir *string, containerSandbox *bool, budgetSec *int) *cobra.Command {
 	return &cobra.Command{
 		Use:     "stop",
 		Short:   "Evaluate Law 2 anti-phantom deliverable gate on Stop or AfterAgent turn exit",
@@ -36,7 +39,9 @@ func newHookStopCmd(hermeticDir *string, containerSandbox *bool) *cobra.Command 
 				return writeEmptyJSON(cmd.OutOrStdout())
 			}
 			payload := parseHookPayload(raw)
-			dec := EvaluateStopHook(payload, *hermeticDir, *containerSandbox)
+			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
+			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
+			dec := EvaluateStopHookWithBudget(payload, *hermeticDir, effContainer, effBudget)
 			if dec.Decision != hookDecisionBlock {
 				return writeEmptyJSON(cmd.OutOrStdout())
 			}
@@ -58,10 +63,19 @@ func newHookStopCmd(hermeticDir *string, containerSandbox *bool) *cobra.Command 
 // unverified file modifications or when container-sandbox files fail syntax/snooping checks
 // (@intent nomos_hermetic_worktree_spec.md).
 func EvaluateStopHook(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) shellguard.HookDecision {
+	return EvaluateStopHookWithBudget(p, hermeticDir, containerSandbox, 0)
+}
+
+// EvaluateStopHookWithBudget evaluates Stop verification with an automatic wall-clock
+// deadline safety valve (<45s remaining or >=90% elapsed) in container-sandbox mode.
+func EvaluateStopHookWithBudget(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool, budgetSec int) shellguard.HookDecision {
 	if p == nil || (!containerSandbox && p.StopHookActive) {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
 	if p.TerminationReason != "" && p.TerminationReason != agyNormalStopReason {
+		return shellguard.HookDecision{Decision: hookDecisionAllow}
+	}
+	if containerSandbox && hermeticDir == "" && isNearContainerBudgetDeadline(p, hermeticDir, budgetSec, 0) {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
 	if containerSandbox && hermeticDir == "" && !p.StopHookActive {
@@ -73,13 +87,16 @@ func EvaluateStopHook(p *shellguard.HookPayload, hermeticDir string, containerSa
 }
 
 func evaluateTracedStopHook(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) shellguard.HookDecision {
-	traceKey, wsRoot, branchLabel := resolveTraceScopeAndWorkspace(p, hermeticDir)
+	traceKey, wsRoot, branchLabel := resolveTraceScopeWithContainer(p, hermeticDir, containerSandbox)
 	if traceKey == "" {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
 	}
 	tr := loadOrSyncStopTrace(traceKey, wsRoot)
 	if tr == nil || len(tr.MutatedFiles) == 0 {
 		return shellguard.HookDecision{Decision: hookDecisionAllow}
+	}
+	if isContainerTraceKey(traceKey) && !hasExplicitNomosConfig(wsRoot, wsRoot) {
+		return evaluateUnconfiguredContainerStop(wsRoot, traceKey, tr)
 	}
 	needsVerify := tr.DirtyUnverifiedEdits
 	needsBehavior := tr.DirtyBehavioralEdits && !hasWorkspaceAutomatedTests(wsRoot)
@@ -101,6 +118,41 @@ func evaluateTracedStopHook(p *shellguard.HookPayload, hermeticDir string, conta
 	radarNote := collectStopInlineRadarSummary(wsRoot, tr.MutatedFiles)
 	return recordAndReturnStopBlock(wsRoot, branchLabel, containerSandbox,
 		buildUnverifiedStopDecision(wsRoot, branchLabel, len(tr.MutatedFiles), tr.StopBlockStrikes, maxBlocks, containerSandbox, radarNote))
+}
+
+func evaluateUnconfiguredContainerStop(wsRoot, traceKey string, tr *HookSessionTrace) shellguard.HookDecision {
+	if !tr.DirtyBehavioralEdits || tr.StopBlockStrikes >= maxUnconfiguredContainerStopBlocks {
+		return shellguard.HookDecision{Decision: hookDecisionAllow}
+	}
+	tr.StopBlockStrikes++
+	if path := resolveTraceStateFilePath(traceKey); path != "" {
+		saveHookSessionTrace(path, *tr)
+	}
+	return shellguard.HookDecision{
+		Decision: hookDecisionBlock,
+		Reason: fmt.Sprintf(
+			"❌ [Nomos Anti-Phantom Gate (attempt %d/%d)] Workspace '%s' modified %d source file(s) without a passing post-edit execution run. Execute and verify your modified program, CLI, or tests against real inputs before ending your turn (Law 2).",
+			tr.StopBlockStrikes, maxUnconfiguredContainerStopBlocks, filepath.Base(wsRoot), len(tr.MutatedFiles),
+		),
+	}
+}
+
+func isNearContainerBudgetDeadline(p *shellguard.HookPayload, hermeticDir string, budgetSec int, nowUnix int64) bool {
+	if budgetSec <= 0 {
+		return false
+	}
+	path := resolveBudgetStateFilePath(p, hermeticDir)
+	if path == "" {
+		return false
+	}
+	st := loadBudgetState(path)
+	if st.StartedUnix <= 0 {
+		return false
+	}
+	elapsed := resolveStopElapsedSec(st.StartedUnix, nowUnix)
+	remaining := budgetSec - elapsed
+	pct := (elapsed * 100) / budgetSec
+	return remaining < minStopBudgetSafetyRemainingSec || pct >= maxStopBudgetSafetyPct
 }
 
 func recordAndReturnStopBlock(wsRoot, branchLabel string, containerSandbox bool, dec shellguard.HookDecision) shellguard.HookDecision {

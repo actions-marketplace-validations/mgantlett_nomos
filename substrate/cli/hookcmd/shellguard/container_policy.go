@@ -22,6 +22,7 @@ type SandboxPolicy struct {
 	ProtectedPaths                   []string `json:"protected_paths"`
 	AllowedCommandPrefixes           []string `json:"allowed_command_prefixes"`
 	DeniedCommandPrefixes            []string `json:"denied_command_prefixes"`
+	DeniedPackages                   []string `json:"denied_packages"`
 	AllowedMCPTools                  []string `json:"allowed_mcp_tools"`
 	DeniedMCPTools                   []string `json:"denied_mcp_tools"`
 	AllowedMCPServers                []string `json:"allowed_mcp_servers"`
