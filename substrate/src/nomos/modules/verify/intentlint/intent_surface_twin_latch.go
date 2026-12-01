@@ -1,10 +1,11 @@
-package verify
+package intentlint
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
@@ -14,13 +15,22 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
+// Commit subject and trailer validation patterns shared between CommitSchemaGate and Twin enforcement.
+var (
+	GoldenSubjectSchema        = regexp.MustCompile(`^\[((?:INT|SUB)-[1-9][0-9]*(?:-[a-z0-9-]+)?)\]\s+(feat|perf|fix|docs|chore|refactor|test)(\([a-z0-9_,/-]+\))?:\s+\S+`)
+	CanonicalTaskTrailerValRe  = regexp.MustCompile(`^(INT|SUB)-[1-9][0-9]*(-[a-z0-9-]+)?$`)
+	gitTrailerLineRegex        = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9-]*):\s+(\S.*)$`)
+	commonMarkDividerLineRegex = regexp.MustCompile(`^(?:___+|\*\s*\*\s*\*+)$`)
+)
+
 type twinRequiredLatch struct {
 	TaskKey        string `json:"task_key"`
 	SurfaceSummary string `json:"surface_summary"`
 }
 
-// twinLatchFilePath resolves the hermetic .tmp latch path inside an active task worktree.
-func twinLatchFilePath(worktreeDir, taskKey string) string {
+// TwinLatchFilePath resolves the hermetic .tmp latch path inside an active task worktree.
+// @intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta
+func TwinLatchFilePath(worktreeDir, taskKey string) string {
 	cleanDir := strings.TrimSpace(worktreeDir)
 	cleanKey := strings.ToUpper(strings.TrimSpace(taskKey))
 	if cleanDir == "" || cleanKey == "" {
@@ -29,14 +39,12 @@ func twinLatchFilePath(worktreeDir, taskKey string) string {
 	return filepath.Join(cleanDir, ".tmp", "twin_required_"+cleanKey+".json")
 }
 
-// recordTwinRequiredLatch persists a sticky normative-surface trigger so symbol hiding cannot evade Twin enforcement.
 func recordTwinRequiredLatch(worktreeDir, taskKey, summary string) {
-	path := twinLatchFilePath(worktreeDir, taskKey)
+	path := TwinLatchFilePath(worktreeDir, taskKey)
 	if path == "" || strings.TrimSpace(summary) == "" {
 		return
 	}
-	info, err := os.Stat(worktreeDir)
-	if err != nil || !info.IsDir() {
+	if info, err := os.Stat(worktreeDir); err != nil || !info.IsDir() {
 		return
 	}
 	if mkErr := os.MkdirAll(filepath.Dir(path), 0755); mkErr != nil {
@@ -54,9 +62,8 @@ func recordTwinRequiredLatch(worktreeDir, taskKey, summary string) {
 	}
 }
 
-// readTwinRequiredLatch loads any prior untwinned normative-surface rejection summary recorded for taskKey.
 func readTwinRequiredLatch(worktreeDir, taskKey string) string {
-	path := twinLatchFilePath(worktreeDir, taskKey)
+	path := TwinLatchFilePath(worktreeDir, taskKey)
 	if path == "" {
 		return ""
 	}
@@ -71,14 +78,11 @@ func readTwinRequiredLatch(worktreeDir, taskKey string) string {
 	return strings.TrimSpace(payload.SurfaceSummary)
 }
 
-// clearTwinRequiredLatch removes the anti-evasion latch once valid Twin provenance has been verified.
 func clearTwinRequiredLatch(worktreeDir, taskKey string) {
-	path := twinLatchFilePath(worktreeDir, taskKey)
-	if path == "" {
-		return
-	}
-	if rErr := os.Remove(path); rErr != nil && !os.IsNotExist(rErr) {
-		return
+	if path := TwinLatchFilePath(worktreeDir, taskKey); path != "" {
+		if rErr := os.Remove(path); rErr != nil && !os.IsNotExist(rErr) {
+			return
+		}
 	}
 }
 
@@ -86,16 +90,8 @@ func clearTwinRequiredLatch(worktreeDir, taskKey string) {
 // @intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta
 func PreviewWorktreeTwinSurfaceWarning(worktreeDir, taskKey string) string {
 	cleanDir := strings.TrimSpace(worktreeDir)
-	if cleanDir == "" {
-		return ""
-	}
-	cleanKey := resolveSubTaskKeyForPreflight(cleanDir, taskKey)
-	if !strings.HasPrefix(cleanKey, "SUB-") {
-		return ""
-	}
-	mode := loadEffectiveWorktreeTwinMode(cleanDir)
-	rank, ok := config.IntentTwinModeRank(mode)
-	if !ok || rank == 0 || hasBoundIntentTwinForSubTask(cleanDir, cleanKey) {
+	cleanKey, mode, ok := resolveUntwinnedSubPreflight(cleanDir, taskKey)
+	if !ok {
 		return ""
 	}
 	delta := InspectWorktreeNormativeSurface(cleanDir)
@@ -112,16 +108,8 @@ func PreviewWorktreeTwinSurfaceWarning(worktreeDir, taskKey string) string {
 // @intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta
 func EvaluateWorktreeTwinPreflight(worktreeDir, taskKey string) string {
 	cleanDir := strings.TrimSpace(worktreeDir)
-	if cleanDir == "" {
-		return ""
-	}
-	cleanKey := resolveSubTaskKeyForPreflight(cleanDir, taskKey)
-	if !strings.HasPrefix(cleanKey, "SUB-") {
-		return ""
-	}
-	mode := loadEffectiveWorktreeTwinMode(cleanDir)
-	rank, ok := config.IntentTwinModeRank(mode)
-	if !ok || rank == 0 || hasBoundIntentTwinForSubTask(cleanDir, cleanKey) {
+	cleanKey, mode, ok := resolveUntwinnedSubPreflight(cleanDir, taskKey)
+	if !ok {
 		return ""
 	}
 	delta := InspectWorktreeNormativeSurface(cleanDir)
@@ -145,8 +133,25 @@ func EvaluateWorktreeTwinPreflight(worktreeDir, taskKey string) string {
 	return ""
 }
 
-// resolveSubTaskKeyForPreflight derives the active SUB-* task key from explicit input or feature/SUB-<N> branch naming.
-func resolveSubTaskKeyForPreflight(worktreeDir, taskKey string) string {
+func resolveUntwinnedSubPreflight(cleanDir, taskKey string) (string, string, bool) {
+	if cleanDir == "" {
+		return "", "", false
+	}
+	cleanKey := ResolveSubTaskKeyForPreflight(cleanDir, taskKey)
+	if !strings.HasPrefix(cleanKey, "SUB-") {
+		return "", "", false
+	}
+	mode := loadEffectiveWorktreeTwinMode(cleanDir)
+	rank, ok := config.IntentTwinModeRank(mode)
+	if !ok || rank == 0 || hasBoundIntentTwinForSubTask(cleanDir, cleanKey) {
+		return "", "", false
+	}
+	return cleanKey, mode, true
+}
+
+// ResolveSubTaskKeyForPreflight derives the active SUB-* task key from explicit input or feature/SUB-<N> branch naming.
+// @intent nomos_hermetic_worktree_spec.md #NormativeSurfaceDelta
+func ResolveSubTaskKeyForPreflight(worktreeDir, taskKey string) string {
 	if clean := strings.ToUpper(strings.TrimSpace(taskKey)); clean != "" {
 		return clean
 	}
@@ -159,25 +164,25 @@ func resolveSubTaskKeyForPreflight(worktreeDir, taskKey string) string {
 		branch = branch[idx+1:]
 	}
 	upper := strings.ToUpper(branch)
-	if canonicalTaskTrailerValRe.MatchString(upper) {
+	if CanonicalTaskTrailerValRe.MatchString(upper) {
 		return upper
 	}
 	return ""
 }
 
-// loadEffectiveWorktreeTwinMode loads governance.quality_gates.intent_twin_mode for worktreeDir or its parent repo root.
 func loadEffectiveWorktreeTwinMode(worktreeDir string) string {
 	root, err := workspace.FindRepoRoot(worktreeDir)
 	if err != nil {
 		root = ""
 	}
-	return resolveIntentTwinMode(&vscope.VerifyContext{RepoRoot: root, WorktreePath: worktreeDir})
+	return ResolveIntentTwinMode(&vscope.VerifyContext{RepoRoot: root, WorktreePath: worktreeDir})
 }
 
-// hasBoundIntentTwinForSubTask checks whether taskKey already has a bound INT-* twin in the Living Ledger or HEAD commit.
 func hasBoundIntentTwinForSubTask(worktreeDir, taskKey string) bool {
-	if twin := lookupLedgerTwinKey(taskKey); strings.HasPrefix(twin, "INT-") {
-		return hasGitCommitForTaskKey(worktreeDir, twin) || hasLedgerTaskRecord(twin)
+	if rec := lookupLedgerTaskRecord(taskKey); rec != nil {
+		if twin := strings.TrimSpace(rec.TwinKey); strings.HasPrefix(twin, "INT-") {
+			return hasGitCommitForTaskKey(worktreeDir, twin) || hasLedgerTaskRecord(twin)
+		}
 	}
 	out, err := workspace.SafeGitCommand(worktreeDir, "log", "-1", "--format=%B").Output()
 	if err != nil {
@@ -187,18 +192,17 @@ func hasBoundIntentTwinForSubTask(worktreeDir, taskKey string) bool {
 	return subj == taskKey && len(twins) > 0
 }
 
-// lookupLedgerTwinKey reads TaskRecord.TwinKey for taskKey from the global SQLite Living Ledger.
-func lookupLedgerTwinKey(taskKey string) string {
+func lookupLedgerTaskRecord(taskKey string) *task.TaskRecord {
 	dbPath := config.ResolveGlobalDBPath()
 	if strings.TrimSpace(dbPath) == "" {
-		return ""
+		return nil
 	}
 	if _, err := os.Stat(dbPath); err != nil {
-		return ""
+		return nil
 	}
 	db, err := storage.OpenDB(dbPath)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer func() {
 		if cErr := db.Close(); cErr != nil {
@@ -206,8 +210,50 @@ func lookupLedgerTwinKey(taskKey string) string {
 		}
 	}()
 	rec, gErr := task.NewSQLiteTaskStore(db).GetTask(strings.TrimSpace(taskKey))
-	if gErr != nil || rec == nil {
-		return ""
+	if gErr != nil {
+		return nil
 	}
-	return strings.TrimSpace(rec.TwinKey)
+	return rec
+}
+
+// SplitBodyAndGitTrailers separates commit prose from the trailing RFC 822 Git trailer block.
+// @intent nomos_hermetic_worktree_spec.md #CommitSchemaGate
+func SplitBodyAndGitTrailers(lines []string) (string, map[string][]string, string) {
+	end := len(lines) - 1
+	for end >= 0 && strings.TrimSpace(lines[end]) == "" {
+		end--
+	}
+	if end < 0 {
+		return "", nil, "commit message body and Task: trailer are missing"
+	}
+	trailerStart := end
+	for trailerStart >= 0 && strings.TrimSpace(lines[trailerStart]) != "" {
+		trailerStart--
+	}
+	trailers := make(map[string][]string)
+	for _, raw := range lines[trailerStart+1 : end+1] {
+		m := gitTrailerLineRegex.FindStringSubmatch(strings.TrimSpace(raw))
+		if m == nil {
+			return "", nil, "commit message missing blank-line-separated RFC 822 Git trailer block ending with 'Task: <INT|SUB-N>'"
+		}
+		trailers[m[1]] = append(trailers[m[1]], strings.TrimSpace(m[2]))
+	}
+	if trailerStart <= 0 {
+		return "", trailers, ""
+	}
+	var proseLines []string
+	for _, raw := range lines[:trailerStart] {
+		if !commonMarkDividerLineRegex.MatchString(strings.TrimSpace(raw)) {
+			proseLines = append(proseLines, raw)
+		}
+	}
+	return strings.TrimSpace(strings.Join(proseLines, "\n")), trailers, ""
+}
+
+// IsMergeCommit reports whether firstLine is a standard Git merge commit subject.
+// @intent nomos_hermetic_worktree_spec.md #CommitSchemaGate
+func IsMergeCommit(firstLine string) bool {
+	return strings.HasPrefix(firstLine, "Merge pull request ") ||
+		strings.HasPrefix(firstLine, "Merge branch ") ||
+		strings.HasPrefix(firstLine, "Merge remote-tracking branch ")
 }

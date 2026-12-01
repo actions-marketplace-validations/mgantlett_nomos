@@ -1,4 +1,4 @@
-package verify
+package sensorsummary
 
 import (
 	"go/ast"
@@ -133,7 +133,8 @@ func cwe22LanguageRecipe(slashRel string) string {
 	}
 }
 
-func scanRatchetedCWELeaks(ctx *vscope.VerifyContext, wtRoot, absPath, relFile string, data []byte) []string {
+// ScanRatchetedCWELeaks scans data for net-new CWE-89 and CWE-22 sinks relative to brownfield baseline (@intent polyglot_ast_gate_spec.md).
+func ScanRatchetedCWELeaks(ctx *vscope.VerifyContext, wtRoot, absPath, relFile string, data []byte) []string {
 	curHits := DetectPolyglotCWESinks(relFile, data)
 	if len(curHits) == 0 || !vscope.IsBrownfieldRatchetActive(ctx) {
 		return curHits
@@ -156,7 +157,7 @@ func scanRatchetedCWELeaks(ctx *vscope.VerifyContext, wtRoot, absPath, relFile s
 }
 
 func evaluateFastCWESinks(ctx *vscope.VerifyContext, wtRoot, absPath, relFile string, data []byte, res *FastFileRadarResult) {
-	res.Breaches = append(res.Breaches, scanRatchetedCWELeaks(ctx, wtRoot, absPath, relFile, data)...)
+	res.Breaches = append(res.Breaches, ScanRatchetedCWELeaks(ctx, wtRoot, absPath, relFile, data)...)
 }
 
 func evaluateFastIntraPackageClones(ctx *vscope.VerifyContext, wtRoot, absPath string, data []byte, res *FastFileRadarResult) {
@@ -328,60 +329,15 @@ func collectFileDesignSlopHits(wtRoot, absPath, relFile string, data []byte) []s
 	return hits
 }
 
-func scanSecretsScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
-		return scanSecrets(ctx, root)
+// IsIgnoredSecretFile reports whether path is a test suite or binary/checksum artifact exempt from secret token scanning (@intent polyglot_ast_gate_spec.md).
+func IsIgnoredSecretFile(path string) bool {
+	if strings.HasSuffix(path, "_test.go") {
+		return true
 	}
-	var leaks []string
-	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() {
-			return nil
-		}
-		leaks = append(leaks, evaluateScopedFileSecretLeaks(ctx, root, path, info.Name())...)
-		return nil
-	})
-	return leaks, err
-}
-
-func evaluateScopedFileSecretLeaks(ctx *vscope.VerifyContext, root, path, name string) []string {
-	relPath := polygate.RelativeOrFullPath(root, path)
-	if impact.IsProhibitedEnvFileName(name) {
-		if !impact.IsGitIgnoredPath(root, path) {
-			return []string{relPath + " (unignored credential file)"}
-		}
-		return nil
+	switch filepath.Ext(path) {
+	case ".sum", ".db", ".test", ".o", ".a", ".so", ".dylib", ".dll", ".pyc", ".wasm":
+		return true
+	default:
+		return false
 	}
-	if isIgnoredSecretFile(path) {
-		return nil
-	}
-	data, err := vscope.MemoizedReadFile(ctx, path)
-	if err != nil {
-		return nil
-	}
-	var leaks []string
-	if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
-		leaks = append(leaks, relPath+" ("+label+")")
-	}
-	for _, cwe := range scanRatchetedCWELeaks(ctx, root, path, relPath, data) {
-		leaks = append(leaks, relPath+" ("+cwe+")")
-	}
-	return leaks
-}
-
-func scanBrokenLinksScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
-		return scanBrokenLinks(ctx, root)
-	}
-	var broken []string
-	linkRegex := regexp.MustCompile(`\[[^\]]+\]\(([^)]+)\)`)
-	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
-			return nil
-		}
-		if data, rErr := vscope.MemoizedReadFile(ctx, path); rErr == nil {
-			broken = append(broken, checkLinksInContent(root, path, string(data), linkRegex)...)
-		}
-		return nil
-	})
-	return broken, err
 }

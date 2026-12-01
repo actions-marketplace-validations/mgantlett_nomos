@@ -7,6 +7,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/spf13/cobra"
 	"os"
 	"path/filepath"
@@ -111,7 +112,7 @@ func buildCellCapabilityDetail(cell verify.InvariantCellSpec, matchedID string) 
 	}
 	remedy := cell.Remedy
 	if matchedID == "plane_separation" {
-		remedy = verify.PlaneSeparationRemedy("SUB-1")
+		remedy = intentlint.PlaneSeparationRemedy("SUB-1")
 	}
 	return &CapabilityDetail{
 		ID:          matchedID,

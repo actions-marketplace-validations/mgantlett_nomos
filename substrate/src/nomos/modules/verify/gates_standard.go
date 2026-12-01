@@ -41,10 +41,7 @@ func (g *CognitiveDebtGate) Name() string { return "Cognitive Debt Score Invaria
 
 // Evaluate scans modified or repository files for cognitive debt and clone bounds.
 func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := vscope.ResolveTargetRoot(ctx)
 	thresh := polygate.ResolveThresholds(ctx)
 	var metrics []astdebt.FileMetric
 	sources := make(map[string][]byte)
@@ -79,14 +76,13 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 			violations = append(violations, shadowViolations...)
 		}
 	}
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("detected %d CDS/clone violation(s):\n    - %s", len(violations), strings.Join(violations, "\n    - ")),
-			Remedy:  "apply the prescribed AST extraction seams and consolidate structural clones",
-		}, nil
-	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "all files within cognitive debt bounds"}, nil
+	return vscope.NewGateOutcome(
+		vscope.GateIdentity{Name: g.Name()},
+		violations,
+		"all files within cognitive debt bounds",
+		"CDS/clone violation(s)",
+		"apply the prescribed AST extraction seams and consolidate structural clones",
+	), nil
 }
 
 func evaluateCrossCorpusCloneViolations(ctx *vscope.VerifyContext, root string, sources map[string][]byte, thresh astdebt.Thresholds) []string {
@@ -156,10 +152,7 @@ func (g *MaxFileLOCGate) Name() string { return "Max File LOC Invariant" }
 
 // Evaluate verifies target file LOC and package fan-out bounds.
 func (g *MaxFileLOCGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := vscope.ResolveTargetRoot(ctx)
 	thresh := polygate.ResolveThresholds(ctx)
 	var metrics []astdebt.FileMetric
 
@@ -187,14 +180,13 @@ func (g *MaxFileLOCGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 			violations = append(violations, cohViolations...)
 		}
 	}
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: strings.Join(violations, "; "),
-			Remedy:  "extract the top candidate functions listed above into modular sibling units",
-		}, nil
-	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "all files within LOC bounds"}, nil
+	return vscope.NewGateOutcome(
+		vscope.GateIdentity{Name: g.Name()},
+		violations,
+		"all files within LOC bounds",
+		"",
+		"extract the top candidate functions listed above into modular sibling units",
+	), nil
 }
 
 func countFileLines(path string) int {
@@ -213,10 +205,7 @@ func (g *ComplexityGate) Name() string { return "Cognitive Complexity Invariant"
 
 // Evaluate verifies function cyclomatic complexity, LOC, and arity bounds.
 func (g *ComplexityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := vscope.ResolveTargetRoot(ctx)
 	thresh := polygate.ResolveThresholds(ctx)
 	var funcMetrics []astdebt.FunctionMetric
 
@@ -248,14 +237,13 @@ func (g *ComplexityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 	violations = append(violations, polygate.EvaluateBrownfieldArityRatchet(ctx, root, funcMetrics, thresh)...)
 	violations = append(violations, polygate.EvaluateGoSwitchIdiomViolations(ctx, root)...)
 	violations = append(violations, polygate.EvaluateTestComplexityViolations(ctx, root)...)
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("detected %d complexity/arity violation(s):\n    - %s", len(violations), strings.Join(violations, "\n    - ")),
-			Remedy:  "decompose complex functions along the prescribed AST seams and encapsulate >8 parameters into structs",
-		}, nil
-	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "all functions within complexity bounds"}, nil
+	return vscope.NewGateOutcome(
+		vscope.GateIdentity{Name: g.Name()},
+		violations,
+		"all functions within complexity bounds",
+		"complexity/arity violation(s)",
+		"decompose complex functions along the prescribed AST seams and encapsulate >8 parameters into structs",
+	), nil
 }
 
 // HermeticWorktreeGate verifies worktree boundaries.
@@ -266,8 +254,9 @@ func (g *HermeticWorktreeGate) Name() string { return "Hermetic Worktree Invaria
 
 // Evaluate verifies isolated worktree task boundary invariants.
 func (g *HermeticWorktreeGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if ctx.WorktreePath == "" {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "no worktree path specified"}, nil
+		return spec.Pass("no worktree path specified"), nil
 	}
 	repo := ctx.RepoRoot
 	if repo == "" {
@@ -277,14 +266,10 @@ func (g *HermeticWorktreeGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 	if branch == "" {
 		branch = "main"
 	}
-	err := workspace.ValidateWorktreeTaskBoundary(repo, branch, ctx.WorktreePath, ctx.TaskID)
-	if err != nil {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: err.Error(), Remedy: "execute mutations strictly within transient worktrees",
-		}, nil
+	if err := workspace.ValidateWorktreeTaskBoundary(repo, branch, ctx.WorktreePath, ctx.TaskID); err != nil {
+		return spec.Fail(err.Error(), "execute mutations strictly within transient worktrees"), nil
 	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "worktree boundaries intact"}, nil
+	return spec.Pass("worktree boundaries intact"), nil
 }
 
 // PhaseDisciplineGate verifies lifecycle phase state.
@@ -295,17 +280,14 @@ func (g *PhaseDisciplineGate) Name() string { return "Phase Discipline Invariant
 
 // Evaluate verifies active lifecycle phase state validity.
 func (g *PhaseDisciplineGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if ctx == nil || ctx.Phase == "" {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "no active phase enforced"}, nil
+		return spec.Pass("no active phase enforced"), nil
 	}
 	if !types.IsValidPhase(types.Phase(ctx.Phase)) {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("invalid workspace phase %q: must be IDLE, PLAN, EDIT, REVIEW, SYNC, or LEARN", ctx.Phase),
-			Remedy:  "restore valid phase state via 'nomos handshake' or 'nomos task abort'",
-		}, nil
+		return spec.Fail(fmt.Sprintf("invalid workspace phase %q: must be IDLE, PLAN, EDIT, REVIEW, SYNC, or LEARN", ctx.Phase), "restore valid phase state via 'nomos handshake' or 'nomos task abort'"), nil
 	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: fmt.Sprintf("phase %s valid", ctx.Phase)}, nil
+	return spec.Pass(fmt.Sprintf("phase %s valid", ctx.Phase)), nil
 }
 
 // CanonicalSingularityGate verifies task key formatting.
@@ -316,15 +298,12 @@ func (g *CanonicalSingularityGate) Name() string { return "Canonical Singularity
 
 // Evaluate verifies task key prefixes match canonical INT-<N> or SUB-<N> format.
 func (g *CanonicalSingularityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if ctx.TaskID == "" {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "no task id specified"}, nil
+		return spec.Pass("no task id specified"), nil
 	}
 	if !regexTaskKey.MatchString(ctx.TaskID) {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("invalid task key %q: must adhere to INT-<N> or SUB-<N>", ctx.TaskID),
-			Remedy:  "use canonical task key prefixes INT- or SUB-",
-		}, nil
+		return spec.Fail(fmt.Sprintf("invalid task key %q: must adhere to INT-<N> or SUB-<N>", ctx.TaskID), "use canonical task key prefixes INT- or SUB-"), nil
 	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "canonical task key valid"}, nil
+	return spec.Pass("canonical task key valid"), nil
 }

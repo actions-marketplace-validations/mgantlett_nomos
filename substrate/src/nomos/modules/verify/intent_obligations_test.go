@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -30,7 +31,7 @@ func TestVerifySpecTypeSignaturesAndGate(t *testing.T) {
 		t.Fatalf("write widget.go: %v", err)
 	}
 
-	sigIssues := VerifySpecTypeSignatures(tmp, subDir, nil)
+	sigIssues := intentlint.VerifySpecTypeSignatures(tmp, subDir, nil)
 	if len(sigIssues) != 1 || !strings.Contains(sigIssues[0], "missing declared field Strict") {
 		t.Fatalf("expected missing field Strict drift, got: %v", sigIssues)
 	}

@@ -18,7 +18,7 @@ func verifyTornWorktreeCrashSelfHeal(t *testing.T, repoDir, wt1 string) {
 	writeWorktreeFile(t, wt1, filepath.Join("substrate", "src", "ledger.py"), cleanLedger)
 	_ = workspace.SafeGitCommand(wt1, "add", "-A").Run()
 	opts := &taskcmd.CommitCmdOptions{Dir: wt1, Summary: "Add ledger balance verification", AutoStage: true}
-	if err := runTaskCommitCmd([]string{"SUB-1"}, opts); err != nil {
+	if err := taskcmd.RunTaskCommitCmd([]string{"SUB-1"}, opts); err != nil {
 		t.Fatalf("valid task commit failed: %v", err)
 	}
 

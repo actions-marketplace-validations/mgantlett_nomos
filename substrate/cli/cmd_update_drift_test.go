@@ -37,25 +37,25 @@ func TestDetectAdapterAndStealthDrift_SelectiveAndStealthFidelity(t *testing.T) 
 
 func assertSelectiveAndStealthRefresh(t *testing.T, repoDir string) {
 	t.Helper()
-	claudeManifest := filepath.Join(repoDir, claudeDirToken, settingsFileName)
+	claudeManifest := filepath.Join(repoDir, initcmd.ClaudeDirToken, initcmd.SettingsFileName)
 	if err := os.WriteFile(claudeManifest, []byte(`{"customKey":true}`+"\n"), 0644); err != nil {
 		t.Fatalf("tamper claude settings: %v", err)
 	}
-	ocPlugin := filepath.Join(repoDir, openCodeDirToken, "plugins", "nomos.ts")
+	ocPlugin := filepath.Join(repoDir, initcmd.OpenCodeDirToken, "plugins", "nomos.ts")
 	staleOC := "// NOMOS_OPEN_CORE_PLUGIN_START\nexport const stale = true;\n// NOMOS_OPEN_CORE_PLUGIN_END\n"
 	if err := os.WriteFile(ocPlugin, []byte(staleOC), 0644); err != nil {
 		t.Fatalf("tamper opencode plugin: %v", err)
 	}
 	excludeFile := filepath.Join(repoDir, constants.DirGit, "info", "exclude")
-	staleExclude := localStealthStartMarker + "\n/nomos.yaml\n" + localStealthEndMarker + "\n"
+	staleExclude := initcmd.LocalStealthStartMarker + "\n/nomos.yaml\n" + initcmd.LocalStealthEndMarker + "\n"
 	if err := os.WriteFile(excludeFile, []byte(staleExclude), 0644); err != nil {
 		t.Fatalf("tamper git exclude: %v", err)
 	}
 
 	drift := initcmd.DetectWorkspaceContractDrift(repoDir)
 	for _, want := range []string{
-		filepath.ToSlash(filepath.Join(claudeDirToken, settingsFileName)),
-		filepath.ToSlash(filepath.Join(openCodeDirToken, "plugins", "nomos.ts")),
+		filepath.ToSlash(filepath.Join(initcmd.ClaudeDirToken, initcmd.SettingsFileName)),
+		filepath.ToSlash(filepath.Join(initcmd.OpenCodeDirToken, "plugins", "nomos.ts")),
 		filepath.ToSlash(filepath.Join(constants.DirGit, "info", "exclude")),
 	} {
 		if !slices.Contains(drift, want) {
@@ -69,7 +69,7 @@ func assertSelectiveAndStealthRefresh(t *testing.T, repoDir string) {
 	if after := initcmd.DetectWorkspaceContractDrift(repoDir); len(after) != 0 {
 		t.Fatalf("expected zero drift after SyncWorkspaceContracts, got %v", after)
 	}
-	if fileExists(filepath.Join(repoDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) || fileExists(filepath.Join(repoDir, geminiDirToken, settingsFileName)) {
+	if initcmd.FileExists(filepath.Join(repoDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) || initcmd.FileExists(filepath.Join(repoDir, initcmd.GeminiDirToken, initcmd.SettingsFileName)) {
 		t.Fatalf("SyncWorkspaceContracts unexpectedly created unselected cursor/gemini manifests")
 	}
 	if porcelain := strings.TrimSpace(runGitOrFail(t, repoDir, "status", "--porcelain")); porcelain != "" {

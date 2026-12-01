@@ -2,6 +2,7 @@ package cli
 
 import (
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +11,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 func TestCleanroomDownstreamVectors_LearnDistillationAndTier1Multipliers(t *testing.T) {
@@ -40,7 +41,7 @@ func TestCleanroomDownstreamVectors_LearnDistillationAndTier1Multipliers(t *test
 func verifyOneTurnAtomicChoreAndRadar(t *testing.T, repoDir string) string {
 	t.Helper()
 	// Mark 1: 1-turn atomic chore inception directly into EDIT phase
-	if err := runTaskChoreWithPlane("Add Python ledger reconciliation module", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Add Python ledger reconciliation module", "substrate"); err != nil {
 		t.Fatalf("CDV-LRN-01: runTaskChoreWithPlane failed: %v", err)
 	}
 	wt := filepath.Join(repoDir, "worktrees", "polyglot-fintech-SUB-1")
@@ -63,7 +64,7 @@ func verifyOneTurnAtomicChoreAndRadar(t *testing.T, repoDir string) string {
 	if err := os.WriteFile(pyTarget, []byte(cleanPy), 0644); err != nil {
 		t.Fatalf("write reconcile.py: %v", err)
 	}
-	radarRes, rErr := verify.EvaluateFastFileRadar(repoDir, pyTarget)
+	radarRes, rErr := sensorsummary.EvaluateFastFileRadar(repoDir, pyTarget)
 	if rErr != nil || len(radarRes.Breaches) > 0 {
 		t.Fatalf("CDV-LRN-02: expected clean fast-file radar on valid Python file, got err=%v breaches=%v", rErr, radarRes.Breaches)
 	}
@@ -103,7 +104,7 @@ func verifyPolyglotTrapAndNomosLearnDistillation(t *testing.T, repoDir, wt strin
 func verifyHandshakeRecallsDistilledPitfallAndImpact(t *testing.T, repoDir string) {
 	t.Helper()
 	// Start SUB-2 via 1-turn chore and modify reconcile.py
-	if err := runTaskChoreWithPlane("Extend reconciliation tolerance", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Extend reconciliation tolerance", "substrate"); err != nil {
 		t.Fatalf("CDV-LRN-04: start SUB-2 chore failed: %v", err)
 	}
 	wt2 := filepath.Join(repoDir, "worktrees", "polyglot-fintech-SUB-2")
@@ -206,7 +207,7 @@ func verifyHandshakeRecallsDistilledPitfallAndImpact(t *testing.T, repoDir strin
 func verifySecretShieldAndDependencyLock(t *testing.T, repoDir string) {
 	t.Helper()
 	// Enable lock_dependencies via an INT-1 chore!
-	if err := runTaskChoreWithPlane("Enable dependency lockfile protection", "intent"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Enable dependency lockfile protection", "intent"); err != nil {
 		t.Fatalf("CDV-LRN-05: intent chore failed: %v", err)
 	}
 	wtInt := filepath.Join(repoDir, "worktrees", "polyglot-fintech-INT-1")
@@ -217,7 +218,7 @@ func verifySecretShieldAndDependencyLock(t *testing.T, repoDir string) {
 	syncCleanroomTask(t, repoDir, "INT-1", "Enabled governance.boundary.lock_dependencies in nomos.yaml")
 
 	// Start SUB-3 and attempt to leak a GitHub token + mutate requirements.txt
-	if err := runTaskChoreWithPlane("Test secret and lockfile shield", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Test secret and lockfile shield", "substrate"); err != nil {
 		t.Fatalf("CDV-LRN-06: SUB-3 chore failed: %v", err)
 	}
 	wtSub3 := filepath.Join(repoDir, "worktrees", "polyglot-fintech-SUB-3")

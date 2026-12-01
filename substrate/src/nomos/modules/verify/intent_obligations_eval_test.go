@@ -57,7 +57,7 @@ func TestSelfDogfood_NomosBijectiveAndSurjectiveParity(t *testing.T) {
 		t.Skip("skipping inside active INT-* worktree")
 	}
 	specRoots := []string{"intent/intent.md", "intent/architecture/specs"}
-	if sigIssues := VerifySpecTypeSignatures(repoRoot, filepath.Join(repoRoot, "substrate"), specRoots); len(sigIssues) != 0 {
+	if sigIssues := intentlint.VerifySpecTypeSignatures(repoRoot, filepath.Join(repoRoot, "substrate"), specRoots); len(sigIssues) != 0 {
 		t.Fatalf("bijective struct parity drift on nomos: %v", sigIssues)
 	}
 	if orphans := intentlint.VerifyNoOrphanedTestObligations(repoRoot, specRoots); len(orphans) != 0 {
@@ -97,7 +97,7 @@ func TestCollectInFlightSubSpecDigestsWithTwin_IncludesBoundTwinSpecsWithoutSour
 		}
 	}
 
-	got := collectInFlightSubSpecDigestsWithTwins(nil, repo, []string{"INT-2123"}, nil)
+	got := intentlint.CollectInFlightSubSpecDigestsWithTwins(nil, repo, []string{"INT-2123"}, nil)
 	if !got["intent/architecture/specs/portal_spec.md"] {
 		t.Fatalf("expected bound twin spec portal_spec.md in in-flight digests without @intent tag, got: %+v", got)
 	}

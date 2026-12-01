@@ -1,14 +1,14 @@
+// @intent task_lifecycle_cli_spec.md
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/spf13/cobra"
@@ -31,12 +31,12 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 
 	cmd.AddCommand(newTaskCreateCmd())
 	cmd.AddCommand(newTaskPairCmd())
-	cmd.AddCommand(newTaskBatchCmd())
-	cmd.AddCommand(newTaskChoreCmd())
+	cmd.AddCommand(taskcmd.NewTaskBatchCmd())
+	cmd.AddCommand(taskcmd.NewTaskChoreCmd())
 	cmd.AddCommand(taskcmd.NewTaskProjectCmd())
 	cmd.AddCommand(newTaskStartCmd())
 	cmd.AddCommand(newTaskEditCmd())
-	cmd.AddCommand(newTaskCommitCmd())
+	cmd.AddCommand(taskcmd.NewTaskCommitCmd())
 	cmd.AddCommand(newTaskReviewCmd())
 	cmd.AddCommand(newTaskSyncCmd())
 	cmd.AddCommand(newTaskAbortCmd())
@@ -45,15 +45,6 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 	cmd.AddCommand(newTaskDAGCmd())
 	cmd.AddCommand(newTaskShowCmd())
 	return cmd
-}
-
-func closeTaskStore(store *task.SQLiteTaskStore) {
-	if store == nil {
-		return
-	}
-	if err := store.Close(); err != nil {
-		// best-effort task store cleanup
-	}
 }
 
 func newTaskListCmd() *cobra.Command {
@@ -65,30 +56,22 @@ func newTaskListCmd() *cobra.Command {
 		Long:    tui.HelpTaskListLong,
 		Example: tui.HelpTaskListExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			defer closeTaskStore(store)
-			all := store.ListTasks()
-			tasks, fErr := taskcmd.ApplyTaskListFilters(all, opts)
-			if fErr != nil {
-				return fErr
-			}
-			out := cmd.OutOrStdout()
-			if opts.JSONOut {
-				data, mErr := json.MarshalIndent(tasks, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling tasks JSON: %v", mErr)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				all := store.ListTasks()
+				tasks, fErr := taskcmd.ApplyTaskListFilters(all, opts)
+				if fErr != nil {
+					return fErr
 				}
-				fmt.Fprintln(out, string(data))
+				out := cmd.OutOrStdout()
+				if opts.JSONOut {
+					return taskcmd.EmitStructuredJSON(out, tasks)
+				}
+				renderTaskList(out, tasks)
+				projFilter, allowUnassigned := taskcmd.ResolveEffectiveProjectFilter(opts.Project, opts.AllProjects)
+				scopedPool := task.FilterTasksByProject(all, projFilter, allowUnassigned)
+				taskcmd.RenderTaskListNextActions(out, tasks, len(scopedPool))
 				return nil
-			}
-			renderTaskList(out, tasks)
-			projFilter, allowUnassigned := taskcmd.ResolveEffectiveProjectFilter(opts.Project, opts.AllProjects)
-			scopedPool := task.FilterTasksByProject(all, projFilter, allowUnassigned)
-			taskcmd.RenderTaskListNextActions(out, tasks, len(scopedPool))
-			return nil
+			})
 		},
 	}
 	cmd.Flags().StringVar(&opts.Project, tui.FlagNameProject, "", "Filter tasks by repository project identifier (defaults to active repo)")
@@ -137,31 +120,23 @@ func newTaskDAGCmd() *cobra.Command {
 		Long:    tui.HelpTaskDAGLong,
 		Example: tui.HelpTaskDAGExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			defer closeTaskStore(store)
-			wf, err := store.GetWavefront()
-			if err != nil {
-				return err
-			}
-			filtered, fErr := taskcmd.ApplyWavefrontFilters(wf, store, opts)
-			if fErr != nil {
-				return fErr
-			}
-			out := cmd.OutOrStdout()
-			if opts.JSONOut {
-				data, mErr := json.MarshalIndent(filtered, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling wavefront JSON: %v", mErr)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				wf, err := store.GetWavefront()
+				if err != nil {
+					return err
 				}
-				fmt.Fprintln(out, string(data))
+				filtered, fErr := taskcmd.ApplyWavefrontFilters(wf, store, opts)
+				if fErr != nil {
+					return fErr
+				}
+				out := cmd.OutOrStdout()
+				if opts.JSONOut {
+					return taskcmd.EmitStructuredJSON(out, filtered)
+				}
+				renderWavefront(out, filtered)
+				taskcmd.RenderWavefrontNextActions(out, filtered)
 				return nil
-			}
-			renderWavefront(out, filtered)
-			taskcmd.RenderWavefrontNextActions(out, filtered)
-			return nil
+			})
 		},
 	}
 	cmd.Flags().StringVar(&opts.Project, tui.FlagNameProject, "", "Filter wavefront candidates by repository project identifier (defaults to active repo)")
@@ -188,11 +163,7 @@ func renderWavefront(out io.Writer, wf []task.WavefrontCandidate) {
 		if len(cand.OverlapsActive) > 0 {
 			meta += fmt.Sprintf(" [MTPO overlap: %s]", strings.Join(cand.OverlapsActive, ", "))
 		}
-		fmt.Fprintf(out, "  %s [%s] %s %s\n",
-			dot,
-			tui.StyleTaskKey(cand.Key),
-			tui.UiBoldValueStyle.Render(cand.Title),
-			tui.UiMutedStyle.Render(meta))
+		fmt.Fprintf(out, "  %s [%s] %s %s\n", dot, tui.StyleTaskKey(cand.Key), tui.UiBoldValueStyle.Render(cand.Title), tui.UiMutedStyle.Render(meta))
 	}
 	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 }
@@ -208,27 +179,18 @@ func newTaskShowCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := strings.ToUpper(strings.TrimSpace(args[0]))
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			defer closeTaskStore(store)
-			t, err := store.GetTask(key)
-			if err != nil {
-				return err
-			}
-			rec := task.BuildInspectionRecord(*t, t.Dependencies, nil, "", "")
-			out := cmd.OutOrStdout()
-			if jsonOutput {
-				data, mErr := json.MarshalIndent(rec, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling task inspection JSON: %v", mErr)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				t, err := store.GetTask(key)
+				if err != nil {
+					return err
 				}
-				fmt.Fprintln(out, string(data))
+				rec := task.BuildInspectionRecord(*t, t.Dependencies, nil, "", "")
+				if jsonOutput {
+					return taskcmd.EmitStructuredJSON(cmd.OutOrStdout(), rec)
+				}
+				tui.RenderTaskShowCard(cmd.OutOrStdout(), rec)
 				return nil
-			}
-			tui.RenderTaskShowCard(out, rec)
-			return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOutput, tui.FlagNameJSON, false, "Emit task inspection card as structured JSON")
@@ -256,12 +218,9 @@ func newTaskPairCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.stdin = cmd.InOrStdin()
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			defer closeTaskStore(store)
-			return executeTaskPair(store, args[0], opts)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				return executeTaskPair(store, args[0], opts)
+			})
 		},
 	}
 	cmd.Flags().StringVarP(&opts.tier, tui.FlagNameTier, "t", "T1", "Cognitive tier (T1|T2)")
@@ -281,11 +240,11 @@ func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) erro
 	if err != nil {
 		return err
 	}
-	intKey, err := allocateNextKey(store, "intent")
+	intKey, err := taskcmd.AllocateNextKey(store, "intent")
 	if err != nil {
 		return err
 	}
-	subKey, err := allocateNextKey(store, "substrate")
+	subKey, err := taskcmd.AllocateNextKey(store, "substrate")
 	if err != nil {
 		return err
 	}
@@ -298,19 +257,34 @@ func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) erro
 		return rErr
 	}
 	project := taskcmd.ResolveActiveTaskProject(opts.card.Project)
-	intTask := buildPairedRecordFromSpec(pairedRecordBuildSpec{key: intKey, plane: "intent", twinKey: subKey, project: project, title: title}, opts, intIR, deps)
-	subTask := buildPairedRecordFromSpec(pairedRecordBuildSpec{key: subKey, plane: "substrate", twinKey: intKey, project: project, title: title}, opts, subIR, deps)
+	intTask := buildPairedRecord(pairedRecordSpec{key: intKey, plane: "intent", twinKey: subKey, project: project, title: title}, opts, intIR, deps)
+	subTask := buildPairedRecord(pairedRecordSpec{key: subKey, plane: "substrate", twinKey: intKey, project: project, title: title}, opts, subIR, deps)
 	subTask.LockTests = opts.lockTests
 	subTask.ExcludeScopePaths = task.NormalizeScopePaths(opts.forbidPaths)
 	subTask.Role = role
-	if err := persistTwinnedPair(store, intTask, subTask); err != nil {
+	if err := taskcmd.PersistTwinnedPair(store, intTask, subTask); err != nil {
 		return err
 	}
 	if opts.card.JSONOut {
-		return emitStructuredJSON(os.Stdout, []task.TaskRecord{intTask, subTask})
+		return taskcmd.EmitStructuredJSON(os.Stdout, []task.TaskRecord{intTask, subTask})
 	}
 	renderTaskPairSuccess(intKey, subKey, title)
 	return nil
+}
+
+type pairedRecordSpec struct {
+	key, plane, twinKey, project, title string
+}
+
+func buildPairedRecord(spec pairedRecordSpec, opts taskPairOpts, ir *taskcmd.ResolvedCardIR, deps []string) task.TaskRecord {
+	return task.TaskRecord{
+		Key: spec.key, Plane: spec.plane, Project: spec.project, SchemaType: task.SchemaType(spec.plane),
+		Title: spec.title, Description: ir.Body, ScopePaths: ir.ScopePaths,
+		Obligations: ir.Obligations, AcceptanceCriteria: ir.AcceptanceCriteria,
+		VerifyCmd: ir.VerifyCmd, Status: task.StatusTodo,
+		Tier: task.Tier(opts.tier), Priority: opts.priority, TwinKey: spec.twinKey,
+		Dependencies: deps, Burden: ir.Burden,
+	}
 }
 
 func resolvePairCardIRs(title string, card taskcmd.TaskCardFlags) (*taskcmd.ResolvedCardIR, *taskcmd.ResolvedCardIR, error) {

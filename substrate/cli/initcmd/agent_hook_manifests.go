@@ -1,3 +1,4 @@
+// @intent task_lifecycle_cli_spec.md
 package initcmd
 
 import (
@@ -9,8 +10,74 @@ import (
 	"strings"
 )
 
-// MergeHookManifest additively merges Nomos hook definitions into an existing
-// JSON hook manifest or settings.json without clobbering existing hooks.
+const (
+	// HookEntryTypeCommand identifies command-style agent hook entries.
+	HookEntryTypeCommand = "command"
+	// AgentsDirToken names the shared multi-agent directory token (@intent task_lifecycle_cli_spec.md).
+	AgentsDirToken = ".agents"
+	// ClaudeDirToken names the Claude Code workspace/user config directory.
+	ClaudeDirToken = ".claude"
+	// GeminiDirToken names the Gemini CLI workspace/user config directory.
+	GeminiDirToken = ".gemini"
+	// OpenCodeDirToken names the OpenCode workspace/user config directory.
+	OpenCodeDirToken = ".opencode"
+	// CursorDirToken names the Cursor workspace/user config directory.
+	CursorDirToken = ".cursor"
+	// SettingsFileName names the JSON settings manifest filename used by Claude and Gemini.
+	SettingsFileName = "settings.json"
+	// HooksFileName names the canonical JSON hooks manifest filename (@intent task_lifecycle_cli_spec.md).
+	HooksFileName = "hooks.json"
+	// VSCodeHooksDirToken names the repository GitHub/VS Code metadata directory (@intent task_lifecycle_cli_spec.md).
+	VSCodeHooksDirToken = ".github"
+	// VSCodeHooksSubdirToken names the VS Code / Copilot hooks subdirectory (@intent task_lifecycle_cli_spec.md).
+	VSCodeHooksSubdirToken = "hooks"
+	// VSCodeHooksFileName names the canonical Nomos VS Code agent hooks manifest (@intent task_lifecycle_cli_spec.md).
+	VSCodeHooksFileName = "nomos.json"
+	// CopilotDirToken names the user-global VS Code / Copilot config directory (@intent task_lifecycle_cli_spec.md).
+	CopilotDirToken = ".copilot"
+	// CodexDirToken names the OpenAI Codex CLI config directory (@intent task_lifecycle_cli_spec.md).
+	CodexDirToken = ".codex"
+	// WindsurfDirToken names the Windsurf Cascade workspace hooks directory (@intent task_lifecycle_cli_spec.md).
+	WindsurfDirToken = ".windsurf"
+	// CodeiumDirToken names the user-global Windsurf parent directory (~/.codeium/windsurf) (@intent task_lifecycle_cli_spec.md).
+	CodeiumDirToken = ".codeium"
+
+	// Canonical agent target identifiers across 'nomos init --agents' and 'nomos hook install'.
+	AgentClaude   = "claude"
+	AgentCursor   = "cursor"
+	AgentOpenCode = "opencode"
+	AgentGemini   = "gemini"
+	AgentAgy      = "agy"
+	AgentVSCode   = "vscode"
+	AgentCodex    = "codex"
+	AgentWindsurf = "windsurf"
+
+	hookSubcmdSessionStart = "session-start"
+	hookSubcmdPreTool      = "pre-tool"
+	hookSubcmdPostTool     = "post-tool"
+	hookSubcmdStop         = "stop"
+)
+
+// AgentProviderSpec declaratively binds an agent provider ID to its manifest path resolver and JSON template (@intent task_lifecycle_cli_spec.md).
+type AgentProviderSpec struct {
+	ID          string
+	ResolvePath func(userScope bool, baseDir string) string
+	Template    func() []byte
+}
+
+// JSONAgentProviders returns the declarative table of JSON-manifest Tier 1 coding agent providers.
+func JSONAgentProviders() []AgentProviderSpec {
+	return []AgentProviderSpec{
+		{ID: AgentClaude, ResolvePath: ResolveClaudeManifestPath, Template: DefaultClaudeSettingsHooksJSON},
+		{ID: AgentGemini, ResolvePath: ResolveGeminiManifestPath, Template: DefaultGeminiSettingsHooksJSON},
+		{ID: AgentCursor, ResolvePath: ResolveCursorManifestPath, Template: DefaultCursorHooksJSON},
+		{ID: AgentVSCode, ResolvePath: ResolveVSCodeManifestPath, Template: DefaultVSCodeHooksJSON},
+		{ID: AgentCodex, ResolvePath: ResolveCodexManifestPath, Template: DefaultCodexHooksJSON},
+		{ID: AgentWindsurf, ResolvePath: ResolveWindsurfManifestPath, Template: DefaultWindsurfHooksJSON},
+	}
+}
+
+// MergeHookManifest additively merges Nomos hook definitions into an existing JSON hook manifest.
 func MergeHookManifest(existingJSON, incomingJSON []byte) ([]byte, error) {
 	trimmedExisting := bytes.TrimSpace(existingJSON)
 	if len(trimmedExisting) == 0 {
@@ -36,7 +103,7 @@ func formatManifestJSON(raw []byte) ([]byte, error) {
 	return MarshalManifestNoHTML(m)
 }
 
-// MarshalManifestNoHTML executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// MarshalManifestNoHTML encodes v as 2-space indented JSON without HTML character escaping.
 func MarshalManifestNoHTML(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -55,16 +122,16 @@ func mergeHookObjectMaps(dst, src map[string]any) {
 			dst[k] = srcVal
 			continue
 		}
-		dstSubMap, dstIsMap := dstVal.(map[string]any)
-		srcSubMap, srcIsMap := srcVal.(map[string]any)
-		if dstIsMap && srcIsMap {
-			mergeHookObjectMaps(dstSubMap, srcSubMap)
-			continue
+		if dstSub, ok := dstVal.(map[string]any); ok {
+			if srcSub, sOk := srcVal.(map[string]any); sOk {
+				mergeHookObjectMaps(dstSub, srcSub)
+				continue
+			}
 		}
-		dstSlice, dstIsSlice := dstVal.([]any)
-		srcSlice, srcIsSlice := srcVal.([]any)
-		if dstIsSlice && srcIsSlice {
-			dst[k] = mergeHookSlices(dstSlice, srcSlice)
+		if dstSlice, ok := dstVal.([]any); ok {
+			if srcSlice, sOk := srcVal.([]any); sOk {
+				dst[k] = mergeHookSlices(dstSlice, srcSlice)
+			}
 		}
 	}
 }
@@ -73,8 +140,7 @@ func mergeHookSlices(existing, incoming []any) []any {
 	seen := make(map[string]bool, len(existing))
 	out := make([]any, 0, len(existing)+len(incoming))
 	for _, item := range existing {
-		sig := canonicalHookSignature(item)
-		seen[sig] = true
+		seen[canonicalHookSignature(item)] = true
 		out = append(out, item)
 	}
 	for _, item := range incoming {
@@ -95,28 +161,7 @@ func canonicalHookSignature(v any) string {
 	return string(raw)
 }
 
-const (
-	HookEntryTypeCommand = "command"
-	// AgentsDirToken names the shared multi-agent directory token (@intent task_lifecycle_cli_spec.md).
-	AgentsDirToken = ".agents"
-	// HooksFileName names the canonical JSON hooks manifest filename (@intent task_lifecycle_cli_spec.md).
-	HooksFileName = "hooks.json"
-	// VSCodeHooksDirToken names the repository GitHub/VS Code metadata directory (@intent task_lifecycle_cli_spec.md).
-	VSCodeHooksDirToken = ".github"
-	// VSCodeHooksSubdirToken names the VS Code / Copilot hooks subdirectory (@intent task_lifecycle_cli_spec.md).
-	VSCodeHooksSubdirToken = "hooks"
-	// VSCodeHooksFileName names the canonical Nomos VS Code agent hooks manifest (@intent task_lifecycle_cli_spec.md).
-	VSCodeHooksFileName = "nomos.json"
-	// CopilotDirToken names the user-global VS Code / Copilot config directory (@intent task_lifecycle_cli_spec.md).
-	CopilotDirToken = ".copilot"
-	// CodexDirToken names the OpenAI Codex CLI config directory (@intent task_lifecycle_cli_spec.md).
-	CodexDirToken = ".codex"
-	// WindsurfDirToken names the Windsurf Cascade workspace hooks directory (@intent task_lifecycle_cli_spec.md).
-	WindsurfDirToken = ".windsurf"
-	// CodeiumDirToken names the user-global Windsurf parent directory (~/.codeium/windsurf) (@intent task_lifecycle_cli_spec.md).
-	CodeiumDirToken = ".codeium"
-)
-
+// AgentHookEventSpec describes one lifecycle hook binding in a provider JSON manifest.
 type AgentHookEventSpec struct {
 	Event   string
 	Matcher string
@@ -124,7 +169,7 @@ type AgentHookEventSpec struct {
 	Timeout int
 }
 
-// PosixHookShellCommand executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// PosixHookShellCommand builds a POSIX shell invocation resolving nomos with silent '{}' fallback.
 func PosixHookShellCommand(subcmd string) string {
 	return fmt.Sprintf(
 		`export PATH="$PATH:${GOBIN:+$GOBIN:}$HOME/go/bin:$HOME/.local/bin:$HOME/bin"; if command -v nomos >/dev/null 2>&1; then exec nomos hook %s; fi; printf '{}'`,
@@ -132,7 +177,7 @@ func PosixHookShellCommand(subcmd string) string {
 	)
 }
 
-// BuildAgentHookSettingsJSON executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// BuildAgentHookSettingsJSON serializes nested Claude/Gemini/Codex settings hook arrays.
 func BuildAgentHookSettingsJSON(specs []AgentHookEventSpec) []byte {
 	hooksMap := make(map[string]any, len(specs))
 	for _, sp := range specs {
@@ -157,14 +202,54 @@ func BuildAgentHookSettingsJSON(specs []AgentHookEventSpec) []byte {
 // DefaultClaudeSettingsHooksJSON returns the canonical Claude Code settings.json hook structure.
 func DefaultClaudeSettingsHooksJSON() []byte {
 	return BuildAgentHookSettingsJSON([]AgentHookEventSpec{
-		{Event: "SessionStart", Subcmd: "session-start", Timeout: 10},
-		{Event: "PreToolUse", Matcher: "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|WebFetch|WebSearch|Task.*|mcp__.*", Subcmd: "pre-tool", Timeout: 10},
-		{Event: "PostToolUse", Matcher: "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep", Subcmd: "post-tool", Timeout: 5},
-		{Event: "Stop", Subcmd: "stop", Timeout: 10},
+		{Event: "SessionStart", Subcmd: hookSubcmdSessionStart, Timeout: 10},
+		{Event: "PreToolUse", Matcher: "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|WebFetch|WebSearch|Task.*|mcp__.*", Subcmd: hookSubcmdPreTool, Timeout: 10},
+		{Event: "PostToolUse", Matcher: "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep", Subcmd: hookSubcmdPostTool, Timeout: 5},
+		{Event: "Stop", Subcmd: hookSubcmdStop, Timeout: 10},
 	})
 }
 
-// powerShellHookCommand builds a native Windows PowerShell hook invocation with silent '{}' fallback.
+// DefaultGeminiSettingsHooksJSON returns the canonical Gemini CLI settings.json hook structure.
+func DefaultGeminiSettingsHooksJSON() []byte {
+	return BuildAgentHookSettingsJSON([]AgentHookEventSpec{
+		{Event: "SessionStart", Subcmd: hookSubcmdSessionStart, Timeout: 10000},
+		{Event: "BeforeTool", Matcher: ".*", Subcmd: hookSubcmdPreTool, Timeout: 10000},
+		{Event: "AfterTool", Matcher: ".*", Subcmd: hookSubcmdPostTool, Timeout: 5000},
+		{Event: "AfterAgent", Subcmd: hookSubcmdStop, Timeout: 10000},
+	})
+}
+
+func buildFlatEventHooksJSON(specs []AgentHookEventSpec, includeVersion bool, buildEntry func(AgentHookEventSpec) map[string]any) []byte {
+	hooksMap := make(map[string]any, len(specs))
+	for _, sp := range specs {
+		hooksMap[sp.Event] = []any{buildEntry(sp)}
+	}
+	envelope := map[string]any{"hooks": hooksMap}
+	if includeVersion {
+		envelope["version"] = 1
+	}
+	out, err := MarshalManifestNoHTML(envelope)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// DefaultCursorHooksJSON returns the canonical Cursor .cursor/hooks.json (version 1) hook manifest.
+func DefaultCursorHooksJSON() []byte {
+	specs := []AgentHookEventSpec{
+		{Event: "sessionStart", Subcmd: hookSubcmdSessionStart, Timeout: 10},
+		{Event: "preToolUse", Subcmd: hookSubcmdPreTool, Timeout: 10},
+		{Event: "beforeShellExecution", Subcmd: hookSubcmdPreTool, Timeout: 10},
+		{Event: "postToolUse", Subcmd: hookSubcmdPostTool, Timeout: 5},
+		{Event: "afterFileEdit", Subcmd: hookSubcmdPostTool, Timeout: 5},
+		{Event: "stop", Subcmd: hookSubcmdStop, Timeout: 10},
+	}
+	return buildFlatEventHooksJSON(specs, true, func(sp AgentHookEventSpec) map[string]any {
+		return map[string]any{"type": HookEntryTypeCommand, HookEntryTypeCommand: PosixHookShellCommand(sp.Subcmd), "timeout": sp.Timeout}
+	})
+}
+
 func powerShellHookCommand(subcmd string) string {
 	return fmt.Sprintf(
 		`$c = Get-Command nomos -ErrorAction SilentlyContinue; $b = if ($c) { $c.Source } elseif ($env:USERPROFILE) { @((Join-Path $env:USERPROFILE 'scoop\shims\nomos.exe'),(Join-Path $env:USERPROFILE 'go\bin\nomos.exe'),(Join-Path $env:USERPROFILE '.local\bin\nomos.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1 }; if (-not $b -and $env:APPDATA) { $b = Get-ChildItem (Join-Path $env:APPDATA '*\User\globalStorage\sophialabs.nomos-cli\bin\*\nomos.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -ExpandProperty FullName -First 1 }; if ($b) { $input | & $b hook %s } else { '{}' }`,
@@ -172,37 +257,72 @@ func powerShellHookCommand(subcmd string) string {
 	)
 }
 
-// DefaultVSCodeHooksJSON returns the canonical VS Code / Copilot .github/hooks/nomos.json (version 1) manifest.
-// @intent task_lifecycle_cli_spec.md
+// DefaultVSCodeHooksJSON returns the canonical VS Code / Copilot .github/hooks/nomos.json manifest.
 func DefaultVSCodeHooksJSON() []byte {
 	specs := []AgentHookEventSpec{
-		{Event: "SessionStart", Subcmd: "session-start", Timeout: 10},
-		{Event: "PreToolUse", Subcmd: "pre-tool", Timeout: 10},
-		{Event: "PostToolUse", Subcmd: "post-tool", Timeout: 5},
-		{Event: "Stop", Subcmd: "stop", Timeout: 10},
+		{Event: "SessionStart", Subcmd: hookSubcmdSessionStart, Timeout: 10},
+		{Event: "PreToolUse", Subcmd: hookSubcmdPreTool, Timeout: 10},
+		{Event: "PostToolUse", Subcmd: hookSubcmdPostTool, Timeout: 5},
+		{Event: "Stop", Subcmd: hookSubcmdStop, Timeout: 10},
 	}
-	hooksMap := make(map[string]any, len(specs))
-	for _, sp := range specs {
+	return buildFlatEventHooksJSON(specs, true, func(sp AgentHookEventSpec) map[string]any {
 		cmdStr := PosixHookShellCommand(sp.Subcmd)
-		hooksMap[sp.Event] = []any{
-			map[string]any{
-				"type":               HookEntryTypeCommand,
-				HookEntryTypeCommand: cmdStr,
-				"bash":               cmdStr,
-				"powershell":         powerShellHookCommand(sp.Subcmd),
-				"timeoutSec":         sp.Timeout,
-			},
+		return map[string]any{
+			"type": HookEntryTypeCommand, HookEntryTypeCommand: cmdStr,
+			"bash": cmdStr, "powershell": powerShellHookCommand(sp.Subcmd), "timeoutSec": sp.Timeout,
+		}
+	})
+}
+
+// DefaultCodexHooksJSON returns the canonical OpenAI Codex CLI .codex/hooks.json manifest.
+func DefaultCodexHooksJSON() []byte {
+	return BuildAgentHookSettingsJSON([]AgentHookEventSpec{
+		{Event: "SessionStart", Subcmd: hookSubcmdSessionStart, Timeout: 10},
+		{Event: "PreToolUse", Matcher: ".*", Subcmd: hookSubcmdPreTool, Timeout: 10},
+		{Event: "PostToolUse", Matcher: ".*", Subcmd: hookSubcmdPostTool, Timeout: 5},
+		{Event: "Stop", Subcmd: hookSubcmdStop, Timeout: 10},
+	})
+}
+
+// DefaultWindsurfHooksJSON returns the canonical Windsurf Cascade .windsurf/hooks.json manifest.
+func DefaultWindsurfHooksJSON() []byte {
+	specs := []AgentHookEventSpec{
+		{Event: "pre_write_code", Subcmd: hookSubcmdPreTool},
+		{Event: "pre_run_command", Subcmd: hookSubcmdPreTool},
+		{Event: "pre_mcp_tool_use", Subcmd: hookSubcmdPreTool},
+		{Event: "post_write_code", Subcmd: hookSubcmdPostTool},
+		{Event: "post_run_command", Subcmd: hookSubcmdPostTool},
+	}
+	return buildFlatEventHooksJSON(specs, false, func(sp AgentHookEventSpec) map[string]any {
+		return map[string]any{HookEntryTypeCommand: PosixHookShellCommand(sp.Subcmd), "show_output": true}
+	})
+}
+
+func resolveEnvOrBaseManifest(userScope bool, envKey, baseDir, subDir, fileName string) string {
+	if userScope {
+		if envDir := strings.TrimSpace(os.Getenv(envKey)); envDir != "" {
+			return filepath.Join(envDir, fileName)
 		}
 	}
-	out, err := MarshalManifestNoHTML(map[string]any{"version": 1, "hooks": hooksMap})
-	if err != nil {
-		return nil
-	}
-	return out
+	return filepath.Join(baseDir, subDir, fileName)
+}
+
+// ResolveClaudeManifestPath resolves project or user Claude settings.json paths.
+func ResolveClaudeManifestPath(userScope bool, baseDir string) string {
+	return resolveEnvOrBaseManifest(userScope, "CLAUDE_CONFIG_DIR", baseDir, ClaudeDirToken, SettingsFileName)
+}
+
+// ResolveGeminiManifestPath resolves project or user Gemini settings.json paths.
+func ResolveGeminiManifestPath(userScope bool, baseDir string) string {
+	return resolveEnvOrBaseManifest(userScope, "GEMINI_CONFIG_DIR", baseDir, GeminiDirToken, SettingsFileName)
+}
+
+// ResolveCursorManifestPath resolves project (.cursor/hooks.json) or user (~/.cursor/hooks.json) paths.
+func ResolveCursorManifestPath(userScope bool, baseDir string) string {
+	return resolveEnvOrBaseManifest(userScope, "CURSOR_CONFIG_DIR", baseDir, CursorDirToken, HooksFileName)
 }
 
 // ResolveVSCodeManifestPath resolves project (.github/hooks/nomos.json) or user (~/.copilot/hooks/nomos.json) paths.
-// @intent task_lifecycle_cli_spec.md
 func ResolveVSCodeManifestPath(userScope bool, baseDir string) string {
 	if userScope {
 		if envDir := strings.TrimSpace(os.Getenv("COPILOT_CONFIG_DIR")); envDir != "" {
@@ -211,17 +331,6 @@ func ResolveVSCodeManifestPath(userScope bool, baseDir string) string {
 		return filepath.Join(baseDir, CopilotDirToken, VSCodeHooksSubdirToken, VSCodeHooksFileName)
 	}
 	return filepath.Join(baseDir, VSCodeHooksDirToken, VSCodeHooksSubdirToken, VSCodeHooksFileName)
-}
-
-// DefaultCodexHooksJSON returns the canonical OpenAI Codex CLI .codex/hooks.json manifest.
-// @intent task_lifecycle_cli_spec.md
-func DefaultCodexHooksJSON() []byte {
-	return BuildAgentHookSettingsJSON([]AgentHookEventSpec{
-		{Event: "SessionStart", Subcmd: "session-start", Timeout: 10},
-		{Event: "PreToolUse", Matcher: ".*", Subcmd: "pre-tool", Timeout: 10},
-		{Event: "PostToolUse", Matcher: ".*", Subcmd: "post-tool", Timeout: 5},
-		{Event: "Stop", Subcmd: "stop", Timeout: 10},
-	})
 }
 
 // ResolveCodexHomeDir resolves CODEX_HOME or ~/.codex for OpenAI Codex CLI user-scope detection.
@@ -233,38 +342,11 @@ func ResolveCodexHomeDir(homeDir string) string {
 }
 
 // ResolveCodexManifestPath resolves project (.codex/hooks.json) or user (~/.codex/hooks.json) paths.
-// @intent task_lifecycle_cli_spec.md
 func ResolveCodexManifestPath(userScope bool, baseDir string) string {
 	if userScope {
 		return filepath.Join(ResolveCodexHomeDir(baseDir), HooksFileName)
 	}
 	return filepath.Join(baseDir, CodexDirToken, HooksFileName)
-}
-
-// DefaultWindsurfHooksJSON returns the canonical Windsurf Cascade .windsurf/hooks.json manifest.
-// @intent task_lifecycle_cli_spec.md
-func DefaultWindsurfHooksJSON() []byte {
-	specs := []AgentHookEventSpec{
-		{Event: "pre_write_code", Subcmd: "pre-tool"},
-		{Event: "pre_run_command", Subcmd: "pre-tool"},
-		{Event: "pre_mcp_tool_use", Subcmd: "pre-tool"},
-		{Event: "post_write_code", Subcmd: "post-tool"},
-		{Event: "post_run_command", Subcmd: "post-tool"},
-	}
-	hooksMap := make(map[string]any, len(specs))
-	for _, sp := range specs {
-		hooksMap[sp.Event] = []any{
-			map[string]any{
-				HookEntryTypeCommand: PosixHookShellCommand(sp.Subcmd),
-				"show_output":        true,
-			},
-		}
-	}
-	out, err := MarshalManifestNoHTML(map[string]any{"hooks": hooksMap})
-	if err != nil {
-		return nil
-	}
-	return out
 }
 
 // ResolveWindsurfHomeDir resolves WINDSURF_CONFIG_DIR or ~/.codeium/windsurf for Windsurf user-scope detection.
@@ -276,7 +358,6 @@ func ResolveWindsurfHomeDir(homeDir string) string {
 }
 
 // ResolveWindsurfManifestPath resolves project (.windsurf/hooks.json) or user (~/.codeium/windsurf/hooks.json) paths.
-// @intent task_lifecycle_cli_spec.md
 func ResolveWindsurfManifestPath(userScope bool, baseDir string) string {
 	if userScope {
 		return filepath.Join(ResolveWindsurfHomeDir(baseDir), HooksFileName)

@@ -220,7 +220,7 @@ func TestRebaseOntoTrunkBeforeVerify_DivergedRebaseAndCleanConflictAbort(t *test
 	if postHead := mustRunGit(t, wtDir, "rev-parse", constants.ValHead); postHead != preConflictHead {
 		t.Fatalf("expected clean git rebase --abort rollback to %s, got %s", preConflictHead, postHead)
 	}
-	if !isWorktreeStatusCompletelyClean(wtDir) {
+	if st := inspectWorktreePorcelain(wtDir); !st.ok || !st.clean {
 		t.Fatal("expected worktree status to remain clean after rebase --abort rollback")
 	}
 }

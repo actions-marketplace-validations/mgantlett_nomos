@@ -12,9 +12,9 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 var (
@@ -86,7 +86,7 @@ func evaluateFirstEditImpactAdvisory(p *shellguard.HookPayload, hermeticDir stri
 	}
 	var lines []string
 	for _, rel := range relFiles {
-		if hint := verify.ComputeFirstEditCoChangeHint(canonWt, rel); hint != "" {
+		if hint := sensorsummary.ComputeFirstEditCoChangeHint(canonWt, rel); hint != "" {
 			lines = append(lines, fmt.Sprintf("🧭 [Nomos 1-Hop Impact] %s", hint))
 		}
 	}
@@ -180,7 +180,7 @@ func evaluateFirstHotspotReadHint(p *shellguard.HookPayload, tr *HookSessionTrac
 	if paired := resolveExistingPairedTestRel(canonWt, rel); paired != "" {
 		msg += " | paired test: " + paired
 	}
-	if peers := verify.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
+	if peers := sensorsummary.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
 		msg += " | " + peers
 	}
 	return msg
@@ -229,7 +229,7 @@ func evaluateMonorepoFirstReadSeamHint(canonWt, rel string, tr *HookSessionTrace
 	if paired := resolveExistingPairedTestRel(canonWt, rel); paired != "" {
 		parts = append(parts, "paired test: "+paired)
 	}
-	if peers := verify.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
+	if peers := sensorsummary.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
 		parts = append(parts, peers)
 	}
 	if len(parts) == 0 {

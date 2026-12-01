@@ -10,6 +10,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -65,7 +66,7 @@ func TestUpstreamSurgicalRatchetAllowsInlineEditAndBlocksCollateralMove(t *testi
 	if err != nil || !locRes.Passed {
 		t.Fatalf("expected upstream inline edit to pass MaxFileLOCGate, got res=%+v err=%v", locRes, err)
 	}
-	radarRes, err := EvaluateFastFileRadar(repo, filepath.Join(repo, "parser.go"))
+	radarRes, err := sensorsummary.EvaluateFastFileRadar(repo, filepath.Join(repo, "parser.go"))
 	if err != nil || len(radarRes.Breaches) > 0 {
 		t.Fatalf("expected zero FastFileRadar breaches in ratchet_mode=upstream, got %+v err=%v", radarRes, err)
 	}
@@ -105,7 +106,7 @@ func TestUpstreamSurgicalRatchetRejectsForeignCopyrightEmail(t *testing.T) {
 	if err != nil || res.Passed || !strings.Contains(res.Message, "third-party copyright email <maintainer@upstream.dev>") {
 		t.Fatalf("expected foreign copyright email on net-new file to fail, got res=%+v err=%v", res, err)
 	}
-	radar, rErr := EvaluateFastFileRadar(repo, newPath)
+	radar, rErr := sensorsummary.EvaluateFastFileRadar(repo, newPath)
 	if rErr != nil || len(radar.Breaches) == 0 {
 		t.Fatalf("expected FastFileRadar to flag foreign copyright email on net-new file, got %+v err=%v", radar, rErr)
 	}

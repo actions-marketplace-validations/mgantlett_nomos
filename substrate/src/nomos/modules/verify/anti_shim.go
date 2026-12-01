@@ -169,10 +169,8 @@ type antiShimPolicy struct {
 
 // Evaluate walks workspace Go and polyglot source files and validates functions against anti-shim bounds.
 func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	spec := vscope.GateIdentity{Name: g.Name()}
+	root := vscope.ResolveTargetRoot(ctx)
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	policy := antiShimPolicy{
 		forbiddenShims:     cfg.Governance.QualityGates.ForbiddenShims,
@@ -180,9 +178,7 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 		forbidSuppressions: cfg.Governance.QualityGates.IsForbidSuppressionsEnabled(),
 		forbidWeakening:    cfg.Governance.QualityGates.IsForbidAssertionWeakeningEnabled(),
 	}
-
 	var violations []string
-
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
@@ -200,17 +196,13 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 		violations = append(violations, sensorsummary.EvaluateInstructionDriftScoped(ctx, root, cfg.Governance.QualityGates.StrictMode)...)
 	}
 	violations = append(violations, sensorsummary.ScanOrphanedFixtures(ctx, root)...)
-
 	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("detected %d anti-shim violation(s): %s", len(violations), strings.Join(violations, "; ")),
-			Remedy:   "implement real algorithmic logic, restore deleted/weakened tests (or record explicit approval in governance.quality_gates.approved_test_deletions), eliminate panic/empty shims and suppression escapes, and bind every testdata/examples fixture",
-		}, nil
+		return spec.Fail(
+			fmt.Sprintf("detected %d anti-shim violation(s): %s", len(violations), strings.Join(violations, "; ")),
+			"implement real algorithmic logic, restore deleted/weakened tests (or record explicit approval in governance.quality_gates.approved_test_deletions), eliminate panic/empty shims and suppression escapes, and bind every testdata/examples fixture",
+		), nil
 	}
-
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "zero anti-shim violations detected"}, nil
+	return spec.Pass("zero anti-shim violations detected"), nil
 }
 
 func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, policy antiShimPolicy) []string {

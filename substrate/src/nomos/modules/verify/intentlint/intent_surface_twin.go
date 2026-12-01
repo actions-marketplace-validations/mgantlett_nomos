@@ -1,4 +1,4 @@
-package verify
+package intentlint
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
@@ -270,14 +269,14 @@ func extractSubCommitTwinContext(commitMsg string) (string, string, []string) {
 		return "", "", nil
 	}
 	firstLine := strings.TrimSpace(lines[0])
-	if isMergeCommit(firstLine) {
+	if IsMergeCommit(firstLine) {
 		return "", "", nil
 	}
-	m := goldenSubjectSchema.FindStringSubmatch(firstLine)
+	m := GoldenSubjectSchema.FindStringSubmatch(firstLine)
 	if m == nil {
 		return "", "", nil
 	}
-	_, trailers, errMsg := splitBodyAndGitTrailers(lines[1:])
+	_, trailers, errMsg := SplitBodyAndGitTrailers(lines[1:])
 	if errMsg != "" {
 		return m[1], m[2], nil
 	}
@@ -291,7 +290,7 @@ func collectIntentTwinTrailers(trailers map[string][]string) []string {
 	var twins []string
 	for _, twin := range trailers["Twin"] {
 		trimmed := strings.TrimSpace(twin)
-		if strings.HasPrefix(trimmed, "INT-") && canonicalTaskTrailerValRe.MatchString(trimmed) {
+		if strings.HasPrefix(trimmed, "INT-") && CanonicalTaskTrailerValRe.MatchString(trimmed) {
 			twins = append(twins, trimmed)
 		}
 	}
@@ -336,7 +335,9 @@ func IntentTwinModeRemedy(subjectKey string) string {
 	)
 }
 
-func resolveIntentTwinMode(ctx *vscope.VerifyContext) string {
+// ResolveIntentTwinMode resolves the effective intent_twin_mode configured in VerifyContext.
+// @intent nomos_hermetic_worktree_spec.md #QualityGatesConfig
+func ResolveIntentTwinMode(ctx *vscope.VerifyContext) string {
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	if cfg == nil {
 		return config.IntentTwinModeOff
@@ -361,22 +362,22 @@ func hasGitCommitForTaskKey(worktreeDir, taskKey string) bool {
 }
 
 func hasLedgerTaskRecord(taskKey string) bool {
-	dbPath := config.ResolveGlobalDBPath()
-	if strings.TrimSpace(dbPath) == "" {
-		return false
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		return false
-	}
-	db, err := storage.OpenDB(dbPath)
+	rec := lookupLedgerTaskRecord(taskKey)
+	return rec != nil && rec.Status != task.StatusAborted
+}
+
+func readGitRevisionBytes(worktreeDir, rev, relSlashPath string) []byte {
+	out, err := workspace.SafeGitCommand(worktreeDir, "show", rev+":"+relSlashPath).Output()
 	if err != nil {
-		return false
+		return nil
 	}
-	defer func() {
-		if cErr := db.Close(); cErr != nil {
-			// connection closed
-		}
-	}()
-	rec, gErr := task.NewSQLiteTaskStore(db).GetTask(strings.TrimSpace(taskKey))
-	return gErr == nil && rec != nil && rec.Status != task.StatusAborted
+	return out
+}
+
+func readWorktreeDiskBytes(absPath string) []byte {
+	raw, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil
+	}
+	return raw
 }

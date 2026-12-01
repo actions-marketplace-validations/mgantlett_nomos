@@ -1,24 +1,55 @@
+// @intent intent.md task_lifecycle_cli_spec.md nomos_intent_traceability_spec.md polyglot_ast_gate_spec.md
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"github.com/spf13/cobra"
 )
+
+type verifyPRFlags struct {
+	prMode              bool
+	intentBrief         bool
+	updateBenchBaseline bool
+	mutateDiff          bool
+	sarifMode           bool
+	fixesMode           bool
+	fixMode             bool
+	prOutput            string
+	baseRef             string
+}
+
+func bindVerifyPRFlags(cmd *cobra.Command, prFlags *verifyPRFlags) {
+	cmd.Flags().BoolVar(&prFlags.sarifMode, "sarif", false, "Emit OASIS SARIF 2.1.0 JSON report for GitHub Code Scanning")
+	cmd.Flags().BoolVar(&prFlags.fixesMode, "fixes", false, "Emit deterministic machine-actionable repair recipes for failed gates (terminal or --json)")
+	cmd.Flags().BoolVar(&prFlags.fixMode, "fix", false, "Apply lossless mechanical auto-fixes (gofmt, nomos.schema.json sync) inside worktrees and re-verify")
+	cmd.Flags().BoolVar(&prFlags.prMode, "pr", false, "Emit tamper-evident Pull Request proof receipt (Markdown or --json)")
+	cmd.Flags().BoolVar(&prFlags.intentBrief, "intent-brief", false, "Emit compact 15-second Architectural Intent Brief decision card (Markdown or --json)")
+	cmd.Flags().BoolVar(&prFlags.updateBenchBaseline, "update-bench-baseline", false, "Execute benchmark_ratchet command and refresh baseline metric file")
+	cmd.Flags().StringVar(&prFlags.prOutput, "pr-output", "", "Optional file path to write rendered Pull Request proof receipt")
+	cmd.Flags().BoolVar(&prFlags.mutateDiff, "mutate-diff", false, "Probe modified Go, TypeScript/JS, and Python functions with zero-token AST micro-mutants")
+	cmd.Flags().StringVar(&prFlags.baseRef, "base-ref", "", "Git base reference for PR receipt and diff micro-mutation comparison")
+}
+
+func (f verifyPRFlags) hasCustomProbe() bool {
+	return f.prMode || f.intentBrief || f.mutateDiff || f.sarifMode || f.fixesMode || f.fixMode || strings.TrimSpace(f.prOutput) != ""
+}
 
 // NewVerifyCmd constructs the canonical 'nomos verify' command.
 func NewVerifyCmd() *cobra.Command {
@@ -44,7 +75,7 @@ Zero trust in conversational claims; non-verbal proof via AST and compilation ex
 				return runImpactMap(cmd.OutOrStdout(), targetDir, jsonOutput)
 			}
 			if prFlags.updateBenchBaseline {
-				return runUpdateBenchBaseline(cmd.OutOrStdout(), targetDir, jsonOutput)
+				return prproof.ExecuteUpdateBenchBaseline(cmd.OutOrStdout(), targetDir, jsonOutput)
 			}
 			if prFlags.sarifMode && (jsonOutput || prFlags.prMode) {
 				return types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine --sarif with --json or --pr on nomos verify").
@@ -66,9 +97,7 @@ Zero trust in conversational claims; non-verbal proof via AST and compilation ex
 	cmd.Flags().StringVar(&fastFile, "fast-file", "", "Evaluate sub-15ms single-file AST & security early-warning radar")
 	cmd.Flags().StringVar(&commitRange, "range", "", "Evaluate unattested commits in range (e.g. origin/main..HEAD) for pre-push verification")
 	bindVerifyPRFlags(cmd, &prFlags)
-
 	cmd.AddCommand(newVerifyProofCmd())
-
 	return cmd
 }
 
@@ -121,14 +150,87 @@ func runVerificationWithPR(out io.Writer, spec verifyRunSpec, prFlags verifyPRFl
 		sanitizeVerifiedWorkspaceFlowTaints(ctx.RepoRoot, ctx.WorktreePath)
 		return nil
 	}
-	pipeline := verify.NewPipeline(verify.DefaultBaselineGates())
-	report, err := pipeline.Execute(ctx)
+	report, err := verify.NewPipeline(verify.DefaultBaselineGates()).Execute(ctx)
 	inspectcmd.RecordVerificationAnomalies(repoRoot, activeTask, "verify", report, err)
 	syncVerifyCommandReceipt(repoRoot, targetDir, activeTask, spec.commitRange, baseline, spec.strict, report)
 	if err != nil {
 		return err
 	}
 	return finalizeVerificationReport(out, ctx, spec.jsonOutput, report, prFlags)
+}
+
+func finalizeVerificationReport(out io.Writer, ctx *vscope.VerifyContext, jsonOutput bool, report *verify.PipelineReport, prFlags verifyPRFlags) error {
+	if handled, err := dispatchCustomVerifyReportMode(out, ctx, jsonOutput, report, prFlags); handled {
+		return err
+	}
+	if prFlags.sarifMode {
+		if err := prproof.WriteVerifySarif(out, report, RootCmdVersion); err != nil {
+			return err
+		}
+	} else if err := renderStandardVerifyReport(out, ctx, jsonOutput, report); err != nil {
+		return err
+	}
+	if !report.Passed {
+		return handleFailedVerificationReport(ctx.RepoRoot, ctx.WorktreePath, ctx.TaskID, ctx.AllFiles, ctx.IsBaseline, report)
+	}
+	if prFlags.mutateDiff {
+		if err := executeStandaloneMutateDiff(out, ctx.WorktreePath, prFlags.baseRef); err != nil {
+			return err
+		}
+	}
+	sanitizeVerifiedWorkspaceFlowTaints(ctx.RepoRoot, ctx.WorktreePath)
+	return nil
+}
+
+func dispatchCustomVerifyReportMode(out io.Writer, ctx *vscope.VerifyContext, jsonOutput bool, report *verify.PipelineReport, prFlags verifyPRFlags) (bool, error) {
+	if prFlags.prMode || strings.TrimSpace(prFlags.prOutput) != "" {
+		opts := prproof.PRProofOptions{BaseRef: prFlags.baseRef, MutateDiff: prFlags.mutateDiff, OutputPath: prFlags.prOutput}
+		return true, prproof.ExecutePRProofOutput(out, ctx.WorktreePath, report, opts, jsonOutput, tui.RenderPRProofTerminal)
+	}
+	if prFlags.intentBrief {
+		return true, prproof.ExecuteIntentBriefOutput(out, ctx.WorktreePath, report, prFlags.baseRef, jsonOutput)
+	}
+	if !prFlags.fixesMode && !prFlags.fixMode {
+		return false, nil
+	}
+	updated, err := prproof.ExecuteVerifyFixesOutput(out, ctx, report, prFlags.fixMode, jsonOutput)
+	if err != nil || updated.Passed {
+		return true, err
+	}
+	return true, handleFailedVerificationReport(ctx.RepoRoot, ctx.WorktreePath, ctx.TaskID, ctx.AllFiles, ctx.IsBaseline, updated)
+}
+
+func renderStandardVerifyReport(out io.Writer, ctx *vscope.VerifyContext, jsonOutput bool, report *verify.PipelineReport) error {
+	if jsonOutput {
+		return prproof.WriteJSONOrText(out, true, report, nil)
+	}
+	tui.RenderVerificationSummary(report)
+	if report.Passed && ctx.TaskID != "" {
+		tui.RenderPhaseTransitionNextActions(out, types.PhaseReview, ctx.TaskID, ctx.WorktreePath, ctx.RepoRoot)
+	}
+	return nil
+}
+
+func executeStandaloneMutateDiff(out io.Writer, targetDir, baseRef string) error {
+	mutRep, err := prproof.EvaluateDiffMutations(targetDir, baseRef)
+	if err != nil {
+		return types.NewNomosError(types.ErrCodeCore, "diff micro-mutation probe failed: %v", err)
+	}
+	fmt.Fprint(out, tui.RenderDiffMutationTerminal(mutRep))
+	if !mutRep.Passed {
+		return types.NewNomosError(types.ErrCodeInvariant, "diff micro-mutation oracle detected %d surviving mutant(s)", mutRep.MutantsSurvived)
+	}
+	return nil
+}
+
+func sanitizeVerifiedWorkspaceFlowTaints(repoRoot, targetDir string) {
+	for _, dir := range []string{repoRoot, targetDir} {
+		if dir != "" {
+			if err := capbac.SanitizeWorkspaceExternalTaints(dir); err != nil {
+				return
+			}
+		}
+	}
 }
 
 func normalizeVerifyTargetScope(targetDir string, baseline bool) (string, string, string, bool) {
@@ -153,18 +255,17 @@ func normalizeVerifyTargetScope(targetDir string, baseline bool) (string, string
 }
 
 func handleFailedVerificationReport(repoRoot, targetDir, activeTask string, allFiles, baseline bool, report *verify.PipelineReport) error {
-	var branchName string
 	if !allFiles && !baseline {
 		hookcmd.MarkWorktreeVerificationFailed(targetDir)
-		trapKey := activeTask
+		trapKey, branchName := activeTask, ""
 		if _, cfg, branch, isBranch := hookcmd.ResolveBranchGuardContext(targetDir); isBranch && !hookcmd.IsProtectedTrunkForConfig(branch, cfg) {
 			branchName = branch
 			if trapKey == "" {
 				trapKey = "BRANCH-" + hookcmd.SanitizeBranchSlug(branch)
 			}
 		}
-		recordFailedReportTraps(repoRoot, targetDir, trapKey, report)
-		recordFailedReportShieldEvents(repoRoot, branchName, report)
+		taskcmd.RecordFailedReportTraps(repoRoot, targetDir, trapKey, report)
+		prproof.RecordFailedReportShieldEvents(repoRoot, branchName, report)
 	}
 	for _, res := range report.GateResults {
 		if !res.Passed && res.GateName == "Plane Separation Invariant" {
@@ -176,53 +277,31 @@ func handleFailedVerificationReport(repoRoot, targetDir, activeTask string, allF
 	return types.NewNomosError(types.ErrCodeInvariant, "verification failed: %d/%d gates passed", report.GatesPassed, report.GatesTotal)
 }
 
-func renderVerificationSummary(report *verify.PipelineReport) {
-	fmt.Println(tui.RenderBrandTitle("🛡️  Nomos Deterministic Engineering Substrate · Definition of Done"))
-	fmt.Println(tui.UiRule(tui.RuleStandard))
-	for _, law := range report.LawReports {
-		status := "PASS"
-		if !law.Passed {
-			status = "FAIL"
-		}
-		cells := fmt.Sprintf("[%d/%d Cells]", law.PassedCells, law.TotalCells)
-		fmt.Printf("  %s %s %s     %s   %s\n",
-			tui.UiLabelStyle.Render(fmt.Sprintf("Law %d:", law.Law)),
-			tui.PadStyled(law.Name, 30, tui.UiBoldValueStyle),
-			tui.PadStyled(cells, 11, tui.UiMutedStyle),
-			tui.StyleSemanticBadge(status),
-			tui.UiMutedStyle.Render("("+law.Domain+")"))
+func runFastFileRadar(targetDir, fastFile string, strict bool) error {
+	repoRoot, err := workspace.FindRepoRoot(targetDir)
+	if err != nil {
+		repoRoot = targetDir
 	}
-	fmt.Println(tui.UiRule(tui.RuleStandard))
-	if report.Passed {
-		fmt.Printf("  %s\n", tui.UiSuccessStyle.Render(
-			fmt.Sprintf("✅ All Laws Enforced · %d/%d Gates Satisfied", report.GatesPassed, report.GatesTotal)))
-		if sLine := sensorsummary.FormatSensorSummaryLine(report.SensorSummary, report.UnindexedExtensions); sLine != "" {
-			fmt.Printf("  %s\n", tui.UiMutedStyle.Render("🔬 Sensor Coverage: "+sLine))
-		}
-	} else {
-		renderFailedGatesBlock(report)
+	res, err := sensorsummary.EvaluateFastFileRadar(repoRoot, fastFile)
+	if err != nil || res == nil {
+		return err
 	}
+	tui.RenderFastFileRadar(res)
+	if strict && len(res.Breaches) > 0 {
+		return types.NewNomosError(types.ErrCodeInvariant, "fast-file radar detected %d breach(es) in %s", len(res.Breaches), res.File)
+	}
+	return nil
 }
 
-func renderFailedGatesBlock(report *verify.PipelineReport) {
-	fmt.Printf("  %s\n", tui.UiDangerStyle.Render(
-		fmt.Sprintf("❌ Verification Failed · %d/%d Gates Passed", report.GatesPassed, report.GatesTotal)))
-	for _, res := range report.GateResults {
-		if !res.Passed {
-			fmt.Printf("    ⚠️  %s %s\n",
-				tui.UiDangerStyle.Render("["+res.GateName+"]"),
-				tui.UiValueStyle.Render(res.Message))
-			if res.Remedy != "" {
-				fmt.Printf("       %s %s\n", tui.UiWarnStyle.Render("Remedy:"), tui.UiValueStyle.Render(res.Remedy))
-			}
-			if res.ProbeID != "" {
-				fmt.Printf("       %s %s\n", tui.UiLabelStyle.Render("Inspect:"), tui.UiCommandStyle.Render("nomos capabilities "+res.ProbeID))
-			}
-		}
+func runImpactMap(out io.Writer, targetDir string, jsonOutput bool) error {
+	rep := impact.ComputeWorkspaceImpactReport(targetDir, nil)
+	if jsonOutput {
+		return prproof.WriteJSONOrText(out, true, rep, nil)
 	}
+	tui.RenderImpactMap(out, rep)
+	return nil
 }
 
-// newVerifyProofCmd constructs the 'nomos verify proof' command evaluating the Three Invariant Attestation Vectors.
 func newVerifyProofCmd() *cobra.Command {
 	var jsonOutput bool
 	cmd := &cobra.Command{
@@ -248,11 +327,11 @@ func newVerifyProofCmd() *cobra.Command {
 				return pErr
 			}
 			if jsonOutput {
-				if data, mErr := json.MarshalIndent(report, "", "  "); mErr == nil {
-					fmt.Fprintln(cmd.OutOrStdout(), string(data))
+				if wErr := prproof.WriteJSONOrText(cmd.OutOrStdout(), true, report, nil); wErr != nil {
+					return wErr
 				}
 			} else {
-				renderGateIntegrityAttestationSummary(report)
+				tui.RenderGateIntegrityAttestationSummary(report)
 			}
 			if !report.Passed {
 				return types.NewNomosError(types.ErrCodeInvariant, "gate integrity invariant attestation failed")
@@ -264,131 +343,13 @@ func newVerifyProofCmd() *cobra.Command {
 	return cmd
 }
 
-func renderGateIntegrityAttestationSummary(report *verify.ProofReport) {
-	fmt.Println(tui.RenderBrandTitle("🛡️  Nomos Gate Integrity & Invariant Attestation (Cell 2.3)"))
-	if report.IsCodebaseTargeted {
-		fmt.Printf("  %s %s %s\n",
-			tui.UiLabelStyle.Render("Target Codebase:"),
-			tui.UiBoldValueStyle.Render(report.TargetDir),
-			tui.UiMutedStyle.Render(fmt.Sprintf("(%d Go files analyzed)", report.CodebaseFilesScanned)))
-	}
-	fmt.Println(tui.UiRule(tui.RuleStandard))
-	p1Status := "PASS"
-	if report.MutationScore < 100.0 {
-		p1Status = "FAIL"
-	}
-	renderProofVectorRow("Vector 1: Mutation Testing Sensitivity (MS)",
-		fmt.Sprintf("[%.1f%% · %d/%d Killed]", report.MutationScore, report.MutationKilled, report.MutationTotal),
-		p1Status, report.DurationVector1Micros)
-
-	p2Status := "PASS"
-	if report.FalsePositiveRate > 0.0 {
-		p2Status = "FAIL"
-	}
-	renderProofVectorRow("Vector 2: Metamorphic Reference Invariance (FPR)",
-		fmt.Sprintf("[%.1f%% · %d/%d Passed]", report.FalsePositiveRate, report.ReferenceGatesPass, report.ReferenceGatesTotal),
-		p2Status, report.DurationVector2Micros)
-
-	p3Status := "PASS"
-	if report.NonVacuousGates < report.TotalGatesEvaluated || report.TotalGatesEvaluated == 0 {
-		p3Status = "FAIL"
-	}
-	renderProofVectorRow("Vector 3: AST Structural Anti-Vacuity Audit",
-		fmt.Sprintf("[%d/%d Non-Trivial]", report.NonVacuousGates, report.TotalGatesEvaluated),
-		p3Status, report.DurationVector3Micros)
-	fmt.Println(tui.UiRule(tui.RuleStandard))
-	totalMs := float64(report.DurationTotalMicros) / 1000.0
-	if report.Passed {
-		fmt.Printf("  %s %s\n",
-			tui.UiSuccessStyle.Render("✅ Deterministic Gate Integrity Invariants Satisfied · Exit Code 0"),
-			tui.UiMutedStyle.Render(fmt.Sprintf("(Total: %.2f ms)", totalMs)))
-	} else {
-		fmt.Printf("  %s %s\n",
-			tui.UiDangerStyle.Render("❌ Gate Integrity Invariant Attestation Failed"),
-			tui.UiMutedStyle.Render(fmt.Sprintf("(Total: %.2f ms)", totalMs)))
-	}
-}
-
-func renderProofVectorRow(label, metric, status string, durationMicros int64) {
-	fmt.Printf("  %s %s %s   %s\n",
-		tui.PadStyled(label, 50, tui.UiBoldValueStyle),
-		tui.PadStyled(metric, 22, tui.UiMutedStyle),
-		tui.StyleSemanticBadge(status),
-		tui.UiMutedStyle.Render(fmt.Sprintf("(%.2f ms)", float64(durationMicros)/1000.0)))
-}
-
 func resolveWorktreeTaskKey(worktreeDir string) string {
 	out, err := workspace.SafeGitCommand(worktreeDir, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
 		return ""
 	}
-	branch := strings.TrimSpace(string(out))
-	if strings.HasPrefix(branch, "feature/") {
-		return strings.TrimPrefix(branch, "feature/")
+	if key, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "feature/"); ok {
+		return key
 	}
 	return ""
-}
-
-func runFastFileRadar(targetDir, fastFile string, strict bool) error {
-	repoRoot, err := workspace.FindRepoRoot(targetDir)
-	if err != nil {
-		repoRoot = targetDir
-	}
-	res, err := verify.EvaluateFastFileRadar(repoRoot, fastFile)
-	if err != nil || res == nil {
-		return err
-	}
-	for _, b := range res.Breaches {
-		fmt.Printf("🚨 %s %s: %s\n",
-			tui.UiDangerStyle.Render("[Nomos Radar Breach]"),
-			tui.UiBoldValueStyle.Render(res.File),
-			tui.UiValueStyle.Render(b))
-	}
-	for _, w := range res.Warnings {
-		fmt.Printf("⚠️  %s %s: %s\n",
-			tui.UiWarnStyle.Render("[Nomos Radar >=80% Budget]"),
-			tui.UiBoldValueStyle.Render(res.File),
-			tui.UiValueStyle.Render(w))
-	}
-	if strict && len(res.Breaches) > 0 {
-		return types.NewNomosError(types.ErrCodeInvariant, "fast-file radar detected %d breach(es) in %s", len(res.Breaches), res.File)
-	}
-	return nil
-}
-
-func runImpactMap(out io.Writer, targetDir string, jsonOutput bool) error {
-	rep := impact.ComputeWorkspaceImpactReport(targetDir, nil)
-	if jsonOutput {
-		data, err := json.MarshalIndent(rep, "", "  ")
-		if err != nil {
-			return types.NewNomosError(types.ErrCodeCore, "failed marshaling impact report: %v", err)
-		}
-		fmt.Fprintln(out, string(data))
-		return nil
-	}
-	fmt.Fprintln(out, tui.RenderBrandTitle("🧭 Nomos 1-Hop AST Blast-Radius & Impact Map"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
-	if len(rep.ImpactedPackages) == 0 && len(rep.IndirectBoundaries) == 0 {
-		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("No modified source files detected in workspace."))
-		return nil
-	}
-	for _, item := range rep.ImpactedPackages {
-		fmt.Fprintf(out, "  %s %s\n", tui.UiSubstrateStyle.Render("•"), tui.UiValueStyle.Render(item))
-	}
-	renderIndirectImpactBoundaries(out, rep.IndirectBoundaries)
-	return nil
-}
-
-func renderIndirectImpactBoundaries(out io.Writer, boundaries []impact.IndirectBoundarySignal) {
-	if len(boundaries) == 0 {
-		return
-	}
-	fmt.Fprintf(out, "  %s\n", tui.UiWarnStyle.Render("⚡ Indirect Coupling Boundaries (Runtime / Wire / Non-AST):"))
-	for _, b := range boundaries {
-		syms := ""
-		if len(b.Symbols) > 0 {
-			syms = " [" + strings.Join(b.Symbols, ", ") + "]"
-		}
-		fmt.Fprintf(out, "    • [%s] %s — %s%s\n", tui.UiLabelStyle.Render(b.Category), tui.UiBoldValueStyle.Render(b.File), tui.UiMutedStyle.Render(b.Summary), tui.UiValueStyle.Render(syms))
-	}
 }

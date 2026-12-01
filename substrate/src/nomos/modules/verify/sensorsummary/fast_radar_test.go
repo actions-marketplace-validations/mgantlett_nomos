@@ -1,4 +1,4 @@
-package verify
+package sensorsummary
 
 import (
 	"os"
@@ -6,8 +6,20 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 )
+
+func initTestGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@nomos.dev"}, {"config", "user.name", "Test"}} {
+		if out, err := workspace.SafeGitCommand(dir, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v (%s)", args, err, string(out))
+		}
+	}
+	return dir
+}
 
 // @verifies TC-MEM-16 TC-MEM-17
 func TestEvaluateFastFileRadar_HotScopeSensitizationAndCooling(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -160,7 +161,7 @@ func TestMaxFileLOCGate_AndFastRadar_BlockNetNewMicroFileInHighFanoutPackage(t *
 		t.Fatalf("expected MaxFileLOCGate to block net-new micro-file in high-fanout package, got %+v", wtRes)
 	}
 
-	radarRes, radarErr := EvaluateFastFileRadar(repoDir, extraAbs)
+	radarRes, radarErr := sensorsummary.EvaluateFastFileRadar(repoDir, extraAbs)
 	if radarErr != nil {
 		t.Fatalf("EvaluateFastFileRadar error: %v", radarErr)
 	}

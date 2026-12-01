@@ -1,4 +1,4 @@
-package verify
+package intentlint
 
 import (
 	"os"

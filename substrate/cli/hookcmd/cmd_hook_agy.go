@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"io"
 	"os"
 	"path/filepath"
@@ -177,46 +176,6 @@ func popAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir string) strin
 		return ""
 	}
 	return strings.TrimSpace(string(data))
-}
-
-// DefaultCursorHooksJSON returns the canonical Cursor .cursor/hooks.json (version 1) hook manifest.
-func DefaultCursorHooksJSON() []byte {
-	specs := []initcmd.AgentHookEventSpec{
-		{Event: cursorEventSessionStart, Subcmd: "session-start", Timeout: 10},
-		{Event: cursorEventPreToolUse, Subcmd: "pre-tool", Timeout: 10},
-		{Event: cursorEventBeforeShell, Subcmd: "pre-tool", Timeout: 10},
-		{Event: cursorEventPostToolUse, Subcmd: "post-tool", Timeout: 5},
-		{Event: cursorEventAfterEdit, Subcmd: "post-tool", Timeout: 5},
-		{Event: cursorEventStop, Subcmd: cursorEventStop, Timeout: 10},
-	}
-	hooksMap := make(map[string]any, len(specs))
-	for _, sp := range specs {
-		entry := map[string]any{
-			"type":                       initcmd.HookEntryTypeCommand,
-			initcmd.HookEntryTypeCommand: initcmd.PosixHookShellCommand(sp.Subcmd),
-			"timeout":                    sp.Timeout,
-		}
-		if sp.Matcher != "" {
-			entry["matcher"] = sp.Matcher
-		}
-		hooksMap[sp.Event] = []any{entry}
-	}
-	out, err := initcmd.MarshalManifestNoHTML(map[string]any{"version": 1, "hooks": hooksMap})
-	if err != nil {
-		return nil
-	}
-	return out
-}
-
-// ResolveCursorManifestPath resolves project (.cursor/hooks.json) or user (~/.cursor/hooks.json) manifest paths.
-// @intent task_lifecycle_cli_spec.md
-func ResolveCursorManifestPath(userScope bool, baseDir string) string {
-	if userScope {
-		if envDir := strings.TrimSpace(os.Getenv("CURSOR_CONFIG_DIR")); envDir != "" {
-			return filepath.Join(envDir, HooksFileName)
-		}
-	}
-	return filepath.Join(baseDir, CursorDirToken, HooksFileName)
 }
 
 // isCursorHookEnvelope returns true when the incoming JSON payload carries Cursor hook coordinates.

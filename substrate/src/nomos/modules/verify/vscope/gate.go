@@ -94,10 +94,7 @@ func ResolveVerifyConfig(ctx *VerifyContext) *config.EcosystemConfig {
 }
 
 func loadVerifyConfigUncached(ctx *VerifyContext) *config.EcosystemConfig {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := ResolveTargetRoot(ctx)
 	if p := HasLocalConfig(root); p != "" {
 		if cfg, err := config.LoadConfig(p); err == nil && cfg != nil {
 			return cfg

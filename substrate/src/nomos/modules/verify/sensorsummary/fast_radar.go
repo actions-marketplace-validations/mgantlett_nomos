@@ -1,7 +1,9 @@
-package verify
+package sensorsummary
 
 import (
+	"context"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -34,14 +37,11 @@ type FastFileRadarResult struct {
 func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, error) {
 	absPath := resolveAbsRadarPath(filePath)
 	res := &FastFileRadarResult{File: absPath}
-
-	fi, err := os.Stat(absPath)
-	if err != nil || fi.IsDir() {
+	if fi, err := os.Stat(absPath); err != nil || fi.IsDir() {
 		return res, nil
 	}
 	wtRoot := resolveRadarWorktreeRoot(repoRoot, absPath)
 	res.File = resolveRelativeRadarFile(repoRoot, wtRoot, absPath)
-
 	data, err := os.ReadFile(absPath)
 	if err != nil {
 		return res, nil
@@ -51,7 +51,6 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 	evaluateFastSecretAndEnv(wtRoot, absPath, res.File, string(data), res)
 	evaluateFastForbiddenLiterals(ctx, wtRoot, absPath, res)
 	evaluateFastArchitectureBoundaries(ctx, wtRoot, absPath, res)
-
 	if !vscope.IsSupportedPolyglotSourceFile(absPath) || impact.IsVerificationSuiteFile(filepath.Base(absPath)) {
 		return res, nil
 	}
@@ -82,11 +81,10 @@ func resolveAbsRadarPath(filePath string) string {
 }
 
 func resolveRelativeRadarFile(repoRoot, wtRoot, absPath string) string {
-	if rootRel, err := filepath.Rel(wtRoot, absPath); err == nil && rootRel != "" && !strings.HasPrefix(rootRel, "..") {
-		return filepath.ToSlash(rootRel)
-	}
-	if rootRel, err := filepath.Rel(repoRoot, absPath); err == nil && rootRel != "" && !strings.HasPrefix(rootRel, "..") {
-		return filepath.ToSlash(rootRel)
+	for _, base := range []string{wtRoot, repoRoot} {
+		if rel, err := filepath.Rel(base, absPath); err == nil && rel != "" && !strings.HasPrefix(rel, "..") {
+			return filepath.ToSlash(rel)
+		}
 	}
 	return absPath
 }
@@ -102,11 +100,9 @@ func applyHotScopeRadarReflex(ctx *vscope.VerifyContext, repoRoot, wtRoot, absPa
 
 func evaluateFastArchitectureBoundaries(ctx *vscope.VerifyContext, wtRoot, absPath string, res *FastFileRadarResult) {
 	cfg := vscope.ResolveVerifyConfig(ctx)
-	if cfg == nil || len(cfg.Governance.QualityGates.ArchitectureBoundaries) == 0 {
-		return
+	if cfg != nil && len(cfg.Governance.QualityGates.ArchitectureBoundaries) > 0 {
+		res.Breaches = append(res.Breaches, impact.EvaluateArchitectureBoundaries(wtRoot, []string{absPath}, cfg.Governance.QualityGates.ArchitectureBoundaries)...)
 	}
-	violations := impact.EvaluateArchitectureBoundaries(wtRoot, []string{absPath}, cfg.Governance.QualityGates.ArchitectureBoundaries)
-	res.Breaches = append(res.Breaches, violations...)
 }
 
 func resolveRadarWorktreeRoot(repoRoot, absPath string) string {
@@ -120,29 +116,23 @@ func resolveRadarWorktreeRoot(repoRoot, absPath string) string {
 }
 
 func evaluateFastSecretAndEnv(repoRoot, absPath, relFile, content string, res *FastFileRadarResult) {
-	base := filepath.Base(absPath)
-	if impact.IsProhibitedEnvFileName(base) && !impact.IsGitIgnoredPath(repoRoot, absPath) {
+	if impact.IsProhibitedEnvFileName(filepath.Base(absPath)) && !impact.IsGitIgnoredPath(repoRoot, absPath) {
 		res.Breaches = append(res.Breaches, fmt.Sprintf("unignored credential file %s detected (SecretGate)", relFile))
 	}
-	if isIgnoredSecretFile(absPath) {
-		return
-	}
-	if label := impact.MatchSecretTokenLabel(content); label != "" {
-		res.Breaches = append(res.Breaches, fmt.Sprintf("potential %s detected in %s (SecretGate)", label, relFile))
+	if !IsIgnoredSecretFile(absPath) {
+		if label := impact.MatchSecretTokenLabel(content); label != "" {
+			res.Breaches = append(res.Breaches, fmt.Sprintf("potential %s detected in %s (SecretGate)", label, relFile))
+		}
 	}
 }
 
 func evaluateFastForbiddenLiterals(ctx *vscope.VerifyContext, wtRoot, absPath string, res *FastFileRadarResult) {
-	if !isScannableSourceFile(absPath) {
+	if !polygate.IsPolyglotTargetFile(absPath) || strings.HasSuffix(absPath, "gates_governance.go") {
 		return
 	}
 	cfg := vscope.ResolveVerifyConfig(ctx)
-	patterns := cfg.Governance.QualityGates.ForbiddenLiterals
-	if len(patterns) == 0 && !cfg.Governance.QualityGates.HasForbiddenLiteralsOverride {
-		patterns = defaultForbiddenLiterals()
-	}
 	var clean []string
-	for _, p := range patterns {
+	for _, p := range cfg.Governance.QualityGates.ForbiddenLiterals {
 		if trimmed := strings.Trim(p, "\"'"); trimmed != "" {
 			clean = append(clean, trimmed)
 		}
@@ -150,9 +140,8 @@ func evaluateFastForbiddenLiterals(ctx *vscope.VerifyContext, wtRoot, absPath st
 	if len(clean) == 0 {
 		return
 	}
-	hits := scanFileForLiterals(wtRoot, absPath, clean)
-	hits = polygate.FilterRatchetedForbiddenLiterals(ctx, wtRoot, absPath, clean, hits, scanFileForLiterals)
-	res.Breaches = append(res.Breaches, hits...)
+	hits := ScanFileForLiterals(wtRoot, absPath, clean)
+	res.Breaches = append(res.Breaches, polygate.FilterRatchetedForbiddenLiterals(ctx, wtRoot, absPath, clean, hits, ScanFileForLiterals)...)
 }
 
 func evaluateFastASTBudgets(ctx *vscope.VerifyContext, wtRoot, absPath string, data []byte, warnPct int, res *FastFileRadarResult) {
@@ -174,7 +163,6 @@ func evaluateFastASTBudgets(ctx *vscope.VerifyContext, wtRoot, absPath string, d
 			}
 		}
 	}
-
 	checkBudgetMetricWithPct("file LOC", rep.TotalLOC, t.MaxFileLOC, warnPct, res)
 	if rep.DebtScore > 0 {
 		checkBudgetMetricWithPct("cognitive debt", rep.DebtScore, t.MaxCDS, warnPct, res)
@@ -308,14 +296,40 @@ func evaluateFastHotScopeProbes(ctx *vscope.VerifyContext, absPath, relFile stri
 		maxParams = astdebt.MaxFunctionParams
 	}
 	res.Breaches = append(res.Breaches, astdebt.EvaluateParameterArityViolations(relFile, data, maxParams)...)
-	ext := strings.ToLower(filepath.Ext(absPath))
-	if ext == ".go" {
-		fset := token.NewFileSet()
-		if node, err := parser.ParseFile(fset, absPath, data, 0); err == nil {
-			checkUncheckedErrorsInFile(node, fset, relFile, &res.Breaches)
-		}
-		res.Breaches = append(res.Breaches, scanGoFileAntiShim(token.NewFileSet(), absPath, relFile)...)
+	if strings.EqualFold(filepath.Ext(absPath), ".go") {
+		scanGoHotScopeProbes(absPath, relFile, data, res)
 		return
 	}
-	res.Breaches = append(res.Breaches, scanPolyglotAntiShim(absPath, relFile)...)
+	scanPolyglotHotScopeProbes(absPath, relFile, data, res)
+}
+
+func scanGoHotScopeProbes(absPath, relFile string, data []byte, res *FastFileRadarResult) {
+	fset := token.NewFileSet()
+	node, err := parser.ParseFile(fset, absPath, data, 0)
+	if err != nil {
+		return
+	}
+	CheckGoUncheckedErrorsInFile(node, fset, relFile, &res.Breaches)
+	for _, decl := range node.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil && len(fn.Body.List) == 0 {
+			res.Breaches = append(res.Breaches, fmt.Sprintf("%s:function %s is an empty stub (0 statements)", relFile, fn.Name.Name))
+		}
+	}
+}
+
+func scanPolyglotHotScopeProbes(absPath, relFile string, data []byte, res *FastFileRadarResult) {
+	engine, err := polyast.GetDefaultEngine()
+	if err != nil || engine == nil {
+		return
+	}
+	rep, pErr := engine.ParseAndEvaluate(context.Background(), absPath, data)
+	if pErr != nil || rep == nil {
+		return
+	}
+	for _, fnName := range rep.EmptyBlocks {
+		res.Breaches = append(res.Breaches, fmt.Sprintf("%s:function %s is an empty stub (0 statements)", relFile, fnName))
+	}
+	for _, skip := range rep.SkippedTests {
+		res.Breaches = append(res.Breaches, fmt.Sprintf("%s: test_skip_reward_hack (%s)", relFile, skip))
+	}
 }

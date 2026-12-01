@@ -1,4 +1,5 @@
-package cli
+// @intent task_lifecycle_cli_spec.md
+package taskcmd
 
 import (
 	"encoding/json"
@@ -8,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
@@ -19,7 +20,8 @@ import (
 
 var syncVerifiesTagRe = regexp.MustCompile(`@verifies\s+(TC-[A-Z0-9]+-[0-9]+)\b`)
 
-func newTaskBatchCmd() *cobra.Command {
+// NewTaskBatchCmd constructs the canonical 'nomos task batch' subcommand.
+func NewTaskBatchCmd() *cobra.Command {
 	var filePath, project string
 	var jsonOut bool
 
@@ -38,27 +40,53 @@ atomic SQLite transaction, resolving symbolic $ref keys and rejecting DAG cycles
 			if err != nil {
 				return err
 			}
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			defer func() {
-				if cErr := store.Close(); cErr != nil {
-					// closed
+			effectiveProj := ResolveActiveTaskProject(project)
+			return WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				res, bErr := task.ExecuteTaskBatch(store, raw, effectiveProj)
+				if bErr != nil {
+					return bErr
 				}
-			}()
-			effectiveProj := taskcmd.ResolveActiveTaskProject(project)
-			res, err := task.ExecuteTaskBatch(store, raw, effectiveProj)
-			if err != nil {
-				return err
-			}
-			return renderTaskBatchOutput(cmd.OutOrStdout(), res, jsonOut)
+				return renderTaskBatchOutput(cmd.OutOrStdout(), res, jsonOut)
+			})
 		},
 	}
 	cmd.Flags().StringVarP(&filePath, "file", "F", "-", "Path to JSON TaskBatchManifest file (use '-' for stdin)")
 	cmd.Flags().StringVar(&project, tui.FlagNameProject, "", "Repository project identifier (defaults to active repository)")
 	cmd.Flags().BoolVar(&jsonOut, tui.FlagNameJSON, false, "Emit structured JSON TaskBatchResult")
 	return cmd
+}
+
+// WithDefaultTaskStore opens the canonical SQLite Living Ledger store, invokes fn, and closes it cleanly.
+func WithDefaultTaskStore(fn func(*task.SQLiteTaskStore) error) error {
+	store, err := task.NewDefaultSQLiteTaskStore()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cErr := store.Close(); cErr != nil {
+			// best-effort task store cleanup
+		}
+	}()
+	return fn(store)
+}
+
+// AllocateNextKey computes the next sequential INT-<N> or SUB-<N> task key in store.
+func AllocateNextKey(store task.TaskStore, plane string) (string, error) {
+	prefix := "SUB"
+	if strings.EqualFold(plane, "intent") {
+		prefix = "INT"
+	}
+	maxNum := 0
+	for _, t := range store.ListTasks() {
+		if strings.HasPrefix(t.Key, prefix+"-") {
+			if parts := strings.Split(t.Key, "-"); len(parts) >= 2 {
+				if num, err := strconv.Atoi(parts[1]); err == nil && num > maxNum {
+					maxNum = num
+				}
+			}
+		}
+	}
+	return task.FormatTaskKey(prefix, maxNum+1)
 }
 
 func readBatchManifestBytes(stdin io.Reader, filePath string) ([]byte, error) {
@@ -82,7 +110,7 @@ func readBatchManifestBytes(stdin io.Reader, filePath string) ([]byte, error) {
 
 func renderTaskBatchOutput(out io.Writer, res *task.TaskBatchResult, jsonOut bool) error {
 	if jsonOut {
-		return emitStructuredJSON(out, res)
+		return EmitStructuredJSON(out, res)
 	}
 	fmt.Fprintln(out, tui.RenderBrandTitle(fmt.Sprintf("🕸️  Nomos Atomic DAG Subgraph Compiled (%d tasks)", len(res.Tasks))))
 	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
@@ -97,20 +125,21 @@ func renderTaskBatchOutput(out io.Writer, res *task.TaskBatchResult, jsonOut boo
 	return nil
 }
 
-func emitStructuredJSON(out io.Writer, payload any) error {
+// EmitStructuredJSON writes payload as pretty-printed JSON to out.
+func EmitStructuredJSON(out io.Writer, payload any) error {
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return types.NewNomosError(types.ErrCodeCore, "failed marshaling JSON response: %v", err)
 	}
-	fmt.Fprintln(out, string(data))
+	if _, wErr := fmt.Fprintln(out, string(data)); wErr != nil {
+		return types.NewNomosError(types.ErrCodeCore, "failed writing JSON response: %v", wErr)
+	}
 	return nil
 }
 
-func renderTurnZeroExecutionBrief(out io.Writer, t *task.TaskRecord) {
-	if t == nil {
-		return
-	}
-	if len(t.ScopePaths) == 0 && len(t.Obligations) == 0 && strings.TrimSpace(t.VerifyCmd) == "" {
+// RenderTurnZeroExecutionBrief renders scope paths, obligations, and verify command on task inception.
+func RenderTurnZeroExecutionBrief(out io.Writer, t *task.TaskRecord) {
+	if t == nil || (len(t.ScopePaths) == 0 && len(t.Obligations) == 0 && strings.TrimSpace(t.VerifyCmd) == "") {
 		return
 	}
 	fmt.Fprintf(out, "  %s\n", tui.UiHeaderStyle.Render("Turn-0 Agent Handoff Brief:"))
@@ -125,7 +154,8 @@ func renderTurnZeroExecutionBrief(out io.Writer, t *task.TaskRecord) {
 	}
 }
 
-func verifyTaskBoundObligations(scanRoot string, t *task.TaskRecord) error {
+// VerifyTaskBoundObligations ensures every TC-* obligation declared on a SUB task has an @verifies test tag.
+func VerifyTaskBoundObligations(scanRoot string, t *task.TaskRecord) error {
 	if t == nil || t.Plane != "substrate" || len(t.Obligations) == 0 {
 		return nil
 	}
@@ -185,34 +215,16 @@ func scanFileVerifiesTags(path string, found map[string]bool) {
 
 func isCandidateTestFile(name string) bool {
 	lower := strings.ToLower(name)
-	return strings.HasSuffix(lower, "_test.go") ||
-		strings.HasSuffix(lower, ".test.ts") ||
-		strings.HasSuffix(lower, ".spec.ts") ||
-		strings.HasSuffix(lower, ".test.js") ||
-		strings.HasSuffix(lower, "_test.py") ||
-		(strings.HasPrefix(lower, "test_") && strings.HasSuffix(lower, ".py"))
-}
-
-type pairedRecordBuildSpec struct {
-	key     string
-	plane   string
-	twinKey string
-	project string
-	title   string
-}
-
-func buildPairedRecordFromSpec(spec pairedRecordBuildSpec, opts taskPairOpts, ir *taskcmd.ResolvedCardIR, deps []string) task.TaskRecord {
-	return task.TaskRecord{
-		Key: spec.key, Plane: spec.plane, Project: spec.project, SchemaType: task.SchemaType(spec.plane),
-		Title: spec.title, Description: ir.Body, ScopePaths: ir.ScopePaths,
-		Obligations: ir.Obligations, AcceptanceCriteria: ir.AcceptanceCriteria,
-		VerifyCmd: ir.VerifyCmd, Status: task.StatusTodo,
-		Tier: task.Tier(opts.tier), Priority: opts.priority, TwinKey: spec.twinKey,
-		Dependencies: deps, Burden: ir.Burden,
+	for _, suffix := range []string{"_test.go", ".test.ts", ".spec.ts", ".test.js", "_test.py"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
 	}
+	return strings.HasPrefix(lower, "test_") && strings.HasSuffix(lower, ".py")
 }
 
-func persistTwinnedPair(store task.TaskStore, intTask, subTask task.TaskRecord) error {
+// PersistTwinnedPair creates and binds twinned INT and SUB task records in store.
+func PersistTwinnedPair(store task.TaskStore, intTask, subTask task.TaskRecord) error {
 	if err := store.CreateTask(intTask); err != nil {
 		return fmt.Errorf("failed creating intent task %s: %w", intTask.Key, err)
 	}

@@ -13,8 +13,9 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mtpo"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 var (
@@ -250,7 +251,7 @@ func evaluateFastRadarInMemory(resolved, baseCwd string) string {
 	if pr, err := workspace.FindRepoRoot(resolved); err == nil {
 		repoRoot = pr
 	}
-	res, err := verify.EvaluateFastFileRadar(repoRoot, resolved)
+	res, err := sensorsummary.EvaluateFastFileRadar(repoRoot, resolved)
 	if err != nil || res == nil {
 		return ""
 	}
@@ -273,7 +274,7 @@ func evaluateTwinSurfaceRadarAdvisory(resolved string) string {
 	if !ok || !strings.HasPrefix(taskKey, "SUB-") {
 		return ""
 	}
-	return verify.PreviewWorktreeTwinSurfaceWarning(wtRoot, taskKey)
+	return intentlint.PreviewWorktreeTwinSurfaceWarning(wtRoot, taskKey)
 }
 
 func evaluateMTPOPostToolAdvisory(resolved string) string {

@@ -9,6 +9,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -55,7 +56,7 @@ def rebuild(conn, src, dst, cols):
     conn.execute(f"INSERT INTO {q(dst)} ({col_sql}) SELECT {col_sql} FROM {q(src)}")
     conn.execute(f"DROP TABLE {q(src)}")
 `
-	if hits := DetectPolyglotCWESinks("rebuild.py", []byte(quotedDDL)); len(hits) != 0 {
+	if hits := sensorsummary.DetectPolyglotCWESinks("rebuild.py", []byte(quotedDDL)); len(hits) != 0 {
 		t.Fatalf("expected identifier-quoted DDL migration to pass CWE-89, got %v", hits)
 	}
 
@@ -65,12 +66,12 @@ def rebuild(conn, src, dst, cols):
 def insert_user(conn, tbl, val):
     conn.execute(f"INSERT INTO {q(tbl)} VALUES ('{val}')")
 `
-	if hits := DetectPolyglotCWESinks("insert.py", []byte(badValuesSQL)); len(hits) == 0 || !strings.Contains(hits[0], "CWE-89") {
+	if hits := sensorsummary.DetectPolyglotCWESinks("insert.py", []byte(badValuesSQL)); len(hits) == 0 || !strings.Contains(hits[0], "CWE-89") {
 		t.Fatalf("expected VALUES interpolation to trigger CWE-89 even with q() present, got %v", hits)
 	}
 
 	rawTableSQL := "def wipe(conn, tbl):\n    conn.execute(f\"DELETE FROM {tbl}\")\n"
-	if hits := DetectPolyglotCWESinks("wipe.py", []byte(rawTableSQL)); len(hits) == 0 || !strings.Contains(hits[0], "CWE-89") {
+	if hits := sensorsummary.DetectPolyglotCWESinks("wipe.py", []byte(rawTableSQL)); len(hits) == 0 || !strings.Contains(hits[0], "CWE-89") {
 		t.Fatalf("expected unquoted dynamic DELETE FROM {tbl} to still trigger CWE-89, got %v", hits)
 	}
 }

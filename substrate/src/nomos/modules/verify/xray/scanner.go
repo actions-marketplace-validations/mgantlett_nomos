@@ -223,7 +223,7 @@ func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, t
 		cds = eval.Files[0].CDS
 	}
 	stubs := len(eval.EmptyBlocks) + countExplicitPolyglotStubs(lang, data)
-	sinks := len(verify.DetectPolyglotCWESinks(relSlash, data))
+	sinks := len(sensorsummary.DetectPolyglotCWESinks(relSlash, data))
 	maxParams, maxNesting, highArity, deepNest := astdebt.SummarizeFileArityAndNesting(
 		relSlash, data, astdebt.MaxFunctionParams, astdebt.MaxFunctionNesting,
 	)

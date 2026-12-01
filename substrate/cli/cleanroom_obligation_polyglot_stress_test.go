@@ -10,6 +10,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -93,7 +94,7 @@ func runStage1To3PolyglotV1Lifecycle(t *testing.T, repo string) {
 	pyTest := filepath.Join(repo, "tests", "test_order.py")
 
 	writeCleanroomText(t, tsDomain, "// @intent order_spec.md #OrderDTO\nimport { pool } from '../infra/postgres';\nexport interface OrderDTO {\n  orderId: string;\n}\nexport const dbRef = pool;\n")
-	radar, rErr := verify.EvaluateFastFileRadar(repo, tsDomain)
+	radar, rErr := sensorsummary.EvaluateFastFileRadar(repo, tsDomain)
 	if rErr != nil || len(radar.Breaches) == 0 || !strings.Contains(strings.Join(radar.Breaches, "; "), "ts-domain-purity") {
 		t.Fatalf("Stage 1 failed: expected FastFileRadar breach, got: %+v (err=%v)", radar, rErr)
 	}

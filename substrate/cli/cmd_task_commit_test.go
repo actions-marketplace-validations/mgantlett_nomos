@@ -21,7 +21,7 @@ func TestFormatCommitMessage_ExplicitFlagsDividerAndGitTrailers(t *testing.T) {
 		TaskRecord: &task.TaskRecord{Key: "SUB-1212", TwinKey: "INT-734"},
 	}
 
-	msg := formatCommitMessage("SUB-1212", opts)
+	msg := taskcmd.FormatCommitMessage("SUB-1212", opts)
 
 	if !strings.HasPrefix(msg, "[SUB-1212] feat(verify): activate git trailer gate\n\n") {
 		t.Errorf("unexpected subject line:\n%s", msg)
@@ -187,7 +187,7 @@ func TestHydrateCommitMessage_SkipsVerificationSectionAndFlowsProse(t *testing.T
 		},
 	}
 
-	msg := formatCommitMessage("SUB-88", opts)
+	msg := taskcmd.FormatCommitMessage("SUB-88", opts)
 	if !strings.HasPrefix(msg, "[SUB-88] feat(cli): implement CLI widget helper\n\n") {
 		t.Errorf("unexpected hydrated subject:\n%s", msg)
 	}
@@ -207,7 +207,7 @@ func TestHydrateCommitMessage_SkipsVerificationSectionAndFlowsProse(t *testing.T
 
 func TestResolveTaskKeyForCommit_Explicit(t *testing.T) {
 	opts := &taskcmd.CommitCmdOptions{}
-	key, err := resolveTaskKeyForCommit([]string{"sub-1212"}, opts)
+	key, err := taskcmd.ResolveTaskKeyForCommit([]string{"sub-1212"}, opts)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

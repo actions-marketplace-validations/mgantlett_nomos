@@ -1,17 +1,14 @@
+// @intent task_lifecycle_cli_spec.md
 package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
-	"strconv"
 	"strings"
-	"time"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
@@ -62,52 +59,48 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 	if err != nil {
 		return err
 	}
-	store, err := task.NewDefaultSQLiteTaskStore()
-	if err != nil {
-		return err
-	}
-	defer closeTaskStore(store)
-	key, err := resolveOrAllocateCreateKey(store, opts.plane, opts.customKey)
-	if err != nil {
-		return err
-	}
-	deps, err := taskcmd.ResolveValidatedDependencies(store, opts.card.DependsOn, key)
-	if err != nil {
-		return err
-	}
 	twinOf := strings.ToUpper(strings.TrimSpace(opts.twinOf))
 	if twinOf != "" {
-		if err := task.ValidateTaskKey(twinOf); err != nil {
-			return fmt.Errorf("invalid twin task key: %w", err)
+		if vErr := task.ValidateTaskKey(twinOf); vErr != nil {
+			return fmt.Errorf("invalid twin task key: %w", vErr)
 		}
 	}
-
 	role, rErr := task.ValidateTaskRole(opts.role)
 	if rErr != nil {
 		return rErr
 	}
-	t := task.TaskRecord{
-		Key: key, Plane: opts.plane, Project: taskcmd.ResolveActiveTaskProject(opts.card.Project),
-		SchemaType: task.SchemaType(opts.plane), Title: title, Description: ir.Body,
-		ScopePaths: ir.ScopePaths, ExcludeScopePaths: task.NormalizeScopePaths(opts.forbidPaths),
-		Role: role, Obligations: ir.Obligations,
-		AcceptanceCriteria: ir.AcceptanceCriteria, VerifyCmd: ir.VerifyCmd,
-		Status: task.StatusTodo, Tier: task.Tier(opts.tier), Priority: opts.priority,
-		TwinKey: twinOf, Dependencies: deps, Burden: ir.Burden,
-	}
-	if err := store.CreateTask(t); err != nil {
-		return err
-	}
-	if twinOf != "" {
-		if err := store.BindTwin(key, twinOf); err != nil {
-			return fmt.Errorf("failed linking twin %s: %w", twinOf, err)
+	return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+		key, kErr := resolveOrAllocateCreateKey(store, opts.plane, opts.customKey)
+		if kErr != nil {
+			return kErr
 		}
-	}
-	if opts.card.JSONOut {
-		return emitStructuredJSON(os.Stdout, t)
-	}
-	renderCreatedTaskSummary(key, opts.plane, title, twinOf, deps)
-	return nil
+		deps, dErr := taskcmd.ResolveValidatedDependencies(store, opts.card.DependsOn, key)
+		if dErr != nil {
+			return dErr
+		}
+		t := task.TaskRecord{
+			Key: key, Plane: opts.plane, Project: taskcmd.ResolveActiveTaskProject(opts.card.Project),
+			SchemaType: task.SchemaType(opts.plane), Title: title, Description: ir.Body,
+			ScopePaths: ir.ScopePaths, ExcludeScopePaths: task.NormalizeScopePaths(opts.forbidPaths),
+			Role: role, Obligations: ir.Obligations,
+			AcceptanceCriteria: ir.AcceptanceCriteria, VerifyCmd: ir.VerifyCmd,
+			Status: task.StatusTodo, Tier: task.Tier(opts.tier), Priority: opts.priority,
+			TwinKey: twinOf, Dependencies: deps, Burden: ir.Burden,
+		}
+		if err := store.CreateTask(t); err != nil {
+			return err
+		}
+		if twinOf != "" {
+			if err := store.BindTwin(key, twinOf); err != nil {
+				return fmt.Errorf("failed linking twin %s: %w", twinOf, err)
+			}
+		}
+		if opts.card.JSONOut {
+			return taskcmd.EmitStructuredJSON(os.Stdout, t)
+		}
+		renderCreatedTaskSummary(key, opts.plane, title, twinOf, deps)
+		return nil
+	})
 }
 
 func renderCreatedTaskSummary(key, plane, title, twinOf string, deps []string) {
@@ -131,7 +124,7 @@ func renderCreatedTaskSummary(key, plane, title, twinOf string, deps []string) {
 
 func resolveOrAllocateCreateKey(store task.TaskStore, plane, customKey string) (string, error) {
 	if customKey == "" {
-		return allocateNextKey(store, plane)
+		return taskcmd.AllocateNextKey(store, plane)
 	}
 	key := strings.ToUpper(strings.TrimSpace(customKey))
 	if err := task.ValidateTaskKey(key); err != nil {
@@ -184,46 +177,43 @@ func runTaskStartWithOptions(rawKey string, opts taskStartOpts) error {
 	if err := task.ValidateTaskKey(key); err != nil {
 		return err
 	}
-	store, err := task.NewDefaultSQLiteTaskStore()
-	if err != nil {
-		return err
-	}
-	defer closeTaskStore(store)
-	t, err := store.GetTask(key)
-	if err != nil {
-		return err
-	}
 	mgr, err := workspace.NewManager("")
 	if err != nil {
 		return err
 	}
-	if err := validateStartProjectAndOverrides(key, t, mgr.RepoRoot, opts); err != nil {
-		return err
-	}
-	wtPath, err := mgr.CreateWorktree(key)
-	if err != nil {
-		return err
-	}
-	targetPhase, targetStatus := types.PhasePlan, task.StatusPlan
-	if opts.autoEdit {
-		targetPhase, targetStatus = types.PhaseEdit, task.StatusEdit
-	}
-	if err := persistStartedLease(targetPhase, key, wtPath); err != nil {
-		return err
-	}
-	allocateWorktreeMTPO(mgr.RepoRoot, key, wtPath)
-	t.Status = targetStatus
-	if err := store.UpdateTask(*t); err != nil {
-		return err
-	}
-	if opts.jsonOut {
-		return emitStructuredJSON(os.Stdout, task.BuildInspectionRecord(*t, t.Dependencies, nil, wtPath, mgr.BranchName(key)))
-	}
-	tui.RenderTaskStartedBanner(key, wtPath, string(targetPhase))
-	renderTurnZeroExecutionBrief(os.Stdout, t)
-	renderLearnedPitfallsBriefing(mgr.RepoRoot, t.Title, t.ScopePaths)
-	tui.RenderPhaseTransitionNextActions(os.Stdout, targetPhase, key, wtPath, mgr.RepoRoot)
-	return nil
+	return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+		t, gErr := store.GetTask(key)
+		if gErr != nil {
+			return gErr
+		}
+		if vErr := validateStartProjectAndOverrides(key, t, mgr.RepoRoot, opts); vErr != nil {
+			return vErr
+		}
+		wtPath, cErr := mgr.CreateWorktree(key)
+		if cErr != nil {
+			return cErr
+		}
+		targetPhase, targetStatus := types.PhasePlan, task.StatusPlan
+		if opts.autoEdit {
+			targetPhase, targetStatus = types.PhaseEdit, task.StatusEdit
+		}
+		if lErr := taskcmd.PersistStartedLease(targetPhase, key, wtPath); lErr != nil {
+			return lErr
+		}
+		taskcmd.AllocateWorktreeMTPO(mgr.RepoRoot, key, wtPath)
+		t.Status = targetStatus
+		if uErr := store.UpdateTask(*t); uErr != nil {
+			return uErr
+		}
+		if opts.jsonOut {
+			return taskcmd.EmitStructuredJSON(os.Stdout, task.BuildInspectionRecord(*t, t.Dependencies, nil, wtPath, mgr.BranchName(key)))
+		}
+		tui.RenderTaskStartedBanner(key, wtPath, string(targetPhase))
+		taskcmd.RenderTurnZeroExecutionBrief(os.Stdout, t)
+		taskcmd.RenderLearnedPitfallsBriefing(mgr.RepoRoot, t.Title, t.ScopePaths)
+		tui.RenderPhaseTransitionNextActions(os.Stdout, targetPhase, key, wtPath, mgr.RepoRoot)
+		return nil
+	})
 }
 
 func validateStartProjectAndOverrides(key string, t *task.TaskRecord, repoRoot string, opts taskStartOpts) error {
@@ -250,19 +240,6 @@ func validateStartProjectAndOverrides(key string, t *task.TaskRecord, repoRoot s
 	return nil
 }
 
-func persistStartedLease(phase types.Phase, key, wtPath string) error {
-	tok, err := capbac.MintToken(phase, key, wtPath, 100, 24*time.Hour)
-	if err != nil {
-		return err
-	}
-	db, err := storage.OpenDB("")
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = db.Close() }()
-	return storage.SaveLease(db, tok.ID, key, string(phase), 100, 0)
-}
-
 func newTaskEditCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "edit <key>",
@@ -272,20 +249,9 @@ func newTaskEditCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := strings.ToUpper(strings.TrimSpace(args[0]))
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
+			if err := transitionStoredTaskPhase(key, task.StatusEdit, "EDIT"); err != nil {
 				return err
 			}
-			defer closeTaskStore(store)
-			t, err := store.GetTask(key)
-			if err != nil {
-				return err
-			}
-			t.Status = task.StatusEdit
-			if err := store.UpdateTask(*t); err != nil {
-				return err
-			}
-			updateActiveLeasePhase(key, "EDIT")
 			fmt.Printf("✏️  Task %s transitioned to %s phase\n", tui.StyleTaskKey(key), tui.StyleSemanticBadge("EDIT"))
 			tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseEdit, key, "", "")
 			return nil
@@ -302,20 +268,9 @@ func newTaskReviewCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := strings.ToUpper(strings.TrimSpace(args[0]))
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
+			if err := transitionStoredTaskPhase(key, task.StatusReview, "REVIEW"); err != nil {
 				return err
 			}
-			defer closeTaskStore(store)
-			t, err := store.GetTask(key)
-			if err != nil {
-				return err
-			}
-			t.Status = task.StatusReview
-			if err := store.UpdateTask(*t); err != nil {
-				return err
-			}
-			updateActiveLeasePhase(key, "REVIEW")
 			_, gateErr := executeGateCheckForTask(key)
 			if gateErr == nil {
 				tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseReview, key, "", "")
@@ -325,17 +280,19 @@ func newTaskReviewCmd() *cobra.Command {
 	}
 }
 
-func updateActiveLeasePhase(taskKey, phase string) {
-	db, err := storage.OpenDB("")
-	if err != nil {
-		return
-	}
-	defer func() { _ = db.Close() }()
-	if leaseID, _, budget, used, lErr := storage.GetActiveLease(db, taskKey); lErr == nil {
-		if sErr := storage.SaveLease(db, leaseID, taskKey, phase, budget, used); sErr != nil {
-			fmt.Fprintf(os.Stderr, "⚠️  Warning: failed to update lease phase: %v\n", sErr)
+func transitionStoredTaskPhase(key string, status task.Status, leasePhase string) error {
+	err := taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+		t, gErr := store.GetTask(key)
+		if gErr != nil {
+			return gErr
 		}
+		t.Status = status
+		return store.UpdateTask(*t)
+	})
+	if err == nil {
+		taskcmd.UpdateActiveLeasePhase(key, leasePhase)
 	}
+	return err
 }
 
 func newTaskAbortCmd() *cobra.Command {
@@ -356,15 +313,8 @@ func newTaskAbortCmd() *cobra.Command {
 			}
 			taskcmd.RevokeActiveLease(key)
 			mem.RemoveTaskTrapBuffer(mgr.RepoRoot, key)
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err == nil {
-				defer closeTaskStore(store)
-				if t, getErr := store.GetTask(key); getErr == nil {
-					t.Status = task.StatusAborted
-					if updErr := store.UpdateTask(*t); updErr != nil {
-						return updErr
-					}
-				}
+			if sErr := markTaskAbortedBestEffort(key); sErr != nil {
+				return sErr
 			}
 			fmt.Printf("🛑 Task %s %s\n", tui.StyleTaskKey(key), tui.UiWarnStyle.Render("aborted and pruned"))
 			tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseIdle, "", "", mgr.RepoRoot)
@@ -373,22 +323,20 @@ func newTaskAbortCmd() *cobra.Command {
 	}
 }
 
-func allocateNextKey(store task.TaskStore, plane string) (string, error) {
-	prefix := "SUB"
-	if strings.ToLower(plane) == "intent" {
-		prefix = "INT"
+func markTaskAbortedBestEffort(key string) error {
+	store, err := task.NewDefaultSQLiteTaskStore()
+	if err != nil {
+		return nil
 	}
-	tasks := store.ListTasks()
-	maxNum := 0
-	for _, t := range tasks {
-		if strings.HasPrefix(t.Key, prefix+"-") {
-			parts := strings.Split(t.Key, "-")
-			if len(parts) >= 2 {
-				if num, err := strconv.Atoi(parts[1]); err == nil && num > maxNum {
-					maxNum = num
-				}
-			}
+	defer func() {
+		if cErr := store.Close(); cErr != nil {
+			// closed
 		}
+	}()
+	t, getErr := store.GetTask(key)
+	if getErr != nil {
+		return nil
 	}
-	return task.FormatTaskKey(prefix, maxNum+1)
+	t.Status = task.StatusAborted
+	return store.UpdateTask(*t)
 }

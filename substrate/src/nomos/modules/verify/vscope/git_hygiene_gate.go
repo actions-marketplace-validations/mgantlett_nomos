@@ -22,41 +22,22 @@ func (g *GitSubprocessHygieneGate) Name() string {
 
 // Evaluate scans Go source files for direct exec.Command("git") or exec.CommandContext(..., "git") calls.
 func (g *GitSubprocessHygieneGate) Evaluate(ctx *VerifyContext) (*GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
-	if root == "" {
-		root = "."
-	}
-
+	spec := GateIdentity{Name: g.Name()}
+	root := ResolveTargetRootOrDot(ctx)
 	if isExternalNonNomosGoRepo(ctx, root) {
-		return &GateResult{
-			GateName: g.Name(),
-			Passed:   true,
-			Message:  "external Go module without github.com/mgantlett/nomos/substrate dependency (workspace.SafeGitCommand internal-only)",
-		}, nil
+		return spec.Pass("external Go module without github.com/mgantlett/nomos/substrate dependency (workspace.SafeGitCommand internal-only)"), nil
 	}
-
 	violations, err := collectGitSubprocessViolations(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-
-	if len(violations) > 0 {
-		return &GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("detected %d un-sanitized git subprocess invocation(s):\n    - %s", len(violations), strings.Join(violations, "\n    - ")),
-			Remedy:   "use workspace.SafeGitCommand() instead of raw os/exec",
-		}, nil
-	}
-
-	return &GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  "zero un-sanitized git subprocess calls detected; all git executions routed through workspace.SafeGitCommand",
-	}, nil
+	return NewGateOutcome(
+		spec,
+		violations,
+		"zero un-sanitized git subprocess calls detected; all git executions routed through workspace.SafeGitCommand",
+		"un-sanitized git subprocess invocation(s)",
+		"use workspace.SafeGitCommand() instead of raw os/exec",
+	), nil
 }
 
 func isExternalNonNomosGoRepo(ctx *VerifyContext, root string) bool {

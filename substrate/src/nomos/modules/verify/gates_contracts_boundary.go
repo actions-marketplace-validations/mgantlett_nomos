@@ -26,14 +26,7 @@ func init() {
 }
 
 func resolveBoundaryRoot(ctx *vscope.VerifyContext) string {
-	root := ""
-	if ctx != nil {
-		if ctx.WorktreePath != "" {
-			root = ctx.WorktreePath
-		} else {
-			root = ctx.RepoRoot
-		}
-	}
+	root := vscope.ResolveTargetRoot(ctx)
 	if strings.Contains(filepath.ToSlash(root), "/worktrees/") {
 		return root
 	}
@@ -52,52 +45,27 @@ func (g *ContractParityGate) Name() string { return "Contract Schema Integrity I
 // Evaluate validates JSON Schema artifacts against compiled Go SSoT structures and backend packages.
 // @intent nomos_intent_traceability_spec.md #ContractsConfig
 func (g *ContractParityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	root := resolveBoundaryRoot(ctx)
-	cfg := vscope.ResolveVerifyConfig(ctx)
-	contracts := cfg.Governance.QualityGates.GetContractsBoundary().Contracts
+	contracts := vscope.ResolveVerifyConfig(ctx).Governance.QualityGates.GetContractsBoundary().Contracts
 	if !contracts.Enabled {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "contract boundary verification disabled in configuration (skip)"}, nil
+		return spec.Pass("contract boundary verification disabled in configuration (skip)"), nil
 	}
-
 	schemaFiles := resolveContractSchemaFiles(root, contracts.SchemaFiles)
 	if !hasContractBoundaryScope(root, contracts.SchemaFiles) {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   true,
-			Message:  "no contract schema scope detected; skipping contract schema verification in brownfield repository",
-		}, nil
+		return spec.Pass("no contract schema scope detected; skipping contract schema verification in brownfield repository"), nil
 	}
-
 	if schemaIssue := verifySchemaArtifacts(root, schemaFiles); schemaIssue != "" {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("contract schema verification failed: %s", schemaIssue),
-			Remedy:  "regenerate nomos.schema.json from config.GenerateConfigJSONSchema() or fix schema_files in nomos.yaml (Law 4)",
-		}, nil
+		return spec.Fail(fmt.Sprintf("contract schema verification failed: %s", schemaIssue), "regenerate nomos.schema.json from config.GenerateConfigJSONSchema() or fix schema_files in nomos.yaml (Law 4)"), nil
 	}
-
 	backendCount, bErr := countPolyglotFiles(root, contracts.BackendRoots)
 	if len(contracts.BackendRoots) > 0 && (bErr != nil || backendCount == 0) {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("contract schema verification failed: 0 polyglot backend files discovered in roots %v", contracts.BackendRoots),
-			Remedy:  "ensure backend roots contain polyglot source files",
-		}, nil
+		return spec.Fail(fmt.Sprintf("contract schema verification failed: 0 polyglot backend files discovered in roots %v", contracts.BackendRoots), "ensure backend roots contain polyglot source files"), nil
 	}
-
-	if wireIssue := evaluateScopedContractWireDrift(ctx, root); wireIssue != "" {
-		return &vscope.GateResult{
-			GateName: g.Name(), Passed: false,
-			Message: fmt.Sprintf("contract schema verification failed: %s", wireIssue),
-			Remedy:  "replace Record<string, any|unknown>, dict[str, Any], and map[string]any DTO escape hatches with typed contracts and align snake_case wire keys to compiled json tags (Law 4)",
-		}, nil
+	if wireIssue := sensorsummary.VerifyCorpusWireBoundaryScoped(ctx, root); wireIssue != "" {
+		return spec.Fail(fmt.Sprintf("contract schema verification failed: %s", wireIssue), "replace Record<string, any|unknown>, dict[str, Any], and map[string]any DTO escape hatches with typed contracts and align snake_case wire keys to compiled json tags (Law 4)"), nil
 	}
-
-	return evaluateEngineParity(g.Name(), ctx, root, len(schemaFiles), backendCount)
-}
-
-func evaluateScopedContractWireDrift(ctx *vscope.VerifyContext, root string) string {
-	return sensorsummary.VerifyCorpusWireBoundaryScoped(ctx, root)
+	return evaluateEngineParity(spec, ctx, root, len(schemaFiles), backendCount)
 }
 
 func resolveContractSchemaFiles(root string, configured []string) []string {
@@ -129,7 +97,7 @@ func verifySchemaArtifacts(root string, schemaFiles []string) string {
 	return ""
 }
 
-func evaluateEngineParity(name string, ctx *vscope.VerifyContext, root string, schemaCount, backendCount int) (*vscope.GateResult, error) {
+func evaluateEngineParity(spec vscope.GateIdentity, ctx *vscope.VerifyContext, root string, schemaCount, backendCount int) (*vscope.GateResult, error) {
 	engines := AuditArchitecturalEngines(root)
 	var missingEngines []string
 	implementedCount := 0
@@ -140,16 +108,12 @@ func evaluateEngineParity(name string, ctx *vscope.VerifyContext, root string, s
 			missingEngines = append(missingEngines, eng.Name)
 		}
 	}
-
 	if ctx.Strict && len(missingEngines) > 0 {
-		return &vscope.GateResult{
-			GateName: name, Passed: false,
-			Message: fmt.Sprintf("contract schema verification failed: %d ungrounded architectural engine(s): %s",
-				len(missingEngines), strings.Join(missingEngines, ", ")),
-			Remedy: "implement declared architectural engines in the configured substrate root or align engine contracts",
-		}, nil
+		return spec.Fail(
+			fmt.Sprintf("contract schema verification failed: %d ungrounded architectural engine(s): %s", len(missingEngines), strings.Join(missingEngines, ", ")),
+			"implement declared architectural engines in the configured substrate root or align engine contracts",
+		), nil
 	}
-
 	msg := fmt.Sprintf("contract schema verified: %d JSON schema(s) and %d Go backend files in parity (%d/%d engines active",
 		schemaCount, backendCount, implementedCount, len(engines))
 	if len(missingEngines) > 0 {
@@ -157,8 +121,7 @@ func evaluateEngineParity(name string, ctx *vscope.VerifyContext, root string, s
 	} else {
 		msg += ")"
 	}
-
-	return &vscope.GateResult{GateName: name, Passed: true, Message: msg}, nil
+	return spec.Pass(msg), nil
 }
 
 // InfraPortIngressGate verifies environment variable usage and infrastructure ingress parity.
@@ -169,18 +132,16 @@ func (g *InfraPortIngressGate) Name() string { return "Port Ingress Invariant" }
 
 // Evaluate scans Go source code for environment variable references and asserts declaration parity.
 func (g *InfraPortIngressGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	root := resolveBoundaryRoot(ctx)
-	cfg := vscope.ResolveVerifyConfig(ctx)
-	infra := cfg.Governance.QualityGates.GetContractsBoundary().Infra
+	infra := vscope.ResolveVerifyConfig(ctx).Governance.QualityGates.GetContractsBoundary().Infra
 	if !infra.Enabled {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "infra port ingress disabled in configuration (skip)"}, nil
+		return spec.Pass("infra port ingress disabled in configuration (skip)"), nil
 	}
-
 	envVars := findCodeEnvVars(root)
 	if infra.FailOnOrphanEnv && len(infra.EnvDeclarations) > 0 {
 		for _, declFile := range infra.EnvDeclarations {
-			fullPath := filepath.Join(root, declFile)
-			declared, rErr := readDeclaredEnvVars(fullPath)
+			declared, rErr := readDeclaredEnvVars(filepath.Join(root, declFile))
 			if rErr == nil && len(declared) > 0 {
 				var missing []string
 				for ev := range envVars {
@@ -189,21 +150,12 @@ func (g *InfraPortIngressGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 					}
 				}
 				if len(missing) > 0 {
-					return &vscope.GateResult{
-						GateName: g.Name(), Passed: false,
-						Message: fmt.Sprintf("infra port ingress detected %d undeclared environment variable(s) not in %s: %s", len(missing), declFile, strings.Join(missing, ", ")),
-						Remedy:  "declare all runtime environment variables in .env.example (Law 5)",
-					}, nil
+					return spec.Fail(fmt.Sprintf("infra port ingress detected %d undeclared environment variable(s) not in %s: %s", len(missing), declFile, strings.Join(missing, ", ")), "declare all runtime environment variables in .env.example (Law 5)"), nil
 				}
 			}
 		}
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  fmt.Sprintf("infra port ingress verified: %d environment variables inspected", len(envVars)),
-	}, nil
+	return spec.Pass(fmt.Sprintf("infra port ingress verified: %d environment variables inspected", len(envVars))), nil
 }
 
 // UIAntiMaskSentinelGate verifies that UI components do not contain defensive fallback masks.
@@ -214,17 +166,12 @@ func (g *UIAntiMaskSentinelGate) Name() string { return "UI Anti-Mask Invariant"
 
 // Evaluate asserts that UI components avoid defensive fallback masks that conceal backend contract drift.
 func (g *UIAntiMaskSentinelGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	cfg := vscope.ResolveVerifyConfig(ctx)
-	membrane := cfg.Governance.QualityGates.GetContractsBoundary().Membrane
+	spec := vscope.GateIdentity{Name: g.Name()}
+	membrane := vscope.ResolveVerifyConfig(ctx).Governance.QualityGates.GetContractsBoundary().Membrane
 	if membrane == nil || !membrane.Enabled {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "membrane UI disabled in configuration (open-core boundary skip)"}, nil
+		return spec.Pass("membrane UI disabled in configuration (open-core boundary skip)"), nil
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  "UI membrane anti-mask verified",
-	}, nil
+	return spec.Pass("UI membrane anti-mask verified"), nil
 }
 
 func hasContractBoundaryScope(root string, schemaFiles []string) bool {

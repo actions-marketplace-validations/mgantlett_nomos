@@ -5,8 +5,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -28,10 +28,7 @@ func (g *UncheckedErrorsGate) Name() string { return "Unchecked Error Hygiene In
 
 // Evaluate checks target source files for discarded error return values.
 func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := vscope.ResolveTargetRoot(ctx)
 	var violations []string
 
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
@@ -51,7 +48,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 			rel = path
 		}
 		var fileViolations []string
-		checkUncheckedErrorsInFile(node, fset, rel, &fileViolations)
+		sensorsummary.CheckGoUncheckedErrorsInFile(node, fset, rel, &fileViolations)
 		violations = append(violations, polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 			baseFset := token.NewFileSet()
 			baseNode, bErr := parser.ParseFile(baseFset, path, baseBytes, 0)
@@ -59,7 +56,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 				return nil
 			}
 			var baseV []string
-			checkUncheckedErrorsInFile(baseNode, baseFset, rel, &baseV)
+			sensorsummary.CheckGoUncheckedErrorsInFile(baseNode, baseFset, rel, &baseV)
 			return baseV
 		})...)
 		return nil
@@ -67,66 +64,13 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "unchecked error walk failed: %v", err)
 	}
-
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("detected %d unchecked error discard(s):\n    - %s", len(violations), strings.Join(violations, "\n    - ")),
-			Remedy:   "handle errors explicitly instead of discarding with blank identifier `_` (Law 7)",
-		}, nil
-	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "zero unchecked error suppressions detected"}, nil
-}
-
-func isIgnoredCallExpr(call *ast.CallExpr) bool {
-	if call == nil {
-		return false
-	}
-	switch fun := call.Fun.(type) {
-	case *ast.SelectorExpr:
-		switch fun.Sel.Name {
-		case "Close", "Write", "Flush", "Scan", "Sscanf", "Encode", "Decode",
-			"Print", "Printf", "Println", "Sprint", "Sprintf", "Fprint", "Fprintf", "Fprintln",
-			"Rollback", "Add", "Done", "Wait", "Seek", "Read", "WriteString":
-			return true
-		}
-		if xIdent, ok := fun.X.(*ast.Ident); ok {
-			switch xIdent.Name {
-			case "fmt", "json", "yaml", "os", "io", "bufio", "strings", "bytes", "math", "rand", "log", "filepath", "strconv", "time", "regexp", "template", "http":
-				return true
-			}
-		}
-	case *ast.Ident:
-		switch fun.Name {
-		case "print", "println", "close", "recover", "append", "copy":
-			return true
-		}
-	}
-	return false
-}
-
-func checkUncheckedErrorsInFile(file *ast.File, fset *token.FileSet, relPath string, violations *[]string) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok || len(assign.Lhs) == 0 {
-			return true
-		}
-		for _, expr := range assign.Rhs {
-			if call, isCall := expr.(*ast.CallExpr); isCall {
-				if isIgnoredCallExpr(call) {
-					continue
-				}
-				lastIdx := len(assign.Lhs) - 1
-				if ident, isIdent := assign.Lhs[lastIdx].(*ast.Ident); isIdent && ident.Name == "_" {
-					pos := fset.Position(assign.Pos())
-					*violations = append(*violations, fmt.Sprintf("%s:%d: discarded call result via blank identifier", relPath, pos.Line))
-					break
-				}
-			}
-		}
-		return true
-	})
+	return vscope.NewGateOutcome(
+		vscope.GateIdentity{Name: g.Name()},
+		violations,
+		"zero unchecked error suppressions detected",
+		"unchecked error discard(s)",
+		"handle errors explicitly instead of discarding with blank identifier `_` (Law 7)",
+	), nil
 }
 
 func evaluatePolyglotUncheckedFile(ctx *vscope.VerifyContext, root, path string) []string {
@@ -154,29 +98,21 @@ func (g *GoToolchainGate) Name() string { return "Go Toolchain Gate" }
 
 // Evaluate executes Go and polyglot syntax and test toolchains.
 func (g *GoToolchainGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if os.Getenv(polygate.EnvInToolchainGate) == "1" {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "re-entrant toolchain execution bypassed"}, nil
+		return spec.Pass("re-entrant toolchain execution bypassed"), nil
 	}
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := vscope.ResolveTargetRoot(ctx)
 	targetDir := resolveGoTargetDir(root)
 	var stacks []string
 	var rec *polygate.ToolchainSuiteReceipt
 	if targetDir != "" {
 		rec = polygate.EvaluateSharedGoSuite(ctx, root, targetDir)
 		if !rec.GoPassed {
-			return &vscope.GateResult{
-				GateName: g.Name(),
-				Passed:   false,
-				Message:  fmt.Sprintf("Go compilation/test failed: %s", polygate.TruncateToolchainOutput(rec.GoOutput)),
-				Remedy:   "resolve Go compiler and test errors (GOWORK=off go test ./...)",
-			}, nil
+			return spec.Fail(fmt.Sprintf("Go compilation/test failed: %s", polygate.TruncateToolchainOutput(rec.GoOutput)), "resolve Go compiler and test errors (GOWORK=off go test ./...)"), nil
 		}
 		stacks = append(stacks, formatGoToolchainStackLabel(rec))
 	}
-
 	polyStacks, polyFail := evaluateOrReusePolyglotToolchains(ctx, root, rec)
 	if polyFail != nil {
 		return polyFail, nil
@@ -193,9 +129,9 @@ func (g *GoToolchainGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResul
 		stacks = append(stacks, benchLabel)
 	}
 	if len(stacks) == 0 {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "no Go or polyglot toolchain module detected in scope"}, nil
+		return spec.Pass("no Go or polyglot toolchain module detected in scope"), nil
 	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: fmt.Sprintf("verified toolchains: %s", strings.Join(stacks, ", "))}, nil
+	return spec.Pass(fmt.Sprintf("verified toolchains: %s", strings.Join(stacks, ", "))), nil
 }
 
 func evaluateOrReusePolyglotToolchains(ctx *vscope.VerifyContext, root string, rec *polygate.ToolchainSuiteReceipt) ([]string, *vscope.GateResult) {
@@ -250,11 +186,10 @@ func CountFileUncheckedErrors(relSlash string, data []byte) int {
 			return 0
 		}
 		var violations []string
-		checkUncheckedErrorsInFile(node, fset, relSlash, &violations)
+		sensorsummary.CheckGoUncheckedErrorsInFile(node, fset, relSlash, &violations)
 		return len(violations)
 	}
-	ext := strings.ToLower(filepath.Ext(relSlash))
-	return len(astdebt.CheckPolyglotUncheckedErrors(ext, relSlash, data))
+	return len(astdebt.CheckPolyglotUncheckedErrors(strings.ToLower(filepath.Ext(relSlash)), relSlash, data))
 }
 
 // SplitFileSecretAndPathLeaks returns separate counts of credential secret tokens and hardcoded host-path literals in a single source file (@intent polyglot_ast_gate_spec.md #XrayReport).
@@ -263,12 +198,12 @@ func SplitFileSecretAndPathLeaks(relSlash string, data []byte) (int, int) {
 		return 0, 0
 	}
 	secretTokens := 0
-	if !isIgnoredSecretFile(relSlash) && impact.MatchSecretTokenLabel(string(data)) != "" {
+	if !sensorsummary.IsIgnoredSecretFile(relSlash) && impact.MatchSecretTokenLabel(string(data)) != "" {
 		secretTokens = 1
 	}
 	pathLeaks := 0
 	if !strings.HasSuffix(relSlash, "gates_governance.go") {
-		pathLeaks = countHostPathLiteralsInBytes(relSlash, data, defaultForbiddenLiterals())
+		pathLeaks = len(sensorsummary.ScanBytesForLiterals(relSlash, data, defaultForbiddenLiterals()))
 	}
 	return secretTokens, pathLeaks
 }
@@ -277,55 +212,6 @@ func SplitFileSecretAndPathLeaks(relSlash string, data []byte) (int, int) {
 func CountFileSecretAndPathLeaks(relSlash string, data []byte) int {
 	secretTokens, pathLeaks := SplitFileSecretAndPathLeaks(relSlash, data)
 	return secretTokens + pathLeaks
-}
-
-func countHostPathLiteralsInBytes(relSlash string, data []byte, patterns []string) int {
-	if len(patterns) == 0 {
-		return 0
-	}
-	if strings.HasSuffix(relSlash, astdebt.ExtGo) {
-		return countGoStringPathLiterals(relSlash, data, patterns)
-	}
-	return countPolyglotLinePathLiterals(string(data), patterns)
-}
-
-func countGoStringPathLiterals(relSlash string, data []byte, patterns []string) int {
-	fset := token.NewFileSet()
-	node, err := parser.ParseFile(fset, relSlash, data, 0)
-	if err != nil || node == nil {
-		return 0
-	}
-	hits := 0
-	ast.Inspect(node, func(n ast.Node) bool {
-		lit, ok := n.(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return true
-		}
-		val := strings.Trim(lit.Value, "`\"")
-		for _, p := range patterns {
-			if strings.Contains(val, p) {
-				hits++
-			}
-		}
-		return true
-	})
-	return hits
-}
-
-func countPolyglotLinePathLiterals(text string, patterns []string) int {
-	hits := 0
-	for _, line := range strings.Split(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		for _, p := range patterns {
-			if strings.Contains(line, p) {
-				hits++
-			}
-		}
-	}
-	return hits
 }
 
 // CountCorpusMagicStringGroups counts package-scoped repeated string literal clusters exceeding maxDup (@intent polyglot_ast_gate_spec.md #XrayReport).

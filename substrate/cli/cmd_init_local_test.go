@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func TestSyncAndClearLocalStealthExcludes_IdempotentAndFailClosed(t *testing.T) {
 	nonGitDir := t.TempDir()
-	if err := syncLocalStealthExcludes(nonGitDir, false); err == nil {
+	if err := initcmd.SyncLocalStealthExcludes(nonGitDir, false); err == nil {
 		t.Fatalf("expected stealth excludes to fail closed outside a Git repository")
 	}
 
@@ -25,10 +26,10 @@ func TestSyncAndClearLocalStealthExcludes_IdempotentAndFailClosed(t *testing.T) 
 		t.Fatalf("seed exclude: %v", err)
 	}
 
-	if err := syncLocalStealthExcludes(repoDir, false); err != nil {
+	if err := initcmd.SyncLocalStealthExcludes(repoDir, false); err != nil {
 		t.Fatalf("first syncLocalStealthExcludes failed: %v", err)
 	}
-	if err := syncLocalStealthExcludes(repoDir, false); err != nil {
+	if err := initcmd.SyncLocalStealthExcludes(repoDir, false); err != nil {
 		t.Fatalf("second syncLocalStealthExcludes failed: %v", err)
 	}
 	raw, rErr := os.ReadFile(excludePath)
@@ -36,11 +37,11 @@ func TestSyncAndClearLocalStealthExcludes_IdempotentAndFailClosed(t *testing.T) 
 		t.Fatalf("read exclude: %v", rErr)
 	}
 	content := string(raw)
-	if strings.Count(content, localStealthStartMarker) != 1 || !strings.Contains(content, "*.log") {
+	if strings.Count(content, initcmd.LocalStealthStartMarker) != 1 || !strings.Contains(content, "*.log") {
 		t.Fatalf("expected single idempotent stealth block preserving custom excludes, got:\n%s", content)
 	}
 
-	if err := clearLocalStealthExcludes(repoDir); err != nil {
+	if err := initcmd.ClearLocalStealthExcludes(repoDir); err != nil {
 		t.Fatalf("clearLocalStealthExcludes failed: %v", err)
 	}
 	clearedRaw, cErr := os.ReadFile(excludePath)
@@ -48,7 +49,7 @@ func TestSyncAndClearLocalStealthExcludes_IdempotentAndFailClosed(t *testing.T) 
 		t.Fatalf("read cleared exclude: %v", cErr)
 	}
 	cleared := string(clearedRaw)
-	if strings.Contains(cleared, localStealthStartMarker) || !strings.Contains(cleared, "*.log") {
+	if strings.Contains(cleared, initcmd.LocalStealthStartMarker) || !strings.Contains(cleared, "*.log") {
 		t.Fatalf("expected stealth block stripped while retaining custom excludes, got:\n%s", cleared)
 	}
 }

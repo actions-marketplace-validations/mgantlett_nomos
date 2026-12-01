@@ -1,3 +1,4 @@
+// @intent task_lifecycle_cli_spec.md
 package initcmd
 
 import (
@@ -8,26 +9,29 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 )
 
-func canonicalBoundaryPatternsForMode(includeWorktrees bool) []string {
-	patterns := make([]string, 0, 10)
-	if includeWorktrees {
-		patterns = append(patterns, "/"+constants.DirWorktrees+"/")
-	}
-	patterns = append(patterns,
-		"/"+constants.DirTmp+"/",
-		"/.vscode/",
-		"/"+constants.DirNomosHome+"/",
+func transientWorkspaceIgnorePatterns() []string {
+	return []string{
+		"/" + constants.DirNomosHome + "/",
+		"/" + constants.DirTmp + "/",
 		"/go.work",
 		"/go.work.sum",
 		"*.tmp",
 		"*.bak",
 		"*.orig",
 		"*.swp",
-	)
-	return patterns
+	}
 }
 
-// ScaffoldNomosBoundaries executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
+func canonicalBoundaryPatternsForMode(includeWorktrees bool) []string {
+	var patterns []string
+	if includeWorktrees {
+		patterns = append(patterns, "/"+constants.DirWorktrees+"/")
+	}
+	patterns = append(patterns, "/.vscode/")
+	return append(patterns, transientWorkspaceIgnorePatterns()...)
+}
+
+// ScaffoldNomosBoundaries applies default worktree-mode operational ignore boundaries.
 func ScaffoldNomosBoundaries(dir string) error {
 	return ScaffoldNomosBoundariesForMode(dir, true, false)
 }
@@ -38,17 +42,13 @@ func ScaffoldNomosBoundariesForMode(dir string, includeWorktrees, localStealth b
 		return nil
 	}
 	boundaries := canonicalBoundaryPatternsForMode(includeWorktrees)
-	gitIgnorePath := filepath.Join(dir, ".gitignore")
-	if err := appendMissingPatterns(gitIgnorePath, "# Nomos Operational Boundaries", boundaries); err != nil {
+	if err := appendMissingPatterns(filepath.Join(dir, ".gitignore"), "# Nomos Operational Boundaries", boundaries); err != nil {
 		return err
 	}
-
-	gitDir := filepath.Join(dir, constants.DirGit)
-	if fi, err := os.Stat(gitDir); err == nil && fi.IsDir() {
-		infoDir := filepath.Join(gitDir, "info")
-		if mkErr := os.MkdirAll(infoDir, 0755); mkErr == nil {
-			gitExcludePath := filepath.Join(infoDir, "exclude")
-			if aErr := appendMissingPatterns(gitExcludePath, "# Nomos Operational Boundaries", boundaries); aErr != nil {
+	if fi, err := os.Stat(filepath.Join(dir, constants.DirGit)); err == nil && fi.IsDir() {
+		infoDir := filepath.Join(dir, constants.DirGit, "info")
+		if os.MkdirAll(infoDir, 0755) == nil {
+			if aErr := appendMissingPatterns(filepath.Join(infoDir, "exclude"), "# Nomos Operational Boundaries", boundaries); aErr != nil {
 				return aErr
 			}
 		}
@@ -72,11 +72,10 @@ func hasIgnorePattern(existingContent, pattern string) bool {
 
 func appendMissingPatterns(filePath, header string, patterns []string) error {
 	existingBytes, err := os.ReadFile(filePath)
-	var existingContent string
+	existingContent := ""
 	if err == nil {
 		existingContent = string(existingBytes)
 	}
-
 	var toAdd []string
 	for _, p := range patterns {
 		if !hasIgnorePattern(existingContent, p) {
@@ -86,8 +85,11 @@ func appendMissingPatterns(filePath, header string, patterns []string) error {
 	if len(toAdd) == 0 {
 		return nil
 	}
-
-	payload := formatIgnoreBlock(existingContent, header, toAdd)
+	prefix := ""
+	if len(existingContent) > 0 && !strings.HasSuffix(existingContent, "\n") {
+		prefix = "\n"
+	}
+	payload := prefix + "\n" + header + "\n" + strings.Join(toAdd, "\n") + "\n"
 	f, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
@@ -97,22 +99,6 @@ func appendMissingPatterns(filePath, header string, patterns []string) error {
 			// non-fatal close
 		}
 	}()
-
 	_, err = f.WriteString(payload)
 	return err
-}
-
-func formatIgnoreBlock(existingContent, header string, toAdd []string) string {
-	var sb strings.Builder
-	if len(existingContent) > 0 && !strings.HasSuffix(existingContent, "\n") {
-		sb.WriteString("\n")
-	}
-	sb.WriteString("\n")
-	sb.WriteString(header)
-	sb.WriteString("\n")
-	for _, p := range toAdd {
-		sb.WriteString(p)
-		sb.WriteString("\n")
-	}
-	return sb.String()
 }

@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -37,7 +38,7 @@ func TestFastFileRadarBudgetAndBreaches(t *testing.T) {
 		t.Fatalf("write sample.go: %v", err)
 	}
 
-	res, err := EvaluateFastFileRadar(dir, target)
+	res, err := sensorsummary.EvaluateFastFileRadar(dir, target)
 	if err != nil {
 		t.Fatalf("EvaluateFastFileRadar failed: %v", err)
 	}

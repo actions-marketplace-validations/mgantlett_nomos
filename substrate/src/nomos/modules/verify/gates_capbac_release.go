@@ -16,6 +16,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -37,46 +38,25 @@ func (g *CapBACLeaseGate) Name() string {
 
 // Evaluate asserts that mutations in an active task worktree possess an active capability lease.
 func (g *CapBACLeaseGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if ctx == nil || ctx.IsBaseline || ctx.TaskID == "" || ctx.Phase == string(types.PhaseIdle) {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   true,
-			Message:  "no active task lease required in trunk baseline or idle state",
-		}, nil
+		return spec.Pass("no active task lease required in trunk baseline or idle state"), nil
 	}
-
 	dbPath := config.ResolveGlobalDBPath()
 	db, err := storage.OpenDB(dbPath)
 	if err != nil {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("failed opening living ledger db: %v", err),
-			Remedy:   "verify SQLite database integrity at " + dbPath,
-		}, nil
+		return spec.Fail(fmt.Sprintf("failed opening living ledger db: %v", err), "verify SQLite database integrity at "+dbPath), nil
 	}
 	defer func() {
 		if cErr := db.Close(); cErr != nil {
 			// database closed
 		}
 	}()
-
 	leaseID, phase, stepBudget, tokensUsed, lErr := storage.GetActiveLease(db, ctx.TaskID)
 	if lErr != nil {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("no active CapBAC capability lease found for task %s: %v", ctx.TaskID, lErr),
-			Remedy:   fmt.Sprintf("run 'nomos task start %s' to acquire an active capability lease", ctx.TaskID),
-		}, nil
+		return spec.Fail(fmt.Sprintf("no active CapBAC capability lease found for task %s: %v", ctx.TaskID, lErr), fmt.Sprintf("run 'nomos task start %s' to acquire an active capability lease", ctx.TaskID)), nil
 	}
-
-	remaining := stepBudget - tokensUsed
-	return &vscope.GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  fmt.Sprintf("active CapBAC lease %s verified for %s [phase %s, %d steps remaining]", leaseID, ctx.TaskID, phase, remaining),
-	}, nil
+	return spec.Pass(fmt.Sprintf("active CapBAC lease %s verified for %s [phase %s, %d steps remaining]", leaseID, ctx.TaskID, phase, stepBudget-tokensUsed)), nil
 }
 
 // ReleaseReceiptGate verifies release provenance and Git Notes infrastructure (Cell 3.3, Law 3).
@@ -90,27 +70,15 @@ func (g *ReleaseReceiptGate) Name() string {
 // Evaluate verifies that release provenance and git notes infrastructure operate cleanly.
 // @intent intent.md task_lifecycle_cli_spec.md #ReleaseNotePayload
 func (g *ReleaseReceiptGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	repoRoot := "."
-	evalRoot := "."
-	if ctx != nil {
-		if ctx.RepoRoot != "" {
-			repoRoot = ctx.RepoRoot
-			evalRoot = ctx.RepoRoot
-		}
-		if ctx.WorktreePath != "" {
-			evalRoot = ctx.WorktreePath
-		}
+	if ctx != nil && ctx.RepoRoot != "" {
+		repoRoot = ctx.RepoRoot
 	}
-
+	evalRoot := vscope.ResolveTargetRootOrDot(ctx)
 	if airlockMsg, airlockRemedy := vscope.EvaluatePreTagReleaseAirlock(ctx, evalRoot); airlockMsg != "" {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  airlockMsg,
-			Remedy:   airlockRemedy,
-		}, nil
+		return spec.Fail(airlockMsg, airlockRemedy), nil
 	}
-
 	showCmd := workspace.SafeGitCommand(repoRoot, "notes", "--ref=refs/notes/nomos/releases", "show", "HEAD")
 	if rawNote, showErr := showCmd.Output(); showErr == nil && len(strings.TrimSpace(string(rawNote))) > 0 {
 		var receipt struct {
@@ -118,19 +86,10 @@ func (g *ReleaseReceiptGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRe
 			SHA256Receipt string `json:"sha256_receipt"`
 		}
 		if jErr := json.Unmarshal(rawNote, &receipt); jErr != nil || receipt.TaskKey == "" || len(receipt.SHA256Receipt) != 64 {
-			return &vscope.GateResult{
-				GateName: g.Name(), Passed: false,
-				Message: "corrupted Git Note receipt on HEAD: missing valid task_key or 64-char sha256_receipt",
-				Remedy:  "re-attest HEAD release provenance via 'nomos task sync'",
-			}, nil
+			return spec.Fail("corrupted Git Note receipt on HEAD: missing valid task_key or 64-char sha256_receipt", "re-attest HEAD release provenance via 'nomos task sync'"), nil
 		}
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  "release receipt provenance verified via Git Notes (refs/notes/nomos/releases)",
-	}, nil
+	return spec.Pass("release receipt provenance verified via Git Notes (refs/notes/nomos/releases)"), nil
 }
 
 func scanGoTypeAliases(root string) []string {
@@ -298,10 +257,8 @@ func (g *ZeroFilesystemAliasGate) Name() string { return "Zero Filesystem Alias 
 
 // Evaluate rejects filesystem symlinks across target workspace paths.
 func (g *ZeroFilesystemAliasGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	spec := vscope.GateIdentity{Name: g.Name()}
+	root := vscope.ResolveTargetRoot(ctx)
 	var symlinks []string
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
@@ -319,17 +276,10 @@ func (g *ZeroFilesystemAliasGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.G
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "zero filesystem alias walk failed: %v", err)
 	}
-
-	violations := polygate.EvaluateZeroFilesystemAliasViolations(symlinks)
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  violations[0],
-			Remedy:   "replace all filesystem symlinks with canonical physical files (Law 6)",
-		}, nil
+	if violations := polygate.EvaluateZeroFilesystemAliasViolations(symlinks); len(violations) > 0 {
+		return spec.Fail(violations[0], "replace all filesystem symlinks with canonical physical files (Law 6)"), nil
 	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "zero filesystem aliases (symlinks) detected"}, nil
+	return spec.Pass("zero filesystem aliases (symlinks) detected"), nil
 }
 
 // PlaneSeparationGate enforces Law 7 by rejecting cross-plane mutations (SUB mutating intent, INT mutating substrate).
@@ -340,15 +290,12 @@ func (g *PlaneSeparationGate) Name() string { return "Plane Separation Invariant
 
 // Evaluate rejects cross-plane mutations between Intent and Substrate roots.
 func (g *PlaneSeparationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if ctx.TaskID == "" || ctx.IsBaseline {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "plane separation verified (baseline or unassigned task)"}, nil
+		return spec.Pass("plane separation verified (baseline or unassigned task)"), nil
 	}
-	workDir := ctx.WorktreePath
-	if workDir == "" {
-		workDir = ctx.RepoRoot
-	}
+	workDir := vscope.ResolveTargetRoot(ctx)
 	modified := vscope.GetModifiedFilesInScope(ctx, workDir)
-
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	var intentRoots, substrateRoots, immutableTests []string
 	if cfg != nil {
@@ -356,18 +303,12 @@ func (g *PlaneSeparationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 		substrateRoots = cfg.Governance.QualityGates.SubstrateSourceRoots
 		immutableTests = cfg.Governance.QualityGates.ImmutableTestPaths
 	}
-
-	violations := EvaluatePlaneViolationsWithRoots(ctx.TaskID, modified, intentRoots, substrateRoots)
+	violations := intentlint.EvaluatePlaneViolationsWithRoots(ctx.TaskID, modified, intentRoots, substrateRoots)
 	violations = append(violations, evaluateWorktreeOracleAndScopeViolations(workDir, ctx.TaskID, modified, immutableTests)...)
 	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  violations[0],
-			Remedy:   PlaneSeparationRemedy(ctx.TaskID),
-		}, nil
+		return spec.Fail(violations[0], intentlint.PlaneSeparationRemedy(ctx.TaskID)), nil
 	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "plane separation intact: zero cross-plane mutations"}, nil
+	return spec.Pass("plane separation intact: zero cross-plane mutations"), nil
 }
 
 func evaluateWorktreeOracleAndScopeViolations(workDir, taskKey string, modified, immutableTests []string) []string {

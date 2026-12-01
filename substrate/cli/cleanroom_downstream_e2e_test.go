@@ -213,7 +213,7 @@ func verifyAdversarialShimRejectedAndRootTaskCommit(t *testing.T, repoDir, wtPat
 		Mechanics: "- Added process_refund with positive cents guard.",
 		AutoStage: true,
 	}
-	if err := runTaskCommitCmd([]string{"SUB-1"}, opts); err != nil {
+	if err := taskcmd.RunTaskCommitCmd([]string{"SUB-1"}, opts); err != nil {
 		t.Fatalf("Vector 5 failed: expected runTaskCommitCmd from repoRoot to auto-resolve worktree and succeed, got: %v", err)
 	}
 	verifyDirtyWorktreeSyncAutoCommit(t, repoDir, wtPath)

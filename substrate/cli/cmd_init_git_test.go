@@ -58,7 +58,7 @@ func TestStageAndCommitGovernanceOnly_PreservesPreStagedUserIndex(t *testing.T) 
 			if strings.Contains(headStat, "wip_feature.go") {
 				t.Fatalf("expected pre-staged wip_feature.go NOT to be swept into baseline init commit, got HEAD files:\n%s", headStat)
 			}
-			for _, gov := range []string{"nomos.yaml", "AGENTS.md", "CLAUDE.md", filepath.Join(claudeDirToken, settingsFileName), filepath.Join(geminiDirToken, settingsFileName), filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName), filepath.Join(openCodeDirToken, "plugins", "nomos.ts")} {
+			for _, gov := range []string{"nomos.yaml", "AGENTS.md", "CLAUDE.md", filepath.Join(initcmd.ClaudeDirToken, initcmd.SettingsFileName), filepath.Join(initcmd.GeminiDirToken, initcmd.SettingsFileName), filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName), filepath.Join(initcmd.OpenCodeDirToken, "plugins", "nomos.ts")} {
 				if !strings.Contains(headStat, filepath.ToSlash(gov)) {
 					t.Errorf("expected %s committed in baseline governance commit, got:\n%s", gov, headStat)
 				}
@@ -125,7 +125,7 @@ func TestPosixHookShellCommand_GUIFallbackPathAndMissingBinaryGrace(t *testing.T
 	minSysBin := filepath.Dir(shBin)
 
 	claudePreCmd := extractFirstShellHookCommand(t, initcmd.DefaultClaudeSettingsHooksJSON(), "PreToolUse")
-	geminiPreCmd := extractFirstShellHookCommand(t, DefaultGeminiSettingsHooksJSON(), "BeforeTool")
+	geminiPreCmd := extractFirstShellHookCommand(t, initcmd.DefaultGeminiSettingsHooksJSON(), "BeforeTool")
 	if claudePreCmd != geminiPreCmd {
 		t.Fatalf("expected identical POSIX pre-tool command across Claude and Gemini manifests")
 	}

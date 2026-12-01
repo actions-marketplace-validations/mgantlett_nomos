@@ -1,13 +1,14 @@
+// @intent task_lifecycle_cli_spec.md
 package initcmd
 
 import (
 	"bytes"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -15,20 +16,14 @@ import (
 
 const schemaRawPrefix = "https://raw.githubusercontent.com/mgantlett/nomos/v"
 
-var managedHookScriptNames = workspace.AmbientHookScriptNames()
-
 // DetectWorkspaceContractDrift inspects a Nomos-governed repository for managed template or schema tag drift.
 // @intent task_lifecycle_cli_spec.md #UpdateReport
 func DetectWorkspaceContractDrift(repoRoot string) []string {
 	cleanRoot := strings.TrimSpace(repoRoot)
-	if cleanRoot == "" {
-		return nil
-	}
 	configPath := filepath.Join(cleanRoot, constants.FileNomosYAML)
-	if _, err := os.Stat(configPath); err != nil {
+	if cleanRoot == "" || !PathExists(configPath) {
 		return nil
 	}
-
 	var drifted []string
 	if hasSchemaPinDrift(configPath) {
 		drifted = append(drifted, constants.FileNomosYAML)
@@ -39,12 +34,7 @@ func DetectWorkspaceContractDrift(repoRoot string) []string {
 	if hasClaudeFileDrift(filepath.Join(cleanRoot, "CLAUDE.md")) {
 		drifted = append(drifted, "CLAUDE.md")
 	}
-	if tui.DetectAdapterDriftFn != nil {
-		drifted = append(drifted, tui.DetectAdapterDriftFn(cleanRoot)...)
-	} else if hasAmbientHookScriptsDrift(cleanRoot) {
-		drifted = append(drifted, filepath.ToSlash(filepath.Join(AgentsDirToken, "scripts")))
-	}
-	return drifted
+	return append(drifted, DetectAdapterAndStealthDrift(cleanRoot)...)
 }
 
 func hasSchemaPinDrift(configPath string) bool {
@@ -53,10 +43,7 @@ func hasSchemaPinDrift(configPath string) bool {
 		return false
 	}
 	pinVer := extractNomosSchemaPinVersion(string(data))
-	if pinVer == "" {
-		return false
-	}
-	return CompareSemver(pinVer, tui.ResolveAppVersion()) < 0
+	return pinVer != "" && CompareSemver(pinVer, tui.ResolveAppVersion()) < 0
 }
 
 func extractNomosSchemaPinVersion(content string) string {
@@ -81,8 +68,7 @@ func hasProtocolFileDrift(repoRoot, targetPath string) bool {
 	if tErr != nil {
 		return false
 	}
-	merged := MergeProtocolContent(existing, tmpl)
-	return !bytes.Equal(bytes.TrimSpace(existing), bytes.TrimSpace(merged))
+	return !bytes.Equal(bytes.TrimSpace(existing), bytes.TrimSpace(MergeProtocolContent(existing, tmpl)))
 }
 
 func hasClaudeFileDrift(targetPath string) bool {
@@ -90,34 +76,7 @@ func hasClaudeFileDrift(targetPath string) bool {
 	if err != nil {
 		return false
 	}
-	merged := mergeClaudeImportContent(existing)
-	return !bytes.Equal(bytes.TrimSpace(existing), bytes.TrimSpace(merged))
-}
-
-func hasAmbientHookScriptsDrift(repoRoot string) bool {
-	manifestPath := filepath.Join(repoRoot, AgentsDirToken, HooksFileName)
-	if _, err := os.Stat(manifestPath); err != nil {
-		return false
-	}
-	scriptsDir := filepath.Join(repoRoot, AgentsDirToken, "scripts")
-	for _, legacy := range workspace.LegacyAmbientHookScriptNames() {
-		if _, err := os.Stat(filepath.Join(scriptsDir, legacy)); err == nil {
-			return true
-		}
-	}
-	for _, name := range managedHookScriptNames {
-		expected, tErr := tui.ReadEmbeddedTemplate("templates/hooks/scripts/" + name)
-		if tErr != nil {
-			continue
-		}
-		actual, rErr := os.ReadFile(filepath.Join(scriptsDir, name))
-		normActual := bytes.ReplaceAll(actual, []byte("\r\n"), []byte("\n"))
-		normExpected := bytes.ReplaceAll(expected, []byte("\r\n"), []byte("\n"))
-		if rErr != nil || !bytes.Equal(normActual, normExpected) {
-			return true
-		}
-	}
-	return false
+	return !bytes.Equal(bytes.TrimSpace(existing), bytes.TrimSpace(mergeClaudeImportContent(existing)))
 }
 
 // SyncWorkspaceContracts refreshes managed AGENTS.md, CLAUDE.md, ambient hooks, schema pin, and git hooks in repoRoot.
@@ -131,10 +90,8 @@ func SyncWorkspaceContracts(repoRoot string) ([]string, error) {
 	if rErr != nil {
 		return nil, rErr
 	}
-	if tui.RefreshLocalStealthFn != nil {
-		if sErr := tui.RefreshLocalStealthFn(absDir); sErr != nil {
-			return nil, sErr
-		}
+	if sErr := RefreshLocalStealthIfPresent(absDir); sErr != nil {
+		return nil, sErr
 	}
 	if gErr := refreshWorkspaceGitHooks(absDir); gErr != nil {
 		return nil, gErr
@@ -150,8 +107,7 @@ func validateSyncWorkspaceDir(repoRoot string) (string, error) {
 	if err != nil {
 		return "", types.NewNomosError(types.ErrCodeBoundary, "failed resolving workspace path %s: %v", repoRoot, err)
 	}
-	configPath := filepath.Join(absDir, constants.FileNomosYAML)
-	if _, sErr := os.Stat(configPath); sErr != nil {
+	if !PathExists(filepath.Join(absDir, constants.FileNomosYAML)) {
 		return "", types.NewNomosError(types.ErrCodeValidationFailed, "no %s found in %s", constants.FileNomosYAML, absDir).
 			WithRemedy("run 'nomos init' first to initialize Nomos governance in this repository")
 	}
@@ -160,8 +116,7 @@ func validateSyncWorkspaceDir(repoRoot string) (string, error) {
 
 func refreshManagedWorkspaceArtifacts(absDir string) ([]string, error) {
 	var refreshed []string
-	configPath := filepath.Join(absDir, constants.FileNomosYAML)
-	updated, uErr := refreshNomosSchemaPin(configPath)
+	updated, uErr := refreshNomosSchemaPin(filepath.Join(absDir, constants.FileNomosYAML))
 	if uErr != nil {
 		return nil, uErr
 	}
@@ -172,26 +127,23 @@ func refreshManagedWorkspaceArtifacts(absDir string) ([]string, error) {
 		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed refreshing AGENTS.md: %v", err)
 	}
 	refreshed = append(refreshed, "AGENTS.md")
-
-	if _, cStatErr := os.Stat(filepath.Join(absDir, "CLAUDE.md")); cStatErr == nil {
+	if FileExists(filepath.Join(absDir, "CLAUDE.md")) {
 		if err := ScaffoldClaudeConfig(absDir); err != nil {
 			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed refreshing CLAUDE.md: %v", err)
 		}
 		refreshed = append(refreshed, "CLAUDE.md")
 	}
-	if err := tui.ScaffoldAmbientHooksFn(absDir); err != nil {
+	if err := ScaffoldAmbientHooks(absDir); err != nil {
 		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed refreshing ambient lifecycle hooks: %v", err)
 	}
-	if _, hErr := os.Stat(filepath.Join(absDir, AgentsDirToken, HooksFileName)); hErr == nil {
+	if FileExists(filepath.Join(absDir, AgentsDirToken, HooksFileName)) {
 		refreshed = append(refreshed, filepath.ToSlash(filepath.Join(AgentsDirToken, HooksFileName)))
 	}
 	return refreshed, nil
 }
 
 func refreshWorkspaceGitHooks(absDir string) error {
-	gitDir := filepath.Join(absDir, constants.DirGit)
-	fi, err := os.Stat(gitDir)
-	if err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(filepath.Join(absDir, constants.DirGit)); err != nil || !fi.IsDir() {
 		return nil
 	}
 	if hErr := workspace.InstallHooks(absDir); hErr != nil {

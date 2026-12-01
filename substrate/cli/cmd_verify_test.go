@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 )
 
@@ -39,7 +40,7 @@ func TestRenderGateIntegrityAttestationSummary(t *testing.T) {
 		Passed:               true,
 	}
 
-	renderGateIntegrityAttestationSummary(reportPass)
+	tui.RenderGateIntegrityAttestationSummary(reportPass)
 
 	reportFail := &verify.ProofReport{
 		MutationScore:       75.0,
@@ -52,7 +53,7 @@ func TestRenderGateIntegrityAttestationSummary(t *testing.T) {
 		TotalGatesEvaluated: 42,
 		Passed:              false,
 	}
-	renderGateIntegrityAttestationSummary(reportFail)
+	tui.RenderGateIntegrityAttestationSummary(reportFail)
 }
 
 func TestVerifyProofCmd_Execution(t *testing.T) {

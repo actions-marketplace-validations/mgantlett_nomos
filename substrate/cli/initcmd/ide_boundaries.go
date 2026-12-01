@@ -20,26 +20,12 @@ const (
 	globNodeModules    = "**/node_modules/**"
 )
 
-var defaultIDEExcludeGlobs = []string{
-	globWorktrees,
-	globTmp,
-	globBuild,
-	globSvelteKit,
-	globDist,
-	globNodeModules,
-}
+var defaultIDEExcludeGlobs = []string{globWorktrees, globTmp, globBuild, globSvelteKit, globDist, globNodeModules}
 
-var defaultGoplsFilters = []string{
-	"-worktrees",
-	"-.tmp",
-	"-node_modules",
-	"-build",
-	"-dist",
-}
+var defaultGoplsFilters = []string{"-worktrees", "-.tmp", "-node_modules", "-build", "-dist"}
 
 // EnsureIDEBoundarySettings non-destructively ensures `<repoRoot>/.vscode/settings.json`
 // excludes transient Nomos worktrees and build caches from IDE file watchers, search, and gopls.
-// This prevents TypeScript, Svelte, and Go language servers from re-indexing cloned worktrees.
 func EnsureIDEBoundarySettings(repoRoot string) error {
 	if repoRoot == "" {
 		return nil
@@ -49,18 +35,10 @@ func EnsureIDEBoundarySettings(repoRoot string) error {
 	if err != nil || skip {
 		return err
 	}
-
 	changed := mergeBoolExcludeMap(rootMap, "files.exclude", []string{globWorktrees})
-	if mergeBoolExcludeMap(rootMap, "files.watcherExclude", defaultIDEExcludeGlobs) {
-		changed = true
-	}
-	if mergeBoolExcludeMap(rootMap, "search.exclude", defaultIDEExcludeGlobs) {
-		changed = true
-	}
-	if mergeGoplsDirectoryFilters(rootMap) {
-		changed = true
-	}
-
+	changed = mergeBoolExcludeMap(rootMap, "files.watcherExclude", defaultIDEExcludeGlobs) || changed
+	changed = mergeBoolExcludeMap(rootMap, "search.exclude", defaultIDEExcludeGlobs) || changed
+	changed = mergeGoplsDirectoryFilters(rootMap) || changed
 	if !changed && len(existingRaw) > 0 {
 		return nil
 	}

@@ -1,14 +1,23 @@
+// @intent task_lifecycle_cli_spec.md
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mtpo"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 var (
@@ -17,19 +26,89 @@ var (
 	changesBulletFilePat    = regexp.MustCompile("^[-*]\\s+`?([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\\.[A-Za-z0-9]+)`?\\s*:")
 )
 
-func readGitHeadSHA(repoRoot string) string {
-	if repoRoot == "" {
-		return ""
+func executeGateCheckForTask(taskKey string) (*verify.PipelineReport, error) {
+	repoRoot, worktreePath := resolveTaskGateTargets(taskKey)
+	if cached := loadValidWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey, time.Now()); cached != nil {
+		fmt.Printf("🔍 %s %s %s\n",
+			tui.UiSuccessStyle.Render("DoD Verification Succeeded:"),
+			tui.UiBoldValueStyle.Render(fmt.Sprintf("%d/%d gates passed", cached.GatesPassed, cached.GatesTotal)),
+			tui.UiMutedStyle.Render("(clean-tree receipt cache)"))
+		return cached, nil
 	}
-	out, err := workspace.SafeGitCommand(repoRoot, "rev-parse", "HEAD").Output()
+	ctx := &vscope.VerifyContext{RepoRoot: repoRoot, WorktreePath: worktreePath, TaskID: taskKey, Phase: "REVIEW"}
+	report, err := verify.NewPipeline(verify.DefaultBaselineGates()).Execute(ctx)
+	inspectcmd.RecordVerificationAnomalies(repoRoot, taskKey, "task-review", report, err)
 	if err != nil {
-		return ""
+		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
+		return nil, err
 	}
-	sha := strings.TrimSpace(string(out))
-	if len(sha) != 40 && len(sha) != 64 {
-		return ""
+	if !report.Passed {
+		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
+		taskcmd.RecordFailedReportTraps(repoRoot, worktreePath, taskKey, report)
+		return nil, formatFailedTaskGateReport(report)
 	}
-	return sha
+	saveWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey, report)
+	fmt.Printf("🔍 %s %s\n",
+		tui.UiSuccessStyle.Render("DoD Verification Succeeded:"),
+		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d/%d gates passed", report.GatesPassed, report.GatesTotal)))
+	return report, nil
+}
+
+func formatFailedTaskGateReport(report *verify.PipelineReport) error {
+	var failedMsgs []string
+	for _, res := range report.GateResults {
+		if !res.Passed {
+			if res.GateName == "Plane Separation Invariant" {
+				nErr := types.NewNomosError(types.ErrCodeCrossPlaneMutation, "%s", res.Message)
+				nErr.Remedy = res.Remedy
+				return nErr
+			}
+			failedMsgs = append(failedMsgs, fmt.Sprintf("%s: %s", res.GateName, res.Message))
+		}
+	}
+	return types.NewNomosError(types.ErrCodeInvariant, "DoD verification failed: %d/%d gates passed\n  - %s",
+		report.GatesPassed, report.GatesTotal, strings.Join(failedMsgs, "\n  - "))
+}
+
+func rebaseAndVerifySyncedTask(repoRoot, wtPath, branch, key string, squash taskcmd.TaskBranchSquashParams) (*verify.PipelineReport, error) {
+	rebased, rErr := rebaseOntoTrunkIfDiverged(repoRoot, wtPath, branch)
+	if rErr != nil {
+		return nil, rErr
+	}
+	squashed, sErr := taskcmd.SquashTaskBranchIfNeeded(squash)
+	if sErr != nil {
+		return nil, sErr
+	}
+	if rebased || squashed {
+		invalidateWorktreeVerifyReceipt(repoRoot, wtPath)
+	}
+	report, gErr := executeGateCheckForTask(key)
+	if gErr != nil {
+		return nil, gErr
+	}
+	if uErr := mtpo.UpdateBaseCommit("", repoRoot, key, taskcmd.ReadGitHeadSHA(repoRoot)); uErr != nil {
+		// best-effort ledger refresh after verified fast-forward ancestry on trunk
+	}
+	return report, nil
+}
+
+func mergeTrunkWithMTPOGuard(repoRoot, branch, key string) (string, error) {
+	preMergeSHA := taskcmd.ReadGitHeadSHA(repoRoot)
+	verdict, vErr := mtpo.VerifySyncSerializability("", repoRoot, key, preMergeSHA)
+	if vErr == nil && verdict != nil && !verdict.Passed {
+		return "", types.NewNomosError(types.ErrCodeInvariant, "MTPO cross-worktree AST serializability conflict for %s", key).
+			WithRemedy(verdict.Remedy)
+	}
+	if mErr := fastForwardTrunkMerge(repoRoot, branch); mErr != nil {
+		return "", mErr
+	}
+	return preMergeSHA, nil
+}
+
+func completeMTPOSync(repoRoot, key string) {
+	if err := mtpo.CompleteSequence("", repoRoot, key, mtpo.StatusCommitted, taskcmd.ReadGitHeadSHA(repoRoot)); err != nil {
+		return
+	}
 }
 
 func rollbackTrunkMergeOnDBError(repoRoot, preMergeSHA string) {
@@ -44,8 +123,6 @@ func rollbackTrunkMergeOnDBError(repoRoot, preMergeSHA string) {
 	lockTrunk(repoRoot)
 }
 
-// validateReceiptTraceParity cross-checks walkthrough claims against git diff touchedFiles and
-// any recorded worktree hook trace, degrading gracefully when no hook session log exists.
 func validateReceiptTraceParity(wtPath, walkthroughPath string, touchedFiles []string) error {
 	return validateReceiptTraceParityContent(wtPath, readWalkthroughContent(walkthroughPath), touchedFiles)
 }
@@ -60,36 +137,35 @@ func validateReceiptTraceParityContent(wtPath, rawContent string, touchedFiles [
 	if mutatedCount == 0 && trace != nil {
 		mutatedCount = len(trace.MutatedFiles)
 	}
-	if mutatedCount > 0 && walkthroughClaimsZeroMutations(content) {
-		return types.NewNomosError(
-			types.ErrCodeValidationFailed,
-			"Receipt-Trace Parity Violation (Law 2): walkthrough claims zero file modifications, but %d file(s) were mutated in the task diff/trace",
-			mutatedCount,
-		).WithRemedy("update the walkthrough summary to accurately reflect the modified files before re-running 'nomos task sync'")
-	}
-	if offender, claimed := findExclusiveScopeContradiction(content, touchedFiles); offender != "" {
-		return types.NewNomosError(
-			types.ErrCodeValidationFailed,
-			"Receipt-Trace Parity Violation (Law 2): walkthrough claims exclusive modification of '%s', but git diff also modified '%s'",
-			claimed, offender,
-		).WithRemedy("list all modified files or remove false single-file exclusivity claims in the walkthrough")
-	}
-	if phantom := findUnchangedClaimedFileInChangesSection(content, touchedFiles); phantom != "" {
-		return types.NewNomosError(
-			types.ErrCodeValidationFailed,
-			"Receipt-Trace Parity Violation (Law 2): walkthrough ## Changes claims modification of '%s', which has zero diff in the worktree",
-			phantom,
-		).WithRemedy("remove un-modified files from walkthrough ## Changes or stage the missing edits before 'nomos task sync'")
+	if err := verifyWalkthroughFileScopeClaims(content, mutatedCount, touchedFiles); err != nil {
+		return err
 	}
 	if trace == nil || trace.ToolCallsCount == 0 || trace.ShellCommandsCount == 0 {
 		return nil
 	}
 	if trace.TestCommandsCount == 0 && explicitTestRunClaimPat.MatchString(content) {
-		return types.NewNomosError(
-			types.ErrCodeValidationFailed,
+		return types.NewNomosError(types.ErrCodeValidationFailed,
 			"Receipt-Trace Parity Violation (Law 2): walkthrough claims explicit test-runner execution, but the active hook session trace recorded 0 test commands across %d shell call(s)",
-			trace.ShellCommandsCount,
-		).WithRemedy("execute the test suite in the task worktree or remove unverified test-execution claims from the walkthrough")
+			trace.ShellCommandsCount).WithRemedy("execute the test suite in the task worktree or remove unverified test-execution claims from the walkthrough")
+	}
+	return nil
+}
+
+func verifyWalkthroughFileScopeClaims(content string, mutatedCount int, touchedFiles []string) error {
+	if mutatedCount > 0 && walkthroughClaimsZeroMutations(content) {
+		return types.NewNomosError(types.ErrCodeValidationFailed,
+			"Receipt-Trace Parity Violation (Law 2): walkthrough claims zero file modifications, but %d file(s) were mutated in the task diff/trace",
+			mutatedCount).WithRemedy("update the walkthrough summary to accurately reflect the modified files before re-running 'nomos task sync'")
+	}
+	if offender, claimed := findExclusiveScopeContradiction(content, touchedFiles); offender != "" {
+		return types.NewNomosError(types.ErrCodeValidationFailed,
+			"Receipt-Trace Parity Violation (Law 2): walkthrough claims exclusive modification of '%s', but git diff also modified '%s'",
+			claimed, offender).WithRemedy("list all modified files or remove false single-file exclusivity claims in the walkthrough")
+	}
+	if phantom := findUnchangedClaimedFileInChangesSection(content, touchedFiles); phantom != "" {
+		return types.NewNomosError(types.ErrCodeValidationFailed,
+			"Receipt-Trace Parity Violation (Law 2): walkthrough ## Changes claims modification of '%s', which has zero diff in the worktree",
+			phantom).WithRemedy("remove un-modified files from walkthrough ## Changes or stage the missing edits before 'nomos task sync'")
 	}
 	return nil
 }
@@ -97,13 +173,8 @@ func validateReceiptTraceParityContent(wtPath, rawContent string, touchedFiles [
 func walkthroughClaimsZeroMutations(content string) bool {
 	lower := strings.ToLower(content)
 	return hookcmd.HasAnySubstring(lower,
-		"no files were modified",
-		"no files modified",
-		"zero files modified",
-		"zero files changed",
-		"no code changes were made",
-		"made no file modifications",
-	)
+		"no files were modified", "no files modified", "zero files modified",
+		"zero files changed", "no code changes were made", "made no file modifications")
 }
 
 func findExclusiveScopeContradiction(content string, touchedFiles []string) (string, string) {
@@ -118,10 +189,7 @@ func findExclusiveScopeContradiction(content string, touchedFiles []string) (str
 	claimedBase := filepath.Base(claimed)
 	for _, f := range touchedFiles {
 		norm := filepath.ToSlash(strings.TrimSpace(f))
-		if norm == "" {
-			continue
-		}
-		if norm != claimed && !strings.HasSuffix(norm, "/"+claimed) && filepath.Base(norm) != claimedBase {
+		if norm != "" && norm != claimed && !strings.HasSuffix(norm, "/"+claimed) && filepath.Base(norm) != claimedBase {
 			return norm, claimed
 		}
 	}
@@ -136,12 +204,10 @@ func findUnchangedClaimedFileInChangesSection(content string, touchedFiles []str
 			inChanges = strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(line, "## ")), "Changes")
 			continue
 		}
-		if !inChanges {
-			continue
-		}
-		m := changesBulletFilePat.FindStringSubmatch(line)
-		if len(m) == 2 && !matchesAnyTouchedFile(m[1], touchedFiles) {
-			return m[1]
+		if inChanges {
+			if m := changesBulletFilePat.FindStringSubmatch(line); len(m) == 2 && !matchesAnyTouchedFile(m[1], touchedFiles) {
+				return m[1]
+			}
 		}
 	}
 	return ""
@@ -160,13 +226,11 @@ func matchesAnyTouchedFile(claimed string, touchedFiles []string) bool {
 }
 
 func rebaseOntoTrunkIfDiverged(repoRoot, wtPath, branch string) (bool, error) {
-	fi, err := os.Stat(wtPath)
-	if err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(wtPath); err != nil || !fi.IsDir() {
 		return false, nil
 	}
-	trunk := detectDefaultBranch(repoRoot)
-	ancCmd := workspace.SafeGitCommand(repoRoot, "merge-base", "--is-ancestor", trunk, branch)
-	if ancCmd.Run() == nil {
+	trunk := taskcmd.DetectDefaultBranch(repoRoot)
+	if workspace.SafeGitCommand(repoRoot, "merge-base", "--is-ancestor", trunk, branch).Run() == nil {
 		return false, nil
 	}
 	rebCmd := workspace.SafeGitCommand(wtPath, "rebase", trunk)
@@ -185,8 +249,7 @@ func rebaseOntoTrunkIfDiverged(repoRoot, wtPath, branch string) (bool, error) {
 func fastForwardTrunkMerge(repoRoot, branch string) error {
 	healAccidentalBareConfig(repoRoot)
 	unlockTrunk(repoRoot)
-	mergeCmd := workspace.SafeGitCommand(repoRoot, "merge", "--ff-only", branch)
-	if out, err := mergeCmd.CombinedOutput(); err != nil {
+	if out, err := workspace.SafeGitCommand(repoRoot, "merge", "--ff-only", branch).CombinedOutput(); err != nil {
 		lockTrunk(repoRoot)
 		return types.NewNomosError(types.ErrCodeBoundary, "fast-forward merge failed: %s", string(out))
 	}
@@ -198,9 +261,7 @@ func healAccidentalBareConfig(repoRoot string) {
 	if repoRoot == "" {
 		return
 	}
-	gitDir := filepath.Join(repoRoot, ".git")
-	fi, err := os.Stat(gitDir)
-	if err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(filepath.Join(repoRoot, ".git")); err != nil || !fi.IsDir() {
 		return
 	}
 	out, cfgErr := workspace.SafeGitCommand(repoRoot, "config", "--bool", "core.bare").Output()
@@ -220,8 +281,7 @@ func readWalkthroughContent(path string) string {
 	if aErr != nil {
 		return ""
 	}
-	absDir := filepath.Dir(absPath)
-	if rel, rErr := filepath.Rel(absDir, absPath); rErr != nil || strings.HasPrefix(rel, "..") {
+	if rel, rErr := filepath.Rel(filepath.Dir(absPath), absPath); rErr != nil || strings.HasPrefix(rel, "..") {
 		return ""
 	}
 	data, err := os.ReadFile(absPath)

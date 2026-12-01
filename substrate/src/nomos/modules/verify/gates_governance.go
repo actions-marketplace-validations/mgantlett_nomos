@@ -1,9 +1,9 @@
 package verify
 
 import (
-	"bufio"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"go/ast"
 	"go/parser"
@@ -29,50 +29,42 @@ func (g *ForbiddenLiteralsGate) Name() string { return "Forbidden Literals Invar
 
 // Evaluate scans source files against forbidden path and IP literal patterns.
 func (g *ForbiddenLiteralsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	spec := vscope.GateIdentity{Name: g.Name()}
+	root := vscope.ResolveTargetRoot(ctx)
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	patterns := cfg.Governance.QualityGates.ForbiddenLiterals
 	if len(patterns) == 0 && !cfg.Governance.QualityGates.HasForbiddenLiteralsOverride {
 		patterns = defaultForbiddenLiterals()
 	}
 	if len(patterns) == 0 {
-		return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "forbidden literal scanning disabled via empty configuration"}, nil
+		return spec.Pass("forbidden literal scanning disabled via empty configuration"), nil
 	}
-
 	cleanPatterns := make([]string, 0, len(patterns))
 	for _, p := range patterns {
-		cleaned := strings.Trim(p, "\"'")
-		if len(cleaned) > 0 {
+		if cleaned := strings.Trim(p, "\"'"); len(cleaned) > 0 {
 			cleanPatterns = append(cleanPatterns, cleaned)
 		}
 	}
-
 	var violations []string
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil || info.IsDir() || !isScannableSourceFile(path) {
 			return nil
 		}
-		cur := scanFileForLiterals(root, path, cleanPatterns)
-		cur = polygate.FilterRatchetedForbiddenLiterals(ctx, root, path, cleanPatterns, cur, scanFileForLiterals)
+		cur := sensorsummary.ScanFileForLiterals(root, path, cleanPatterns)
+		cur = polygate.FilterRatchetedForbiddenLiterals(ctx, root, path, cleanPatterns, cur, sensorsummary.ScanFileForLiterals)
 		violations = append(violations, cur...)
 		return nil
 	})
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "forbidden literals walk failed: %v", err)
 	}
-
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("detected %d forbidden literal violation(s):\n    - %s", len(violations), strings.Join(violations, "\n    - ")),
-			Remedy:   "remove hardcoded filesystem paths; resolve dynamically via config.LoadConfig() (Law 5)",
-		}, nil
-	}
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "zero forbidden literals detected"}, nil
+	return vscope.NewGateOutcome(
+		spec,
+		violations,
+		"zero forbidden literals detected",
+		"forbidden literal violation(s)",
+		"remove hardcoded filesystem paths; resolve dynamically via config.LoadConfig() (Law 5)",
+	), nil
 }
 
 func defaultForbiddenLiterals() []string {
@@ -82,72 +74,7 @@ func defaultForbiddenLiterals() []string {
 }
 
 func isScannableSourceFile(path string) bool {
-	if !polygate.IsPolyglotTargetFile(path) {
-		return false
-	}
-	if strings.HasSuffix(path, "gates_governance.go") {
-		return false
-	}
-	return true
-}
-
-func scanFileForLiterals(root, path string, patterns []string) []string {
-	rel, rErr := filepath.Rel(root, path)
-	if rErr != nil {
-		rel = path
-	}
-	if !strings.HasSuffix(path, ".go") {
-		return scanPolyglotFileForLiterals(path, rel, patterns)
-	}
-
-	fset := token.NewFileSet()
-	node, err := parser.ParseFile(fset, path, nil, 0)
-	if err != nil {
-		return nil
-	}
-
-	var found []string
-	ast.Inspect(node, func(n ast.Node) bool {
-		lit, ok := n.(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return true
-		}
-		val := strings.Trim(lit.Value, "`\"")
-		for _, p := range patterns {
-			if strings.Contains(val, p) {
-				pos := fset.Position(lit.Pos())
-				found = append(found, fmt.Sprintf("%s:%d contains forbidden literal %q", rel, pos.Line, p))
-			}
-		}
-		return true
-	})
-	return found
-}
-
-func scanPolyglotFileForLiterals(path, rel string, patterns []string) []string {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-
-	var found []string
-	scanner := bufio.NewScanner(f)
-	lineNum := 0
-	for scanner.Scan() {
-		lineNum++
-		line := scanner.Text()
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		for _, p := range patterns {
-			if strings.Contains(line, p) {
-				found = append(found, fmt.Sprintf("%s:%d contains forbidden literal %q", rel, lineNum, p))
-			}
-		}
-	}
-	return found
+	return polygate.IsPolyglotTargetFile(path) && !strings.HasSuffix(path, "gates_governance.go")
 }
 
 const probeIDDeadCode = "dead_code"
@@ -160,55 +87,25 @@ func (g *DeadCodeGate) Name() string { return "Dead-Code Reachability Gate (Law 
 
 // Evaluate inspects CLI command registrations, gate registry parity, and internal package imports.
 func (g *DeadCodeGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic}
 	if unexecuted := findUnexecutedRegisteredGates(); len(unexecuted) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d registered gate(s) excluded from CanonicalGateOrder: %s", len(unexecuted), strings.Join(unexecuted, ", ")),
-			Remedy:  "wire gate IDs into CanonicalGateOrder or remove phantom gate registrations",
-		}, nil
+		return spec.Fail(fmt.Sprintf("detected %d registered gate(s) excluded from CanonicalGateOrder: %s", len(unexecuted), strings.Join(unexecuted, ", ")), "wire gate IDs into CanonicalGateOrder or remove phantom gate registrations"), nil
 	}
-
-	root := resolveQualityRoot(ctx)
+	root := vscope.ResolveTargetRootOrDot(ctx)
 	if orphanPkgs := findUnimportedInternalPackages(root); len(orphanPkgs) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d unimported internal Go package(s): %s", len(orphanPkgs), strings.Join(orphanPkgs, ", ")),
-			Remedy:  "remove orphan Go packages or import them into active substrate modules",
-		}, nil
+		return spec.Fail(fmt.Sprintf("detected %d unimported internal Go package(s): %s", len(orphanPkgs), strings.Join(orphanPkgs, ", ")), "remove orphan Go packages or import them into active substrate modules"), nil
 	}
 	if orphanMods := polygate.FindUnimportedPolyglotModules(ctx, root); len(orphanMods) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d unimported internal polyglot module(s): %s", len(orphanMods), strings.Join(orphanMods, ", ")),
-			Remedy:  "remove orphan polyglot modules or import them into active modules",
-		}, nil
+		return spec.Fail(fmt.Sprintf("detected %d unimported internal polyglot module(s): %s", len(orphanMods), strings.Join(orphanMods, ", ")), "remove orphan polyglot modules or import them into active modules"), nil
 	}
-
 	cliDir := polygate.ResolveNomosInternalCLIDir(ctx, root)
 	if cliDir == "" {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,
-			Passed: true, Message: "no CLI directory detected; skipping reachability check",
-		}, nil
+		return spec.Pass("no CLI directory detected; skipping reachability check"), nil
 	}
-
-	unreachable := findUnreachableCommands(cliDir)
-	if len(unreachable) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d unreachable command constructors: %s", len(unreachable), strings.Join(unreachable, ", ")),
-			Remedy:  "wire command constructors into root command tree in root.go",
-		}, nil
+	if unreachable := findUnreachableCommands(cliDir); len(unreachable) > 0 {
+		return spec.Fail(fmt.Sprintf("detected %d unreachable command constructors: %s", len(unreachable), strings.Join(unreachable, ", ")), "wire command constructors into root command tree in root.go"), nil
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: probeIDDeadCode, Law: 2, Ring: RingSyntactic,
-		Passed: true, Message: "all CLI command constructors, registered gates, and internal packages are reachable",
-	}, nil
+	return spec.Pass("all CLI command constructors, registered gates, and internal packages are reachable"), nil
 }
 
 func findUnexecutedRegisteredGates() []string {
@@ -346,34 +243,18 @@ func (g *ReviewReceiptGate) Name() string { return "Review Receipt Gate" }
 
 // Evaluate asserts review readiness across lifecycle phases.
 func (g *ReviewReceiptGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	phase := types.Phase(ctx.Phase)
 	if phase == types.PhaseEdit || phase == types.PhasePlan || phase == types.PhaseIdle || ctx.Phase == "" {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   true,
-			Message:  fmt.Sprintf("phase %s does not require pre-commit review receipts", ctx.Phase),
-		}, nil
+		return spec.Pass(fmt.Sprintf("phase %s does not require pre-commit review receipts", ctx.Phase)), nil
 	}
-
 	if ctx.TaskID != "" && ctx.WorktreePath != "" && phase == types.PhaseSync {
 		const dirScratchTmp = ".tmp"
-		walkthrough := filepath.Join(ctx.RepoRoot, dirScratchTmp, "walkthrough.md")
-		taskWalkthrough := filepath.Join(ctx.WorktreePath, dirScratchTmp, "walkthrough.md")
-		_, errRoot := os.Stat(walkthrough)
-		_, errTask := os.Stat(taskWalkthrough)
+		_, errRoot := os.Stat(filepath.Join(ctx.RepoRoot, dirScratchTmp, "walkthrough.md"))
+		_, errTask := os.Stat(filepath.Join(ctx.WorktreePath, dirScratchTmp, "walkthrough.md"))
 		if os.IsNotExist(errRoot) && os.IsNotExist(errTask) {
-			return &vscope.GateResult{
-				GateName: g.Name(),
-				Passed:   false,
-				Message:  "missing required walkthrough receipt in .tmp/walkthrough.md for 2PC sync release",
-				Remedy:   "generate release walkthrough before sync: nomos task sync -F <walkthrough-file>",
-			}, nil
+			return spec.Fail("missing required walkthrough receipt in .tmp/walkthrough.md for 2PC sync release", "generate release walkthrough before sync: nomos task sync -F <walkthrough-file>"), nil
 		}
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  fmt.Sprintf("review receipts satisfied for phase %s", ctx.Phase),
-	}, nil
+	return spec.Pass(fmt.Sprintf("review receipts satisfied for phase %s", ctx.Phase)), nil
 }

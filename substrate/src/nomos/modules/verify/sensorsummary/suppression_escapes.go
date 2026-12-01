@@ -3,6 +3,10 @@ package sensorsummary
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -149,4 +153,118 @@ func extractHashCommentOutsideStrings(line string) string {
 		}
 	}
 	return ""
+}
+
+var ignoredErrorSelectors = map[string]bool{
+	"Close": true, "Write": true, "Flush": true, "Scan": true, "Sscanf": true, "Encode": true, "Decode": true,
+	"Print": true, "Printf": true, "Println": true, "Sprint": true, "Sprintf": true, "Fprint": true, "Fprintf": true, "Fprintln": true,
+	"Rollback": true, "Add": true, "Done": true, "Wait": true, "Seek": true, "Read": true, "WriteString": true,
+}
+
+var ignoredErrorPackages = map[string]bool{
+	"fmt": true, "json": true, "yaml": true, "os": true, "io": true, "bufio": true, "strings": true, "bytes": true,
+	"math": true, "rand": true, "log": true, "filepath": true, "strconv": true, "time": true, "regexp": true, "template": true, "http": true,
+}
+
+var ignoredErrorBuiltins = map[string]bool{
+	"print": true, "println": true, "close": true, "recover": true, "append": true, "copy": true,
+}
+
+func isIgnoredErrorCallExpr(call *ast.CallExpr) bool {
+	if call == nil {
+		return false
+	}
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		if ignoredErrorSelectors[fun.Sel.Name] {
+			return true
+		}
+		if xIdent, ok := fun.X.(*ast.Ident); ok && ignoredErrorPackages[xIdent.Name] {
+			return true
+		}
+	case *ast.Ident:
+		return ignoredErrorBuiltins[fun.Name]
+	}
+	return false
+}
+
+// CheckGoUncheckedErrorsInFile records blank-identifier error discards across a parsed Go AST file.
+// @intent polyglot_ast_gate_spec.md #XrayReport
+func CheckGoUncheckedErrorsInFile(file *ast.File, fset *token.FileSet, relPath string, violations *[]string) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) == 0 {
+			return true
+		}
+		ident, isIdent := assign.Lhs[len(assign.Lhs)-1].(*ast.Ident)
+		if !isIdent || ident.Name != "_" {
+			return true
+		}
+		for _, expr := range assign.Rhs {
+			if call, isCall := expr.(*ast.CallExpr); isCall && !isIgnoredErrorCallExpr(call) {
+				*violations = append(*violations, fmt.Sprintf("%s:%d: discarded call result via blank identifier", relPath, fset.Position(assign.Pos()).Line))
+				break
+			}
+		}
+		return true
+	})
+}
+
+// ScanFileForLiterals scans a single source file on disk for forbidden string literal patterns (@intent: #QualityGatesConfig).
+func ScanFileForLiterals(root, path string, patterns []string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	rel, rErr := filepath.Rel(root, path)
+	if rErr != nil {
+		rel = path
+	}
+	return ScanBytesForLiterals(rel, data, patterns)
+}
+
+// ScanBytesForLiterals scans in-memory Go AST string literals or polyglot non-comment lines (@intent: #QualityGatesConfig).
+func ScanBytesForLiterals(rel string, data []byte, patterns []string) []string {
+	if len(data) == 0 || len(patterns) == 0 {
+		return nil
+	}
+	if !strings.HasSuffix(rel, ".go") {
+		return scanPolyglotLinesForLiterals(rel, string(data), patterns)
+	}
+	fset := token.NewFileSet()
+	node, err := parser.ParseFile(fset, rel, data, 0)
+	if err != nil {
+		return nil
+	}
+	var found []string
+	ast.Inspect(node, func(n ast.Node) bool {
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		val := strings.Trim(lit.Value, "`\"")
+		for _, p := range patterns {
+			if strings.Contains(val, p) {
+				found = append(found, fmt.Sprintf("%s:%d contains forbidden literal %q", rel, fset.Position(lit.Pos()).Line, p))
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func scanPolyglotLinesForLiterals(rel, text string, patterns []string) []string {
+	var found []string
+	for idx, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		for _, p := range patterns {
+			if strings.Contains(line, p) {
+				found = append(found, fmt.Sprintf("%s:%d contains forbidden literal %q", rel, idx+1, p))
+			}
+		}
+	}
+	return found
 }

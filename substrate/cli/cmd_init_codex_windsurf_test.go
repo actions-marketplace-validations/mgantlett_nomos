@@ -26,11 +26,11 @@ func TestCodexAgentHooks_DetectScaffoldDriftAndApplyPatchPayload(t *testing.T) {
 		t.Fatalf("mkdir ~/.codex: %v", err)
 	}
 	repoDir := t.TempDir()
-	detected, err := resolveInitAgents(repoDir, "")
-	if err != nil || !reflect.DeepEqual(detected, []string{agentCodex}) {
+	detected, err := initcmd.ResolveInitAgents(repoDir, "")
+	if err != nil || !reflect.DeepEqual(detected, []string{initcmd.AgentCodex}) {
 		t.Fatalf("TC-INIT-12: expected [codex] from ~/.codex, got %v (err=%v)", detected, err)
 	}
-	if err := scaffoldAmbientHooksForSelection(repoDir, []string{agentCodex}); err != nil {
+	if err := initcmd.ScaffoldAmbientHooksForSelection(repoDir, []string{initcmd.AgentCodex}); err != nil {
 		t.Fatalf("scaffold codex hooks: %v", err)
 	}
 	assertCodexManifestAndDrift(t, repoDir)
@@ -49,13 +49,13 @@ func assertCodexManifestAndDrift(t *testing.T, repoDir string) {
 			t.Fatalf("expected %q in .codex/hooks.json:\n%s", want, string(raw))
 		}
 	}
-	if !reflect.DeepEqual(detectExistingHookAgents(repoDir), []string{agentCodex}) {
-		t.Fatalf("expected detectExistingHookAgents=[codex], got %v", detectExistingHookAgents(repoDir))
+	if !reflect.DeepEqual(initcmd.DetectExistingHookAgents(repoDir), []string{initcmd.AgentCodex}) {
+		t.Fatalf("expected detectExistingHookAgents=[codex], got %v", initcmd.DetectExistingHookAgents(repoDir))
 	}
 	if err := os.WriteFile(manifestPath, []byte(`{"hooks":{}}`+"\n"), 0644); err != nil {
 		t.Fatalf("tamper codex hooks: %v", err)
 	}
-	drifted := detectAdapterAndStealthDrift(repoDir)
+	drifted := initcmd.DetectAdapterAndStealthDrift(repoDir)
 	if len(drifted) == 0 || drifted[0] != ".codex/hooks.json" {
 		t.Fatalf("expected drift on .codex/hooks.json, got %v", drifted)
 	}
@@ -105,11 +105,11 @@ func TestWindsurfCascadeHooks_DetectScaffoldExitTwoDenyAndPostAdvisory(t *testin
 		t.Fatalf("mkdir ~/.codeium/windsurf: %v", err)
 	}
 	repoDir := t.TempDir()
-	detected, err := resolveInitAgents(repoDir, "")
-	if err != nil || !reflect.DeepEqual(detected, []string{agentWindsurf}) {
+	detected, err := initcmd.ResolveInitAgents(repoDir, "")
+	if err != nil || !reflect.DeepEqual(detected, []string{initcmd.AgentWindsurf}) {
 		t.Fatalf("TC-INIT-12: expected [windsurf] from ~/.codeium/windsurf, got %v (err=%v)", detected, err)
 	}
-	if err := scaffoldAmbientHooksForSelection(repoDir, []string{agentWindsurf}); err != nil {
+	if err := initcmd.ScaffoldAmbientHooksForSelection(repoDir, []string{initcmd.AgentWindsurf}); err != nil {
 		t.Fatalf("scaffold windsurf hooks: %v", err)
 	}
 	assertWindsurfManifestAndDrift(t, repoDir)
@@ -135,7 +135,7 @@ func assertWindsurfManifestAndDrift(t *testing.T, repoDir string) {
 	if err := os.WriteFile(manifestPath, []byte(`{"hooks":{}}`+"\n"), 0644); err != nil {
 		t.Fatalf("tamper windsurf hooks: %v", err)
 	}
-	drifted := detectAdapterAndStealthDrift(repoDir)
+	drifted := initcmd.DetectAdapterAndStealthDrift(repoDir)
 	if len(drifted) == 0 || drifted[0] != ".windsurf/hooks.json" {
 		t.Fatalf("expected drift on .windsurf/hooks.json, got %v", drifted)
 	}
@@ -189,7 +189,7 @@ func assertWindsurfPayloadAndExitCodeTwo(t *testing.T, repoDir string) {
 
 func assertStealthContainsPattern(t *testing.T, want string) {
 	t.Helper()
-	for _, pat := range localStealthPatterns(false) {
+	for _, pat := range initcmd.LocalStealthPatterns(false) {
 		if pat == want {
 			return
 		}

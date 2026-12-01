@@ -49,7 +49,7 @@ func TestTaskSync_InlineMessageOneTurnChoreLifecycle(t *testing.T) {
 		t.Fatalf("chdir: %v", err)
 	}
 
-	if err := runTaskChoreWithPlane("Clamp negative item amounts in checkout", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Clamp negative item amounts in checkout", "substrate"); err != nil {
 		t.Fatalf("runTaskChoreWithPlane: %v", err)
 	}
 	assertSyncRejectsConflictingFlags(t, repoDir)
@@ -131,9 +131,9 @@ func TestSquashTaskBranchIfNeeded_SingleCommitNoOp(t *testing.T) {
 	runGitMust(t, wt, "commit", "-m", "[SUB-77] fix(core): single commit")
 	before := runGitMust(t, wt, "rev-parse", "HEAD")
 
-	squashed, err := squashTaskBranchIfNeeded(taskBranchSquashParams{
-		repoRoot: repo, wtPath: wt, taskKey: "SUB-77",
-		taskRecord: &task.TaskRecord{Key: "SUB-77", Title: "fix(core): single commit"},
+	squashed, err := taskcmd.SquashTaskBranchIfNeeded(taskcmd.TaskBranchSquashParams{
+		RepoRoot: repo, WtPath: wt, TaskKey: "SUB-77",
+		TaskRecord: &task.TaskRecord{Key: "SUB-77", Title: "fix(core): single commit"},
 	})
 	if err != nil || squashed {
 		t.Fatalf("expected single commit no-op, got squashed=%v err=%v", squashed, err)
@@ -152,10 +152,10 @@ func TestSquashTaskBranchIfNeeded_MultiCommitPreservesSubjectAndUnionsTwins(t *t
 	runGitMust(t, wt, "add", "-A")
 	runGitMust(t, wt, "commit", "-m", "[SUB-77] refactor(core): fix complexity\n\nTask: SUB-77\nTwin: INT-11")
 
-	squashed, err := squashTaskBranchIfNeeded(taskBranchSquashParams{
-		repoRoot: repo, wtPath: wt, taskKey: "SUB-77",
-		taskRecord:     &task.TaskRecord{Key: "SUB-77", Title: "Add checkout clamp", TwinKey: "INT-10"},
-		rawWalkthrough: "Squashed two commits into a single atomic checkout clamp release.",
+	squashed, err := taskcmd.SquashTaskBranchIfNeeded(taskcmd.TaskBranchSquashParams{
+		RepoRoot: repo, WtPath: wt, TaskKey: "SUB-77",
+		TaskRecord:     &task.TaskRecord{Key: "SUB-77", Title: "Add checkout clamp", TwinKey: "INT-10"},
+		RawWalkthrough: "Squashed two commits into a single atomic checkout clamp release.",
 	})
 	if err != nil || !squashed {
 		t.Fatalf("expected multi-commit squash, got squashed=%v err=%v", squashed, err)
@@ -182,10 +182,10 @@ func TestSquashTaskBranchIfNeeded_FlattensMergeCommitFromMain(t *testing.T) {
 	runGitMust(t, repo, "commit", "-m", "chore: concurrent trunk advance")
 	runGitMust(t, wt, "merge", "--no-edit", "main")
 
-	squashed, err := squashTaskBranchIfNeeded(taskBranchSquashParams{
-		repoRoot: repo, wtPath: wt, taskKey: "SUB-77",
-		taskRecord:     &task.TaskRecord{Key: "SUB-77", Title: "fix(ui): seasonal theme polish"},
-		rawWalkthrough: "Flattened feature branch with concurrent main merge into 1 linear commit.",
+	squashed, err := taskcmd.SquashTaskBranchIfNeeded(taskcmd.TaskBranchSquashParams{
+		RepoRoot: repo, WtPath: wt, TaskKey: "SUB-77",
+		TaskRecord:     &task.TaskRecord{Key: "SUB-77", Title: "fix(ui): seasonal theme polish"},
+		RawWalkthrough: "Flattened feature branch with concurrent main merge into 1 linear commit.",
 	})
 	if err != nil || !squashed {
 		t.Fatalf("expected merge-containing branch squash, got squashed=%v err=%v", squashed, err)
@@ -219,7 +219,7 @@ func TestTaskSync_MultiCommitBranchAutoSquashesTo100PctReceipts(t *testing.T) {
 	if err := os.Chdir(repoDir); err != nil {
 		t.Fatalf("chdir: %v", err)
 	}
-	if err := runTaskChoreWithPlane("fix(checkout): clamp negative totals", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("fix(checkout): clamp negative totals", "substrate"); err != nil {
 		t.Fatalf("runTaskChoreWithPlane: %v", err)
 	}
 	assertMultiCommitSyncSquashesAndAttestsAll(t, repoDir)
@@ -233,14 +233,14 @@ func assertMultiCommitSyncSquashesAndAttestsAll(t *testing.T, repoDir string) {
 	pyTest := "\"\"\"Tests for checkout totals.\"\"\"\nfrom substrate.src.checkout import total_cents\n\n\ndef test_total_cents_clamps_negatives() -> None:\n    \"\"\"Ignore negative adjustments.\"\"\"\n    assert total_cents([150, -25, 50]) == 200\n"
 	writeRawFile(t, filepath.Join(wtDir, "substrate", "src", "checkout.py"), pyImpl)
 	writeRawFile(t, filepath.Join(wtDir, "substrate", "src", "test_checkout.py"), pyTest)
-	if err := runTaskCommitCmd([]string{"SUB-1"}, &taskcmd.CommitCmdOptions{
+	if err := taskcmd.RunTaskCommitCmd([]string{"SUB-1"}, &taskcmd.CommitCmdOptions{
 		Dir: wtDir, Summary: "fix(checkout): clamp negative totals", AutoStage: true,
 	}); err != nil {
 		t.Fatalf("first task commit failed: %v", err)
 	}
 	pyImpl2 := "\"\"\"Checkout totals.\"\"\"\n\n\ndef total_cents(items: list[int]) -> int:\n    \"\"\"Sum strictly positive item cents.\"\"\"\n    return sum(v for v in items if v > 0)\n"
 	writeRawFile(t, filepath.Join(wtDir, "substrate", "src", "checkout.py"), pyImpl2)
-	if err := runTaskCommitCmd([]string{"SUB-1"}, &taskcmd.CommitCmdOptions{
+	if err := taskcmd.RunTaskCommitCmd([]string{"SUB-1"}, &taskcmd.CommitCmdOptions{
 		Dir: wtDir, Summary: "refactor(checkout): refine docstring clarity", AutoStage: true,
 	}); err != nil {
 		t.Fatalf("second task commit failed: %v", err)
@@ -267,19 +267,19 @@ func TestAutoCommitOptions_HonorsExplicitConventionalInlineMessage(t *testing.T)
 		Description: "Atomic 1-turn chore worktree",
 	}
 
-	gotFix := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "fix(outreach): update essays subtitle and clean fixture"))
+	gotFix := taskcmd.FormatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "fix(outreach): update essays subtitle and clean fixture"))
 	if !strings.HasPrefix(gotFix, "[SUB-4035] fix(outreach): update essays subtitle and clean fixture\n") {
 		t.Fatalf("expected explicit inline fix(...) to override chore title, got:\n%s", gotFix)
 	}
-	gotKeyStripped := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "[SUB-4035] chore(outreach): clean legacy fixture"))
+	gotKeyStripped := taskcmd.FormatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "[SUB-4035] chore(outreach): clean legacy fixture"))
 	if !strings.HasPrefix(gotKeyStripped, "[SUB-4035] chore(outreach): clean legacy fixture\n") {
 		t.Fatalf("expected leading task key stripped from inline conventional prefix, got:\n%s", gotKeyStripped)
 	}
-	gotProse := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "Updated essays subtitle and cleaned 6 fixture entries."))
+	gotProse := taskcmd.FormatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, "", "Updated essays subtitle and cleaned 6 fixture entries."))
 	if !strings.HasPrefix(gotProse, "[SUB-4035] chore: broaden essays subtitle and clean fixture lint\n") {
 		t.Fatalf("expected plain inline prose on untwinned chore to fall back to chore subject from Title, got:\n%s", gotProse)
 	}
-	gotFile := formatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, ".tmp/walkthrough-SUB-4035.md", "fix(outreach): ignored when -F file is used"))
+	gotFile := taskcmd.FormatCommitMessage("SUB-4035", buildAutoCommitOptions("", choreRec, ".tmp/walkthrough-SUB-4035.md", "fix(outreach): ignored when -F file is used"))
 	if !strings.HasPrefix(gotFile, "[SUB-4035] chore: broaden essays subtitle and clean fixture lint\n") {
 		t.Fatalf("expected -F walkthrough file mode to ignore rawWalkthrough prefix and fall back to Title, got:\n%s", gotFile)
 	}

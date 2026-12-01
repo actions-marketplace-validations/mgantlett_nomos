@@ -29,6 +29,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/telemetry"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
@@ -60,13 +61,13 @@ func TestIntentCharter_ContractSignatureParity(t *testing.T) {
 		t.Fatalf("expected canonical Layer 1 root nomos.yaml to load cleanly, got cfg=%v err=%v", cfg, cErr)
 	}
 	srcDir := filepath.Join(repoRoot, "substrate", "src")
-	specRoots := verify.ResolveActiveWorktreeSpecRoots(repoRoot, []string{"intent/intent.md", "intent/architecture/specs"})
+	specRoots := intentlint.ResolveActiveWorktreeSpecRoots(repoRoot, []string{"intent/intent.md", "intent/architecture/specs"})
 	if len(specRoots) > 0 {
-		issues := verify.VerifySpecTypeSignatures(repoRoot, srcDir, specRoots)
+		issues := intentlint.VerifySpecTypeSignatures(repoRoot, srcDir, specRoots)
 		if len(issues) != 0 {
 			t.Fatalf("expected zero contract drift across %v, got: %v", specRoots, issues)
 		}
-		if oblIssues := verify.VerifyExecutableObligations(repoRoot, specRoots); len(oblIssues) != 0 {
+		if oblIssues := intentlint.VerifyExecutableObligations(repoRoot, specRoots); len(oblIssues) != 0 {
 			t.Fatalf("expected zero unbound TC-* obligations across %v, got: %v", specRoots, oblIssues)
 		}
 	}
@@ -77,7 +78,7 @@ func TestIntentCharter_ContractSignatureParity(t *testing.T) {
 	if wErr := os.WriteFile(driftedSpec, []byte(driftedBody), 0600); wErr != nil {
 		t.Fatalf("failed writing drifted fixture: %v", wErr)
 	}
-	driftIssues := verify.VerifySpecTypeSignatures(repoRoot, srcDir, []string{driftedSpec})
+	driftIssues := intentlint.VerifySpecTypeSignatures(repoRoot, srcDir, []string{driftedSpec})
 	if len(driftIssues) == 0 {
 		t.Fatal("expected drifted ContractsConfig field to fail VerifySpecTypeSignatures")
 	}

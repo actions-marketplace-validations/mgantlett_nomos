@@ -1,3 +1,4 @@
+// @intent task_lifecycle_cli_spec.md
 package initcmd
 
 import (
@@ -15,18 +16,26 @@ const (
 	claudeAgentsImport  = "@AGENTS.md"
 )
 
-// ScaffoldClaudeConfig executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
-func ScaffoldClaudeConfig(dir string) error {
-	claudePath := filepath.Join(dir, "CLAUDE.md")
-	existingBytes, err := os.ReadFile(claudePath)
+func writeOrMergeExistingFile(targetPath string, defaultBytes []byte, mergeFn func(existing []byte) ([]byte, error)) error {
+	existingBytes, err := os.ReadFile(targetPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return os.WriteFile(claudePath, []byte(claudeAgentsImport+"\n"), 0644)
+			return os.WriteFile(targetPath, defaultBytes, 0644)
 		}
 		return err
 	}
-	mergedBytes := mergeClaudeImportContent(existingBytes)
-	return os.WriteFile(claudePath, mergedBytes, 0644)
+	merged, mErr := mergeFn(existingBytes)
+	if mErr != nil {
+		return mErr
+	}
+	return os.WriteFile(targetPath, merged, 0644)
+}
+
+// ScaffoldClaudeConfig creates or normalizes CLAUDE.md with a canonical '@AGENTS.md' import.
+func ScaffoldClaudeConfig(dir string) error {
+	return writeOrMergeExistingFile(filepath.Join(dir, "CLAUDE.md"), []byte(claudeAgentsImport+"\n"), func(existing []byte) ([]byte, error) {
+		return mergeClaudeImportContent(existing), nil
+	})
 }
 
 // ProtocolTemplatePathForRepo returns the embedded AGENTS template path matching the repository isolation mode (@intent task_lifecycle_cli_spec.md).
@@ -37,7 +46,7 @@ func ProtocolTemplatePathForRepo(dir string) string {
 	return "templates/AGENTS.md"
 }
 
-// ScaffoldAgentsConfig executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
+// ScaffoldAgentsConfig refreshes AGENTS.md for the repository's configured isolation mode.
 func ScaffoldAgentsConfig(dir string) error {
 	return scaffoldOrMergeProtocolFile(filepath.Join(dir, "AGENTS.md"), ProtocolTemplatePathForRepo(dir))
 }
@@ -56,56 +65,32 @@ func scaffoldOrMergeProtocolFile(targetPath, templatePath string) error {
 	if err != nil {
 		return err
 	}
-
-	existingBytes, err := os.ReadFile(targetPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return os.WriteFile(targetPath, tmplBytes, 0644)
-		}
-		return err
-	}
-
-	mergedBytes := MergeProtocolContent(existingBytes, tmplBytes)
-	return os.WriteFile(targetPath, mergedBytes, 0644)
+	return writeOrMergeExistingFile(targetPath, tmplBytes, func(existing []byte) ([]byte, error) {
+		return MergeProtocolContent(existing, tmplBytes), nil
+	})
 }
 
-// MergeProtocolContent executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
+// MergeProtocolContent replaces or prepends the managed Nomos Open-Core Protocol section.
 func MergeProtocolContent(existingBytes, templateBytes []byte) []byte {
 	existing := string(existingBytes)
 	template := strings.TrimSpace(string(templateBytes))
-
 	if strings.TrimSpace(existing) == "" {
 		return []byte(template + "\n")
 	}
-
 	startIdx := strings.Index(existing, protocolStartMarker)
 	endIdx := strings.Index(existing, protocolEndMarker)
-
 	if startIdx != -1 && endIdx != -1 && endIdx >= startIdx {
 		endIdx += len(protocolEndMarker)
-		var sb strings.Builder
-		sb.WriteString(existing[:startIdx])
-		sb.WriteString(template)
-		sb.WriteString(existing[endIdx:])
-		return []byte(sb.String())
+		return []byte(existing[:startIdx] + template + existing[endIdx:])
 	}
-
-	var sb strings.Builder
-	sb.WriteString(template)
-	sb.WriteString("\n\n---\n\n")
-	sb.WriteString(strings.TrimSpace(existing))
-	sb.WriteString("\n")
-	return []byte(sb.String())
+	return []byte(template + "\n\n---\n\n" + strings.TrimSpace(existing) + "\n")
 }
 
-// mergeClaudeImportContent collapses legacy duplicated protocol blocks in CLAUDE.md
-// into a canonical '@AGENTS.md' import line while preserving custom Claude-only notes.
 func mergeClaudeImportContent(existingBytes []byte) []byte {
 	existing := strings.TrimSpace(string(existingBytes))
 	if existing == "" {
 		return []byte(claudeAgentsImport + "\n")
 	}
-
 	startIdx := strings.Index(existing, protocolStartMarker)
 	endIdx := strings.Index(existing, protocolEndMarker)
 	if startIdx != -1 && endIdx != -1 && endIdx >= startIdx {
@@ -113,7 +98,6 @@ func mergeClaudeImportContent(existingBytes []byte) []byte {
 		suffix := stripLeadingHorizontalRule(existing[endIdx+len(protocolEndMarker):])
 		return assembleClaudeSections(prefix, suffix)
 	}
-
 	if HasClaudeAgentsImportLine(existing) {
 		return []byte(existing + "\n")
 	}
@@ -148,7 +132,7 @@ func stripLeadingHorizontalRule(raw string) string {
 	return trimmed
 }
 
-// HasClaudeAgentsImportLine executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
+// HasClaudeAgentsImportLine reports whether content already includes a standalone '@AGENTS.md' import line.
 func HasClaudeAgentsImportLine(content string) bool {
 	for _, line := range strings.Split(content, "\n") {
 		if strings.TrimSpace(line) == claudeAgentsImport {

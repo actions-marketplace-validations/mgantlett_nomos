@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"io"
 	"os"
 	"path/filepath"
@@ -137,7 +138,7 @@ func verifyTurnByTurnHATEOASTrajectoryAndTmpGuard(t *testing.T, repoDir string) 
 	assertIdleHandshakeAndStatusAffordances(t)
 
 	choreOut := captureStdoutRun(t, func() error {
-		return runTaskChoreWithPlane("Implement checkout tax rounding", "substrate")
+		return taskcmd.RunTaskChoreWithPlane("Implement checkout tax rounding", "substrate")
 	})
 	wt := filepath.Join(repoDir, "worktrees", "aurora-commerce-SUB-1")
 	wantWalk := filepath.ToSlash(filepath.Join(wt, ".tmp", "walkthrough-SUB-1.md"))
@@ -206,7 +207,7 @@ func executeWorktreeEditCommitAndSyncTrajectory(t *testing.T, repoDir, wt string
 		t.Fatalf("chdir worktree: %v", err)
 	}
 	commitOut := captureStdoutRun(t, func() error {
-		cmd := newTaskCommitCmd()
+		cmd := taskcmd.NewTaskCommitCmd()
 		cmd.SetArgs([]string{"SUB-1", "-m", "Add checkout tax rounding"})
 		return cmd.Execute()
 	})

@@ -1,29 +1,39 @@
-package cli
+// @intent task_lifecycle_cli_spec.md
+package taskcmd
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
-	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/spf13/cobra"
 )
 
-func newTaskCommitCmd() *cobra.Command {
-	opts := &taskcmd.CommitCmdOptions{}
+var squashTwinTrailerRe = regexp.MustCompile(`(?i)^\s*Twin:\s*([A-Z]+-\d+)\s*$`)
+
+// TaskBranchSquashParams configures atomic soft-squash prior to 2PC trunk fast-forward merge.
+type TaskBranchSquashParams struct {
+	RepoRoot        string
+	WtPath          string
+	TaskKey         string
+	TaskRecord      *task.TaskRecord
+	WalkthroughPath string
+	RawWalkthrough  string
+}
+
+// NewTaskCommitCmd constructs the canonical 'nomos task commit' subcommand.
+func NewTaskCommitCmd() *cobra.Command {
+	opts := &CommitCmdOptions{}
 
 	cmd := &cobra.Command{
 		Use:     "commit [TASK_KEY]",
@@ -32,7 +42,7 @@ func newTaskCommitCmd() *cobra.Command {
 		Example: tui.HelpTaskCommitExample,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTaskCommitCmd(args, opts)
+			return RunTaskCommitCmd(args, opts)
 		},
 	}
 
@@ -42,37 +52,32 @@ func newTaskCommitCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.WalkthroughFile, "file", "F", "", "Optional walkthrough markdown file to hydrate commit prose")
 	cmd.Flags().StringVarP(&opts.Dir, "dir", "d", "", "Working directory")
 	cmd.Flags().BoolVarP(&opts.AutoStage, "all", "a", true, "Automatically stage all modified files")
-
 	return cmd
 }
 
-func runTaskCommitCmd(args []string, opts *taskcmd.CommitCmdOptions) error {
-	taskKey, err := resolveTaskKeyForCommit(args, opts)
+// RunTaskCommitCmd stages changes (when enabled), hydrates the Golden Commit message, and executes git commit.
+func RunTaskCommitCmd(args []string, opts *CommitCmdOptions) error {
+	taskKey, err := ResolveTaskKeyForCommit(args, opts)
 	if err != nil {
 		return err
 	}
-
 	dir, err := resolveCommitWorkingDir(taskKey, opts)
 	if err != nil {
 		return err
 	}
-
 	if opts.AutoStage {
-		stageCmd := workspace.SafeGitCommand(dir, "add", "-A")
-		if out, sErr := stageCmd.CombinedOutput(); sErr != nil {
+		if out, sErr := workspace.SafeGitCommand(dir, "add", "-A").CombinedOutput(); sErr != nil {
 			return types.NewNomosError(types.ErrCodeSubstrate, "failed staging files: %s", string(out))
 		}
 	}
 
-	ctx := taskcmd.BuildCommitHydrationContext(taskKey, dir, opts)
-	msg := taskcmd.HydrateCommitMessage(ctx, opts)
+	msg := HydrateCommitMessage(BuildCommitHydrationContext(taskKey, dir, opts), opts)
 	if twinErr := enforcePreCommitIntentTwinMode(dir, taskKey, msg); twinErr != nil {
 		return twinErr
 	}
 
 	commitCmd := workspace.SafeGitCommand(dir, "commit", "-m", msg)
 	commitCmd.Env = append(commitCmd.Env, "NOMOS_COMMIT_IN_PROGRESS=1")
-
 	out, err := commitCmd.CombinedOutput()
 	if err != nil {
 		outStr := string(out)
@@ -82,9 +87,7 @@ func runTaskCommitCmd(args []string, opts *taskcmd.CommitCmdOptions) error {
 		return types.NewNomosError(types.ErrCodeBoundary, "commit failed: %s", outStr)
 	}
 
-	fmt.Printf("✅ %s %s\n",
-		tui.UiSuccessStyle.Render("Golden Commit recorded for"),
-		tui.StyleTaskKey(taskKey))
+	fmt.Printf("✅ %s %s\n", tui.UiSuccessStyle.Render("Golden Commit recorded for"), tui.StyleTaskKey(taskKey))
 	fmt.Println(tui.UiMutedStyle.Render(strings.TrimSpace(string(out))))
 	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseReview, taskKey, dir, "")
 	return nil
@@ -100,38 +103,37 @@ func enforcePreCommitIntentTwinMode(dir, taskKey, commitMsg string) error {
 		return nil
 	}
 	mode := cfg.Governance.QualityGates.EffectiveIntentTwinMode()
-	if violation := verify.ValidateWorktreeIntentTwin(dir, commitMsg, mode); violation != "" {
-		return types.NewNomosError(
-			types.ErrCodeBoundary,
-			"%s\n  Remedy: %s",
-			violation,
-			verify.IntentTwinModeRemedy(taskKey),
-		)
+	if violation := intentlint.ValidateWorktreeIntentTwin(dir, commitMsg, mode); violation != "" {
+		return types.NewNomosError(types.ErrCodeBoundary, "%s\n  Remedy: %s", violation, intentlint.IntentTwinModeRemedy(taskKey))
 	}
 	return nil
 }
 
-func resolveCommitWorkingDir(taskKey string, opts *taskcmd.CommitCmdOptions) (string, error) {
+func resolveCommitWorkingDir(taskKey string, opts *CommitCmdOptions) (string, error) {
 	if opts != nil && opts.Dir != "" {
 		return opts.Dir, nil
 	}
-	cwd, err := os.Getwd()
+	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	dir := cwd
 	if !strings.Contains(filepath.ToSlash(dir), "/worktrees/") && taskKey != "" {
 		if mgr, mErr := workspace.NewManager(dir); mErr == nil {
-			wt := mgr.WorktreePath(taskKey)
-			if fi, sErr := os.Stat(wt); sErr == nil && fi.IsDir() {
-				dir = wt
+			if wt := mgr.WorktreePath(taskKey); dirExists(wt) {
+				return wt, nil
 			}
 		}
 	}
 	return dir, nil
 }
 
-func resolveTaskKeyForCommit(args []string, opts *taskcmd.CommitCmdOptions) (string, error) {
+func dirExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+// ResolveTaskKeyForCommit resolves the target task key from explicit CLI args, worktree dir name, or feature/* branch.
+func ResolveTaskKeyForCommit(args []string, opts *CommitCmdOptions) (string, error) {
 	if len(args) > 0 {
 		key := strings.ToUpper(strings.TrimSpace(args[0]))
 		if err := task.ValidateTaskKey(key); err != nil {
@@ -139,7 +141,6 @@ func resolveTaskKeyForCommit(args []string, opts *taskcmd.CommitCmdOptions) (str
 		}
 		return key, nil
 	}
-
 	dir := ""
 	if opts != nil {
 		dir = opts.Dir
@@ -151,115 +152,45 @@ func resolveTaskKeyForCommit(args []string, opts *taskcmd.CommitCmdOptions) (str
 		}
 		dir = cwd
 	}
-
 	if key := hookcmd.ExtractTaskKeyFromDirName(filepath.Base(dir)); key != "" {
 		return key, nil
 	}
-
-	branchCmd := workspace.SafeGitCommand(dir, "rev-parse", "--abbrev-ref", "HEAD")
-	if out, err := branchCmd.Output(); err == nil {
-		branch := strings.TrimSpace(string(out))
-		if strings.HasPrefix(branch, "feature/") {
+	if out, err := workspace.SafeGitCommand(dir, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
+		if branch := strings.TrimSpace(string(out)); strings.HasPrefix(branch, "feature/") {
 			candKey := strings.TrimPrefix(branch, "feature/")
-			if err := task.ValidateTaskKey(candKey); err == nil {
+			if task.ValidateTaskKey(candKey) == nil {
 				return candKey, nil
 			}
 		}
 	}
-
 	return "", types.NewNomosError(types.ErrCodeValidationFailed, "cannot resolve active task key; pass TASK_KEY explicitly or run inside a task worktree")
 }
 
-func formatCommitMessage(taskKey string, opts *taskcmd.CommitCmdOptions) string {
+// FormatCommitMessage hydrates the canonical Golden Conventional Commit string for taskKey and opts.
+func FormatCommitMessage(taskKey string, opts *CommitCmdOptions) string {
 	var dir string
 	if opts != nil {
 		dir = opts.Dir
 	}
-	ctx := taskcmd.BuildCommitHydrationContext(taskKey, dir, opts)
-	return taskcmd.HydrateCommitMessage(ctx, opts)
+	return HydrateCommitMessage(BuildCommitHydrationContext(taskKey, dir, opts), opts)
 }
 
-func executeGateCheckForTask(taskKey string) (*verify.PipelineReport, error) {
-	repoRoot, worktreePath := resolveTaskGateTargets(taskKey)
-	if cached := loadValidWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey, time.Now()); cached != nil {
-		fmt.Printf("🔍 %s %s %s\n",
-			tui.UiSuccessStyle.Render("DoD Verification Succeeded:"),
-			tui.UiBoldValueStyle.Render(fmt.Sprintf("%d/%d gates passed", cached.GatesPassed, cached.GatesTotal)),
-			tui.UiMutedStyle.Render("(clean-tree receipt cache)"))
-		return cached, nil
-	}
-
-	ctx := &vscope.VerifyContext{
-		RepoRoot:     repoRoot,
-		WorktreePath: worktreePath,
-		TaskID:       taskKey,
-		Phase:        "REVIEW",
-	}
-	pipeline := verify.NewPipeline(verify.DefaultBaselineGates())
-	report, err := pipeline.Execute(ctx)
-	inspectcmd.RecordVerificationAnomalies(repoRoot, taskKey, "task-review", report, err)
-	if err != nil {
-		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
-		return nil, err
-	}
-	if !report.Passed {
-		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
-		recordFailedReportTraps(repoRoot, worktreePath, taskKey, report)
-		return nil, formatFailedTaskGateReport(report)
-	}
-	saveWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey, report)
-	fmt.Printf("🔍 %s %s\n",
-		tui.UiSuccessStyle.Render("DoD Verification Succeeded:"),
-		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d/%d gates passed", report.GatesPassed, report.GatesTotal)))
-	return report, nil
-}
-
-func formatFailedTaskGateReport(report *verify.PipelineReport) error {
-	var failedMsgs []string
-	for _, res := range report.GateResults {
-		if !res.Passed {
-			if res.GateName == "Plane Separation Invariant" {
-				nErr := types.NewNomosError(types.ErrCodeCrossPlaneMutation, "%s", res.Message)
-				nErr.Remedy = res.Remedy
-				return nErr
-			}
-			failedMsgs = append(failedMsgs, fmt.Sprintf("%s: %s", res.GateName, res.Message))
-		}
-	}
-	return types.NewNomosError(types.ErrCodeInvariant, "DoD verification failed: %d/%d gates passed\n  - %s",
-		report.GatesPassed, report.GatesTotal, strings.Join(failedMsgs, "\n  - "))
-}
-
-var (
-	squashLeadingKeyPat      = regexp.MustCompile(`^(?i)\[(?:task\s+)?(?:int|sub|arc)-[0-9]+[a-z]?(?:-[a-z0-9-]+)?\]\s*`)
-	squashConventionalSubjRe = regexp.MustCompile(`^([a-zA-Z]+)(\([a-zA-Z0-9_,/-]+\))?!?:\s+(.+)$`)
-	squashTwinTrailerRe      = regexp.MustCompile(`(?i)^\s*Twin:\s*([A-Z]+-\d+)\s*$`)
-)
-
-type taskBranchSquashParams struct {
-	repoRoot        string
-	wtPath          string
-	taskKey         string
-	taskRecord      *task.TaskRecord
-	walkthroughPath string
-	rawWalkthrough  string
-}
-
-func squashTaskBranchIfNeeded(p taskBranchSquashParams) (bool, error) {
-	if fi, err := os.Stat(p.wtPath); err != nil || !fi.IsDir() {
+// SquashTaskBranchIfNeeded collapses multi-commit or merge-tainted task branches into one atomic Golden Commit.
+func SquashTaskBranchIfNeeded(p TaskBranchSquashParams) (bool, error) {
+	if !dirExists(p.WtPath) {
 		return false, nil
 	}
-	trunkSHA, headSHA, ok := resolveSquashRangeSHAs(p.repoRoot, p.wtPath, detectDefaultBranch(p.repoRoot))
+	trunkSHA, headSHA, ok := resolveSquashRangeSHAs(p.RepoRoot, p.WtPath, DetectDefaultBranch(p.RepoRoot))
 	if !ok || trunkSHA == headSHA {
 		return false, nil
 	}
 	revRange := fmt.Sprintf("%s..%s", trunkSHA, headSHA)
-	needed, nErr := rangeRequiresAtomicSquash(p.wtPath, revRange)
+	needed, nErr := rangeRequiresAtomicSquash(p.WtPath, revRange)
 	if nErr != nil || !needed {
 		return false, nErr
 	}
-	primarySubj := extractPrimaryNonMergeSubject(p.wtPath, revRange)
-	extraTwins := collectUniqueRangeTwins(p.wtPath, revRange)
+	primarySubj := extractPrimaryNonMergeSubject(p.WtPath, revRange)
+	extraTwins := collectUniqueRangeTwins(p.WtPath, revRange)
 	return true, performAtomicSoftSquash(p, trunkSHA, headSHA, primarySubj, extraTwins)
 }
 
@@ -309,14 +240,14 @@ func extractPrimaryNonMergeSubject(wtPath, revRange string) string {
 	}
 	fallback := ""
 	for _, raw := range strings.Split(string(out), "\n") {
-		cleaned := strings.TrimSpace(squashLeadingKeyPat.ReplaceAllString(strings.TrimSpace(raw), ""))
+		cleaned := strings.TrimSpace(leadingTaskKeyRe.ReplaceAllString(strings.TrimSpace(raw), ""))
 		if cleaned == "" {
 			continue
 		}
 		if fallback == "" {
 			fallback = cleaned
 		}
-		if squashConventionalSubjRe.MatchString(cleaned) {
+		if conventionalSubjectRe.MatchString(cleaned) {
 			return cleaned
 		}
 	}
@@ -336,8 +267,7 @@ func parseTwinTrailersFromText(text string) []string {
 	var twins []string
 	for _, line := range strings.Split(text, "\n") {
 		if m := squashTwinTrailerRe.FindStringSubmatch(line); len(m) == 2 {
-			key := strings.ToUpper(strings.TrimSpace(m[1]))
-			if key != "" && !seen[key] {
+			if key := strings.ToUpper(strings.TrimSpace(m[1])); key != "" && !seen[key] {
 				seen[key] = true
 				twins = append(twins, key)
 			}
@@ -356,8 +286,7 @@ func appendMissingTwinTrailers(msg string, twins []string) string {
 	}
 	out := strings.TrimRight(msg, "\n")
 	for _, raw := range twins {
-		key := strings.ToUpper(strings.TrimSpace(raw))
-		if key != "" && !existing[key] {
+		if key := strings.ToUpper(strings.TrimSpace(raw)); key != "" && !existing[key] {
 			existing[key] = true
 			out += "\nTwin: " + key
 		}
@@ -365,27 +294,24 @@ func appendMissingTwinTrailers(msg string, twins []string) string {
 	return out + "\n"
 }
 
-func performAtomicSoftSquash(p taskBranchSquashParams, trunkSHA, headSHA, primarySubj string, extraTwins []string) error {
-	if out, err := workspace.SafeGitCommand(p.wtPath, "reset", "--soft", trunkSHA).CombinedOutput(); err != nil {
+func performAtomicSoftSquash(p TaskBranchSquashParams, trunkSHA, headSHA, primarySubj string, extraTwins []string) error {
+	if out, err := workspace.SafeGitCommand(p.WtPath, "reset", "--soft", trunkSHA).CombinedOutput(); err != nil {
 		return types.NewNomosError(types.ErrCodeBoundary, "failed soft-resetting task branch for squash: %s", strings.TrimSpace(string(out)))
 	}
-	if workspace.SafeGitCommand(p.wtPath, "diff", "--cached", "--quiet").Run() == nil {
-		restoreBranchSoftHead(p.wtPath, headSHA)
-		return types.NewNomosError(types.ErrCodeValidationFailed, "squashed task branch %s has an empty diff against trunk", p.taskKey)
+	if workspace.SafeGitCommand(p.WtPath, "diff", "--cached", "--quiet").Run() == nil {
+		restoreBranchSoftHead(p.WtPath, headSHA)
+		return types.NewNomosError(types.ErrCodeValidationFailed, "squashed task branch %s has an empty diff against trunk", p.TaskKey)
 	}
-	opts := &taskcmd.CommitCmdOptions{
-		Summary:         primarySubj,
-		Rationale:       strings.TrimSpace(p.rawWalkthrough),
-		WalkthroughFile: p.walkthroughPath,
-		Dir:             p.wtPath,
-		TaskRecord:      p.taskRecord,
+	opts := &CommitCmdOptions{
+		Summary: primarySubj, Rationale: strings.TrimSpace(p.RawWalkthrough),
+		WalkthroughFile: p.WalkthroughPath, Dir: p.WtPath, TaskRecord: p.TaskRecord,
 	}
-	msg := appendMissingTwinTrailers(taskcmd.HydrateCommitMessage(taskcmd.BuildCommitHydrationContext(p.taskKey, p.wtPath, opts), opts), extraTwins)
-	cmd := workspace.SafeGitCommand(p.wtPath, "commit", "-m", msg)
+	msg := appendMissingTwinTrailers(HydrateCommitMessage(BuildCommitHydrationContext(p.TaskKey, p.WtPath, opts), opts), extraTwins)
+	cmd := workspace.SafeGitCommand(p.WtPath, "commit", "-m", msg)
 	cmd.Env = append(cmd.Env, "NOMOS_COMMIT_IN_PROGRESS=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		restoreBranchSoftHead(p.wtPath, headSHA)
-		return types.NewNomosError(types.ErrCodeBoundary, "failed recording squashed atomic commit for %s: %s", p.taskKey, strings.TrimSpace(string(out)))
+		restoreBranchSoftHead(p.WtPath, headSHA)
+		return types.NewNomosError(types.ErrCodeBoundary, "failed recording squashed atomic commit for %s: %s", p.TaskKey, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

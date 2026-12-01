@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,29 +9,30 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 )
 
 func TestParseSelectedAgents_ValidationAndAllExpansion(t *testing.T) {
-	all, err := parseSelectedAgents("all")
+	all, err := initcmd.ParseSelectedAgents("all")
 	if err != nil {
-		t.Fatalf("parseSelectedAgents(all) failed: %v", err)
+		t.Fatalf("ParseSelectedAgents(all) failed: %v", err)
 	}
-	if !reflect.DeepEqual(all, canonicalInitAgents) {
-		t.Fatalf("expected all canonical agents %v, got %v", canonicalInitAgents, all)
+	if !reflect.DeepEqual(all, initcmd.CanonicalInitAgents()) {
+		t.Fatalf("expected all canonical agents %v, got %v", initcmd.CanonicalInitAgents(), all)
 	}
 
-	sub, sErr := parseSelectedAgents("Claude, cursor, claude")
+	sub, sErr := initcmd.ParseSelectedAgents("Claude, cursor, claude")
 	if sErr != nil {
-		t.Fatalf("parseSelectedAgents(claude,cursor) failed: %v", sErr)
+		t.Fatalf("ParseSelectedAgents(claude,cursor) failed: %v", sErr)
 	}
-	if !reflect.DeepEqual(sub, []string{agentClaude, agentCursor}) {
+	if !reflect.DeepEqual(sub, []string{initcmd.AgentClaude, initcmd.AgentCursor}) {
 		t.Fatalf("expected deduplicated [claude cursor], got %v", sub)
 	}
 
-	if _, bErr := parseSelectedAgents("claude,bogus"); bErr == nil {
+	if _, bErr := initcmd.ParseSelectedAgents("claude,bogus"); bErr == nil {
 		t.Fatalf("expected unknown agent token to fail closed")
 	}
-	if _, eErr := parseSelectedAgents(" , "); eErr == nil {
+	if _, eErr := initcmd.ParseSelectedAgents(" , "); eErr == nil {
 		t.Fatalf("expected empty comma list to fail closed")
 	}
 }
@@ -45,20 +45,19 @@ func TestDetectInstalledAgents_RepoSignalsHomeAndZeroDumpFallback(t *testing.T) 
 	t.Setenv("USERPROFILE", emptyHome)
 
 	emptyDir := t.TempDir()
-	fallback, fErr := resolveInitAgents(emptyDir, "")
+	fallback, fErr := initcmd.ResolveInitAgents(emptyDir, "")
 	if fErr != nil || len(fallback) != 0 {
 		t.Fatalf("TC-INIT-09: expected empty agent slice when no repo/PATH/HOME signals exist, got %v (err=%v)", fallback, fErr)
 	}
 
-	// Verify $HOME/.cursor auto-detection works without cursor on PATH.
 	homeWithCursor := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(homeWithCursor, hookcmd.CursorDirToken), 0755); err != nil {
 		t.Fatalf("mkdir ~/.cursor: %v", err)
 	}
 	t.Setenv("HOME", homeWithCursor)
 	t.Setenv("USERPROFILE", homeWithCursor)
-	homeDetected, hErr := resolveInitAgents(emptyDir, "")
-	if hErr != nil || !reflect.DeepEqual(homeDetected, []string{agentCursor}) {
+	homeDetected, hErr := initcmd.ResolveInitAgents(emptyDir, "")
+	if hErr != nil || !reflect.DeepEqual(homeDetected, []string{initcmd.AgentCursor}) {
 		t.Fatalf("TC-INIT-09: expected [cursor] from $HOME/.cursor, got %v (err=%v)", homeDetected, hErr)
 	}
 
@@ -66,28 +65,28 @@ func TestDetectInstalledAgents_RepoSignalsHomeAndZeroDumpFallback(t *testing.T) 
 	t.Setenv("HOME", cleanHome)
 	t.Setenv("USERPROFILE", cleanHome)
 	claudeDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(claudeDir, claudeDirToken), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(claudeDir, initcmd.ClaudeDirToken), 0755); err != nil {
 		t.Fatalf("mkdir .claude: %v", err)
 	}
-	detected, dErr := resolveInitAgents(claudeDir, "")
+	detected, dErr := initcmd.ResolveInitAgents(claudeDir, "")
 	if dErr != nil {
-		t.Fatalf("resolveInitAgents failed: %v", dErr)
+		t.Fatalf("ResolveInitAgents failed: %v", dErr)
 	}
-	if !reflect.DeepEqual(detected, []string{agentClaude}) {
+	if !reflect.DeepEqual(detected, []string{initcmd.AgentClaude}) {
 		t.Fatalf("expected detected [claude] only, got %v", detected)
 	}
 
-	if err := scaffoldAmbientHooksForSelection(claudeDir, []string{agentClaude}); err != nil {
-		t.Fatalf("scaffoldAmbientHooksForSelection failed: %v", err)
+	if err := initcmd.ScaffoldAmbientHooksForSelection(claudeDir, []string{initcmd.AgentClaude}); err != nil {
+		t.Fatalf("ScaffoldAmbientHooksForSelection failed: %v", err)
 	}
-	if !fileExists(filepath.Join(claudeDir, claudeDirToken, settingsFileName)) {
+	if !initcmd.FileExists(filepath.Join(claudeDir, initcmd.ClaudeDirToken, initcmd.SettingsFileName)) {
 		t.Fatalf("expected claude settings manifest scaffolded")
 	}
-	if fileExists(filepath.Join(claudeDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) {
+	if initcmd.FileExists(filepath.Join(claudeDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) {
 		t.Fatalf("did not expect cursor hooks scaffolded when only claude selected")
 	}
-	if !reflect.DeepEqual(detectExistingHookAgents(claudeDir), []string{agentClaude}) {
-		t.Fatalf("expected detectExistingHookAgents=[claude], got %v", detectExistingHookAgents(claudeDir))
+	if !reflect.DeepEqual(initcmd.DetectExistingHookAgents(claudeDir), []string{initcmd.AgentClaude}) {
+		t.Fatalf("expected DetectExistingHookAgents=[claude], got %v", initcmd.DetectExistingHookAgents(claudeDir))
 	}
 }
 
@@ -102,11 +101,11 @@ func TestVSCodeAgentHooks_InitStealthInstallAndToolArgs(t *testing.T) {
 		t.Fatalf("mkdir ~/.copilot: %v", err)
 	}
 	repoDir := t.TempDir()
-	detected, err := resolveInitAgents(repoDir, "")
-	if err != nil || !reflect.DeepEqual(detected, []string{agentVSCode}) {
+	detected, err := initcmd.ResolveInitAgents(repoDir, "")
+	if err != nil || !reflect.DeepEqual(detected, []string{initcmd.AgentVSCode}) {
 		t.Fatalf("TC-INIT-11: expected [vscode] from ~/.copilot, got %v (err=%v)", detected, err)
 	}
-	if err := scaffoldAmbientHooksForSelection(repoDir, []string{agentVSCode}); err != nil {
+	if err := initcmd.ScaffoldAmbientHooksForSelection(repoDir, []string{initcmd.AgentVSCode}); err != nil {
 		t.Fatalf("scaffold vscode hooks: %v", err)
 	}
 	assertVSCodeHookManifestAndDrift(t, repoDir)
@@ -129,13 +128,13 @@ func assertVSCodeHookManifestAndDrift(t *testing.T, repoDir string) {
 			t.Fatalf("expected %q in .github/hooks/nomos.json:\n%s", want, string(raw))
 		}
 	}
-	if !reflect.DeepEqual(detectExistingHookAgents(repoDir), []string{agentVSCode}) {
-		t.Fatalf("expected detectExistingHookAgents=[vscode], got %v", detectExistingHookAgents(repoDir))
+	if !reflect.DeepEqual(initcmd.DetectExistingHookAgents(repoDir), []string{initcmd.AgentVSCode}) {
+		t.Fatalf("expected DetectExistingHookAgents=[vscode], got %v", initcmd.DetectExistingHookAgents(repoDir))
 	}
 	if err := os.WriteFile(manifestPath, []byte(`{"version":1,"hooks":{}}`+"\n"), 0644); err != nil {
 		t.Fatalf("tamper vscode hooks: %v", err)
 	}
-	drifted := detectAdapterAndStealthDrift(repoDir)
+	drifted := initcmd.DetectAdapterAndStealthDrift(repoDir)
 	if len(drifted) == 0 || drifted[0] != ".github/hooks/nomos.json" {
 		t.Fatalf("expected drift on .github/hooks/nomos.json, got %v", drifted)
 	}
@@ -147,7 +146,7 @@ func assertVSCodeHookManifestAndDrift(t *testing.T, repoDir string) {
 
 func assertVSCodeStealthAndToolArgsPayload(t *testing.T) {
 	t.Helper()
-	patterns := localStealthPatterns(false)
+	patterns := initcmd.LocalStealthPatterns(false)
 	foundVSCodeExclude := false
 	for _, pat := range patterns {
 		if pat == "/.github/hooks/nomos.json" {
@@ -158,7 +157,7 @@ func assertVSCodeStealthAndToolArgsPayload(t *testing.T) {
 		}
 	}
 	if !foundVSCodeExclude {
-		t.Fatalf("expected /.github/hooks/nomos.json in localStealthPatterns: %v", patterns)
+		t.Fatalf("expected /.github/hooks/nomos.json in LocalStealthPatterns: %v", patterns)
 	}
 	pObj := hookcmd.ParseHookPayload([]byte(`{"hook_event_name":"PreToolUse","toolName":"bash","toolArgs":{"command":"git push --force origin main","filePath":"src/app.ts"}}`))
 	if !pObj.IsClaudeEvent || !pObj.HasToolInput || pObj.ToolName != "bash" || pObj.CommandLine != "git push --force origin main" || pObj.TargetFile != "src/app.ts" {

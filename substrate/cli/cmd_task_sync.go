@@ -20,6 +20,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/spf13/cobra"
 )
 
@@ -84,13 +85,13 @@ func finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough string) er
 		return cErr
 	}
 	branch := mgr.BranchName(key)
-	squash := taskBranchSquashParams{
-		repoRoot:        mgr.RepoRoot,
-		wtPath:          wtPath,
-		taskKey:         key,
-		taskRecord:      t,
-		walkthroughPath: walkthroughPath,
-		rawWalkthrough:  rawWalkthrough,
+	squash := taskcmd.TaskBranchSquashParams{
+		RepoRoot:        mgr.RepoRoot,
+		WtPath:          wtPath,
+		TaskKey:         key,
+		TaskRecord:      t,
+		WalkthroughPath: walkthroughPath,
+		RawWalkthrough:  rawWalkthrough,
 	}
 	report, gErr := rebaseAndVerifySyncedTask(mgr.RepoRoot, wtPath, branch, key, squash)
 	if gErr != nil {
@@ -103,7 +104,7 @@ func finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough string) er
 	if pErr := validateReceiptTraceParityContent(wtPath, rawWalkthrough, touchedFiles); pErr != nil {
 		return pErr
 	}
-	if oErr := verifyTaskBoundObligations(wtPath, t); oErr != nil {
+	if oErr := taskcmd.VerifyTaskBoundObligations(wtPath, t); oErr != nil {
 		return oErr
 	}
 	preMergeSHA, mErr := mergeTrunkWithMTPOGuard(mgr.RepoRoot, branch, key)
@@ -186,7 +187,7 @@ func collectSyncSpecDigests(repoRoot string, store task.TaskStore, t *task.TaskR
 	if digests == nil {
 		digests = make(map[string]string)
 	}
-	for k, v := range task.CollectContractSpecDigests(repoRoot, verify.ResolveTaskContractSpecRoots(repoRoot, t.Key, sc.contractRoots)) {
+	for k, v := range task.CollectContractSpecDigests(repoRoot, intentlint.ResolveTaskContractSpecRoots(repoRoot, t.Key, sc.contractRoots)) {
 		digests[k] = v
 	}
 	if len(digests) == 0 {
@@ -221,7 +222,7 @@ func collectAutoSealedIntentSpecDigests(repoRoot string, store task.TaskStore, t
 	}
 	sort.Strings(touchedSpecs)
 	srcDir := filepath.Join(repoRoot, "substrate", "src")
-	if len(verify.VerifySpecTypeSignatures(repoRoot, srcDir, touchedSpecs)) > 0 || len(verify.VerifyExecutableObligations(repoRoot, touchedSpecs)) > 0 {
+	if len(intentlint.VerifySpecTypeSignatures(repoRoot, srcDir, touchedSpecs)) > 0 || len(intentlint.VerifyExecutableObligations(repoRoot, touchedSpecs)) > 0 {
 		return nil
 	}
 	return touchedDigests
@@ -300,7 +301,7 @@ func autoCommitDirtyWorktree(wtPath, key string, rec *task.TaskRecord, walkthrou
 	if discardPureWhitespaceAfterTaskCommit(wtPath, key, string(out)) {
 		return nil
 	}
-	return runTaskCommitCmd([]string{key}, buildAutoCommitOptions(wtPath, rec, walkthroughPath, rawWalkthrough))
+	return taskcmd.RunTaskCommitCmd([]string{key}, buildAutoCommitOptions(wtPath, rec, walkthroughPath, rawWalkthrough))
 }
 
 func buildAutoCommitOptions(wtPath string, rec *task.TaskRecord, walkthroughPath, rawWalkthrough string) *taskcmd.CommitCmdOptions {

@@ -110,10 +110,10 @@ func verifyStealthLocalInit(t *testing.T, repoDir, initialHead string) {
 
 func assertStealthLocalScaffoldFiles(t *testing.T, repoDir string) {
 	t.Helper()
-	if !fileExists(filepath.Join(repoDir, constants.FileNomosBaselineJSON)) {
+	if !initcmd.FileExists(filepath.Join(repoDir, constants.FileNomosBaselineJSON)) {
 		t.Fatalf("TC-INIT-04: expected auto-written nomos.baseline.json for indebted repo")
 	}
-	if pathExists(filepath.Join(repoDir, constants.DirWorktrees)) || pathExists(filepath.Join(repoDir, ".gitignore")) {
+	if initcmd.PathExists(filepath.Join(repoDir, constants.DirWorktrees)) || initcmd.PathExists(filepath.Join(repoDir, ".gitignore")) {
 		t.Fatalf("TC-INIT-05: expected no worktrees/ dir or .gitignore in --local mode")
 	}
 	agentsRaw, aErr := os.ReadFile(filepath.Join(repoDir, "AGENTS.md"))
@@ -124,13 +124,13 @@ func assertStealthLocalScaffoldFiles(t *testing.T, repoDir string) {
 	if !strings.Contains(agentsStr, "never ask the human operator to run") || !strings.Contains(agentsStr, "Never run `nomos init --worktrees` unprompted") {
 		t.Fatalf("TC-INIT-06: expected invisible-stewardship and no-unprompted-worktrees rules in AGENTS_BRANCH.md, got:\n%s", agentsStr)
 	}
-	if !fileExists(filepath.Join(repoDir, claudeDirToken, settingsFileName)) || !fileExists(filepath.Join(repoDir, "CLAUDE.md")) {
+	if !initcmd.FileExists(filepath.Join(repoDir, initcmd.ClaudeDirToken, initcmd.SettingsFileName)) || !initcmd.FileExists(filepath.Join(repoDir, "CLAUDE.md")) {
 		t.Fatalf("TC-INIT-06: expected claude hooks + CLAUDE.md")
 	}
-	if fileExists(filepath.Join(repoDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) || fileExists(filepath.Join(repoDir, geminiDirToken, settingsFileName)) {
+	if initcmd.FileExists(filepath.Join(repoDir, hookcmd.CursorDirToken, hookcmd.HooksFileName)) || initcmd.FileExists(filepath.Join(repoDir, initcmd.GeminiDirToken, initcmd.SettingsFileName)) {
 		t.Fatalf("TC-INIT-06: unexpected non-selected agent manifests scaffolded")
 	}
-	if !fileExists(filepath.Join(repoDir, constants.DirGit, "hooks", "post-commit")) {
+	if !initcmd.FileExists(filepath.Join(repoDir, constants.DirGit, "hooks", "post-commit")) {
 		t.Fatalf("expected executable post-commit git hook")
 	}
 }
@@ -144,7 +144,7 @@ func verifyStealthPromotionToBranchGuard(t *testing.T, repoDir, initialHead stri
 		t.Fatalf("TC-INIT-04: expected promotion init NOT to commit on main silently")
 	}
 	excludeRaw, exErr := os.ReadFile(filepath.Join(repoDir, constants.DirGit, "info", "exclude"))
-	if exErr != nil || strings.Contains(string(excludeRaw), localStealthStartMarker) {
+	if exErr != nil || strings.Contains(string(excludeRaw), initcmd.LocalStealthStartMarker) {
 		t.Fatalf("TC-INIT-05: expected stealth exclude block stripped after non-local init")
 	}
 	if giRaw, gErr := os.ReadFile(filepath.Join(repoDir, ".gitignore")); gErr != nil || strings.Contains(string(giRaw), "/worktrees/") {
@@ -251,7 +251,7 @@ func TestCleanroomBranchGuardOnboarding_StrictAndWorktreesOverrides(t *testing.T
 	if err != nil {
 		t.Fatalf("LoadConfig strictDir: %v", err)
 	}
-	if !strictCfg.Governance.QualityGates.StrictMode || fileExists(filepath.Join(strictDir, constants.FileNomosBaselineJSON)) {
+	if !strictCfg.Governance.QualityGates.StrictMode || initcmd.FileExists(filepath.Join(strictDir, constants.FileNomosBaselineJSON)) {
 		t.Fatalf("TC-INIT-07: expected --strict to enforce strict_mode: true and skip nomos.baseline.json")
 	}
 
@@ -347,7 +347,7 @@ func TestCleanroomBranchGuardOnboarding_RatchetScratchStrictPromotionAndReceipts
 		t.Fatalf("TC-INIT-08: expected compact (<=40 lines) strict_mode: false nomos.yaml with $schema, got %d lines:\n%s", len(lines), string(rawCfg))
 	}
 	for _, hiddenDir := range []string{".claude", ".cursor", ".opencode", ".gemini", ".agents"} {
-		if pathExists(filepath.Join(scratchDir, hiddenDir)) {
+		if initcmd.PathExists(filepath.Join(scratchDir, hiddenDir)) {
 			t.Fatalf("TC-INIT-09: did not expect %s dumped when zero agents detected", hiddenDir)
 		}
 	}
@@ -397,7 +397,7 @@ func TestCleanroomBranchGuardOnboarding_RatchetScratchStrictPromotionAndReceipts
 	if pErr != nil || !promotedCfg.Governance.QualityGates.StrictMode {
 		t.Fatalf("TC-INIT-10: expected promoted strict_mode: true, got err=%v cfg=%+v", pErr, promotedCfg)
 	}
-	if !fileExists(filepath.Join(scratchDir, constants.FileNomosBaselineJSON)) {
+	if !initcmd.FileExists(filepath.Join(scratchDir, constants.FileNomosBaselineJSON)) {
 		t.Fatalf("TC-INIT-10: expected historical nomos.baseline.json preserved on --strict promotion")
 	}
 }
