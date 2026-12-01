@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.39.3] - 2026-12-01
+
+> Resolve Python, Ruby, JVM, C#, and C/C++ polyglot topology and test-project precision across all 11 languages (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+
+### Release & Packaging
+- **Resolve Python, Ruby, JVM, C#, and C/C++ polyglot topology and test-project precision across all 11 languages (`SUB-4137`)**: Resolve Python, Ruby/Rails, JVM/Spring, C#, and C/C++ polyglot topology and test-project precision across all 11 languages.
+
+---
+
 ## [v4.39.2] - 2026-12-01
 
 > Resolve JS/TS workspace package imports and add deterministic precision and parity tests (Apache 2.0)
