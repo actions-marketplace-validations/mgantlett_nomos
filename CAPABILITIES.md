@@ -76,8 +76,8 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 | :---: | :--- | :--- | :--- |
 | **01** | [Compiled Go SSoT and JSON Schema Engine](#engine-01-compiled-go-ssot-and-json-schema-engine) | [`go_ssot_and_json_schema_spec.md`](intent/architecture/specs/go_ssot_and_json_schema_spec.md) | `core/config`, `core/types` |
 | **02** | [Hermetic Worktree and CapBAC Security Engine](#engine-02-hermetic-worktree-and-capbac-security-engine) | [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) | `core/workspace`, `core/capbac`, `cli/hookcmd` |
-| **03** | [SQLite Persistence and Task Lifecycle Engine](#engine-03-sqlite-persistence-and-task-lifecycle-engine) | [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) | `core/storage`, `modules/task`, `cli/taskui` |
-| **04** | [DoD 7x3 Gate Matrix and Obligation Compiler](#engine-04-dod-7x3-gate-matrix-and-obligation-compiler) | [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) | `modules/verify`, `intentlint`, `wiredrift`, `prproof` |
+| **03** | [SQLite Persistence and Task Lifecycle Engine](#engine-03-sqlite-persistence-and-task-lifecycle-engine) | [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) | `core/storage`, `modules/task`, `cli/taskcmd` |
+| **04** | [DoD 7x3 Gate Matrix and Obligation Compiler](#engine-04-dod-7x3-gate-matrix-and-obligation-compiler) | [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) | `modules/verify`, `intentlint`, `sensorsummary`, `prproof` |
 | **05** | [Pure-Go Polyglot AST and X-Ray Engine](#engine-05-pure-go-polyglot-ast-and-x-ray-engine) | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) | `modules/verify/polyast`, `xray`, `ratchet` |
 | **06** | [Nomos Mneme Receipt-Gated Memory Engine](#engine-06-nomos-mneme-receipt-gated-memory-engine) | [`mneme_memory_spec.md`](intent/architecture/specs/mneme_memory_spec.md) | `modules/mem` |
 | **07** | [NCTE-100 Controlled English and JIT Handshake](#engine-07-ncte-100-controlled-english-and-jit-handshake) | [`nomos_controlled_technical_english_spec.md`](intent/architecture/specs/nomos_controlled_technical_english_spec.md) | `modules/ncte`, `modules/handshake` |
@@ -90,7 +90,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
   - **Progressive Isolation & Ratchet Profiles:** Governs `isolation_mode` (`"branch"` default vs `"worktree"`), `strict_mode` (`true` greenfield vs `false` brownfield), and `ratchet_mode` (`"standard"` hotspot burndown vs `"upstream"` surgical external OSS PR mode).
   - **10 Statutory Thresholds (`ThresholdsConfig`):** `max_file_loc: 400`, `max_func_loc: 60`, `max_cyclomatic_complexity: 15` (`10` Python/Ruby), `max_cognitive_debt_score: 45`, `max_func_params: 8`, `max_package_files: 40`, `min_clone_lines: 18`, `max_magic_string_duplication: 10`, `min_comment_density_pct: 10`, `min_test_coverage_pct: 55`.
   - **HATEOAS Error Envelopes:** Formats every CLI and gate failure through `types.NomosError` + `ActionAffordance` so agents receive deterministic `file:line` fix recipes instead of raw stack traces.
-- **Subsystem Connections:** Feeds numeric budgets into **Engine 05** (`polyast`/`ratchet`), boundary/egress rules into **Engine 02** (`capbac`), contract roots into **Engine 04** (`wiredrift`/`intentlint`), and anti-tampering locks into `ConfigImmutabilityGate` & `ThresholdIntegrityGate`.
+- **Subsystem Connections:** Feeds numeric budgets into **Engine 05** (`polyast`/`polygate`), boundary/egress rules into **Engine 02** (`capbac`), contract roots into **Engine 04** (`sensorsummary`/`intentlint`), and anti-tampering locks into `ConfigImmutabilityGate` & `ThresholdIntegrityGate`.
 
 ### Engine 02: Hermetic Worktree and CapBAC Security Engine
 - **Spec Charter & Code Roots:** [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) · `substrate/src/nomos/core/workspace`, `substrate/src/nomos/core/capbac`, `substrate/cli/hookcmd`
@@ -102,7 +102,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 - **Subsystem Connections:** Consumes boundary policies from **Engine 01**, triggers `PostToolUse` fast-radar in **Engine 05** + **Engine 06** (`HotScopeReflex`), and seals `ReleaseHookTrace` into **Engine 03** at `2PC` sync.
 
 ### Engine 03: SQLite Persistence and Task Lifecycle Engine
-- **Spec Charter & Code Roots:** [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) · `substrate/src/nomos/core/storage`, `substrate/src/nomos/modules/task`, `substrate/cli/taskui`
+- **Spec Charter & Code Roots:** [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) · `substrate/src/nomos/core/storage`, `substrate/src/nomos/modules/task`, `substrate/cli/taskcmd`
 - **Purpose:** Governs the pure-Go SQLite WAL Living Ledger (`modernc.org/sqlite`), 3-section task contracts, causal `INT-*`/`SUB-*` DAG wavefronts, and atomic Two-Phase Commit (`2PC`) trunk releases.
 - **Key Mechanics:**
   - **Procedural 6-Phase State Machine:** Locks workspace mutability across `IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN` with canonical key singularity (`^(INT|SUB)-[0-9]+`).
@@ -111,7 +111,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 - **Subsystem Connections:** Mints leases in **Engine 02**, allocates `MTPO` sequence numbers in **Engine 08**, triggers `42`-gate verification in **Engine 04**, and mints verified `pitfall`/`pattern` memories into **Engine 06**.
 
 ### Engine 04: DoD 7x3 Gate Matrix and Obligation Compiler
-- **Spec Charter & Code Roots:** [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) · `substrate/src/nomos/modules/verify`, `intentlint`, `wiredrift`, `polygate`, `polyrun`, `prproof`, `impact`, `sarif`
+- **Spec Charter & Code Roots:** [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) · `substrate/src/nomos/modules/verify`, `intentlint`, `sensorsummary`, `polygate`, `prproof`, `impact`
 - **Purpose:** Evaluates `42` deterministic sensor probes in a bounded 6-goroutine pool (`~361ms` diff verify on `3.60M` LOC), structured as **7 Laws x 3 Defense Rings (`syntactic`, `dynamic`, `cryptographic`) = 21 Invariant Cells**.
 - **Key Mechanics:**
   - **Architectural Obligation Proofs & 3-Pillar Wire-Drift:** Enforces `@intent` AST anchors, `@verifies TC-*` 11-language test bindings, bijective spec-to-AST struct parity (`strict_types`), SHA-256 `SpecDigests` taint checks, `<5ms` directional `architecture_boundaries`, frontend-backend DTO drift + untyped DTO boundary reads + phantom wire-key sensors & `ui_anti_mask` (`contracts.membrane`), and `.env.example` / multi-seat port checks (`contracts.infra`).

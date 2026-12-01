@@ -455,7 +455,7 @@ type UpdateCheckCache struct {
 | `TC-DBNOTE-002` | Law 2 (Hook Trace Attestation) | `ReleaseHookTrace{ToolCallsCount: 4, TestCommandsCount: 1}` | Embeds verified hook trace inside `ReleaseNotePayload` |
 | `TC-DBNOTE-003` | Law 4 (Spec Digest Stamping) | `ReleaseNotePayload.SpecDigests` populated at `SUB-*` sync | Stamps 64-hex SHA-256 digests per referenced spec |
 | `TC-DBNOTE-004` | Law 7 (Tampered Receipt Detection) | Mismatched `SHA256Receipt` in `refs/notes/nomos/releases` | `ReleaseReceiptGate` rejects tampered release receipt |
-| `TC-DBNOTE-005` | Law 2 & Law 4 (Sensor Summary Receipt & SARIF Scope) | `ReleaseNotePayload` and `sarif.FromVerifyReport` hydrated from `PipelineReport` | Preserves `SensorSummary`, `UnindexedExtensions`, and SARIF `executionScope` properties |
+| `TC-DBNOTE-005` | Law 2 & Law 4 (Sensor Summary Receipt & SARIF Scope) | `ReleaseNotePayload` and `prproof.SarifFromVerifyReport` hydrated from `PipelineReport` | Preserves `SensorSummary`, `UnindexedExtensions`, and SARIF `executionScope` properties |
 | `TC-SQL-01` | Law 4 (Pure-Go SQLite WAL) | `storage.OpenDB(dbPath)` (`modernc.org/sqlite`) | Initializes `tasks`, `leases`, and `telemetry_capabilities` with WAL mode |
 | `TC-SQL-02` | Law 7 (Foreign Key Integrity) | `InitSchema(db)` applies `PRAGMA foreign_keys = ON` | Enforces cascading foreign-key constraints on `leases` |
 | `TC-SQL-03` | Law 1 (Runtime Storage Maintenance) | `MaintainRuntimeStorage(true)` | Prunes expired leases, checkpoints WAL, and rotates oversized logs |
@@ -519,7 +519,7 @@ type UpdateCheckCache struct {
 | CapBAC task lease enforcement (`capbac.Lease`) | `substrate/src/nomos/core/capbac/lease.go` | `Cell 1.3 (capbac_lease)` |
 | Worktree lifecycle, 2PC sync & Git Notes receipts | `substrate/cli/cmd_task.go`, `substrate/cli/cmd_task_sync.go`, `substrate/src/nomos/modules/task/git_notes.go` | `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)` |
 | Ambient provider lifecycle hooks (`nomos hook`) | `substrate/cli/hookcmd/` | `Cell 1.2 (phase_discipline)`, `Cell 3.2 (hermetic_worktree)` |
-| OASIS SARIF 2.1.0 & offline CI workflow scaffolding (`#SarifLog`) | `substrate/src/nomos/modules/verify/sarif/sarif.go`, `substrate/cli/selfupdate/cmd_init_ci.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 6.3 (canonical_singularity)` |
-| Zero-dependency read-only MCP stdio server (`#MCPRequest`, `#MCPResponse`) | `substrate/cli/mcpcmd/mcp.go`, `substrate/cli/mcpcmd/mcp_tools.go` | `Cell 1.3 (capbac_lease)`, `Cell 6.3 (canonical_singularity)` |
+| OASIS SARIF 2.1.0 & offline CI workflow scaffolding (`#SarifLog`) | `substrate/src/nomos/modules/verify/prproof/sarif.go`, `substrate/cli/initcmd/cmd_init_ci.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 6.3 (canonical_singularity)` |
+| Zero-dependency read-only MCP stdio server (`#MCPRequest`, `#MCPResponse`) | `substrate/cli/inspectcmd/mcp.go`, `substrate/cli/inspectcmd/mcp_tools.go` | `Cell 1.3 (capbac_lease)`, `Cell 6.3 (canonical_singularity)` |
 
 Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.
