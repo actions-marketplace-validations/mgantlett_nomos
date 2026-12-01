@@ -418,9 +418,10 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 
 | Intent Physical Vector | Substrate Engine Package | CLI & Telemetry Projection |
 | :--- | :--- | :--- |
-| **AST Mass & Inertia (`#FileMass`)** | `substrate/cli/physics.go`, `substrate/cli/cmd_physics.go` | `nomos physics [--json]` worktree mass & file breakdown |
-| **Worktree Mutation Hull (`#WorktreeHull`)** | `substrate/cli/physics.go`, `substrate/cli/cmd_physics.go` | Active `worktrees/*` AST export/import & touched-file hulls |
+| **AST Mass & Inertia (`#FileMass`)** | `substrate/cli/physics.go` | `nomos physics [--json]` worktree mass & file breakdown |
+| **Worktree Mutation Hull (`#WorktreeHull`)** | `substrate/cli/physics.go` | Active `worktrees/*` AST export/import & touched-file hulls |
 | **Continuous Collision (`#CollisionVector`)** | `substrate/cli/physics.go` (`DetectCollision`) | `GREEN` / `YELLOW` / `RED` pairwise collision alerts in `nomos physics` |
+| **Gate Outcome SSoT (`#GateResult`)** | `substrate/src/nomos/modules/verify/vscope` | `ResolveTargetRoot` and `NewGateOutcome` across 42 DoD gates |
 | **High-Frequency Phase Loop** | `substrate/src/nomos/modules/telemetry` | Structured JSON telemetry snapshots |
 | **2PC Re-entry Touchdown** | `substrate/src/nomos/modules/task/git_notes.go` | Cryptographic release receipt in Git Notes (`refs/notes/nomos/releases`) |
 
@@ -457,6 +458,7 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 
 ## 6. Cross-Plane Traceability & DoD Verification
 
-1. **Compiled Physics SSoT**: `substrate/cli/physics.go`, `substrate/cli/cmd_physics.go`, and `substrate/src/nomos/modules/mtpo/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, and `VerifySyncSerializability`.
-2. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / cognitive_debt)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
-3. **Deterministic Gate Execution**: Run `nomos verify` to pass all 42 Definition of Done quality gates with exit code `0`.
+1. **Compiled Physics SSoT**: `substrate/cli/physics.go` and `substrate/src/nomos/modules/mtpo/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, and `VerifySyncSerializability`.
+2. **Cohesive Verify & CLI Boundaries**: `vscope` centralizes `ResolveTargetRoot` and `NewGateOutcome`, `intentlint` owns twin-surface and obligation checks, `sensorsummary` hosts `EvaluateFastFileRadar`, and `taskcmd`/`initcmd` encapsulate subcommand execution.
+3. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / cognitive_debt)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
+4. **Deterministic Gate Execution**: Run `nomos verify` to pass all 42 Definition of Done quality gates with exit code `0`.
