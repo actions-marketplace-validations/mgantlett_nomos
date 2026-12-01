@@ -133,11 +133,11 @@ func evaluateSingleCandidate(cand scanCandidate, thresholds polyast.EngineThresh
 		return scannedFileOutcome{}
 	}
 	loc := countLines(data)
-	if isMinifiedSourceChunk(cand.lang, loc, len(data)) {
+	if isMinifiedSourceChunk(cand.lang, loc, len(data)) || hasGeneratedFileHeader(data) {
 		return scannedFileOutcome{}
 	}
 	skipped := countSkippedTests(cand.lang, data)
-	if impact.IsTestSourceFile(cand.relSlash) {
+	if impact.IsTestSourceFile(cand.relSlash) || isXrayAuxiliaryTestFile(cand.relSlash) {
 		return scannedFileOutcome{
 			valid: true, isTest: true, relSlash: cand.relSlash,
 			lang: cand.lang, loc: loc, skippedTests: skipped, data: data,

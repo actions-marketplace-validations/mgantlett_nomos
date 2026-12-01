@@ -15,7 +15,7 @@ import (
 var (
 	goPackageMainRe = regexp.MustCompile(`(?m)^\s*package\s+main\b`)
 	cMainFuncRe     = regexp.MustCompile(`(?m)\b(?:public\s+static\s+void\s+main|static\s+(?:async\s+)?(?:Task(?:<int>)?|void|int)\s+Main|fun\s+main|int\s+main)\s*\(`)
-	entrypointDirs  = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "scripts": true, "examples": true}
+	entrypointDirs  = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "script": true, "scripts": true, "examples": true}
 	jsEntryStems    = map[string]bool{"index": true, "mod": true, "main": true, "cli": true, "server": true, "app": true}
 	pyEntryBases    = map[string]bool{
 		"__main__.py": true, "main.py": true, "app.py": true, "cli.py": true,

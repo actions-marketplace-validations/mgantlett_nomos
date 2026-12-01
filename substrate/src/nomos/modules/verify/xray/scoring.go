@@ -132,6 +132,18 @@ func applyBoundaryDriftFindings(findings []sensorsummary.BoundaryDriftFinding, r
 	}
 }
 
+func boundedMagicStringFaults(groups, filesScanned int) int {
+	if groups <= 0 {
+		return 0
+	}
+	raw := groups * 2
+	capPts := max(20, filesScanned/5)
+	if raw > capPts {
+		return capPts
+	}
+	return raw
+}
+
 func computeHangoverScore(rep *XrayReport) int {
 	if rep.FilesScanned == 0 {
 		return 0
@@ -145,7 +157,7 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.SkippedTests*6 +
 		rep.UncheckedErrors*5 +
 		rep.SecretPathLeaks*12 +
-		rep.MagicStringGroups*4 +
+		boundedMagicStringFaults(rep.MagicStringGroups, rep.FilesScanned) +
 		rep.SecuritySinks*14 +
 		rep.UntypedBoundaryReads*6 +
 		rep.PhantomWireKeys*8 +
@@ -157,8 +169,10 @@ func computeHangoverScore(rep *XrayReport) int {
 	}
 	normalized := 0
 	if faults > 0 {
+		const halfSaturationDensity = 75.0
 		scale := 1.0 + float64(rep.FilesScanned)/50.0
-		normalized = int(float64(faults)/scale + 0.5)
+		rawDensity := float64(faults) / scale
+		normalized = int((100.0*rawDensity/(rawDensity+halfSaturationDensity)) + 0.5)
 		if normalized < 1 {
 			normalized = 1
 		}

@@ -179,7 +179,10 @@ func isBundledAssetRelPath(relSlash string) bool {
 
 func isBundledArtifactFileName(name string) bool {
 	lower := strings.ToLower(name)
-	return strings.HasSuffix(lower, ".min.js") || strings.HasSuffix(lower, ".bundle.js") || strings.HasSuffix(lower, ".d.ts")
+	return strings.HasSuffix(lower, ".min.js") ||
+		strings.HasSuffix(lower, ".bundle.js") ||
+		strings.HasSuffix(lower, ".d.ts") ||
+		isGeneratedArtifactFileName(lower)
 }
 
 func isMinifiedSourceChunk(lang string, loc, byteLen int) bool {
