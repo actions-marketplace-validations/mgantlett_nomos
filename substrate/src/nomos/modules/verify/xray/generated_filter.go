@@ -17,12 +17,14 @@ var auxiliaryTestFileSuffixes = []string{
 	".stories.ts", ".stories.tsx", ".stories.js", ".stories.jsx", ".stories.svelte",
 	".fixture.ts", ".fixture.tsx", ".fixture.js", ".fixture.jsx",
 	".mock.ts", ".mock.tsx", ".bench.ts", ".bench.tsx", ".typecheck.ts",
+	"tester.cs",
 }
 
 var auxiliaryTestDirs = map[string]bool{
-	"test": true, "e2e": true, "component-tests": true, "test-browser": true,
+	"test": true, "e2e": true, "e2e-tests": true, "component-tests": true, "test-browser": true,
 	"fixtures": true, "__fixtures__": true, "__mocks__": true,
 	"stories": true, "storybook": true, "components-lab": true,
+	"benchmarks": true, "benchmark": true, "fuzzing": true, "fuzz": true, "jmh": true,
 }
 
 func isGeneratedArtifactFileName(name string) bool {
@@ -81,6 +83,17 @@ func matchesGeneratedCommentMarker(lower string) bool {
 	return hasGen && (strings.Contains(lower, "do not edit") || strings.Contains(lower, "do not modify"))
 }
 
+func isAuxiliaryTestDirSegment(seg string) bool {
+	if auxiliaryTestDirs[seg] || strings.HasSuffix(seg, ".tests") || strings.HasSuffix(seg, ".test") ||
+		strings.Contains(seg, ".tests.") || strings.HasSuffix(seg, ".benchmarks") {
+		return true
+	}
+	if strings.Contains(seg, "testing-support") || strings.Contains(seg, "test-support") {
+		return true
+	}
+	return len(seg) > 4 && strings.HasSuffix(seg, "test") && !strings.HasSuffix(seg, "latest")
+}
+
 func isXrayAuxiliaryTestFile(relSlash string) bool {
 	lowerBase := strings.ToLower(filepath.Base(relSlash))
 	for _, suf := range auxiliaryTestFileSuffixes {
@@ -89,13 +102,12 @@ func isXrayAuxiliaryTestFile(relSlash string) bool {
 		}
 	}
 	dir := strings.ToLower(filepath.ToSlash(filepath.Dir(relSlash)))
-	if dir == "." || dir == "" {
-		return false
-	}
-	for _, seg := range strings.Split(dir, "/") {
-		if auxiliaryTestDirs[seg] {
-			return true
+	if dir != "." && dir != "" {
+		for _, seg := range strings.Split(dir, "/") {
+			if isAuxiliaryTestDirSegment(seg) {
+				return true
+			}
 		}
 	}
-	return false
+	return lowerBase == "test.c" || lowerBase == "test.cpp"
 }

@@ -15,7 +15,7 @@ import (
 var (
 	goPackageMainRe = regexp.MustCompile(`(?m)^\s*package\s+main\b`)
 	cMainFuncRe     = regexp.MustCompile(`(?m)\b(?:public\s+static\s+void\s+main|static\s+(?:async\s+)?(?:Task(?:<int>)?|void|int)\s+Main|fun\s+main|int\s+main)\s*\(`)
-	entrypointDirs  = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "script": true, "scripts": true, "examples": true}
+	entrypointDirs  = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "script": true, "scripts": true, "examples": true, "_examples": true, "docs": true, "docs_src": true}
 	jsEntryStems    = map[string]bool{"index": true, "mod": true, "main": true, "cli": true, "server": true, "app": true}
 	pyEntryBases    = map[string]bool{
 		"__main__.py": true, "main.py": true, "app.py": true, "cli.py": true,
@@ -69,6 +69,7 @@ func buildTopologyIndexes(in topologyBuildInput) ([]string, *topologyIndexMaps) 
 		goAnchor:     selectGoPackageAnchors(dirToFiles, in.hotspotsByFile),
 		cargoCrates:  indexCargoWorkspaceCrates(in.absRoot, files),
 		jsWorkspaces: indexJSWorkspacePackages(in.absRoot, fileSet),
+		poly:         buildPolyglotTopologyIndex(in, files),
 		stemIndex:    stemIndex,
 	}
 	return files, idx
@@ -162,10 +163,26 @@ func selectPureLibraryRoots(lang string, langFiles []string, inDeg map[string]in
 			publicZeroIn = append(publicZeroIn, f)
 		}
 	}
-	if lang == "go" && len(publicZeroIn) > 0 {
+	if (lang == "go" || lang == "jvm") && len(publicZeroIn) > 0 {
 		return publicZeroIn
 	}
+	if lang == "csharp" {
+		return selectManagedLibraryPublicFiles(langFiles)
+	}
 	return filterShallowPublicFiles(langFiles, minSlash)
+}
+
+func selectManagedLibraryPublicFiles(langFiles []string) []string {
+	var out []string
+	for _, f := range langFiles {
+		if !containsInternalSegment(f) {
+			out = append(out, f)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return langFiles[:min(1, len(langFiles))]
 }
 
 func filterShallowPublicFiles(langFiles []string, minSlash int) []string {
@@ -182,7 +199,7 @@ func filterShallowPublicFiles(langFiles []string, minSlash int) []string {
 }
 
 func containsInternalSegment(relSlash string) bool {
-	for _, seg := range strings.Split(path.Dir(relSlash), "/") {
+	for _, seg := range strings.Split(strings.ToLower(path.Dir(relSlash)), "/") {
 		if seg == "internal" || seg == "_internal" || seg == "private" {
 			return true
 		}
@@ -191,7 +208,7 @@ func containsInternalSegment(relSlash string) bool {
 }
 
 func isExplicitLanguageEntrypoint(relSlash, lang string, src []byte) bool {
-	if hasEntrypointDirOrWebConvention(relSlash) {
+	if hasEntrypointDirOrWebConvention(relSlash) || isPolyglotFrameworkOrLibraryEntrypoint(relSlash, lang, src) {
 		return true
 	}
 	return matchesLanguageEntrypointRule(relSlash, lang, src)
@@ -205,7 +222,7 @@ func hasEntrypointDirOrWebConvention(relSlash string) bool {
 	}
 	base := path.Base(relSlash)
 	lowerBase := strings.ToLower(base)
-	if strings.HasPrefix(base, "+") || strings.Contains(lowerBase, ".config.") || webHookBases[lowerBase] {
+	if strings.HasPrefix(base, "+") || strings.Contains(lowerBase, ".config.") || strings.HasSuffix(lowerBase, ".gradle.kts") || webHookBases[lowerBase] {
 		return true
 	}
 	return strings.HasPrefix(lowerBase, "hooks.server.") || strings.HasPrefix(lowerBase, "hooks.client.")

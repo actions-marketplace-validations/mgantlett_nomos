@@ -209,7 +209,7 @@ func shouldSkipDir(name string) bool {
 		return true
 	}
 	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, "build.") || strings.HasPrefix(lower, "dist.") || strings.HasPrefix(lower, "out.") || lower == "testdata" || lower == "env" {
+	if strings.HasPrefix(lower, "build.") || strings.HasPrefix(lower, "dist.") || strings.HasPrefix(lower, "out.") || lower == "testdata" || lower == "env" || lower == "deps" {
 		return true
 	}
 	return workspace.IsIgnoredScanDir(name)

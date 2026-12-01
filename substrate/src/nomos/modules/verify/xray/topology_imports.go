@@ -21,6 +21,7 @@ type topologyIndexMaps struct {
 	goAnchor     map[string]string
 	cargoCrates  map[string]string
 	jsWorkspaces map[string]jsWorkspacePkg
+	poly         *polyglotTopologyIndex
 	stemIndex    map[string][]string
 }
 
@@ -102,16 +103,14 @@ func buildPolyglotAdjacency(in topologyBuildInput, files []string, idx *topology
 			adj[rel] = neighbors
 		}
 	}
+	linkCHeaderToSameDirUnits(files, adj)
 	return adj
 }
 
 func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps) []string {
 	edgeSet := make(map[string]bool)
 	full := filepath.Join(in.absRoot, filepath.FromSlash(rel))
-	rawImports := impact.ExtractPolyglotFileImports(full)
-	if strings.HasSuffix(rel, ".rs") {
-		rawImports = appendRustModImports(rel, rawImports, in.nonTestSources[rel])
-	}
+	rawImports := appendLanguageExtraImports(rel, impact.ExtractPolyglotFileImports(full), in.nonTestSources[rel])
 	for _, imp := range rawImports {
 		for _, target := range resolveImportTargets(rel, imp, idx) {
 			if target != rel {
@@ -120,6 +119,7 @@ func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps)
 		}
 	}
 	addSamePackageAndHeaderPeers(rel, idx, edgeSet)
+	addPolyglotPackageAndHeaderPeers(rel, idx, edgeSet)
 	if len(edgeSet) == 0 {
 		return nil
 	}
@@ -188,22 +188,27 @@ func addSamePackageAndHeaderPeers(rel string, idx *topologyIndexMaps, edgeSet ma
 	}
 }
 
-func resolveImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []string {
+func resolveGoOrRustImportTargets(relFile, rawImp string, idx *topologyIndexMaps) ([]string, bool) {
 	if strings.HasSuffix(relFile, ".go") {
 		targetDir, ok := idx.goPkgDirs[rawImp]
 		if ok && idx.goAnchor[targetDir] != "" {
-			return []string{idx.goAnchor[targetDir]}
+			return []string{idx.goAnchor[targetDir]}, true
 		}
-		return nil
+		return nil, true
 	}
 	if strings.HasSuffix(relFile, ".rs") && !strings.HasPrefix(strings.TrimSpace(rawImp), ".") {
 		srcPre := findEnclosingSegmentPrefix(path.Dir(relFile), "src")
-		return matchPathCandidates(resolveRustUseCandidates(relFile, strings.TrimSpace(rawImp), srcPre, idx.cargoCrates), idx.fileSet)
+		return matchPathCandidates(resolveRustUseCandidates(relFile, strings.TrimSpace(rawImp), srcPre, idx.cargoCrates), idx.fileSet), true
 	}
-	if workspace.IsWebScriptOrSvelteExt(relFile) {
-		if wsOut := resolveJSWorkspaceImport(rawImp, idx.jsWorkspaces, idx.fileSet); len(wsOut) > 0 {
-			return wsOut
-		}
+	return nil, false
+}
+
+func resolveImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []string {
+	if out, handled := resolveGoOrRustImportTargets(relFile, rawImp, idx); handled {
+		return out
+	}
+	if polyOut, handled := resolvePolyglotImportTargets(relFile, rawImp, idx); handled {
+		return polyOut
 	}
 	out := matchPathCandidates(buildModulePathCandidates(relFile, rawImp), idx.fileSet)
 	if len(out) == 0 && isManagedDotLanguage(relFile) {
