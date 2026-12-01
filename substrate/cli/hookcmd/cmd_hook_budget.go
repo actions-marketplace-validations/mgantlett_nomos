@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/containerguard"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
@@ -341,4 +342,13 @@ func extractPrimaryCommandToken(cmdLine string) string {
 		return "command"
 	}
 	return base
+}
+
+func evaluatePreToolBudgetTimeoutGuard(p *shellguard.HookPayload, hermeticDir string, budgetSec int, nowUnix int64) shellguard.HookDecision {
+	path := resolveBudgetStateFilePath(p, hermeticDir)
+	if path == "" {
+		return shellguard.AllowDecision()
+	}
+	st := loadBudgetState(path)
+	return containerguard.EvaluateBudgetTimeoutGuard(p, st.StartedUnix, budgetSec, nowUnix)
 }

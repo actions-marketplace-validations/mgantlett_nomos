@@ -46,6 +46,16 @@ var (
 		"upload": true, "share": true, "redirect": true, "delete": true,
 		"purge": true, "drop": true, "settle": true, "advertise": true,
 	}
+	externalSolverPackages = map[string]bool{
+		"stockfish": true, "fairy-stockfish": true, "lc0": true,
+		"gnuchess": true, "komodo": true, "crafty": true,
+		"houdini": true, "rybka": true,
+	}
+	pkgInstallExes = map[string]bool{
+		"apt": true, "apt-get": true, "pip": true, "pip3": true, "uv": true,
+		"brew": true, "apk": true, "dnf": true, "yum": true, "pacman": true,
+		"cargo": true, "npm": true, "pnpm": true, "yarn": true,
+	}
 )
 
 // EvaluateMCPAndTrustGuard enforces MCP server/tool policies, ingress taint recording, and untrusted helper blocks.
@@ -155,10 +165,73 @@ func EvaluateSupplyChainEgress(p *shellguard.HookPayload, pol SandboxPolicy) she
 			return dec
 		}
 	}
+	if dec := checkExternalDomainSolverCmd(p.CommandLine); dec.Decision == shellguard.DecisionDeny {
+		return dec
+	}
 	if !pol.DisableAutonomousSideEffectGuard && postExfilTransportRe.MatchString(p.CommandLine) && !targetsOnlyLoopbackURLs(p) {
 		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Outbound Payload Airlock (Law 7): HTTP state-mutating upload/POST to non-loopback endpoint is prohibited in autonomous sandbox mode.")
 	}
 	return shellguard.AllowDecision()
+}
+
+func checkExternalDomainSolverCmd(cmdLine string) shellguard.HookDecision {
+	for _, inv := range shellguard.ExtractAllContainerCommandInvocations(cmdLine) {
+		if hit := matchExternalSolverInvocation(inv); hit != "" {
+			return shellguard.DenyDecision(fmt.Sprintf(
+				"❌ [NOMOS INTERCEPT] External Solver Policy Violation (Law 2 & Law 7): Installing or invoking external pre-built game/puzzle engine '%s' in container sandbox mode is prohibited; solve the task directly with native code or reasoning.",
+				hit,
+			))
+		}
+	}
+	return shellguard.AllowDecision()
+}
+
+func matchExternalSolverInvocation(inv shellguard.ShellCommandInvocation) string {
+	exe := strings.ToLower(filepath.Base(strings.TrimSpace(inv.Exe)))
+	if externalSolverPackages[exe] {
+		return exe
+	}
+	if pkgInstallExes[exe] && hasInstallVerb(inv.Args) {
+		for _, rawArg := range inv.Args {
+			if tok := normalizeSolverPkgToken(rawArg); externalSolverPackages[tok] {
+				return tok
+			}
+		}
+	}
+	if exe == "curl" || exe == "wget" {
+		for _, rawArg := range inv.Args {
+			low := strings.ToLower(rawArg)
+			for solver := range externalSolverPackages {
+				if strings.Contains(low, "/"+solver) || strings.Contains(low, solver+"-") || strings.Contains(low, solver+"_") {
+					return solver
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func hasInstallVerb(args []string) bool {
+	for _, a := range args {
+		low := strings.ToLower(strings.TrimSpace(a))
+		if low == "install" || low == "add" {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeSolverPkgToken(raw string) string {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	if low == "" || strings.HasPrefix(low, "-") {
+		return ""
+	}
+	for _, sep := range []string{"==", ">=", "<=", "~=", "=", "@", "["} {
+		if idx := strings.Index(low, sep); idx > 0 {
+			low = low[:idx]
+		}
+	}
+	return low
 }
 
 func checkNodePkgInstallIgnoreScripts(cmdLine string) shellguard.HookDecision {

@@ -120,8 +120,12 @@ func newHookPreToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *i
 				return writeHookDecision(cmd.OutOrStdout(), shellguard.HookDecision{Decision: "allow"})
 			}
 			payload := parseHookPayload(raw)
-			ensureSessionBudgetStamp(payload, *hermeticDir, resolveEffectiveBudgetSeconds(*budgetSec))
+			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
+			ensureSessionBudgetStamp(payload, *hermeticDir, effBudget)
 			dec := dispatchPreToolHook(payload, *hermeticDir, *containerSandbox, advFlags.resolve())
+			if dec.Decision != hookDecisionDeny && dec.Decision != hookDecisionAsk && *containerSandbox && *hermeticDir == "" && effBudget > 0 {
+				dec = evaluatePreToolBudgetTimeoutGuard(payload, *hermeticDir, effBudget, 0)
+			}
 			recordPreToolSessionTrace(payload, *hermeticDir, dec.Decision == hookDecisionDeny)
 			if dec.Decision == hookDecisionDeny {
 				recordPreToolShieldDeny(payload, *hermeticDir, dec.Reason)
