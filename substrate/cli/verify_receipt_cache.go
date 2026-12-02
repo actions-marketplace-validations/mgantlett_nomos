@@ -36,6 +36,7 @@ type worktreeVerifyReceipt struct {
 	RepoRoot            string                 `json:"repo_root"`
 	WorktreePath        string                 `json:"worktree_path"`
 	TaskKey             string                 `json:"task_key,omitempty"`
+	Phase               string                 `json:"phase,omitempty"`
 	WorktreeTreeSHA     string                 `json:"worktree_tree_sha"`
 	TrunkHeadSHA        string                 `json:"trunk_head_sha"`
 	Strict              bool                   `json:"strict,omitempty"`

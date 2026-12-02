@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 func TestPolygateViolationEvaluatorsAndTDDHelpers(t *testing.T) {
@@ -75,5 +76,25 @@ func TestEvaluatePackageFanOutViolationsEnforcesMaxPackageLOC(t *testing.T) {
 	thresh.MaxPackageLOC = 200
 	if clean := EvaluatePackageFanOutViolations(nil, dir, metrics, thresh); len(clean) != 0 {
 		t.Fatalf("expected package within MaxPackageLOC=200 to pass, got %v", clean)
+	}
+}
+
+// @verifies TC-PHY-09
+func TestResolveGoMerkleCacheDir_EditTiering(t *testing.T) {
+	t.Setenv(EnvNoVerifyCache, "")
+	t.Setenv(envForceFullGoTest, "")
+	cacheDir, isEdit := resolveGoMerkleCacheDir(&vscope.VerifyContext{Phase: "EDIT"}, t.TempDir())
+	if !isEdit || cacheDir == "" {
+		t.Fatalf("expected EDIT phase with cacheDir, got isEdit=%v cacheDir=%q", isEdit, cacheDir)
+	}
+	cacheDirRev, isEditRev := resolveGoMerkleCacheDir(&vscope.VerifyContext{Phase: "REVIEW"}, t.TempDir())
+	if isEditRev || cacheDirRev == "" {
+		t.Fatalf("expected REVIEW phase non-short with cacheDir, got isEdit=%v cacheDir=%q", isEditRev, cacheDirRev)
+	}
+	if !CanUseToolchainReceiptCache(&vscope.VerifyContext{Phase: "REVIEW"}) {
+		t.Fatal("expected REVIEW phase to allow full toolchain receipt cache")
+	}
+	if CanUseToolchainReceiptCache(&vscope.VerifyContext{Phase: "EDIT"}) {
+		t.Fatal("expected EDIT phase to bypass disk full toolchain receipt cache")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
@@ -228,7 +229,7 @@ func TrySaveDiskReceipt(ctx *vscope.VerifyContext, snapshotKey string, rec *Tool
 
 // CanUseToolchainReceiptCache executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
 func CanUseToolchainReceiptCache(ctx *vscope.VerifyContext) bool {
-	return os.Getenv(EnvNoVerifyCache) != "1" && (ctx == nil || !ctx.AllFiles)
+	return os.Getenv(EnvNoVerifyCache) != "1" && (ctx == nil || (!ctx.AllFiles && !strings.EqualFold(ctx.Phase, "EDIT")))
 }
 
 // ExecuteGoTestWithCoverage executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
@@ -240,22 +241,48 @@ func executeGoTestWithPackages(ctx *vscope.VerifyContext, root, targetDir, snaps
 	cmdCtx, cancel := context.WithTimeout(context.Background(), goToolchainTimeout)
 	defer cancel()
 
+	merkleDir, isEditPhase := resolveGoMerkleCacheDir(ctx, targetDir)
+	plan, pErr := vscope.ExpandAndSplitCachedGoPackages(targetDir, merkleDir, pkgs)
+	nowUTC := time.Now().UTC().Format(time.RFC3339)
+	if pErr == nil && len(plan.UncachedPkgs) == 0 && len(plan.CachedCoverages) > 0 {
+		return &ToolchainSuiteReceipt{SnapshotSHA256: snapshotKey, GoPassed: true, AvgCoverage: vscope.CombineGoCoverageAverage(plan.CachedCoverages, 0, 0), TimestampUTC: nowUTC}
+	}
+	runPkgs := pkgs
+	if pErr == nil && len(plan.UncachedPkgs) > 0 {
+		runPkgs = plan.UncachedPkgs
+	}
 	runProfile := prepareGoCoverProfileRunPath(root)
-	args := []string{"test", "-cover"}
+	args := []string{"test"}
+	if isEditPhase {
+		args = append(args, "-short")
+	}
+	args = append(args, "-cover")
 	if runProfile != "" {
 		args = append(args, "-coverprofile="+runProfile)
 	}
-	cmd := exec.CommandContext(cmdCtx, "go", append(args, pkgs...)...)
+	cmd := exec.CommandContext(cmdCtx, "go", append(args, runPkgs...)...)
 	cmd.Dir = targetDir
 	cmd.Env = BuildGoToolchainEnv(root, targetDir)
 	out, err := cmd.CombinedOutput()
-	outStr, nowUTC := string(out), time.Now().UTC().Format(time.RFC3339)
+	outStr := string(out)
 	if err != nil {
 		cleanupRunCoverProfile(runProfile)
 		return &ToolchainSuiteReceipt{SnapshotSHA256: snapshotKey, GoPassed: false, GoOutput: outStr, TimestampUTC: nowUTC}
 	}
-	persistGoCoverProfile(ctx, root, runProfile, pkgs)
-	return &ToolchainSuiteReceipt{SnapshotSHA256: snapshotKey, GoPassed: true, AvgCoverage: ParseAverageCoverage(outStr), TimestampUTC: nowUTC}
+	persistGoCoverProfile(ctx, root, runProfile, runPkgs)
+	if !isEditPhase {
+		vscope.SavePassingGoPackageMerkleReceipts(merkleDir, plan, outStr, nowUTC)
+	}
+	avgCov := vscope.CombineGoCoverageAverage(plan.CachedCoverages, ParseAverageCoverage(outStr), len(runPkgs))
+	return &ToolchainSuiteReceipt{SnapshotSHA256: snapshotKey, GoPassed: true, AvgCoverage: avgCov, TimestampUTC: nowUTC}
+}
+
+func resolveGoMerkleCacheDir(ctx *vscope.VerifyContext, targetDir string) (string, bool) {
+	isEditPhase := ctx != nil && strings.EqualFold(ctx.Phase, "EDIT") && !ctx.IsBaseline && !ctx.AllFiles
+	if os.Getenv(EnvNoVerifyCache) == "1" || os.Getenv(envForceFullGoTest) == "1" || targetDir == "" || (ctx != nil && (ctx.IsBaseline || ctx.AllFiles)) {
+		return "", isEditPhase
+	}
+	return filepath.Join(config.GetNomosVerifyCacheDir(), "pkg-merkle"), isEditPhase
 }
 
 // BuildGoToolchainEnv executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).

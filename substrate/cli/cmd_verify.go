@@ -15,6 +15,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
@@ -139,12 +140,33 @@ func runVerificationOutput(out io.Writer, targetDir, commitRange string, baselin
 	}, verifyPRFlags{})
 }
 
+func resolveVerifyRunPhase(activeTask string) string {
+	if env := strings.ToUpper(strings.TrimSpace(os.Getenv("NOMOS_VERIFY_PHASE"))); env == "EDIT" || env == "REVIEW" || env == "SYNC" {
+		return env
+	}
+	if os.Getenv("NOMOS_IN_GIT_HOOK") == "1" || os.Getenv("NOMOS_COMMIT_IN_PROGRESS") == "1" {
+		return "REVIEW"
+	}
+	if activeTask != "" {
+		var status string
+		if err := taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+			if t, gErr := store.GetTask(activeTask); gErr == nil && t != nil {
+				status = strings.ToUpper(string(t.Status))
+			}
+			return nil
+		}); err == nil && status == "EDIT" {
+			return "EDIT"
+		}
+	}
+	return "REVIEW"
+}
+
 func runVerificationWithPR(out io.Writer, spec verifyRunSpec, prFlags verifyPRFlags) error {
 	repoRoot, targetDir, activeTask, baseline := normalizeVerifyTargetScope(spec.targetDir, spec.baseline)
 	ctx := &vscope.VerifyContext{
 		RepoRoot: repoRoot, WorktreePath: targetDir, TaskID: activeTask,
 		CommitRange: strings.TrimSpace(spec.commitRange), IsBaseline: baseline,
-		AllFiles: spec.allFiles, Strict: spec.strict, Phase: "REVIEW",
+		AllFiles: spec.allFiles, Strict: spec.strict, Phase: resolveVerifyRunPhase(activeTask),
 	}
 	if !prFlags.hasCustomProbe() && tryRenderCachedVerifyReceipt(out, ctx, spec.jsonOutput) {
 		sanitizeVerifiedWorkspaceFlowTaints(ctx.RepoRoot, ctx.WorktreePath)
@@ -152,7 +174,9 @@ func runVerificationWithPR(out io.Writer, spec verifyRunSpec, prFlags verifyPRFl
 	}
 	report, err := verify.NewPipeline(verify.DefaultBaselineGates()).Execute(ctx)
 	inspectcmd.RecordVerificationAnomalies(repoRoot, activeTask, "verify", report, err)
-	syncVerifyCommandReceipt(repoRoot, targetDir, activeTask, spec.commitRange, baseline, spec.strict, report)
+	if !strings.EqualFold(ctx.Phase, "EDIT") || report == nil || !report.Passed {
+		syncVerifyCommandReceipt(repoRoot, targetDir, activeTask, spec.commitRange, baseline, spec.strict, report)
+	}
 	if err != nil {
 		return err
 	}

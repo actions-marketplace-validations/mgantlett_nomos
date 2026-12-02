@@ -232,26 +232,7 @@ func saveToolchainReceipt(snapshotKey string, rec *ToolchainSuiteReceipt) {
 }
 
 func pruneVerifyReceiptCache(cacheDir string) {
-	entries, err := os.ReadDir(cacheDir)
-	if err != nil || len(entries) <= maxCachedReceipts {
-		return
-	}
-	type timedFile struct {
-		path    string
-		modNano int64
-	}
-	var files []timedFile
-	for _, e := range entries {
-		if fi, iErr := e.Info(); !e.IsDir() && iErr == nil {
-			files = append(files, timedFile{path: filepath.Join(cacheDir, e.Name()), modNano: fi.ModTime().UnixNano()})
-		}
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].modNano < files[j].modNano })
-	for i := 0; i < len(files)-maxCachedReceipts; i++ {
-		if rErr := os.Remove(files[i].path); rErr != nil {
-			continue
-		}
-	}
+	vscope.PruneOldestCacheFiles(cacheDir, maxCachedReceipts)
 }
 
 func prepareGoCoverProfileRunPath(root string) string {

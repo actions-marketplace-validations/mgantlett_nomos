@@ -67,3 +67,16 @@ func TestVerifyProofCmd_Execution(t *testing.T) {
 		t.Fatalf("expected proof execution to succeed, got: %v", err)
 	}
 }
+
+func TestResolveVerifyRunPhase_GitHookForcesReview(t *testing.T) {
+	t.Setenv("NOMOS_VERIFY_PHASE", "")
+	t.Setenv("NOMOS_IN_GIT_HOOK", "1")
+	if got := resolveVerifyRunPhase("SUB-4115"); got != "REVIEW" {
+		t.Fatalf("expected NOMOS_IN_GIT_HOOK=1 to force REVIEW phase, got %q", got)
+	}
+	t.Setenv("NOMOS_IN_GIT_HOOK", "")
+	t.Setenv("NOMOS_VERIFY_PHASE", "EDIT")
+	if got := resolveVerifyRunPhase(""); got != "EDIT" {
+		t.Fatalf("expected explicit NOMOS_VERIFY_PHASE=EDIT, got %q", got)
+	}
+}
