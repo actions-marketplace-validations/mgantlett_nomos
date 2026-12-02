@@ -138,6 +138,7 @@ $$\mathcal{H}_{\text{peer}}(T_k) = \left\langle \text{ScopeSymbols}(T_k), \text{
 3. **Session Handshake & Physics Sweep:** `nomos handshake` and `nomos physics` perform a bounded remote ref fetch (`<= 1.5s`) with local-cache fallback.
 4. **Ambient Threat Classification:** Peer path overlaps classify as `YELLOW` and exported symbol overlaps classify as `RED` in `nomos physics`, triggering `[Nomos Fleet Claim Advisory]` in `post-edit-ast-radar`.
 5. **Opt-In Pre-Tool Lockout:** Setting `coordination.collision_policy: block` in `nomos.yaml` enables strict fail-closed `pre-tool` lockouts on active peer file-write overlaps.
+6. **Peer Hull Representation:** Active remote claims project into `WorktreeHull` entries with phase `PEER_CLAIM` and match both exact files and directory prefixes.
 
 ### 3.4 The 60Hz Telemetry Loop & Nyquist-Shannon Sampling
 Under the Nyquist-Shannon sampling theorem, feedback loops must sample above twice the maximum disturbance frequency to prevent aliasing:
