@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.41.0] - 2026-12-02
+
+> Auto-arm surface gates, n/a telemetry, handshake graduation ladder, and trunk IFC sanitization; Align README, llms.txt, CLI help, and packaging copy from 42 AST gates to 42 deterministic quality gates; Replace stale Nomos hook matchers on sync while preserving custom hooks; Skip go/build constraint-excluded packages in Go (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`.
+
+### Verification & Quality Gates (`nomos verify`)
+- **Auto-arm surface gates, n/a telemetry, handshake graduation ladder, and trunk IFC sanitization (`INT-2453`, `SUB-4174`)**: Auto-arm `infra_ingress` and real `ui_anti_mask` gates, split n/a vs disabled sensor telemetry, add handshake graduation ladder, and sanitize trunk IFC taint on sync.
+
+### Release & Packaging (`README.md`, `.goreleaser.yaml`)
+- **Align README, llms.txt, CLI help, and packaging copy from 42 AST gates to 42 deterministic quality gates (`SUB-4173`)**: Align README, llms.txt, CLI help, doc parity SSoT, and packaging descriptions from 42 AST gates to 42 deterministic/DoD gates.
+- **Replace stale Nomos hook matchers on sync while preserving custom hooks (`SUB-4164`)**.
+- **Skip go/build constraint-excluded packages in Go (`SUB-4158`)**: Skip go/build constraint-excluded packages in Go Merkle cache expansion.
+
+---
+
 ## [v4.40.0] - 2026-12-02
 
 > Support atomic coupled two-plane sync via nomos task sync --pair; Add federated sibling-consumer impact radar and ghost worktree auto-pruning; Target-language AST gates on embedded templates and AST-symbol test migration audit; Document VerifyContext.SkipPlaneSeparationForCoupledUnion in traceability spec (Apache 2.0)
