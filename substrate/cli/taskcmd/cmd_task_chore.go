@@ -29,6 +29,7 @@ type TaskChoreOpts struct {
 	ForbidPaths []string
 	Role        string
 	LockTests   bool
+	Offline     bool
 	Obligations []string
 	JSONOut     bool
 }
@@ -57,6 +58,7 @@ func NewTaskChoreCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.Role, "role", "", "Task write role boundary (implementer|tester|docs)")
 	cmd.Flags().BoolVar(&opts.LockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during chore execution")
 	cmd.Flags().StringSliceVar(&opts.Obligations, "obligations", nil, "Required TC-* compliance vectors bound to this chore")
+	cmd.Flags().BoolVar(&opts.Offline, "offline", false, "Bypass remote claim CAS sync when coordination.mode is distributed")
 	cmd.Flags().BoolVar(&opts.JSONOut, tui.FlagNameJSON, false, "Emit structured JSON response")
 	return cmd
 }
@@ -105,21 +107,18 @@ func createInitialChoreRecord(store *task.SQLiteTaskStore, title string, opts Ta
 	if oErr != nil {
 		return nil, oErr
 	}
-	key, err := AllocateNextKey(store, plane)
-	if err != nil {
-		return nil, err
+	repoRoot, rErr := workspace.FindRepoRoot("")
+	if rErr != nil {
+		repoRoot = ""
 	}
 	t := task.TaskRecord{
-		Key: key, Plane: plane, Project: ResolveActiveTaskProject(opts.Project),
+		Plane: plane, Project: ResolveActiveTaskProject(opts.Project),
 		SchemaType: task.SchemaType(plane), Title: title, Description: "Atomic 1-turn chore worktree",
 		ScopePaths: task.NormalizeScopePaths(opts.Paths), ExcludeScopePaths: task.NormalizeScopePaths(opts.ForbidPaths),
 		Role: role, LockTests: opts.LockTests, Obligations: obligations, Status: task.StatusTodo,
 		Tier: task.Tier("T1"), Priority: 50, Burden: 1,
 	}
-	if cErr := store.CreateTask(t); cErr != nil {
-		return nil, cErr
-	}
-	return &t, nil
+	return AutoAcquireChoreClaimWithRetry(store, repoRoot, t, opts.Offline)
 }
 
 func provisionChoreWorktreeAndLease(key string) (string, string, error) {

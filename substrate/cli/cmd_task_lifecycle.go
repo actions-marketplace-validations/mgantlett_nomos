@@ -124,7 +124,11 @@ func renderCreatedTaskSummary(key, plane, title, twinOf string, deps []string) {
 
 func resolveOrAllocateCreateKey(store task.TaskStore, plane, customKey string) (string, error) {
 	if customKey == "" {
-		return taskcmd.AllocateNextKey(store, plane)
+		repoRoot, rErr := workspace.FindRepoRoot("")
+		if rErr != nil {
+			repoRoot = ""
+		}
+		return taskcmd.AllocateNextKeyDistributed(store, repoRoot, plane, false)
 	}
 	key := strings.ToUpper(strings.TrimSpace(customKey))
 	if err := task.ValidateTaskKey(key); err != nil {
@@ -134,9 +138,9 @@ func resolveOrAllocateCreateKey(store task.TaskStore, plane, customKey string) (
 }
 
 type taskStartOpts struct {
-	autoEdit, forceProject, lockTests, jsonOut bool
-	forbidPaths                                []string
-	role                                       string
+	autoEdit, forceProject, lockTests, offline, jsonOut bool
+	forbidPaths                                         []string
+	role                                                string
 }
 
 func newTaskStartCmd() *cobra.Command {
@@ -156,6 +160,7 @@ func newTaskStartCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.lockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during task execution")
 	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for exclude_scope_paths")
 	cmd.Flags().StringVar(&opts.role, "role", "", "Task write role boundary (implementer|tester|docs)")
+	cmd.Flags().BoolVar(&opts.offline, "offline", false, "Bypass remote claim CAS sync when coordination.mode is distributed")
 	cmd.Flags().BoolVar(&opts.jsonOut, tui.FlagNameJSON, false, "Emit structured JSON response")
 	return cmd
 }
@@ -188,6 +193,9 @@ func runTaskStartWithOptions(rawKey string, opts taskStartOpts) error {
 		}
 		if vErr := validateStartProjectAndOverrides(key, t, mgr.RepoRoot, opts); vErr != nil {
 			return vErr
+		}
+		if cErr := taskcmd.AutoAcquireDistributedClaim(mgr.RepoRoot, t, opts.offline); cErr != nil {
+			return cErr
 		}
 		wtPath, cErr := mgr.CreateWorktree(key)
 		if cErr != nil {
@@ -296,7 +304,8 @@ func transitionStoredTaskPhase(key string, status task.Status, leasePhase string
 }
 
 func newTaskAbortCmd() *cobra.Command {
-	return &cobra.Command{
+	var offline bool
+	cmd := &cobra.Command{
 		Use:     "abort <key>",
 		Short:   "Abort task execution, revoke capability lease, and remove worktree",
 		Long:    tui.HelpTaskAbortLong,
@@ -312,6 +321,9 @@ func newTaskAbortCmd() *cobra.Command {
 				// non-fatal if worktree already removed
 			}
 			taskcmd.RevokeActiveLease(key)
+			if cErr := taskcmd.AutoReleaseDistributedClaim(mgr.RepoRoot, key, offline); cErr != nil {
+				fmt.Fprintf(os.Stderr, "⚠️  Warning: distributed claim release failed for %s: %v\n", key, cErr)
+			}
 			mem.RemoveTaskTrapBuffer(mgr.RepoRoot, key)
 			if sErr := markTaskAbortedBestEffort(key); sErr != nil {
 				return sErr
@@ -321,6 +333,8 @@ func newTaskAbortCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&offline, "offline", false, "Release local claim ref without pushing deletion to remote")
+	return cmd
 }
 
 func markTaskAbortedBestEffort(key string) error {

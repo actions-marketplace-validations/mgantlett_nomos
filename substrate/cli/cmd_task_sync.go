@@ -150,6 +150,9 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 	specDigests := collectSyncSpecDigests(mgr.RepoRoot, store, t, touchedFiles)
 	recordReleaseReceipt(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, now, report, specDigests)
 	taskcmd.RevokeActiveLease(t.Key)
+	if cErr := taskcmd.AutoReleaseDistributedClaim(mgr.RepoRoot, t.Key, false); cErr != nil {
+		fmt.Fprintf(os.Stderr, "⚠️  Warning: distributed claim release failed for %s: %v\n", t.Key, cErr)
+	}
 	distillAndMaintainOnSyncContent(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, touchedFiles)
 	hookcmd.ClearHookSessionTrace(wtPath)
 	sanitizeVerifiedWorkspaceFlowTaints(mgr.RepoRoot, wtPath)

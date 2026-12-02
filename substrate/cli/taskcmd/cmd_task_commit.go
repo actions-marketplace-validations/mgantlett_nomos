@@ -86,6 +86,9 @@ func RunTaskCommitCmd(args []string, opts *CommitCmdOptions) error {
 		}
 		return types.NewNomosError(types.ErrCodeBoundary, "commit failed: %s", outStr)
 	}
+	if repoRoot, rErr := workspace.FindRepoRoot(dir); rErr == nil {
+		AutoRenewDistributedClaim(repoRoot, taskKey, nil)
+	}
 
 	fmt.Printf("✅ %s %s\n", tui.UiSuccessStyle.Render("Golden Commit recorded for"), tui.StyleTaskKey(taskKey))
 	fmt.Println(tui.UiMutedStyle.Render(strings.TrimSpace(string(out))))

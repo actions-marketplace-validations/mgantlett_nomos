@@ -203,6 +203,9 @@ func finalizeVerificationReport(out io.Writer, ctx *vscope.VerifyContext, jsonOu
 		}
 	}
 	sanitizeVerifiedWorkspaceFlowTaints(ctx.RepoRoot, ctx.WorktreePath)
+	if !ctx.IsBaseline && ctx.TaskID != "" {
+		taskcmd.AutoRenewDistributedClaim(ctx.RepoRoot, ctx.TaskID, impact.ListModifiedWorktreeFiles(ctx.WorktreePath, ctx.TaskID))
+	}
 	return nil
 }
 
