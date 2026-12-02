@@ -14,15 +14,16 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func init() {
 	RegisterGate("contract_parity", func() vscope.Gate { return &ContractParityGate{} })
 	RegisterGate("infra_ingress", func() vscope.Gate { return &InfraPortIngressGate{} })
-	RegisterGate("ui_anti_mask", func() vscope.Gate { return &UIAntiMaskSentinelGate{} })
 }
 
 func resolveBoundaryRoot(ctx *vscope.VerifyContext) string {
@@ -130,48 +131,85 @@ type InfraPortIngressGate struct{}
 // Name returns the canonical display name of the infra port ingress gate.
 func (g *InfraPortIngressGate) Name() string { return "Port Ingress Invariant" }
 
-// Evaluate scans Go source code for environment variable references and asserts declaration parity.
+// Evaluate scans Go and polyglot source code for environment variable references and asserts declaration parity.
 func (g *InfraPortIngressGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	spec := vscope.GateIdentity{Name: g.Name()}
 	root := resolveBoundaryRoot(ctx)
-	infra := vscope.ResolveVerifyConfig(ctx).Governance.QualityGates.GetContractsBoundary().Infra
-	if !infra.Enabled {
-		return spec.Pass("infra port ingress disabled in configuration (skip)"), nil
+	cfg := vscope.ResolveVerifyConfig(ctx)
+	infra := cfg.Governance.QualityGates.GetContractsBoundary().Infra
+	if infra.IsExplicitlyDisabled() {
+		return &vscope.GateResult{
+			GateName:       g.Name(),
+			Passed:         true,
+			ExecutionScope: sensorsummary.ScopeConfigDisabled,
+			Message:        "infra port ingress disabled in configuration (skip)",
+		}, nil
 	}
-	envVars := findCodeEnvVars(root)
-	if infra.FailOnOrphanEnv && len(infra.EnvDeclarations) > 0 {
-		for _, declFile := range infra.EnvDeclarations {
-			declared, rErr := readDeclaredEnvVars(filepath.Join(root, declFile))
-			if rErr == nil && len(declared) > 0 {
-				var missing []string
-				for ev := range envVars {
-					if !declared[ev] {
-						missing = append(missing, ev)
-					}
-				}
-				if len(missing) > 0 {
-					return spec.Fail(fmt.Sprintf("infra port ingress detected %d undeclared environment variable(s) not in %s: %s", len(missing), declFile, strings.Join(missing, ", ")), "declare all runtime environment variables in .env.example (Law 5)"), nil
-				}
-			}
+	declFiles, autoArmed := resolveInfraEnvDeclFiles(root, infra)
+	if !infra.Enabled && !autoArmed {
+		return &vscope.GateResult{
+			GateName:       g.Name(),
+			Passed:         true,
+			ExecutionScope: sensorsummary.ScopeNotApplicable,
+			Message:        "no .env.example or infra declarations detected (not applicable)",
+		}, nil
+	}
+	diffScoped := isInfraDiffScoped(ctx, root, cfg)
+	envVars, scannedFiles := findCodeEnvVars(ctx, root, diffScoped, cfg.Governance.QualityGates.Exclude)
+	if diffScoped && scannedFiles == 0 {
+		return &vscope.GateResult{
+			GateName:       g.Name(),
+			Passed:         true,
+			ExecutionScope: sensorsummary.ScopeNoFilesInScope,
+			Message:        "0 modified files in diff scope",
+		}, nil
+	}
+	if (infra.FailOnOrphanEnv || autoArmed) && len(declFiles) > 0 {
+		if failRes := checkInfraOrphanEnvVars(spec, root, declFiles, envVars); failRes != nil {
+			return failRes, nil
 		}
 	}
 	return spec.Pass(fmt.Sprintf("infra port ingress verified: %d environment variables inspected", len(envVars))), nil
 }
 
-// UIAntiMaskSentinelGate verifies that UI components do not contain defensive fallback masks.
-type UIAntiMaskSentinelGate struct{}
-
-// Name returns the canonical display name of the UI anti-mask gate.
-func (g *UIAntiMaskSentinelGate) Name() string { return "UI Anti-Mask Invariant" }
-
-// Evaluate asserts that UI components avoid defensive fallback masks that conceal backend contract drift.
-func (g *UIAntiMaskSentinelGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	spec := vscope.GateIdentity{Name: g.Name()}
-	membrane := vscope.ResolveVerifyConfig(ctx).Governance.QualityGates.GetContractsBoundary().Membrane
-	if membrane == nil || !membrane.Enabled {
-		return spec.Pass("membrane UI disabled in configuration (open-core boundary skip)"), nil
+func isInfraDiffScoped(ctx *vscope.VerifyContext, root string, cfg *config.EcosystemConfig) bool {
+	if cfg == nil || cfg.Governance.QualityGates.StrictMode || vscope.ResolveEffectiveVerifyScope(ctx) != config.VerifyScopeDiff {
+		return false
 	}
-	return spec.Pass("UI membrane anti-mask verified"), nil
+	if !vscope.HasGitMetadata(root) {
+		return false
+	}
+	return ctx == nil || (!ctx.AllFiles && !ctx.IsBaseline)
+}
+
+func resolveInfraEnvDeclFiles(root string, infra config.InfraConfig) ([]string, bool) {
+	if len(infra.EnvDeclarations) > 0 {
+		return infra.EnvDeclarations, false
+	}
+	if vscope.FileExists(filepath.Join(root, ".env.example")) {
+		return []string{".env.example"}, true
+	}
+	return nil, false
+}
+
+func checkInfraOrphanEnvVars(spec vscope.GateIdentity, root string, declFiles []string, envVars map[string]bool) *vscope.GateResult {
+	for _, declFile := range declFiles {
+		declared, rErr := readDeclaredEnvVars(filepath.Join(root, declFile))
+		if rErr != nil || len(declared) == 0 {
+			continue
+		}
+		var missing []string
+		for ev := range envVars {
+			if !declared[ev] {
+				missing = append(missing, ev)
+			}
+		}
+		if len(missing) > 0 {
+			sort.Strings(missing)
+			return spec.Fail(fmt.Sprintf("infra port ingress detected %d undeclared environment variable(s) not in %s: %s", len(missing), declFile, strings.Join(missing, ", ")), "declare all runtime environment variables in .env.example (Law 5)")
+		}
+	}
+	return nil
 }
 
 func hasContractBoundaryScope(root string, schemaFiles []string) bool {
@@ -191,19 +229,22 @@ func hasContractBoundaryScope(root string, schemaFiles []string) bool {
 	return false
 }
 
-func findCodeEnvVars(root string) map[string]bool {
+func findCodeEnvVars(ctx *vscope.VerifyContext, root string, diffScoped bool, excludes []string) (map[string]bool, int) {
 	envVars := make(map[string]bool)
+	scanned := 0
 	fset := token.NewFileSet()
-	err := workspace.WalkScope(root, func(path string, info os.FileInfo, walkErr error) error {
+	visit := func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil || info == nil || info.IsDir() || impact.IsVerificationSuiteFile(info.Name()) {
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") {
 			if vscope.IsSupportedPolyglotSourceFile(path) {
+				scanned++
 				intentlint.ExtractPolyglotEnvVarsFromFile(path, envVars)
 			}
 			return nil
 		}
+		scanned++
 		node, parseErr := parser.ParseFile(fset, path, nil, 0)
 		if parseErr != nil {
 			return nil
@@ -213,11 +254,17 @@ func findCodeEnvVars(root string) map[string]bool {
 			return true
 		})
 		return nil
-	})
-	if err != nil {
-		return envVars
 	}
-	return envVars
+	var err error
+	if diffScoped {
+		err = vscope.WalkTargetFiles(ctx, root, visit)
+	} else {
+		err = workspace.WalkWithExcludes(root, excludes, visit)
+	}
+	if err != nil {
+		return envVars, scanned
+	}
+	return envVars, scanned
 }
 
 func inspectCallForEnv(n ast.Node, envVars map[string]bool) {

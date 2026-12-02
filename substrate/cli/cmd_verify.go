@@ -218,8 +218,12 @@ func dispatchCustomVerifyReportMode(out io.Writer, ctx *vscope.VerifyContext, js
 		return false, nil
 	}
 	updated, err := prproof.ExecuteVerifyFixesOutput(out, ctx, report, prFlags.fixMode, jsonOutput)
-	if err != nil || updated.Passed {
+	if err != nil {
 		return true, err
+	}
+	if updated.Passed {
+		sanitizeVerifiedWorkspaceFlowTaints(ctx.RepoRoot, ctx.WorktreePath)
+		return true, nil
 	}
 	return true, handleFailedVerificationReport(ctx.RepoRoot, ctx.WorktreePath, ctx.TaskID, ctx.AllFiles, ctx.IsBaseline, updated)
 }
@@ -248,11 +252,19 @@ func executeStandaloneMutateDiff(out io.Writer, targetDir, baseRef string) error
 }
 
 func sanitizeVerifiedWorkspaceFlowTaints(repoRoot, targetDir string) {
-	for _, dir := range []string{repoRoot, targetDir} {
-		if dir != "" {
-			if err := capbac.SanitizeWorkspaceExternalTaints(dir); err != nil {
-				return
-			}
+	seen := make(map[string]bool)
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = ""
+	}
+	for _, raw := range []string{repoRoot, targetDir, cwd} {
+		clean := filepath.Clean(strings.TrimSpace(raw))
+		if raw == "" || seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		if sErr := capbac.SanitizeWorkspaceExternalTaints(clean); sErr != nil {
+			// best-effort taint clear per scope root
 		}
 	}
 }

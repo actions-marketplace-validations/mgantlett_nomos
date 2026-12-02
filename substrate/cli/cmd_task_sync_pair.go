@@ -301,6 +301,7 @@ func finalizePairCleanup(pc *coupledPairContext, intTouched, subTouched []string
 		taskcmd.RevokeActiveLease(item.key)
 		distillAndMaintainOnSyncContent(pc.mgr.RepoRoot, item.wt, item.key, pc.rawWalkthrough, item.touched)
 		hookcmd.ClearHookSessionTrace(item.wt)
+		sanitizeVerifiedWorkspaceFlowTaints(pc.mgr.RepoRoot, item.wt)
 		cleanupSyncedTaskWorktreeOnly(pc.mgr, item.key)
 	}
 	taskcmd.RecompileSubstrateBinary(pc.mgr.RepoRoot)

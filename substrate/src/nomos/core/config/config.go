@@ -83,6 +83,7 @@ type ContractsConfig struct {
 // MembraneConfig defines membrane boundary verification.
 type MembraneConfig struct {
 	Enabled              bool     `yaml:"enabled" json:"enabled"`
+	HasEnabledOverride   bool     `yaml:"-" json:"-"`
 	FrontendRoots        []string `yaml:"frontend_roots,omitempty" json:"frontend_roots,omitempty"`
 	BackendDTORoots      []string `yaml:"backend_dto_roots,omitempty" json:"backend_dto_roots,omitempty"`
 	BanishDefensiveMasks bool     `yaml:"banish_defensive_masks,omitempty" json:"banish_defensive_masks,omitempty"`
@@ -91,11 +92,12 @@ type MembraneConfig struct {
 
 // InfraConfig defines infrastructure and environment ingress verification.
 type InfraConfig struct {
-	Enabled         bool     `yaml:"enabled" json:"enabled"`
-	IngressConfigs  []string `yaml:"ingress_configs,omitempty" json:"ingress_configs,omitempty"`
-	EnvDeclarations []string `yaml:"env_declarations,omitempty" json:"env_declarations,omitempty"`
-	PortScan        bool     `yaml:"port_scan" json:"port_scan"`
-	FailOnOrphanEnv bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
+	Enabled            bool     `yaml:"enabled" json:"enabled"`
+	HasEnabledOverride bool     `yaml:"-" json:"-"`
+	IngressConfigs     []string `yaml:"ingress_configs,omitempty" json:"ingress_configs,omitempty"`
+	EnvDeclarations    []string `yaml:"env_declarations,omitempty" json:"env_declarations,omitempty"`
+	PortScan           bool     `yaml:"port_scan" json:"port_scan"`
+	FailOnOrphanEnv    bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
 }
 
 // ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries.
@@ -268,6 +270,7 @@ func LoadConfig(path string) (*EcosystemConfig, error) {
 		return nil, fmt.Errorf("failed parsing config yaml: %w", err)
 	}
 	cfg.Governance.QualityGates.HasForbiddenLiteralsOverride = hasExplicitForbiddenLiteralsKey(data)
+	applyContractEnableOverrides(data, cfg)
 	return cfg, nil
 }
 

@@ -108,6 +108,7 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 			tui.UiMutedStyle.Render("("+strings.Join(event.Directives, ", ")+")"))
 		fmt.Println(tui.KvLine("JIT Directives", 17, dirVal))
 	}
+	renderHandshakeAutoArmedSurfaces(event.AutoArmedSurfaces)
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)
@@ -208,6 +209,13 @@ func renderHandshakeMnemeTelemetry(event *handshake.HandshakeEvent) {
 	renderHandshakeRecallSection("Tier B Candidates", tui.UiIntentStyle.Render(fmt.Sprintf("%d recurring invariant(s) ready for nomos.yaml", len(event.GraduationCandidates))), "🎓", event.GraduationCandidates, true)
 }
 
+func renderHandshakeAutoArmedSurfaces(surfaces []string) {
+	if len(surfaces) == 0 {
+		return
+	}
+	fmt.Println(tui.KvLine("Auto-Armed Surfaces", 19, tui.UiValueStyle.Render(strings.Join(surfaces, ", "))))
+}
+
 // renderHandshakeRecallSection prints a non-empty Mneme recall section with a uniform bullet icon.
 func renderHandshakeRecallSection(title, summary, icon string, items []string, muted bool) {
 	if len(items) == 0 {
@@ -245,6 +253,7 @@ func renderBrownfieldHandshakeBanner(event *handshake.HandshakeEvent, bf *handsh
 	for _, item := range handshake.BuildBrownfieldTopologyPairs(bf) {
 		fmt.Println(tui.KvLine(item.Label, 17, tui.UiValueStyle.Render(item.Value)))
 	}
+	renderHandshakeAutoArmedSurfaces(event.AutoArmedSurfaces)
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)

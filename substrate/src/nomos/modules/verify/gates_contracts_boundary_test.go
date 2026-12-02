@@ -1,13 +1,14 @@
 package verify
 
 import (
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 func TestContractParityGate(t *testing.T) {
@@ -94,10 +95,28 @@ func TestInfraPortIngressGate(t *testing.T) {
 	tempDir := t.TempDir()
 	ctx := &vscope.VerifyContext{WorktreePath: tempDir, RepoRoot: tempDir}
 
-	// Without infra enabled in config, gate skips gracefully
-	resDisabled, err := gate.Evaluate(ctx)
-	if err != nil || !resDisabled.Passed {
-		t.Fatalf("expected skip when infra unconfigured: %v", resDisabled)
+	// Without .env.example or infra declarations, gate reports not_applicable cleanly.
+	resNA, err := gate.Evaluate(ctx)
+	if err != nil || !resNA.Passed || resNA.ExecutionScope != sensorsummary.ScopeNotApplicable {
+		t.Fatalf("expected not_applicable when infra unconfigured and no .env.example: %v %+v", err, resNA)
+	}
+
+	// Explicit enabled: false reports config_disabled even if .env.example exists.
+	optOutDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(optOutDir, ".env.example"), []byte("PORT=8080\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(optOutDir, "nomos.yaml"), []byte("project: opt\ndefault_branch: main\ngovernance:\n  quality_gates:\n    contracts:\n      infra:\n        enabled: false\n"), 0o644)
+	resOptOut, err := gate.Evaluate(&vscope.VerifyContext{WorktreePath: optOutDir, RepoRoot: optOutDir})
+	if err != nil || !resOptOut.Passed || resOptOut.ExecutionScope != sensorsummary.ScopeConfigDisabled {
+		t.Fatalf("expected config_disabled when infra.enabled=false: %v %+v", err, resOptOut)
+	}
+
+	// Auto-arms deterministically when .env.example exists without manual infra YAML.
+	autoDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(autoDir, "src"), 0o755)
+	_ = os.WriteFile(filepath.Join(autoDir, ".env.example"), []byte("DB_URL=postgres://\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(autoDir, "src", "app.go"), []byte("package main\nimport \"os\"\nfunc f() { _ = os.Getenv(\"API_SECRET\") }\n"), 0o644)
+	if resAutoFail, _ := gate.Evaluate(&vscope.VerifyContext{WorktreePath: autoDir, RepoRoot: autoDir}); resAutoFail.Passed {
+		t.Fatalf("expected auto-armed infra_ingress to flag undeclared API_SECRET when .env.example exists")
 	}
 
 	// Enable infra in local nomos.yaml

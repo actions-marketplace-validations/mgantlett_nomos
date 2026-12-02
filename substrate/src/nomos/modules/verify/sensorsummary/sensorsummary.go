@@ -20,6 +20,7 @@ const (
 	ScopeStructuralVerified = "structural_verified"
 	ScopeBoundedHeuristic   = "bounded_heuristic"
 	ScopeNoFilesInScope     = "no_files_in_scope"
+	ScopeNotApplicable      = "not_applicable"
 	ScopeConfigDisabled     = "config_disabled"
 )
 
@@ -69,6 +70,9 @@ func ClassifyGateExecutionScope(res *vscope.GateResult, sensor string) string {
 	if res.Skipped || isDisabledGateMessage(lowMsg) {
 		return ScopeConfigDisabled
 	}
+	if res.Passed && isNotApplicableGateMessage(lowMsg) {
+		return ScopeNotApplicable
+	}
 	if res.Passed && isNoScopeGateMessage(lowMsg) {
 		return ScopeNoFilesInScope
 	}
@@ -78,6 +82,25 @@ func ClassifyGateExecutionScope(res *vscope.GateResult, sensor string) string {
 func isDisabledGateMessage(lowMsg string) bool {
 	return strings.Contains(lowMsg, "disabled in configuration") ||
 		(strings.Contains(lowMsg, "disabled") && strings.Contains(lowMsg, "skip"))
+}
+
+func isNotApplicableGateMessage(lowMsg string) bool {
+	if strings.Contains(lowMsg, "not applicable") {
+		return true
+	}
+	for _, phrase := range []string{
+		"no cli directory detected",
+		"no intent directory detected",
+		"no agents.md located",
+		"no contract schema scope detected",
+		"no .env.example",
+		"no frontend ui components",
+	} {
+		if strings.Contains(lowMsg, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func isNoScopeGateMessage(lowMsg string) bool {
@@ -192,6 +215,7 @@ func FormatSensorSummaryLine(summary map[string]int, unindexed []string) string 
 		{ScopeStructuralVerified, "structural"},
 		{ScopeBoundedHeuristic, "heuristic"},
 		{ScopeNoFilesInScope, "out-of-scope"},
+		{ScopeNotApplicable, "n/a"},
 		{ScopeConfigDisabled, "disabled"},
 	}
 	var parts []string

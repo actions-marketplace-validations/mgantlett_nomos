@@ -152,6 +152,7 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 	taskcmd.RevokeActiveLease(t.Key)
 	distillAndMaintainOnSyncContent(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, touchedFiles)
 	hookcmd.ClearHookSessionTrace(wtPath)
+	sanitizeVerifiedWorkspaceFlowTaints(mgr.RepoRoot, wtPath)
 	cleanupAndAnnounceSyncedTask(mgr, t.Key)
 	return nil
 }
