@@ -5,6 +5,42 @@
   "description": "Deterministic configuration schema synthesized via Go reflection from config.EcosystemConfig (Law 4 Single Source of Truth).",
   "type": "object",
   "properties": {
+    "coordination": {
+      "description": "Zero-SaaS multi-seat Git-ref task claim coordination settings.",
+      "type": "object",
+      "properties": {
+        "claim_ttl_seconds": {
+          "description": "Lease expiration window in seconds for distributed task claims (minimum: 60, default: 1800).",
+          "type": "integer",
+          "default": 1800,
+          "minimum": 60
+        },
+        "collision_policy": {
+          "description": "Peer-claim overlap reaction policy: advisory (default warnings) or block (fail-closed pre-tool lockout).",
+          "type": "string",
+          "enum": [
+            "advisory",
+            "block"
+          ],
+          "default": "advisory"
+        },
+        "mode": {
+          "description": "Distributed coordination mode: local (default single-workstation ledger) or distributed (refs/nomos/claims/* CAS sync).",
+          "type": "string",
+          "enum": [
+            "local",
+            "distributed"
+          ],
+          "default": "local"
+        },
+        "remote": {
+          "description": "Git remote name used for distributed claim CAS synchronization (default: origin).",
+          "type": "string",
+          "default": "origin"
+        }
+      },
+      "additionalProperties": false
+    },
     "default_branch": {
       "description": "Protected trunk branch name (default: main).",
       "type": "string",

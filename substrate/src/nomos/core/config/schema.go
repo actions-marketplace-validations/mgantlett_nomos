@@ -111,6 +111,11 @@ var configFieldDescriptions = map[string]string{
 	"max_magic_string_duplication": "Maximum repeated string literal occurrences per package.",
 	"max_package_files":            "Maximum non-test source files per package directory (statutory: 40).",
 	"max_package_loc":              "Maximum non-test source lines of code per package directory (statutory: 5000).",
+	"coordination":                 "Zero-SaaS multi-seat Git-ref task claim coordination settings.",
+	"mode":                         "Distributed coordination mode: local (default single-workstation ledger) or distributed (refs/nomos/claims/* CAS sync).",
+	"remote":                       "Git remote name used for distributed claim CAS synchronization (default: origin).",
+	"claim_ttl_seconds":            "Lease expiration window in seconds for distributed task claims (minimum: 60, default: 1800).",
+	"collision_policy":             "Peer-claim overlap reaction policy: advisory (default warnings) or block (fail-closed pre-tool lockout).",
 }
 
 // GenerateConfigJSONSchema synthesizes the deterministic Draft 2020-12 JSON Schema
@@ -204,6 +209,14 @@ func applyStringEnumMetadata(name string, propNode *JSONSchemaNode) {
 	case "isolation_mode":
 		propNode.Enum = []string{IsolationModeWorktree, IsolationModeBranch}
 		propNode.Default = IsolationModeWorktree
+	case "mode":
+		propNode.Enum = []string{CoordinationModeLocal, CoordinationModeDistributed}
+		propNode.Default = CoordinationModeLocal
+	case "remote":
+		propNode.Default = DefaultCoordinationRemote
+	case "collision_policy":
+		propNode.Enum = []string{CollisionPolicyAdvisory, CollisionPolicyBlock}
+		propNode.Default = CollisionPolicyAdvisory
 	}
 }
 
@@ -290,5 +303,11 @@ func applyNumericBounds(fieldName string, node *JSONSchemaNode) {
 	}
 	if strings.HasPrefix(fieldName, "max_") || strings.HasPrefix(fieldName, "min_") {
 		node.Minimum = &one
+		return
+	}
+	if fieldName == "claim_ttl_seconds" {
+		minTTL := MinClaimTTLSeconds
+		node.Minimum = &minTTL
+		node.Default = DefaultClaimTTLSeconds
 	}
 }

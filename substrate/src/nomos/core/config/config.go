@@ -167,32 +167,6 @@ type QualityGatesConfig struct {
 	Thresholds                   ThresholdsConfig           `yaml:"thresholds" json:"thresholds"`
 }
 
-// EffectiveIntentTwinMode returns normalized intent_twin_mode, defaulting to "off" (@intent: #QualityGatesConfig).
-func (q *QualityGatesConfig) EffectiveIntentTwinMode() string {
-	if q == nil {
-		return IntentTwinModeOff
-	}
-	norm := strings.ToLower(strings.TrimSpace(q.IntentTwinMode))
-	if norm == "" {
-		return IntentTwinModeOff
-	}
-	return norm
-}
-
-// IntentTwinModeRank returns the strictness rank (0=off, 1=feat, 2=strict) and validity (@intent: #QualityGatesConfig).
-func IntentTwinModeRank(mode string) (int, bool) {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "", IntentTwinModeOff:
-		return 0, true
-	case IntentTwinModeFeat:
-		return 1, true
-	case IntentTwinModeStrict:
-		return 2, true
-	default:
-		return -1, false
-	}
-}
-
 // GetContractsBoundary returns active contract boundary config.
 func (q *QualityGatesConfig) GetContractsBoundary() ContractsBoundaryConfig {
 	if q.Contracts != nil {
@@ -207,12 +181,21 @@ type GovernanceConfig struct {
 	QualityGates QualityGatesConfig `yaml:"quality_gates" json:"quality_gates"`
 }
 
+// CoordinationConfig configures multi-seat Git-ref task claims, TTL heartbeats, and peer collision handling (#CoordinationConfig).
+type CoordinationConfig struct {
+	Mode            string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Remote          string `yaml:"remote,omitempty" json:"remote,omitempty"`
+	ClaimTTLSeconds int    `yaml:"claim_ttl_seconds,omitempty" json:"claim_ttl_seconds,omitempty"`
+	CollisionPolicy string `yaml:"collision_policy,omitempty" json:"collision_policy,omitempty"`
+}
+
 // EcosystemConfig is the authoritative SSoT Go structure matching nomos.yaml.
 type EcosystemConfig struct {
-	Project       string           `yaml:"project" json:"project"`
-	DefaultBranch string           `yaml:"default_branch" json:"default_branch"`
-	GoBuildTags   []string         `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
-	Governance    GovernanceConfig `yaml:"governance" json:"governance"`
+	Project       string              `yaml:"project" json:"project"`
+	DefaultBranch string              `yaml:"default_branch" json:"default_branch"`
+	GoBuildTags   []string            `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
+	Coordination  *CoordinationConfig `yaml:"coordination,omitempty" json:"coordination,omitempty"`
+	Governance    GovernanceConfig    `yaml:"governance" json:"governance"`
 }
 
 // DefaultNomosConfig returns a clean, downstream-safe baseline configuration (@intent intent.md go_ssot_and_json_schema_spec.md #EcosystemConfig).
@@ -393,5 +376,5 @@ func validateGovernanceModes(cfg *EcosystemConfig) error {
 	if !IsValidIsolationMode(cfg.Governance.Boundary.IsolationMode) {
 		return fmt.Errorf("isolation_mode must be worktree or branch, got %q", cfg.Governance.Boundary.IsolationMode)
 	}
-	return nil
+	return ValidateCoordinationConfig(cfg.Coordination)
 }

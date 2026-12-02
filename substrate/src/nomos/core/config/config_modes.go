@@ -283,3 +283,29 @@ func applyContractEnableOverrides(data []byte, cfg *EcosystemConfig) {
 		}
 	}
 }
+
+// EffectiveIntentTwinMode returns normalized intent_twin_mode, defaulting to "off" (@intent: #QualityGatesConfig).
+func (q *QualityGatesConfig) EffectiveIntentTwinMode() string {
+	if q == nil {
+		return IntentTwinModeOff
+	}
+	norm := strings.ToLower(strings.TrimSpace(q.IntentTwinMode))
+	if norm == "" {
+		return IntentTwinModeOff
+	}
+	return norm
+}
+
+// IntentTwinModeRank returns the strictness rank (0=off, 1=feat, 2=strict) and validity (@intent: #QualityGatesConfig).
+func IntentTwinModeRank(mode string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", IntentTwinModeOff:
+		return 0, true
+	case IntentTwinModeFeat:
+		return 1, true
+	case IntentTwinModeStrict:
+		return 2, true
+	default:
+		return -1, false
+	}
+}

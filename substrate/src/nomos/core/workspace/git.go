@@ -2,6 +2,7 @@
 package workspace
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,20 @@ func SafeGitCommand(dir string, args ...string) *exec.Cmd {
 // RunSafeGit executes a git command in the target directory with a scrubbed environment and returns the output.
 func RunSafeGit(dir string, args ...string) ([]byte, error) {
 	cmd := SafeGitCommand(dir, args...)
+	return cmd.CombinedOutput()
+}
+
+// SafeGitCommandContext creates a context-bounded *exec.Cmd targeting dir with sanitized environment variables.
+func SafeGitCommandContext(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = SanitizedGitEnv()
+	return cmd
+}
+
+// RunSafeGitContext executes a context-bounded git command in dir with a scrubbed environment.
+func RunSafeGitContext(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := SafeGitCommandContext(ctx, dir, args...)
 	return cmd.CombinedOutput()
 }
 
