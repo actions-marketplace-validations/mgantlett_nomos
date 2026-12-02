@@ -151,7 +151,7 @@ async function executeVerifyCommand(context, ui) {
 	const parsed = parseSarifDiagnostics(res.stdout);
 	publishDiagnostics(ui.diagnostics, root, parsed);
 	ui.output.clear();
-	ui.output.appendLine(`Nomos Verify (42 AST Gates): exit=${res.code} · findings=${parsed.length}`);
+	ui.output.appendLine(`Nomos Verify (42 DoD Gates): exit=${res.code} · findings=${parsed.length}`);
 	if (res.stderr.trim()) ui.output.appendLine(res.stderr.trim());
 	if (res.code === 0 && parsed.length === 0) {
 		vscode.window.showInformationMessage('Nomos Verify: All 42 quality gates passed.');

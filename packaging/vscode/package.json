@@ -52,7 +52,7 @@
       },
       {
         "command": "nomos.verify",
-        "title": "Verify Workspace (42 AST Gates)",
+        "title": "Verify Workspace (42 DoD Gates)",
         "category": "Nomos"
       },
       {

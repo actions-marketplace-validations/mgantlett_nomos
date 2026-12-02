@@ -2,7 +2,7 @@
 pkgname=nomos-bin
 pkgver=4.40.0
 pkgrel=1
-pkgdesc="Deterministic engineering substrate and 42-gate AST verification layer between coding agents and Git"
+pkgdesc="Deterministic engineering substrate and 42-gate deterministic verification layer between coding agents and Git"
 arch=('x86_64' 'aarch64')
 url="https://github.com/mgantlett/nomos"
 license=('Apache-2.0')

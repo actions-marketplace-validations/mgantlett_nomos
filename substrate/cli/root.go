@@ -40,7 +40,7 @@ func NewRootCmd() *cobra.Command {
 		Version: RootCmdVersion,
 		Short:   "Deterministic execution substrate between coding agents and Git",
 		Long: `Nomos Open-Core Deterministic Execution Substrate
-Progressive guardrails between coding agents and Git: zero-write codebase X-Ray, Branch Guard on normal feat/* branches, 42 polyglot AST quality gates, receipt-gated SQLite memory, and optional isolated git worktrees.`,
+Progressive guardrails between coding agents and Git: zero-write codebase X-Ray, Branch Guard on normal feat/* branches, 42 deterministic quality gates, receipt-gated SQLite memory, and optional isolated git worktrees.`,
 		Example:       tui.HelpRootExample,
 		SilenceUsage:  true,
 		SilenceErrors: true,
