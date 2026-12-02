@@ -128,6 +128,17 @@ flowchart TD
 
 When CCD detects a RED collision during active editing, the substrate alerts the orchestrator before either agent commits.
 
+#### Remote Peer Claim Hulls & Ambient Fleet Radar:
+For any active peer task $T_k$ published under `refs/nomos/claims/*`, the physics engine constructs a remote peer hull $\mathcal{H}_{\text{peer}}(T_k)$:
+
+$$\mathcal{H}_{\text{peer}}(T_k) = \left\langle \text{ScopeSymbols}(T_k), \text{ScopePaths}(T_k) \right\rangle$$
+
+1. **Scope Enrichment:** `scope_paths` and `scope_symbols` initialize from the task card and enrich from touched AST on `nomos verify` and `nomos task commit`.
+2. **Bounded Latency Reads:** `post-edit-ast-radar` reads the local `refs/nomos/claims/*` cache in 0ms without network I/O.
+3. **Session Handshake & Physics Sweep:** `nomos handshake` and `nomos physics` perform a bounded remote ref fetch (`<= 1.5s`) with local-cache fallback.
+4. **Ambient Threat Classification:** Peer path overlaps classify as `YELLOW` and exported symbol overlaps classify as `RED` in `nomos physics`, triggering `[Nomos Fleet Claim Advisory]` in `post-edit-ast-radar`.
+5. **Opt-In Pre-Tool Lockout:** Setting `coordination.collision_policy: block` in `nomos.yaml` enables strict fail-closed `pre-tool` lockouts on active peer file-write overlaps.
+
 ### 3.4 The 60Hz Telemetry Loop & Nyquist-Shannon Sampling
 Under the Nyquist-Shannon sampling theorem, feedback loops must sample above twice the maximum disturbance frequency to prevent aliasing:
 

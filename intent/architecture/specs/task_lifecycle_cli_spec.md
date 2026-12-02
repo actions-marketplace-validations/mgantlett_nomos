@@ -62,6 +62,39 @@ All task operations require canonical keys matching `^(INT|SUB)-[0-9]+(-[a-z0-9-
 - `RenderXrayTerminal` appends a multi-language contract and compliance affordance only when `FilesScanned >= 50` across at least two languages.
 - `Execute` enriches unknown root command errors with a `NomosError` remedy referencing `nomos-plugin-<name>` installation when absent from `PATH`.
 
+### `INV-TSK-007`: Distributed Zero-SaaS Git-Ref Task Claims (Law 3 & Law 6)
+Distributed task claims persist scrubbed `ClaimEnvelope` JSON payloads under canonical Git refs `refs/nomos/claims/<KEY>`.
+The protocol requires zero external SaaS services or shared databases.
+1. **Atomic CAS Transport:** Claim acquisition, heartbeat renewal, and release execute `git push --force-with-lease` compare-and-swap against the remote repository.
+2. **Lifecycle Automation:** When operators enable `coordination.mode: distributed` in `nomos.yaml`, `start`, `chore`, `sync`, and `abort` manage remote claims automatically.
+3. **Explicit CLI Verbs:** Operators and agents invoke `nomos task claim` (acquire, list, renew, release), `nomos task handoff <KEY>`, and `nomos task takeover <KEY>`.
+4. **Multi-Seat Key Allocation:** Distributed `chore` and `create` allocate `max(local SQLite, cached remote claims and branches) + 1` with CAS retry on races.
+5. **Fail-Closed Write Policy:** Distributed write transitions reject remote CAS errors unless the caller passes `--offline`.
+6. **Law 5 Scrubbing:** Claim payloads scrub workstation home directory paths before writing `refs/nomos/claims/<KEY>`.
+
+| `ClaimEnvelope` Wire Field | Type / Default | Purpose |
+| :--- | :--- | :--- |
+| `schema_version` | `string` (`nomos.claim/v1`) | Version identifier for distributed claim payloads |
+| `task_key` | `string` (`INT-*` or `SUB-*`) | Canonical Living Ledger key serving as the CAS mutex |
+| `status` | `string` (`ACTIVE` or `HANDED_OFF`) | Current distributed ownership state |
+| `seat_id`, `harness` | `string` | Active operator seat and Tier 1 coding agent identifier |
+| `scope_paths`, `scope_symbols` | `string[]` | Scrubbed target files and exported AST symbols |
+| `base_commit` | `string` | Trunk commit SHA when the claim initialized |
+| `heartbeat_at`, `ttl_seconds` | `string` (RFC3339), `int` (`1800`) | Last renewal timestamp and lease expiration window |
+| `capbac_digest` | `string` | SHA-256 digest of the active local CapBAC lease |
+| `handoff_ref` | `string` (optional) | Non-branch `refs/nomos/handoffs/<KEY>` WIP pointer |
+| `forced_by`, `previous_holder`, `force_reason` | `string` (optional) | Audit trail populated only on `--force` live-lease takeover |
+
+### `INV-TSK-008`: Fault-Tolerant Cross-Harness Handoff & Lease Takeover (Law 1 & Law 7)
+`nomos task handoff <KEY>` and `nomos task takeover <KEY>` transfer live worktrees across agents, harnesses, and sandboxes without losing state.
+1. **WIP Checkpointing:** `nomos task handoff <KEY>` stages dirty worktree files into a schema-valid commit (`[<KEY>] chore(handoff): snapshot worktree state` with `Task: <KEY>` trailer).
+2. **Non-Branch WIP Ref:** Handoff pushes that staged commit to `refs/nomos/handoffs/<KEY>` so remote feature branches stay clean without triggering CI.
+3. **HandoffCapsule Metadata:** Handoff embeds `checkpoint_sha`, `last_verify_diagnostics`, `remaining_step_budget`, and `failed_hypotheses` inside `refs/nomos/claims/<KEY>` with status `HANDED_OFF`.
+4. **Heartbeat Renewal:** Default `claim_ttl_seconds: 1800` (configurable in `nomos.yaml`) auto-renews on `nomos verify`, `nomos task commit`, and `nomos task claim --renew`.
+5. **Zero-Network Hook Budget:** `post-tool` hooks avoid network I/O and emit low-TTL warnings when a local claim approaches expiration.
+6. **Takeover Authorization:** `nomos task takeover <KEY>` rejects active leases (`ERR_CLAIM_ACTIVE`) unless status equals `HANDED_OFF`, TTL expired, or `--force --reason "<why>"` runs.
+7. **Worktree Hydration:** Takeover reuses the existing local worktree or fetches `refs/nomos/handoffs/<KEY>` remotely, then mints a fresh CapBAC lease.
+
 ---
 
 ## 3. Finite State Machine & Compiled Go SSoT Contracts
@@ -87,6 +120,9 @@ stateDiagram-v2
 | `EDIT` | `nomos task review <KEY>` | `REVIEW` | Worktree clean/staged; lease valid | Runs DoD gates; locks further edits |
 | `REVIEW` | `nomos task sync -F <file>`| `IDLE` | DoD gates exit 0; walkthrough valid | Fast-forward merge; writes Git Note; prunes WT |
 | Any non-IDLE | `nomos task abort <KEY>` | `IDLE` | Task active | Revokes lease; removes worktree |
+| `IDLE` / active | `nomos task claim <KEY>` | unchanged | Distributed mode or explicit claim; key valid | CAS-publishes, renews, or releases `refs/nomos/claims/<KEY>` |
+| `EDIT` / `REVIEW` | `nomos task handoff <KEY>` | `HANDED_OFF` | Active worktree and valid lease | Checkpoints WIP to `refs/nomos/handoffs/<KEY>`; writes `HandoffCapsule` |
+| `HANDED_OFF` / expired | `nomos task takeover <KEY>` | `EDIT` | Handed off, TTL expired, or `--force --reason` | CAS-swaps claim, restores worktree, mints fresh CapBAC lease |
 
 ### 3.1 Compiled Go SSoT Task, Storage & Issue Contracts (`modules/task`, `core/storage`, `cli`)
 `substrate/src/nomos/modules/task/`, `substrate/src/nomos/core/storage/`, and `substrate/cli/` enforce the Living Ledger schema, 3-section task cards, 2PC Git Notes receipts, SQLite WAL maintenance, and scrubbed diagnostic issue reports:
