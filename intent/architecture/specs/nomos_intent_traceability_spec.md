@@ -476,7 +476,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 19. **Diff-Ratcheted Assertion Weakening & Suite-Deletion Approval Guard (`forbid_assertion_weakening`, `approved_test_deletions`, `TC-AGT-13`, `TC-AGT-14`, `TC-PR-04`):**
    - With `forbid_assertion_weakening` enabled (default `true`), `AntiShimGate` compares modified suites against the Git baseline.
    - `AntiShimGate` rejects assertion stripping, Fatal-to-Log downgrades, Go and polyglot assertion erosion, and deleted verification cases even when surviving cases pad assertions.
-   - `AntiShimGate` also rejects deleted verification suite files while permitting pure Git renames (`-M50%`) and table-driven `t.Run` consolidations.
+   - `AntiShimGate` also rejects deleted verification suite files while permitting pure Git renames (`-M50%`), table-driven `t.Run` consolidations, and package-level `func Test*` AST migrations. During `*_test.go` deletion or sibling consolidation, `AntiShimGate` reconciles `func Test*` AST symbols and assertion counts across surviving package suites, naming missing symbols fail-closed.
    - Legitimate removals require explicit `governance.quality_gates.approved_test_deletions` entries formatted as relative paths (`path/to/suite_test.go`) or symbol grants (`path/to/suite_test.go::TestLegacy`).
    - `BuildPRProofReceipt` embeds `#TestDeletionAudit`, fails receipts when `ApprovalRequired` is true, and renders Suite Deletion Guard status in Markdown.
    - Helper extractions adding `assert`, `check`, `verify`, `require`, or `expect` calls and net-new verification suites pass cleanly.
@@ -538,7 +538,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-AGT-11` | `AntiShimGate` (`ScanOrphanedFixtures`) | Worktree adds orphaned vs test-referenced file in `testdata/` or `examples/` | Rejects orphaned fixture; passes referenced or walked directory fixtures | Law 2 & Law 7 |
 | `TC-AGT-12` | `AntiShimGate` (`ScanSuppressionEscapes`) | Modified source adds net-new linter suppression or `as any` escape | Rejects net-new escapes while grandfathering pre-existing baseline occurrences | Law 2 & Law 7 |
 | `TC-AGT-13` | `AntiShimGate` (`ScanAssertionWeakening`) | Modified suite strips assertions, downgrades Fatal to Log, or deletes verification cases | Rejects net assertion weakening while permitting helper refactors and net-new suites | Law 2 & Law 7 |
-| `TC-AGT-14` | `AntiShimGate` (`ScanDeletedTestSuites`) | Deleted suite, padding-masked case deletion, or polyglot assertion erosion vs `approved_test_deletions` | Rejects unapproved removals; permits `approved_test_deletions`, pure renames, and `t.Run` consolidations | Law 2 & Law 7 |
+| `TC-AGT-14` | `AntiShimGate` (`ScanDeletedTestSuites`) | Deleted suite, sibling `func Test*` merge, or padding-masked case deletion vs `approved_test_deletions` | Rejects missing `Test*` AST symbols or assertion loss; permits lossless package-level migrations | Law 2 & Law 7 |
 | `TC-MUT-01` | `EvaluateDiffMutations` | Modified Go function tested only by tautological `true` check | Mutant survives and fails `nomos verify --mutate-diff` | Law 2 & Law 7 |
 | `TC-PR-01` | `BuildPRProofReceipt` | `nomos verify --pr` evaluates clean branch against `main` | Seals 42-gate posture, debt delta, and SHA-256 digest | Law 2 & Law 4 |
 | `TC-PR-02` | `FormatPRProofMarkdown` | `PRProofReceipt` rendered via `--pr` and `--pr-output` | Writes deterministic Markdown table without workstation literals | Law 4 & Law 5 |

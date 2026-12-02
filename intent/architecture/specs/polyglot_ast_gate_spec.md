@@ -395,6 +395,9 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 
 `CheckPolyglotUncheckedErrors`, `CheckCoverageExclusionDirectives`, and `CheckManifestImportFallbacks` enforce polyglot exception hygiene and block coverage pragmas or manifest `ImportError` fallbacks. `DetectPolyglotDesignSlop` rejects dead or single-caller one-line wrappers, caps nesting at `5`, and enforces cognitive complexity (`10` Python/Ruby, `15` brace languages). `ScanCorpusBoundaryWireDrift` rejects untyped DTO domain maps (`untyped_boundary_read`) and consumer `snake_case` reads missing declared wire keys (`phantom_wire_key`).
 
+### 4.6 Embedded Template Target-Language AST Gates (`#PolyglotASTEngine`)
+`polyast.ResolveEmbeddedTemplateLanguage` and `polyast.StripGoTemplatePlaceholders` scan `.ts.tmpl`, `.tsx.tmpl`, `.js.tmpl`, `.mjs.tmpl`, `.py.tmpl`, and `.sh.tmpl` scaffold templates under target-language rules. Placeholder stripping preserves exact line counts so `MaxFileLOC`, `: any` escape checks, and unchecked-error scans enforce parity before scaffolding.
+
 ---
 
 ## 5. Table-Driven Verification Vectors
@@ -438,6 +441,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-TS-29` | `go` | Two `>= 24`-LOC functions sharing `>= 0.78` 3-statement AST shingle Jaccard | `DetectNearCloneShingles` compares normalized AST statement trigrams | Near-clone template pair flagged; distinct functions pass | `FAIL` | `Cell 1.1 (cognitive_debt)` blocks Type-3 copy-paste templates |
 | `TC-TS-30` | `go` | Package exceeding `max_package_loc` or adding `*_helpers.go` / `common.go` dump shard | `MaxFileLOCGate` and `ScanPackageCohesionViolations` audit mass and filenames | Excess package LOC and dump-shard filenames rejected | `FAIL` | `Cell 1.1 (max_file_loc)` blocks horizontal file sharding |
 | `TC-TS-31` | `go` | Multi-line (`>= 20` lines) raw script string with semicolon line-golfing | `ScanInlineScriptGolf` inspects multi-line script constants | Semicolon-packed or duplicated inline script blocks rejected | `FAIL` | `Cell 2.1 (anti_shim)` blocks inline-eval string minification |
+| `TC-TS-32` | `typescript` | `.ts.tmpl` scaffold exceeds `MaxFileLOC` (`400`) or introduces `: any` vs clean template | `StripGoTemplatePlaceholders` feeds `PolyglotASTEngine` and suppression gates | Line-preserved target AST audited before scaffolding | `FAIL` | Oversized or `any`-escaped templates fail closed |
 | `TC-XRAY-01` | `polyglot` | Uninitialized Go, Python, and TS fixture with clones and stubs | `xray.ScanRepository` aggregates polyglot metrics | Non-zero `HangoverScore` and `BaselineEnvelope` | `PASS` | Read-only scan writes zero files or SQLite rows |
 | `TC-XRAY-02` | `polyglot` | `XrayReport` serialized via JSON and Markdown formatters | Relative hotspot paths emitted | Zero host home-directory literals | `PASS` | Law 5 path scrubbing holds across `XrayReport` |
 | `TC-XRAY-03` | `polyglot` | Exported `*Result` DTO using `Record<string, unknown>` plus `r.top_hotspots` read | `ScanCorpusBoundaryWireDrift` flags drift | `UntypedBoundaryReads == 1`, `PhantomWireKeys == 1` | `FAIL` | Law 4 rejects untyped DTO escapes and phantom wire keys |
