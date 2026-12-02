@@ -298,6 +298,8 @@ When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-st
 
 `shellguard` centralizes 8-vendor JSON envelope decoding and response encoding (`HookProtocolCodec` across Claude, Gemini, Cursor, Antigravity, VS Code, Codex, Windsurf, and OpenCode). `handshake` encapsulates workspace module and manifest hull synthesis, while `hookcmd` coordinates stateful session trace, loop, pacing, and boundary evaluation without overflow helper shards.
 
+During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` directories lacking a `.git` link. Empty or hidden-only ghost directories auto-prune via `PrunedGhostWorktrees`. Non-empty directories emit `GhostWorktrees` warnings without deleting files.
+
 ---
 
 ## 6. Table-Driven Verification Vectors
@@ -368,6 +370,7 @@ When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-st
 | `TC-BG-17` | Container OOM and timeout `PostToolUse` diagnostics | `Bash` response exiting with code `137` (`Killed`) or code `124` (`timed out`) | `"Injects 1-line deterministic OOM streaming remedy on 137 and timeout diagnosis on 124."` | PASS |
 | `TC-CMT-012` | Pre-latch `PostToolUse` Contract Radar preview | `edit_file` adds export in untwinned `SUB-*` worktree | `"Emits non-latching Contract Radar warning with --twin-of command without arming latch."` | PASS |
 | `TC-LOOP-01` | Worktree-aware loop circuit-breaker digest | Subdirectory `cwd` runs `cd worktrees/... && go test` across edits | `"Resolves worktree root and resets no-edit runner count when worktree files change."` | PASS |
+| `TC-WT-007` | Ghost worktree detection & empty pruning | Empty vs non-empty `worktrees/*` directory lacking `.git` link during `nomos handshake` | `"Auto-prunes empty/hidden-only ghost dirs cleanly and warns without deleting non-empty dirs."` | PASS |
 
 ---
 

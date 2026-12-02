@@ -414,7 +414,17 @@ type WorkspaceImpactReport struct {
 ```
 
 ### 4.3 Cross-Plane Transduction Matrix (`nomos physics`, `nomos session`, `nomos capabilities`)
-The Open-Core Software Physics Engine exposes real-time worktree AST mass, inertia, and continuous collision detection through `nomos physics [--json]` under the `quality` CLI group. Operators query session arcs via `nomos session` (`--id`, `--root`, `--brain`, `--json`) and capability registries via `nomos capabilities` (`--type`, `--json`). Passing `#StructName`, `TC-*`, `ERR_*`, or a spec filename to `nomos capabilities <target>` (or `nomos_capabilities`) extracts the matching `ContractSlice`, reverse `@intent` sources, `@verifies` tests, and `SpecSHA256` digest. Running `nomos verify --impact` (or `nomos_verify_impact`) pairs static 1-hop `ImpactedPackages` with advisory `IndirectBoundaries` covering HTTP routes, SQL tables, JSON/YAML wire tags, CLI flags, and non-AST files.
+The Open-Core Software Physics Engine exposes real-time worktree AST mass, inertia, and continuous collision detection through `nomos physics [--json]` under the `quality` CLI group. Operators query session arcs via `nomos session` (`--id`, `--root`, `--brain`, `--json`) and capability registries via `nomos capabilities` (`--type`, `--json`). Passing `#StructName`, `TC-*`, `ERR_*`, or a spec filename to `nomos capabilities <target>` (or `nomos_capabilities`) extracts the matching `ContractSlice`, reverse `@intent` sources, `@verifies` tests, and `SpecSHA256` digest. Running `nomos verify --impact` (or `nomos_verify_impact`) pairs static 1-hop `ImpactedPackages` with advisory `IndirectBoundaries` covering HTTP routes, SQL tables, JSON/YAML wire tags, CLI flags, and non-AST files. When `federated_consumers` or `NOMOS_FEDERATED_CONSUMERS` registers sibling repositories, `FederatedImpacts` scans consumer repositories under a `2s` deadline for exported symbol, template, or path references (`#FederatedConsumerSignal`).
+
+```go
+type FederatedConsumerSignal struct {
+	ConsumerRepo    string `json:"consumer_repo"`
+	ConsumerFile    string `json:"consumer_file"`
+	ReferencedToken string `json:"referenced_token"`
+	SourceFile      string `json:"source_file"`
+	Summary         string `json:"summary"`
+}
+```
 
 | Intent Physical Vector | Substrate Engine Package | CLI & Telemetry Projection |
 | :--- | :--- | :--- |
@@ -468,6 +478,7 @@ type PackageTestReceipt struct {
 | `TC-MTPO-03` | 2PC AST Serializability | `VerifySyncSerializability` when predecessor merges overlapping symbol to `main` | Rejects stale base commit with rebase and verify remedy |
 | `TC-PHY-08` | Package Merkle Test Cache | Upstream internal import mutated while leaf package stays untouched | Recomputes downstream importer and skips unrelated packages |
 | `TC-PHY-09` | Phase-Tiered Suite Execution | `EDIT`-phase `-short` run vs `REVIEW`/`SYNC` full run | `EDIT` short runs never write full Merkle receipts |
+| `TC-PHY-10` | Federated Sibling Consumer Radar | Exported Go package, script, or template path changed with `federated_consumers` active | Emits `#FederatedConsumerSignal` warnings within `2s` deadline |
 
 ---
 
