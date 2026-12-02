@@ -265,19 +265,49 @@ import "time"
 
 // AgentSession captures the live state, telemetry, and coordinates of an agent conversation arc (#AgentSession).
 type AgentSession struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name,omitempty"`
-	AgentType     string    `json:"agent_type"`
-	TaskKey       string    `json:"task_key,omitempty"`
-	TaskTitle     string    `json:"task_title,omitempty"`
-	WorktreePath  string    `json:"worktree_path,omitempty"`
-	Repo          string    `json:"repo,omitempty"`
-	Phase         string    `json:"phase"`
-	TurnCount     int       `json:"turn_count"`
-	ToolCallCount int       `json:"tool_call_count"`
-	LastActiveAt  time.Time `json:"last_active_at"`
-	Status        string    `json:"status"`
-	RecentSummary string    `json:"recent_summary,omitempty"`
+	ID               string         `json:"id"`
+	Name             string         `json:"name,omitempty"`
+	AgentType        string         `json:"agent_type"`
+	TaskKey          string         `json:"task_key,omitempty"`
+	TaskKeys         []string       `json:"task_keys,omitempty"`
+	TaskTitle        string         `json:"task_title,omitempty"`
+	WorktreePath     string         `json:"worktree_path,omitempty"`
+	Repo             string         `json:"repo,omitempty"`
+	Phase            string         `json:"phase"`
+	TurnCount        int            `json:"turn_count"`
+	ToolCallCount    int            `json:"tool_call_count"`
+	LastActiveAt     time.Time      `json:"last_active_at"`
+	Status           string         `json:"status"`
+	TurnState        string         `json:"turn_state,omitempty"`
+	RecentSummary    string         `json:"recent_summary,omitempty"`
+	Pinned           bool           `json:"pinned,omitempty"`
+	Archived         bool           `json:"archived,omitempty"`
+	ParentSessionID  string         `json:"parent_session_id,omitempty"`
+	SubagentCount    int            `json:"subagent_count,omitempty"`
+	ActiveSubagents  int            `json:"active_subagents,omitempty"`
+	FilesEditedCount int            `json:"files_edited_count,omitempty"`
+	AwaitingOperator bool           `json:"awaiting_operator,omitempty"`
+	AwaitingQuestion bool           `json:"awaiting_question,omitempty"`
+	GateBlocked      bool           `json:"gate_blocked,omitempty"`
+	UnboundReads     int            `json:"unbound_reads,omitempty"`
+	ChildSessions    []AgentSession `json:"child_sessions,omitempty"`
+}
+
+// SessionMetadata represents persistent, operator-assigned metadata stored in NOMOS_HOME (#SessionMetadata).
+type SessionMetadata struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name,omitempty"`
+	Pinned    bool      `json:"pinned,omitempty"`
+	Archived  bool      `json:"archived,omitempty"`
+	TaskKey   string    `json:"task_key,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SessionFileTouch summarizes read, edit, or write counts per workspace file (#SessionFileTouch).
+type SessionFileTouch struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+	Count  int    `json:"count"`
 }
 
 // SessionVisualGraph represents the topological view of active agent sessions (#SessionVisualGraph).
@@ -323,6 +353,7 @@ type DeliberationMetrics struct {
 type SessionDetail struct {
 	AgentSession
 	ToolsSummary  map[string]int       `json:"tools_summary"`
+	FilesTouched  []SessionFileTouch   `json:"files_touched,omitempty"`
 	Events        []SessionEvent       `json:"events"`
 	RecentPrompts []string             `json:"recent_prompts,omitempty"`
 	Sentinel      *SentinelScorecard   `json:"sentinel,omitempty"`
@@ -466,6 +497,9 @@ type PackageTestReceipt struct {
 | `TC-SES-05` | Topological Session Graph | `SessionVisualGraph` Mermaid synthesis | `PASS` (Emits valid Mermaid graph of active agent sessions) |
 | `TC-SES-06` | JSONL Trajectory Dataset Export | `nomos session export` (`SessionDatasetRecord`) | `PASS` (Joins session, Sentinel PRM, 2PC receipt, and Mneme learnings) |
 | `TC-SES-07` | Deliberation Verbosity Telemetry | `DeliberationMetrics` over full session transcript | `PASS` (Measures thinking bytes, read streaks, and mutation ratios) |
+| `TC-SES-08` | Universal Hook Session Ledger | `RecordHookLifecycleEvent` across 8 Tier 1 agent harnesses | `PASS` (Persists heartbeat, bounded events, `TurnState`, and `GateBlocked`) |
+| `TC-SES-09` | Subagent & Worktree Rollup | Parent delegates subagent or shares `worktrees/<repo>-<KEY>` | `PASS` (Rolls child `LastActiveAt` and `RUNNING_SUBAGENTS` into parent) |
+| `TC-SES-10` | Nomos-Owned Metadata Isolation | `SaveSessionMetadata` / `SaveSessionName` across all providers | `PASS` (Writes strictly under `NOMOS_HOME` without vendor writes) |
 | `TC-LAUNCH-001` | Capability Invocation Telemetry | `RecordInvocationWithDetails` on CLI execution (`CapabilityMetrics`) | `PASS` (Increments `InvocationCount` and updates `LastAccessedAt`) |
 | `TC-LAUNCH-002` | Fail-Safe Telemetry Recording | `RecordInvocationSafe` with unavailable database path | `PASS` (Degrades silently with zero panic or CLI disruption) |
 | `TC-LAUNCH-003` | Capability Matrix Inspection | `nomos capabilities --json` | `PASS` (Emits structured capability and 7x3 gate registry JSON) |
