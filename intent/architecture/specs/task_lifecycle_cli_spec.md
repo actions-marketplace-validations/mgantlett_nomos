@@ -96,6 +96,7 @@ The protocol requires zero external SaaS services or shared databases.
 5. **Zero-Network Hook Budget:** `post-tool` hooks avoid network I/O and emit low-TTL warnings when a local claim approaches expiration.
 6. **Takeover Authorization:** `nomos task takeover <KEY>` rejects active leases (`ERR_CLAIM_ACTIVE`) unless status equals `HANDED_OFF`, TTL expired, or `--force --reason "<why>"` runs.
 7. **Worktree Hydration:** Takeover reuses the existing local worktree or fetches `refs/nomos/handoffs/<KEY>` remotely, then mints a fresh CapBAC lease.
+8. **Handoff & Takeover Flags:** `nomos task handoff` accepts `--diagnostics` and `--hypothesis`; `nomos task takeover` accepts `--force` and `--reason`.
 
 ### `INV-TSK-009`: Managed Launcher Attribution & Zero-Trust Checksum Routing
 Managed binary bootstrappers (`npm`, `PyPI`, `VS Code`, `install.sh`) verify release integrity directly against GitHub Releases.
