@@ -111,7 +111,10 @@ func (p *ProviderOpenCode) parseOpenCodeSessionFile(root, filePath string, activ
 	if summary == "" {
 		summary = doc.Title
 	}
-	name := readMetadataFileName(strings.TrimSuffix(filePath, openCodeExtJSON) + ".meta.json")
+	name := ReadSessionMetadata(doc.ID).Name
+	if name == "" {
+		name = readLegacyMetadataFileName(strings.TrimSuffix(filePath, openCodeExtJSON) + ".meta.json")
+	}
 	if name == "" && !strings.HasPrefix(doc.Title, "New session -") {
 		name = doc.Title
 	}
@@ -150,24 +153,18 @@ func (p *ProviderOpenCode) GetDetail(sessionID, repoRoot string, activeWorktrees
 	return detail, nil
 }
 
-// SaveName assigns a title to an OpenCode session.
+// SaveName assigns a title to an OpenCode session in NOMOS_HOME without mutating OpenCode storage files.
 func (p *ProviderOpenCode) SaveName(sessionID, name string) (*SessionMetadata, error) {
 	root := p.ResolveRoot()
 	if root == "" {
 		return nil, os.ErrNotExist
 	}
-	filePath, doc, err := p.resolveSessionDoc(root, sessionID)
+	_, doc, err := p.resolveSessionDoc(root, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	doc.Title = name
-	doc.Time.Updated = time.Now().UnixMilli()
-	if sData, errMar := json.MarshalIndent(doc, "", "  "); errMar == nil {
-		if writeErr := os.WriteFile(filePath, sData, 0644); writeErr != nil {
-			return nil, writeErr
-		}
-	}
-	return writeSessionMetadataFile(strings.TrimSuffix(filePath, openCodeExtJSON)+".meta.json", doc.ID, name)
+	trimmed := strings.TrimSpace(name)
+	return writeNomosSessionMetadata(resolveSessionMetaDir(""), doc.ID, SessionMetadataPatch{Name: &trimmed})
 }
 
 // Matches returns true if sessionID could match an OpenCode session.

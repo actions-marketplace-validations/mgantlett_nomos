@@ -83,6 +83,7 @@ func newHookSessionStartCmd(hermeticDir *string, containerSandbox *bool, budgetS
 			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
 			ensureSessionBudgetStamp(payload, *hermeticDir, effBudget)
 			targetDir := shellguard.ResolveWorkspaceDir(payload, *hermeticDir)
+			recordHookSessionEventWithMode(sessionHookStageStart, payload, *hermeticDir, effContainer, hookSessionOutcome{})
 			banner := resolveSessionStartBanner(targetDir, *hermeticDir, effContainer, effBudget, rootVersion, cmd.ErrOrStderr())
 			return shellguard.EncodeSessionStart(cmd.OutOrStdout(), payload, banner)
 		},
@@ -109,6 +110,7 @@ func newHookPreToolCmd(hermeticDir *string, containerSandbox *bool, budgetSec *i
 				dec = evaluatePreToolBudgetTimeoutGuard(payload, *hermeticDir, effBudget, 0)
 			}
 			recordPreToolSessionTraceWithMode(payload, *hermeticDir, effContainer, dec.Decision == hookDecisionDeny)
+			recordHookSessionEventWithMode(sessionHookStagePreTool, payload, *hermeticDir, effContainer, hookSessionOutcome{reason: dec.Reason, denied: dec.Decision == hookDecisionDeny})
 			if dec.Decision == hookDecisionDeny {
 				recordPreToolShieldDeny(payload, *hermeticDir, dec.Reason)
 			}
@@ -158,6 +160,7 @@ func dispatchPreToolHook(payload *shellguard.HookPayload, hermeticDir string, co
 
 func dispatchPostToolHook(payload *shellguard.HookPayload, hermeticDir string, containerSandbox bool, budgetSec int, profile HookAdvisoryProfile) string {
 	recordPostToolSessionTraceWithMode(payload, hermeticDir, containerSandbox)
+	recordHookSessionEventWithMode(sessionHookStagePostTool, payload, hermeticDir, containerSandbox, hookSessionOutcome{})
 	budgetMsg := evaluateSessionBudgetRadarWithProfile(payload, hermeticDir, budgetSec, profile)
 	wsDir := shellguard.ResolveWorkspaceDir(payload, hermeticDir)
 	var churnMsg string

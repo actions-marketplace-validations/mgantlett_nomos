@@ -1,10 +1,10 @@
-// Package session implements Tier 1 agent transcript discovery, Sentinel PRM scoring, and trajectory export.
+// Package session implements universal hook-backed Tier 1 session discovery, Sentinel PRM scoring, and trajectory export.
+// @intent software_physics_engine_spec.md
 package session
 
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,19 +17,46 @@ import (
 
 // AgentSession captures the live state, telemetry, and coordinates of an agent conversation arc (#AgentSession).
 type AgentSession struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name,omitempty"`
-	AgentType     string    `json:"agent_type"`
-	TaskKey       string    `json:"task_key,omitempty"`
-	TaskTitle     string    `json:"task_title,omitempty"`
-	WorktreePath  string    `json:"worktree_path,omitempty"`
-	Repo          string    `json:"repo,omitempty"`
-	Phase         string    `json:"phase"`
-	TurnCount     int       `json:"turn_count"`
-	ToolCallCount int       `json:"tool_call_count"`
-	LastActiveAt  time.Time `json:"last_active_at"`
-	Status        string    `json:"status"`
-	RecentSummary string    `json:"recent_summary,omitempty"`
+	ID               string         `json:"id"`
+	Name             string         `json:"name,omitempty"`
+	AgentType        string         `json:"agent_type"`
+	TaskKey          string         `json:"task_key,omitempty"`
+	TaskKeys         []string       `json:"task_keys,omitempty"`
+	TaskTitle        string         `json:"task_title,omitempty"`
+	WorktreePath     string         `json:"worktree_path,omitempty"`
+	Repo             string         `json:"repo,omitempty"`
+	Phase            string         `json:"phase"`
+	TurnCount        int            `json:"turn_count"`
+	ToolCallCount    int            `json:"tool_call_count"`
+	LastActiveAt     time.Time      `json:"last_active_at"`
+	Status           string         `json:"status"`
+	TurnState        string         `json:"turn_state,omitempty"`
+	RecentSummary    string         `json:"recent_summary,omitempty"`
+	Pinned           bool           `json:"pinned,omitempty"`
+	Archived         bool           `json:"archived,omitempty"`
+	ParentSessionID  string         `json:"parent_session_id,omitempty"`
+	SubagentCount    int            `json:"subagent_count,omitempty"`
+	ActiveSubagents  int            `json:"active_subagents,omitempty"`
+	FilesEditedCount int            `json:"files_edited_count,omitempty"`
+	AwaitingOperator bool           `json:"awaiting_operator,omitempty"`
+	AwaitingQuestion bool           `json:"awaiting_question,omitempty"`
+	GateBlocked      bool           `json:"gate_blocked,omitempty"`
+	UnboundReads     int            `json:"unbound_reads,omitempty"`
+	ChildSessions    []AgentSession `json:"child_sessions,omitempty"`
+}
+
+// Canonical file touch action labels.
+const (
+	TouchActionRead    = "read"
+	TouchActionEdited  = "edited"
+	TouchActionWritten = "written"
+)
+
+// SessionFileTouch summarizes read, edit, or write counts per workspace file (#SessionFileTouch).
+type SessionFileTouch struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+	Count  int    `json:"count"`
 }
 
 // SessionVisualGraph represents the topological view of active agent sessions (#SessionVisualGraph).
@@ -50,17 +77,21 @@ var (
 	repoRegex     = regexp.MustCompile(`(?:workstations|gsi)/([a-zA-Z0-9_\-]+)`)
 )
 
-// DiscoverSessions inspects all registered Tier 1 agent providers and repo worktrees to discover active sessions.
+// DiscoverSessions merges the universal hook ledger with read-only Tier 1 provider overlays and subagent rollup.
 func DiscoverSessions(rootOverride, repoRoot string) ([]AgentSession, error) {
 	activeWorktrees := discoverActiveWorktrees(repoRoot)
+	rawProviders := discoverRawProviderSessions(rootOverride, repoRoot, activeWorktrees)
+	return mergeAndRollupSessions(rootOverride, repoRoot, rawProviders, activeWorktrees), nil
+}
+
+func discoverRawProviderSessions(rootOverride, repoRoot string, activeWorktrees map[string]string) []AgentSession {
 	var allSessions []AgentSession
 	for _, p := range DefaultProviders(rootOverride) {
 		if sessions, err := p.Discover(repoRoot, activeWorktrees); err == nil {
 			allSessions = append(allSessions, sessions...)
 		}
 	}
-	sortSessionsByActive(allSessions)
-	return allSessions, nil
+	return allSessions
 }
 
 func sortSessionsByActive(sessions []AgentSession) {
@@ -73,10 +104,12 @@ func sortSessionsByActive(sessions []AgentSession) {
 }
 
 func detectSessionRepo(worktreePath, transcriptHead, repoRoot string) string {
-	if worktreePath != "" {
-		if m := repoRegex.FindStringSubmatch(worktreePath); len(m) > 1 {
+	for _, sample := range []string{worktreePath, transcriptHead} {
+		if m := repoRegex.FindStringSubmatch(sample); len(m) > 1 && m[1] != "workstations" {
 			return strings.TrimSpace(m[1])
 		}
+	}
+	if worktreePath != "" {
 		parts := strings.Split(filepath.Clean(worktreePath), string(filepath.Separator))
 		for i := len(parts) - 1; i >= 0; i-- {
 			if parts[i] == "worktrees" && i > 0 {
@@ -84,13 +117,11 @@ func detectSessionRepo(worktreePath, transcriptHead, repoRoot string) string {
 			}
 		}
 	}
-	if transcriptHead != "" {
-		if m := repoRegex.FindStringSubmatch(transcriptHead); len(m) > 1 {
-			return strings.TrimSpace(m[1])
-		}
-	}
 	if repoRoot != "" {
-		return strings.TrimSpace(filepath.Base(repoRoot))
+		base := strings.TrimSpace(filepath.Base(repoRoot))
+		if base != "" && base != "." && base != "/" {
+			return base
+		}
 	}
 	return "nomos"
 }
@@ -147,18 +178,7 @@ func discoverActiveWorktrees(repoRoot string) map[string]string {
 	return result
 }
 
-// SessionMetadata represents persistent, operator-assigned metadata for an agent session.
-type SessionMetadata struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	TaskKey   string    `json:"task_key,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-// SessionMetaFileName defines the canonical filename for local session metadata.
-const SessionMetaFileName = "session_meta.json"
-
-func readMetadataFileName(metaPath string) string {
+func readLegacyMetadataFileName(metaPath string) string {
 	data, err := os.ReadFile(metaPath)
 	if err != nil {
 		return ""
@@ -171,39 +191,9 @@ func readMetadataFileName(metaPath string) string {
 }
 
 func readSessionCustomName(sessDir string) string {
-	return readMetadataFileName(filepath.Join(sessDir, SessionMetaFileName))
-}
-
-func writeSessionMetadataFile(metaPath, id, name string) (*SessionMetadata, error) {
-	var meta SessionMetadata
-	if data, err := os.ReadFile(metaPath); err == nil {
-		if json.Unmarshal(data, &meta) != nil {
-			meta = SessionMetadata{}
-		}
+	id := filepath.Base(filepath.Clean(sessDir))
+	if meta := ReadSessionMetadata(id); strings.TrimSpace(meta.Name) != "" {
+		return strings.TrimSpace(meta.Name)
 	}
-	meta.ID = id
-	meta.Name = name
-	meta.UpdatedAt = time.Now().UTC()
-	data, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("failed marshaling session metadata: %w", err)
-	}
-	if wErr := os.WriteFile(metaPath, data, 0644); wErr != nil {
-		return nil, fmt.Errorf("failed writing session metadata: %w", wErr)
-	}
-	return &meta, nil
-}
-
-// SaveSessionName persists a custom name to metadata inside the session store of the matching provider.
-func SaveSessionName(rootOverride, sessionID, name string) (*SessionMetadata, error) {
-	trimmedName := strings.TrimSpace(name)
-	if trimmedName == "" {
-		return nil, fmt.Errorf("session title/name is required")
-	}
-	for _, p := range DefaultProviders(rootOverride) {
-		if meta, err := p.SaveName(sessionID, trimmedName); err == nil && meta != nil {
-			return meta, nil
-		}
-	}
-	return nil, fmt.Errorf("session %q not found across supported Tier 1 agent providers", sessionID)
+	return readLegacyMetadataFileName(filepath.Join(sessDir, SessionMetaFileName))
 }

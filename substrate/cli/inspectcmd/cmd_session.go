@@ -292,6 +292,9 @@ func renderSessionDetailCard(detail *session.SessionDetail) {
 	if detail.WorktreePath != "" {
 		fmt.Println(tui.KvLine("Worktree", 12, tui.UiMutedStyle.Render(detail.WorktreePath)))
 	}
+	if detail.SubagentCount > 0 {
+		fmt.Println(tui.KvLine("Subagents", 12, fmt.Sprintf("%d total (%d active)", detail.SubagentCount, detail.ActiveSubagents)))
+	}
 	fmt.Println(tui.KvLine("Turn Count", 12, fmt.Sprintf("%s %s Tool Calls: %s",
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", detail.TurnCount)),
 		tui.UiMutedStyle.Render("|"),

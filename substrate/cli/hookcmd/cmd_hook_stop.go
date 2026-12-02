@@ -12,10 +12,15 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/session"
 	"github.com/spf13/cobra"
 )
 
 const (
+	sessionHookStageStart              = session.HookStageSessionStart
+	sessionHookStagePreTool            = session.HookStagePreTool
+	sessionHookStagePostTool           = session.HookStagePostTool
+	sessionHookStageStop               = session.HookStageStop
 	hookDecisionBlock                  = shellguard.DecisionBlock
 	agyNormalStopReason                = "NO_TOOL_CALL"
 	maxStopAuditFiles                  = 128
@@ -42,9 +47,41 @@ func newHookStopCmd(hermeticDir *string, containerSandbox *bool, budgetSec *int)
 			effContainer := resolveEffectiveContainerSandbox(*containerSandbox)
 			effBudget := resolveEffectiveBudgetSeconds(*budgetSec)
 			dec := EvaluateStopHookWithBudget(payload, *hermeticDir, effContainer, effBudget)
+			recordHookSessionEventWithMode(sessionHookStageStop, payload, *hermeticDir, effContainer, hookSessionOutcome{reason: dec.Reason, stopBlocked: dec.Decision == hookDecisionBlock})
 			return shellguard.EncodeStopDecision(cmd.OutOrStdout(), payload, dec)
 		},
 	}
+}
+
+type hookSessionOutcome struct {
+	reason      string
+	denied      bool
+	stopBlocked bool
+}
+
+func recordHookSessionEventWithMode(stage string, p *shellguard.HookPayload, hermeticDir string, containerSandbox bool, out hookSessionOutcome) {
+	if p == nil || p.IsPostInvoke {
+		return
+	}
+	wsDir := shellguard.ResolveWorkspaceDir(p, hermeticDir)
+	if containerSandbox && hermeticDir == "" && !hasExplicitNomosConfig(wsDir, wsDir) {
+		return
+	}
+	session.RecordHookLifecycleEvent(session.HookLifecycleInput{
+		Stage:           stage,
+		SessionID:       p.SessionID,
+		ParentSessionID: p.ParentSessionID,
+		AgentType:       p.AgentVendor,
+		WorkspaceDir:    wsDir,
+		ToolName:        p.ToolName,
+		TargetFile:      p.TargetFile,
+		TargetFiles:     p.TargetFiles,
+		CommandLine:     p.CommandLine,
+		ToolResponse:    p.ToolResponseText,
+		DenyReason:      out.reason,
+		Denied:          out.denied,
+		StopBlocked:     out.stopBlocked,
+	})
 }
 
 // EvaluateStopHook blocks premature agent turn exits when an active worktree holds

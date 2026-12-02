@@ -10,6 +10,8 @@ import (
 )
 
 func TestSessionCmd_ListAndVisualAndShow(t *testing.T) {
+	nomosHome := t.TempDir()
+	t.Setenv("NOMOS_HOME", nomosHome)
 	tempBrain := t.TempDir()
 	sessID := "11111111-2222-3333-4444-555555555555"
 	sessDir := filepath.Join(tempBrain, sessID)
@@ -63,11 +65,14 @@ func TestSessionCmd_ListAndVisualAndShow(t *testing.T) {
 		t.Fatalf("session show failed: %v", err)
 	}
 
-	// Verify session show outputs JSON with detail
-	metaPath := filepath.Join(sessDir, "session_meta.json")
+	// Verify session metadata was stored exclusively under NOMOS_HOME (zero vendor-dir writes)
+	if _, statErr := os.Stat(filepath.Join(sessDir, "session_meta.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected zero session_meta.json inside vendor brain dir")
+	}
+	metaPath := filepath.Join(nomosHome, "sessions", "meta", sessID+".json")
 	metaBytes, err := os.ReadFile(metaPath)
 	if err != nil {
-		t.Fatalf("expected session_meta.json to be created: %v", err)
+		t.Fatalf("expected Nomos-owned metadata at %s: %v", metaPath, err)
 	}
 	var meta struct {
 		Name string `json:"name"`

@@ -102,9 +102,13 @@ func (p *ProviderClaudeCode) parseClaudeSessionFile(path string, activeWorktrees
 	turns, toolCalls, cwd, taskKey, summary := scanClaudeSessionMetrics(records)
 	worktreePath, resolvedKey, phase := resolveSessionWorktree(taskKey, cwd, activeWorktrees)
 	status, finalPhase := calculateSessionStatus(info.ModTime(), phase)
+	name := ReadSessionMetadata(id).Name
+	if name == "" {
+		name = readLegacyMetadataFileName(strings.TrimSuffix(path, ".jsonl") + ".meta.json")
+	}
 	return &AgentSession{
 		ID:            id,
-		Name:          readMetadataFileName(strings.TrimSuffix(path, ".jsonl") + ".meta.json"),
+		Name:          name,
 		AgentType:     p.AgentType(),
 		TaskKey:       resolvedKey,
 		WorktreePath:  worktreePath,
@@ -195,17 +199,18 @@ func (p *ProviderClaudeCode) GetDetail(sessionID, repoRoot string, activeWorktre
 	return detail, nil
 }
 
-// SaveName assigns a title to a Claude Code session.
+// SaveName assigns a title to a Claude Code session in NOMOS_HOME without mutating vendor files.
 func (p *ProviderClaudeCode) SaveName(sessionID, name string) (*SessionMetadata, error) {
 	root := p.ResolveRoot()
 	if root == "" {
 		return nil, os.ErrNotExist
 	}
-	path, fullID, err := p.resolveSessionFile(root, sessionID)
+	_, fullID, err := p.resolveSessionFile(root, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	return writeSessionMetadataFile(strings.TrimSuffix(path, ".jsonl")+".meta.json", fullID, name)
+	trimmed := strings.TrimSpace(name)
+	return writeNomosSessionMetadata(resolveSessionMetaDir(""), fullID, SessionMetadataPatch{Name: &trimmed})
 }
 
 // Matches returns true if sessionID could match a Claude Code session.

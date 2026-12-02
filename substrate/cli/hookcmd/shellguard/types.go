@@ -2,6 +2,7 @@
 package shellguard
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -57,6 +58,8 @@ func (e *HookExitError) ExitCode() int {
 // HookPayload normalizes incoming JSON hook events across Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, VS Code, and Antigravity.
 type HookPayload struct {
 	SessionID          string
+	ParentSessionID    string
+	AgentVendor        string
 	ToolName           string
 	TargetFile         string
 	TargetFiles        []string
@@ -94,6 +97,56 @@ func IsReadOnlyTool(toolName string) bool {
 // IsPythonExe reports whether baseExe names a standard Python interpreter binary.
 func IsPythonExe(baseExe string) bool {
 	return baseExe == "python" || baseExe == "python3" || strings.HasPrefix(baseExe, "python3.")
+}
+
+func classifyAgentVendor(p *HookPayload, m map[string]any, eventName string) string {
+	switch {
+	case p.IsAntigravityEvent:
+		return "AGY-IDE (Tier 1)"
+	case p.IsWindsurfEvent:
+		return "Windsurf (Tier 1)"
+	case p.IsCursorEvent:
+		return "Cursor (Tier 1)"
+	case p.IsGeminiEvent:
+		return "Gemini CLI (Tier 1)"
+	case isOpenCodeEnvelope(p.SessionID, eventName):
+		return "OpenCode (Tier 1)"
+	case isCodexEnvelope(m):
+		return "Codex CLI (Tier 1)"
+	case isVSCodeEnvelope(m):
+		return "VS Code (Tier 1)"
+	case p.IsClaudeEvent:
+		return "Claude Code (Tier 1)"
+	default:
+		return "Tier 1 Agent"
+	}
+}
+
+func isOpenCodeEnvelope(sessionID, eventName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(eventName))
+	return strings.HasPrefix(lower, "tool.execute.") || strings.HasPrefix(strings.TrimSpace(sessionID), "ses_")
+}
+
+func isCodexEnvelope(m map[string]any) bool {
+	tp := strings.ToLower(strField(m, "transcript_path"))
+	model := strings.ToLower(strField(m, "model"))
+	if strings.Contains(tp, "/.codex/") || strings.Contains(tp, `\codex\`) {
+		return true
+	}
+	for _, pfx := range []string{"gpt-", "o1", "o3", "o4", "codex"} {
+		if strings.HasPrefix(model, pfx) {
+			return true
+		}
+	}
+	return strings.TrimSpace(os.Getenv("CODEX_THREAD_ID")) != "" || strings.TrimSpace(os.Getenv("CODEX_CI")) != ""
+}
+
+func isVSCodeEnvelope(m map[string]any) bool {
+	if _, hasCamel := m["hookEventName"]; hasCamel {
+		return true
+	}
+	tp := strings.ToLower(strField(m, "transcript_path"))
+	return strings.Contains(tp, "copilot") || strings.Contains(tp, "vscode")
 }
 
 // NormalizeCanonicalPath resolves symlinks (including nearest existing ancestor) and returns a slash-normalized path.

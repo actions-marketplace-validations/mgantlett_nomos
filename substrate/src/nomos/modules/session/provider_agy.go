@@ -174,10 +174,9 @@ func getBrainSessionDetailAcrossRoots(roots []string, agentType, sessionID, repo
 
 func saveBrainSessionNameAcrossRoots(roots []string, sessionID, name string) (*SessionMetadata, error) {
 	for _, root := range roots {
-		if targetDir, fullID, err := resolveBrainSessionDir(root, sessionID); err == nil {
-			if meta, wErr := writeSessionMetadataFile(filepath.Join(targetDir, SessionMetaFileName), fullID, name); wErr == nil {
-				return meta, nil
-			}
+		if _, fullID, err := resolveBrainSessionDir(root, sessionID); err == nil {
+			trimmed := strings.TrimSpace(name)
+			return writeNomosSessionMetadata(resolveSessionMetaDir(""), fullID, SessionMetadataPatch{Name: &trimmed})
 		}
 	}
 	return nil, os.ErrNotExist

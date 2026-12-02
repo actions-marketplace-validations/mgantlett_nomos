@@ -8,6 +8,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/session"
 )
 
 // HookSessionTrace summarizes verified tool and shell activity inside an active task worktree.
@@ -122,6 +123,7 @@ func resolveWorktreeOrBranchTraceTarget(worktreeDir string) (string, string, str
 // MarkWorktreeVerificationPassed clears DirtyUnverifiedEdits and UnverifiedCalls when 'nomos verify' passes.
 // @intent task_lifecycle_cli_spec.md
 func MarkWorktreeVerificationPassed(worktreeDir string) {
+	session.RecordWorktreeVerifyOutcome(worktreeDir, true)
 	traceKey, wsRoot, path := resolveWorktreeOrBranchTraceTarget(worktreeDir)
 	if path == "" || wsRoot == "" {
 		return
@@ -145,6 +147,7 @@ func clearBehavioralIfTested(wsRoot string, tr *HookSessionTrace) {
 // MarkWorktreeVerificationFailed preserves DirtyUnverifiedEdits when 'nomos verify' fails in-process.
 // @intent task_lifecycle_cli_spec.md
 func MarkWorktreeVerificationFailed(worktreeDir string) {
+	session.RecordWorktreeVerifyOutcome(worktreeDir, false)
 	traceKey, wsRoot, path := resolveWorktreeOrBranchTraceTarget(worktreeDir)
 	if path == "" || traceKey == "" {
 		return

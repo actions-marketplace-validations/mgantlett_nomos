@@ -22,6 +22,7 @@ type SessionEvent struct {
 type SessionDetail struct {
 	AgentSession
 	ToolsSummary  map[string]int       `json:"tools_summary"`
+	FilesTouched  []SessionFileTouch   `json:"files_touched,omitempty"`
 	Events        []SessionEvent       `json:"events"`
 	RecentPrompts []string             `json:"recent_prompts,omitempty"`
 	Sentinel      *SentinelScorecard   `json:"sentinel,omitempty"`
@@ -44,18 +45,13 @@ type rawToolCallItem struct {
 	Args map[string]any `json:"args"`
 }
 
-// GetSessionDetail discovers and deeply parses an individual agent session by ID across all providers.
+// GetSessionDetail discovers and deeply parses an individual agent session by ID across ledger and providers.
 func GetSessionDetail(rootOverride, repoRoot, sessionID string) (*SessionDetail, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, fmt.Errorf("session ID cannot be empty")
 	}
 	activeWorktrees := discoverActiveWorktrees(repoRoot)
-	for _, p := range DefaultProviders(rootOverride) {
-		if detail, err := p.GetDetail(sessionID, repoRoot, activeWorktrees); err == nil && detail != nil {
-			return detail, nil
-		}
-	}
-	return nil, fmt.Errorf("session %q not found across supported Tier 1 agent providers", sessionID)
+	return buildSessionDetailWithLedger(rootOverride, repoRoot, sessionID, activeWorktrees)
 }
 
 func newSessionDetail(baseSess *AgentSession, repoRoot string) *SessionDetail {

@@ -310,6 +310,7 @@ func DefaultWindsurfHooksJSON() []byte {
 		{Event: "pre_mcp_tool_use", Subcmd: hookSubcmdPreTool},
 		{Event: "post_write_code", Subcmd: hookSubcmdPostTool},
 		{Event: "post_run_command", Subcmd: hookSubcmdPostTool},
+		{Event: "post_cascade_response", Subcmd: hookSubcmdStop},
 	}
 	return buildFlatEventHooksJSON(specs, false, func(sp AgentHookEventSpec) map[string]any {
 		return map[string]any{HookEntryTypeCommand: PosixHookShellCommand(sp.Subcmd), "show_output": true}

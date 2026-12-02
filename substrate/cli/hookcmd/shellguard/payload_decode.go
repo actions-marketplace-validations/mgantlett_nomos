@@ -40,8 +40,20 @@ func ParseHookPayload(raw []byte) *HookPayload {
 	_, hasToolArgs := m["toolArgs"]
 	p.HasToolInput = hasToolInput || hasToolArgs
 	_, hasSessionID := m["session_id"]
-	p.SessionID = FirstNonEmpty(strField(m, "session_id"), strField(m, "sessionId"), strField(m, "sessionID"), strField(m, "conversationId"), strField(m, "conversation_id"))
+	p.SessionID = FirstNonEmpty(
+		strField(m, "session_id"), strField(m, "sessionId"), strField(m, "sessionID"),
+		strField(m, "conversationId"), strField(m, "conversation_id"),
+		strField(m, "trajectory_id"), strField(m, "execution_id"),
+	)
+	p.ParentSessionID = FirstNonEmpty(
+		strField(m, "parent_session_id"), strField(m, "parentSessionId"),
+		strField(m, "parentConversationId"), strField(m, "parent_conversation_id"),
+		strings.TrimSpace(os.Getenv("NOMOS_PARENT_SESSION_ID")),
+	)
 	p.IsAntigravityEvent = hasAnyKey(m, "toolCall", "invocationNum", "terminationReason", "conversationId", "stepIdx")
+	if p.IsAntigravityEvent && p.SessionID == "" {
+		p.SessionID = strings.TrimSpace(os.Getenv("ANTIGRAVITY_CONVERSATION_ID"))
+	}
 	p.IsWindsurfEvent = isWindsurfEnvelope(m)
 	p.IsCursorEvent = !p.IsWindsurfEvent && isCursorEnvelope(m, p.IsAntigravityEvent)
 	_, p.IsPostInvoke = m["invocationNum"]
@@ -59,6 +71,7 @@ func ParseHookPayload(raw []byte) *HookPayload {
 	populateToolTargetFields(p, m, containers)
 	normalizeCursorPayload(p, m, eventName)
 	normalizeWindsurfPayload(p, m)
+	p.AgentVendor = classifyAgentVendor(p, m, eventName)
 	return p
 }
 
