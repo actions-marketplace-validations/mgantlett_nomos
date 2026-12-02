@@ -178,8 +178,9 @@ type VerifyContext struct {
 	IsBaseline       bool   `json:"is_baseline"`
 	AllFiles         bool   `json:"all_files,omitempty"`
 	Strict           bool   `json:"strict,omitempty"`
-	AdvisoryDebtMode bool   `json:"advisory_debt_mode,omitempty"`
-	LayerScope       any    `json:"layer_scope,omitempty"`
+	AdvisoryDebtMode                   bool   `json:"advisory_debt_mode,omitempty"`
+	SkipPlaneSeparationForCoupledUnion bool   `json:"-"`
+	LayerScope                         any    `json:"layer_scope,omitempty"`
 	CoverageRep      any    `json:"-"`
 }
 
