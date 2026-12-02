@@ -71,6 +71,8 @@ func formatFailedTaskGateReport(report *verify.PipelineReport) error {
 }
 
 func rebaseAndVerifySyncedTask(repoRoot, wtPath, branch, key string, squash taskcmd.TaskBranchSquashParams) (*verify.PipelineReport, error) {
+	preTreeSHA := resolveStagedOrCleanWorktreeTreeSHA(wtPath)
+	preTrunkSHA := resolveTrunkHeadSHA(repoRoot)
 	rebased, rErr := rebaseOntoTrunkIfDiverged(repoRoot, wtPath, branch)
 	if rErr != nil {
 		return nil, rErr
@@ -80,7 +82,7 @@ func rebaseAndVerifySyncedTask(repoRoot, wtPath, branch, key string, squash task
 		return nil, sErr
 	}
 	if rebased || squashed {
-		invalidateWorktreeVerifyReceipt(repoRoot, wtPath)
+		preserveOrInvalidateVerifyReceiptAfterRewrite(repoRoot, wtPath, preTreeSHA, preTrunkSHA)
 	}
 	report, gErr := executeGateCheckForTask(key)
 	if gErr != nil {

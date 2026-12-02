@@ -193,6 +193,20 @@ func invalidateWorktreeVerifyReceipt(repoRoot, worktreePath string) {
 	}
 }
 
+func preserveOrInvalidateVerifyReceiptAfterRewrite(repoRoot, worktreePath, preTreeSHA, preTrunkSHA string) bool {
+	if os.Getenv(envDisableVerifyReceiptCache) == "1" || preTreeSHA == "" || preTrunkSHA == "" {
+		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
+		return false
+	}
+	postTreeSHA := readGitObjectSHA(worktreePath, constants.ValHead+"^{tree}")
+	postTrunkSHA := resolveTrunkHeadSHA(repoRoot)
+	if postTreeSHA == "" || postTrunkSHA == "" || postTreeSHA != preTreeSHA || postTrunkSHA != preTrunkSHA {
+		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
+		return false
+	}
+	return loadValidWorktreeVerifyReceipt(repoRoot, worktreePath, "", time.Now()) != nil
+}
+
 func readStoredWorktreeVerifyReceipt(cachePath string) *worktreeVerifyReceipt {
 	data, err := os.ReadFile(cachePath)
 	if cachePath == "" || err != nil {

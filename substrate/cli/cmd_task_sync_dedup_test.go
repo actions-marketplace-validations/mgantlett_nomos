@@ -262,3 +262,39 @@ func TestWorkingTreeVerifyReceipt_UnstagedToPreCommitToSync(t *testing.T) {
 		t.Fatal("expected post-commit clean HEAD^{tree} to reuse unstaged verify receipt during sync")
 	}
 }
+
+// TestVerifyReceiptCache_PreservesReceiptAcrossIdenticalTreeRewrite verifies that commit
+// rewrites preserving identical (HEAD^{tree}, trunkHEAD) retain the clean-tree receipt
+// while any tree byte drift or trunk advance invalidates fail-closed.
+// @verifies TC-SYNC-020
+func TestVerifyReceiptCache_PreservesReceiptAcrossIdenticalTreeRewrite(t *testing.T) {
+	repoDir, wtDir := initDedupTestRepoAndWorktree(t, "SUB-106")
+	t.Chdir(wtDir)
+
+	src := "package deduptest\n\n// Half halves v.\nfunc Half(v int) int { return v / 2 }\n"
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src)
+	mustRunGit(t, wtDir, "add", "-A")
+	mustRunGit(t, wtDir, "commit", "--no-verify", "-m", "[SUB-106] feat(calc): initial commit")
+
+	preTreeSHA := resolveStagedOrCleanWorktreeTreeSHA(wtDir)
+	preTrunkSHA := resolveTrunkHeadSHA(repoDir)
+	saveWorktreeVerifyReceipt(repoDir, wtDir, "SUB-106", syntheticPassingPipelineReport())
+
+	mustRunGit(t, wtDir, "commit", "--amend", "--no-verify", "-m", "[SUB-106] feat(calc): squashed commit")
+	if !preserveOrInvalidateVerifyReceiptAfterRewrite(repoDir, wtDir, preTreeSHA, preTrunkSHA) {
+		t.Fatal("expected identical HEAD^{tree} and trunkHEAD across rewrite to preserve verify receipt")
+	}
+	if rep, err := executeGateCheckForTask("SUB-106"); err != nil || rep == nil || !rep.Passed {
+		t.Fatalf("expected executeGateCheckForTask to reuse preserved receipt, got rep=%+v err=%v", rep, err)
+	}
+
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src+"\n// tree drift\n")
+	mustRunGit(t, wtDir, "add", "-A")
+	mustRunGit(t, wtDir, "commit", "--amend", "--no-verify", "-m", "[SUB-106] feat(calc): drifted tree")
+	if preserveOrInvalidateVerifyReceiptAfterRewrite(repoDir, wtDir, preTreeSHA, preTrunkSHA) {
+		t.Fatal("expected 1-byte tree OID change after rewrite to invalidate receipt fail-closed")
+	}
+	if loadValidWorktreeVerifyReceipt(repoDir, wtDir, "SUB-106", time.Now()) != nil {
+		t.Fatal("expected invalidated receipt file to be removed from cache")
+	}
+}
