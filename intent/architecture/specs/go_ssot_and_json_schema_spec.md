@@ -91,10 +91,19 @@ package config
 
 // EcosystemConfig defines the top-level nomos.yaml schema (#EcosystemConfig).
 type EcosystemConfig struct {
-	Project       string           `yaml:"project" json:"project"`
-	DefaultBranch string           `yaml:"default_branch" json:"default_branch"`
-	GoBuildTags   []string         `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
-	Governance    GovernanceConfig `yaml:"governance" json:"governance"`
+	Project       string              `yaml:"project" json:"project"`
+	DefaultBranch string              `yaml:"default_branch" json:"default_branch"`
+	GoBuildTags   []string            `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
+	Coordination  *CoordinationConfig `yaml:"coordination,omitempty" json:"coordination,omitempty"`
+	Governance    GovernanceConfig    `yaml:"governance" json:"governance"`
+}
+
+// CoordinationConfig configures multi-seat Git-ref task claims, TTL heartbeats, and peer collision handling (#CoordinationConfig).
+type CoordinationConfig struct {
+	Mode            string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Remote          string `yaml:"remote,omitempty" json:"remote,omitempty"`
+	ClaimTTLSeconds int    `yaml:"claim_ttl_seconds,omitempty" json:"claim_ttl_seconds,omitempty"`
+	CollisionPolicy string `yaml:"collision_policy,omitempty" json:"collision_policy,omitempty"`
 }
 
 // GovernanceConfig groups boundary and quality gate policies (#GovernanceConfig).
