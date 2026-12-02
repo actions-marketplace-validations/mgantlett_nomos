@@ -52,6 +52,7 @@ func EvaluatePreToolHookWithProfile(p *shellguard.HookPayload, hermeticDir strin
 		func() shellguard.HookDecision { return evaluateMCPPreToolGuard(p, hermeticDir) },
 		func() shellguard.HookDecision { return evaluateTargetFilePreToolGuard(p, hermeticDir) },
 		func() shellguard.HookDecision { return evaluateCapabilityFlowGuard(p, hermeticDir) },
+		func() shellguard.HookDecision { return evaluatePeerClaimPreToolGuard(p, hermeticDir) },
 		func() shellguard.HookDecision {
 			return EvaluateLoopCircuitBreakerWithStrikes(p, hermeticDir, profile.LoopStrikes)
 		},

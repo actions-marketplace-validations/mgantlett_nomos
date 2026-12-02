@@ -102,6 +102,7 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	fmt.Println(tui.KvLine("DoD Quality Gates", 17, fmt.Sprintf("%s deterministic gates active",
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", event.GateCount)))))
 	fmt.Println(tui.KvLine("Ready Wavefront", 17, formatHandshakeWavefront(event.ReadyWavefront)))
+	renderHandshakePeerClaims(hookRoot, event.ActiveTask)
 	if len(event.Directives) > 0 {
 		dirVal := fmt.Sprintf("%s active %s",
 			tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", len(event.Directives))),

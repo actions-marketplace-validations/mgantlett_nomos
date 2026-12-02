@@ -75,11 +75,11 @@ func DetectCollision(a, b *WorktreeHull) *CollisionVector {
 		return nil
 	}
 
-	files := intersectStrings(a.TouchedFiles, b.TouchedFiles)
+	files := intersectScopePaths(a.TouchedFiles, b.TouchedFiles)
 	symbols := unionUniqueStrings(
-		intersectStrings(a.MutatedExports, b.MutatedExports),
-		intersectStrings(a.MutatedExports, b.ReadSymbols),
-		intersectStrings(b.MutatedExports, a.ReadSymbols),
+		intersectSymbolNames(a.MutatedExports, b.MutatedExports),
+		intersectSymbolNames(a.MutatedExports, b.ReadSymbols),
+		intersectSymbolNames(b.MutatedExports, a.ReadSymbols),
 	)
 
 	threat := ThreatGreen
@@ -180,26 +180,28 @@ func CollectWorkspacePhysics(repoRoot string) *PhysicsReport {
 	}
 
 	wtRoot := filepath.Join(repoRoot, "worktrees")
-	entries, err := os.ReadDir(wtRoot)
-	if err != nil {
-		return rep
-	}
-	mtpoByKey := loadActiveMTPOMap(repoRoot)
-
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+	localKeys := make(map[string]bool)
+	if entries, err := os.ReadDir(wtRoot); err == nil {
+		mtpoByKey := loadActiveMTPOMap(repoRoot)
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			wtPath := filepath.Join(wtRoot, e.Name())
+			hull := buildWorktreeHull(wtPath, e.Name())
+			if ledger, ok := mtpoByKey[hull.TaskKey]; ok {
+				hull.MTPOSeq = ledger.Seq
+				hull.MutatedExports = unionUniqueStrings(hull.MutatedExports, ledger.WriteSymbols)
+				hull.ReadSymbols = unionUniqueStrings(hull.ReadSymbols, ledger.ReadSymbols)
+				hull.ReferencedImports = unionUniqueStrings(hull.ReferencedImports, ledger.ReferencedImports)
+			}
+			if hull.TaskKey != "" {
+				localKeys[hull.TaskKey] = true
+			}
+			rep.Hulls = append(rep.Hulls, hull)
 		}
-		wtPath := filepath.Join(wtRoot, e.Name())
-		hull := buildWorktreeHull(wtPath, e.Name())
-		if ledger, ok := mtpoByKey[hull.TaskKey]; ok {
-			hull.MTPOSeq = ledger.Seq
-			hull.MutatedExports = unionUniqueStrings(hull.MutatedExports, ledger.WriteSymbols)
-			hull.ReadSymbols = unionUniqueStrings(hull.ReadSymbols, ledger.ReadSymbols)
-			hull.ReferencedImports = unionUniqueStrings(hull.ReferencedImports, ledger.ReferencedImports)
-		}
-		rep.Hulls = append(rep.Hulls, hull)
 	}
+	rep.Hulls = append(rep.Hulls, collectPeerClaimHulls(repoRoot, localKeys)...)
 
 	for i := 0; i < len(rep.Hulls); i++ {
 		for j := i + 1; j < len(rep.Hulls); j++ {

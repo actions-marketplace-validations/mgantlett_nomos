@@ -97,7 +97,7 @@ func EvaluatePostToolHook(p *shellguard.HookPayload, hermeticDir string) string 
 	}
 	pitfallMsg := joinHookAdvisories(
 		joinHookAdvisories(evaluateJITDirectoryPitfallAdvisory(p, hermeticDir), evaluateFirstEditImpactAdvisory(p, hermeticDir)),
-		evaluateMTPOPostToolAdvisory(resolved),
+		joinHookAdvisories(evaluateMTPOPostToolAdvisory(resolved), evaluatePeerClaimPostToolAdvisory(resolved)),
 	)
 	if syntaxMsg := validateStructuredFileInMemory(resolved); syntaxMsg != "" {
 		return joinHookAdvisories(syntaxMsg, pitfallMsg)
