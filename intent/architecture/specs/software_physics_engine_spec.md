@@ -407,9 +407,10 @@ type IndirectBoundarySignal struct {
 
 // WorkspaceImpactReport pairs 1-hop AST reverse-dependency packages with indirect boundary signals (#WorkspaceImpactReport).
 type WorkspaceImpactReport struct {
-	ModifiedFiles      []string                 `json:"modified_files"`
-	ImpactedPackages   []string                 `json:"impacted_packages"`
-	IndirectBoundaries []IndirectBoundarySignal `json:"indirect_boundaries,omitempty"`
+	ModifiedFiles      []string                  `json:"modified_files"`
+	ImpactedPackages   []string                  `json:"impacted_packages"`
+	IndirectBoundaries []IndirectBoundarySignal  `json:"indirect_boundaries,omitempty"`
+	FederatedImpacts   []FederatedConsumerSignal `json:"federated_impacts,omitempty"`
 }
 ```
 

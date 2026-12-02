@@ -303,6 +303,8 @@ type HandshakeEvent struct {
 	Phase                types.Phase                `json:"phase"`
 	ActiveTask           string                     `json:"active_task,omitempty"`
 	ActiveWorktrees      []string                   `json:"active_worktrees,omitempty"`
+	GhostWorktrees       []string                   `json:"ghost_worktrees,omitempty"`
+	PrunedGhostWorktrees []string                   `json:"pruned_ghost_worktrees,omitempty"`
 	Assignee             string                     `json:"assignee,omitempty"`
 	TokenID              string                     `json:"token_id,omitempty"`
 	StepBudget           int                        `json:"step_budget,omitempty"`
