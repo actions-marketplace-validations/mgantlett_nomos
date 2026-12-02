@@ -321,6 +321,7 @@ type HandshakeEvent struct {
 	StaleObligations     []task.StaleSpecObligation `json:"stale_obligations,omitempty"`
 	StrictMode           bool                       `json:"strict_mode"`
 	BrownfieldTopology   *BrownfieldTopologyBrief   `json:"brownfield_topology,omitempty"`
+	AutoArmedSurfaces    []string                   `json:"auto_armed_surfaces,omitempty"`
 	NextActions          []types.ActionAffordance   `json:"next_actions,omitempty"`
 	DeprecatedTerms      map[string]string          `json:"deprecated_terms,omitempty"`
 	Timestamp            string                     `json:"timestamp,omitempty"`
