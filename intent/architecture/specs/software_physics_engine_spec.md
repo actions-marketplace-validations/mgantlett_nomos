@@ -425,6 +425,19 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 | **High-Frequency Phase Loop** | `substrate/src/nomos/modules/telemetry` | Structured JSON telemetry snapshots |
 | **2PC Re-entry Touchdown** | `substrate/src/nomos/modules/task/git_notes.go` | Cryptographic release receipt in Git Notes (`refs/notes/nomos/releases`) |
 
+### 4.4 Go Package Merkle Cache & Phase-Tiered Verification (`#GoPackageMerkleCache`)
+Nomos computes deterministic bottom-up SHA-256 Merkle digests per Go package across Go toolchain version, module manifests, package sources, and transitive internal imports. Unchanged Go packages reuse verified full-run receipts under bounded cache storage during `REVIEW`, `SYNC`, and `EDIT`. When `Phase` equals `EDIT`, unmodified packages skip or run `-short` without overwriting full `REVIEW`/`SYNC` receipts. Passing `--all`, `--baseline`, or `NOMOS_NO_VERIFY_CACHE=1` bypasses package Merkle reuse fail-closed.
+
+```go
+type PackageTestReceipt struct {
+	Pkg          string  `json:"pkg"`
+	MerkleSHA    string  `json:"merkle_sha"`
+	Passed       bool    `json:"passed"`
+	CoveragePct  float64 `json:"coverage_pct"`
+	TimestampUTC string  `json:"timestamp_utc"`
+}
+```
+
 ---
 
 ## 5. Table-Driven Verification Vectors
@@ -453,6 +466,8 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 | `TC-MTPO-01` | Monotonic Trajectory Pre-Order | `nomos task start` and `nomos task chore` across concurrent worktrees | Allocates ascending `Seq` values in `worktree_mtpo` ledger |
 | `TC-MTPO-02` | Write-Time AST Mediation | `RecordFileMutation` on later trajectory touching earlier active symbol | Persists AST sets under `25ms` and emits advisory `MTPOConflict` |
 | `TC-MTPO-03` | 2PC AST Serializability | `VerifySyncSerializability` when predecessor merges overlapping symbol to `main` | Rejects stale base commit with rebase and verify remedy |
+| `TC-PHY-08` | Package Merkle Test Cache | Upstream internal import mutated while leaf package stays untouched | Recomputes downstream importer and skips unrelated packages |
+| `TC-PHY-09` | Phase-Tiered Suite Execution | `EDIT`-phase `-short` run vs `REVIEW`/`SYNC` full run | `EDIT` short runs never write full Merkle receipts |
 
 ---
 
