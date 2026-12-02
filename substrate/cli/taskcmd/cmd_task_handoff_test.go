@@ -13,6 +13,7 @@ import (
 )
 
 func TestTaskHandoffAndTakeoverCLI_CrossSeatHydration(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
 	bare, seatA := initDistributedTestRepos(t)
 	root := filepath.Dir(seatA)
 	seatB := filepath.Join(root, "seat-b")

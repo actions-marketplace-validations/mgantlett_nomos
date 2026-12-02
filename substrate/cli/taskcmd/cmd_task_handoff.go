@@ -163,11 +163,13 @@ func ExecuteTaskTakeover(out io.Writer, rawKey string, opts TaskTakeoverOpts) er
 	if wErr != nil {
 		return wErr
 	}
+	if tErr := ensureLocalTaskForTakeover(mgr.RepoRoot, key, res.Envelope); tErr != nil {
+		return tErr
+	}
 	if lErr := PersistStartedLease(types.PhaseEdit, key, wtPath); lErr != nil {
 		return lErr
 	}
 	AllocateWorktreeMTPO(mgr.RepoRoot, key, wtPath)
-	markTaskEditIfStored(key)
 	if opts.JSONOut {
 		return EmitStructuredJSON(out, res)
 	}
@@ -212,24 +214,45 @@ func readRemainingCapBACBudget(key string) int {
 	return 0
 }
 
-func markTaskEditIfStored(key string) {
-	rec := lookupTaskRecordBestEffort(key)
-	if rec == nil {
-		return
-	}
+func ensureLocalTaskForTakeover(repoRoot, key string, env *claims.ClaimEnvelope) error {
 	store, err := task.NewDefaultSQLiteTaskStore()
 	if err != nil {
-		return
+		return err
 	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// best-effort close
+	closeStore := func(opErr error) error {
+		if cErr := store.Close(); cErr != nil && opErr == nil {
+			return cErr
 		}
-	}()
-	rec.Status = task.StatusEdit
-	if uErr := store.UpdateTask(*rec); uErr != nil {
-		fmt.Fprintf(os.Stderr, "⚠️  Warning: failed updating local task status for %s: %v\n", key, uErr)
+		return opErr
 	}
+	if existing, gErr := store.GetTask(key); gErr == nil && existing != nil {
+		existing.Status = task.StatusEdit
+		if len(existing.ScopePaths) == 0 && env != nil && len(env.ScopePaths) > 0 {
+			existing.ScopePaths = append([]string(nil), env.ScopePaths...)
+		}
+		return closeStore(store.UpdateTask(*existing))
+	}
+	plane, schema := "substrate", task.SchemaSubstrate
+	if strings.HasPrefix(key, "INT-") {
+		plane, schema = "intent", task.SchemaIntent
+	}
+	var scopePaths []string
+	if env != nil && len(env.ScopePaths) > 0 {
+		scopePaths = append([]string(nil), env.ScopePaths...)
+	}
+	rec := task.TaskRecord{
+		Key:        key,
+		Plane:      plane,
+		Project:    filepath.Base(strings.TrimSpace(repoRoot)),
+		SchemaType: schema,
+		Title:      "Distributed takeover for " + key,
+		ScopePaths: scopePaths,
+		VerifyCmd:  "nomos verify",
+		Status:     task.StatusEdit,
+		Tier:       task.Tier1,
+		Priority:   50,
+	}
+	return closeStore(store.CreateTask(rec))
 }
 
 func renderHandoffSummary(out io.Writer, env *claims.ClaimEnvelope) {
