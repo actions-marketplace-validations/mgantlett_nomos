@@ -104,3 +104,58 @@ func TestWorkspaceContractSync_DetectsDriftAndRefreshesIdempotently(t *testing.T
 		t.Fatalf("expected nomos.yaml schema pin refreshed to v%s", cli.RootCmdVersion)
 	}
 }
+
+func TestMergeHookManifest_PrunesStaleNomosMatchersWhilePreservingCustomHooks(t *testing.T) {
+	existing := []byte(`{
+  "post-edit-ast-radar": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [{"type": "command", "command": "./scripts/nomos-hook.sh post-tool", "timeout": 5}]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [{"type": "command", "command": "./scripts/custom-lint.sh", "timeout": 5}]
+      }
+    ]
+  }
+}`)
+	incoming := []byte(`{
+  "post-edit-ast-radar": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{"type": "command", "command": "./scripts/nomos-hook.sh post-tool", "timeout": 5}]
+      }
+    ]
+  }
+}`)
+
+	merged, err := initcmd.MergeHookManifest(existing, incoming)
+	if err != nil {
+		t.Fatalf("MergeHookManifest failed: %v", err)
+	}
+	var parsed map[string]map[string]any
+	if uErr := json.Unmarshal(merged, &parsed); uErr != nil {
+		t.Fatalf("Unmarshal merged manifest: %v", uErr)
+	}
+	entries, ok := parsed["post-edit-ast-radar"]["PostToolUse"].([]any)
+	if !ok || len(entries) != 2 {
+		t.Fatalf("expected 2 PostToolUse entries (custom + widened Nomos), got %d: %s", len(entries), string(merged))
+	}
+	if strings.Contains(string(merged), `"Write|Edit"`) {
+		t.Fatalf("expected stale narrow Nomos matcher to be pruned, got %s", string(merged))
+	}
+	if !strings.Contains(string(merged), "./scripts/custom-lint.sh") {
+		t.Fatalf("expected custom user hook to be preserved, got %s", string(merged))
+	}
+	second, err := initcmd.MergeHookManifest(merged, incoming)
+	if err != nil {
+		t.Fatalf("second MergeHookManifest failed: %v", err)
+	}
+	if !bytes.Equal(merged, second) {
+		t.Fatalf("expected idempotent merge output:\nfirst:\n%s\nsecond:\n%s", string(merged), string(second))
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -137,20 +138,37 @@ func mergeHookObjectMaps(dst, src map[string]any) {
 }
 
 func mergeHookSlices(existing, incoming []any) []any {
-	seen := make(map[string]bool, len(existing))
-	out := make([]any, 0, len(existing)+len(incoming))
-	for _, item := range existing {
-		seen[canonicalHookSignature(item)] = true
-		out = append(out, item)
-	}
-	for _, item := range incoming {
-		sig := canonicalHookSignature(item)
-		if !seen[sig] {
+	hasIncomingNomos := slices.ContainsFunc(incoming, isNomosManagedHookEntry)
+	seen := make(map[string]bool, len(existing)+len(incoming))
+	out := appendUniqueHookEntries(make([]any, 0, len(existing)+len(incoming)), existing, seen, hasIncomingNomos)
+	return appendUniqueHookEntries(out, incoming, seen, false)
+}
+
+func appendUniqueHookEntries(out, items []any, seen map[string]bool, pruneNomos bool) []any {
+	for _, item := range items {
+		if pruneNomos && isNomosManagedHookEntry(item) {
+			continue
+		}
+		if sig := canonicalHookSignature(item); !seen[sig] {
 			seen[sig] = true
 			out = append(out, item)
 		}
 	}
 	return out
+}
+
+func isNomosManagedHookEntry(item any) bool {
+	m, ok := item.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, key := range []string{"command", "bash", "powershell"} {
+		if cmd, cOk := m[key].(string); cOk && (strings.Contains(cmd, "nomos-hook.sh") || strings.Contains(cmd, "nomos hook ") || strings.Contains(cmd, "sophialabs.nomos-cli")) {
+			return true
+		}
+	}
+	hooks, hOk := m["hooks"].([]any)
+	return hOk && len(hooks) > 0 && !slices.ContainsFunc(hooks, func(h any) bool { return !isNomosManagedHookEntry(h) })
 }
 
 func canonicalHookSignature(v any) string {
