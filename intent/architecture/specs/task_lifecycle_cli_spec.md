@@ -95,6 +95,13 @@ The protocol requires zero external SaaS services or shared databases.
 6. **Takeover Authorization:** `nomos task takeover <KEY>` rejects active leases (`ERR_CLAIM_ACTIVE`) unless status equals `HANDED_OFF`, TTL expired, or `--force --reason "<why>"` runs.
 7. **Worktree Hydration:** Takeover reuses the existing local worktree or fetches `refs/nomos/handoffs/<KEY>` remotely, then mints a fresh CapBAC lease.
 
+### `INV-TSK-009`: Managed Launcher Attribution & Zero-Trust Checksum Routing
+Managed binary bootstrappers (`npm`, `PyPI`, `VS Code`, `install.sh`) verify release integrity directly against GitHub Releases.
+1. **Direct Checksums:** Launchers fetch `checksums.txt` directly from GitHub Releases when `NOMOS_RELEASE_BASE_URL` is unset.
+2. **Attributed Redirector:** Launchers fetch release archives from `https://sophialabs.ca/dl/<tag>/<archive>?via=<channel>` across `npm`, `pypi`, `vscode`, and `curl`.
+3. **Automatic Fallback:** When the redirector fails or times out, launchers automatically fall back to direct GitHub Releases.
+4. **Override Escape Hatch:** Setting `NOMOS_RELEASE_BASE_URL` or custom `NOMOS_REPO` routes both `checksums.txt` and archives through that override.
+
 ---
 
 ## 3. Finite State Machine & Compiled Go SSoT Contracts
