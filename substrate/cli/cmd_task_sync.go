@@ -26,25 +26,48 @@ import (
 
 func newTaskSyncCmd() *cobra.Command {
 	var walkthroughPath, inlineSummary string
+	var coupledPair bool
 
 	cmd := &cobra.Command{
 		Use:     "sync <key>",
 		Short:   "2PC release: evaluate DoD gates, merge to trunk, and prune worktree",
 		Long:    tui.HelpTaskSyncLong,
 		Example: tui.HelpTaskSyncExample,
-		Args:    cobra.ExactArgs(1),
+		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			key := strings.ToUpper(strings.TrimSpace(args[0]))
-			rawWalkthrough, err := resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary)
-			if err != nil {
-				return err
-			}
-			return finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough)
+			return executeTaskSyncCommand(coupledPair, args, walkthroughPath, inlineSummary)
 		},
 	}
 	cmd.Flags().StringVarP(&walkthroughPath, "file", "F", "", "Path to walkthrough markdown file")
 	cmd.Flags().StringVarP(&inlineSummary, "message", "m", "", "Inline walkthrough summary for 1-turn atomic sync (mutually exclusive with -F)")
+	cmd.Flags().BoolVar(&coupledPair, "pair", false, "Atomically verify union tree and sync one twinned INT-* and SUB-* pair")
 	return cmd
+}
+
+func executeTaskSyncCommand(coupledPair bool, args []string, walkthroughPath, inlineSummary string) error {
+	if coupledPair {
+		if len(args) != 2 {
+			return types.NewNomosError(types.ErrCodeValidationFailed, "nomos task sync --pair requires exactly 2 keys (<INT-KEY> <SUB-KEY>), got %d", len(args)).
+				WithRemedy("invoke: nomos task sync --pair INT-<N> SUB-<N> -m \"<summary>\"")
+		}
+		keyA := strings.ToUpper(strings.TrimSpace(args[0]))
+		keyB := strings.ToUpper(strings.TrimSpace(args[1]))
+		rawWalkthrough, err := resolveSyncWalkthroughInput(keyB, walkthroughPath, inlineSummary)
+		if err != nil {
+			return err
+		}
+		return finalizePairSyncWithWalkthrough(keyA, keyB, walkthroughPath, rawWalkthrough)
+	}
+	if len(args) != 1 {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "nomos task sync requires 1 task key (or 2 keys with --pair), got %d", len(args)).
+			WithRemedy("invoke: nomos task sync <KEY> -m \"<summary>\" (or pass --pair INT-<N> SUB-<N>)")
+	}
+	key := strings.ToUpper(strings.TrimSpace(args[0]))
+	rawWalkthrough, err := resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary)
+	if err != nil {
+		return err
+	}
+	return finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough)
 }
 
 func resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary string) (string, error) {
@@ -134,6 +157,12 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 }
 
 func cleanupAndAnnounceSyncedTask(mgr *workspace.Manager, key string) {
+	cleanupSyncedTaskWorktreeOnly(mgr, key)
+	taskcmd.RecompileSubstrateBinary(mgr.RepoRoot)
+	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseSync, key, "", mgr.RepoRoot)
+}
+
+func cleanupSyncedTaskWorktreeOnly(mgr *workspace.Manager, key string) {
 	invalidateWorktreeVerifyReceipt(mgr.RepoRoot, mgr.WorktreePath(key))
 	if remErr := mgr.RemoveWorktree(key); remErr != nil {
 		// logged or soft failure
@@ -146,8 +175,6 @@ func cleanupAndAnnounceSyncedTask(mgr *workspace.Manager, key string) {
 		tui.StyleTaskKey(key),
 		tui.UiSuccessStyle.Render("synced and released to trunk"))
 	inspectcmd.RenderTaskSyncAnomalyAlert(os.Stdout, mgr.RepoRoot, key)
-	taskcmd.RecompileSubstrateBinary(mgr.RepoRoot)
-	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseSync, key, "", mgr.RepoRoot)
 }
 
 type syncSpecConfig struct {
@@ -226,52 +253,6 @@ func collectAutoSealedIntentSpecDigests(repoRoot string, store task.TaskStore, t
 		return nil
 	}
 	return touchedDigests
-}
-
-func recordReleaseReceipt(repoRoot, wtPath, key, rawWalkthrough, now string, report *verify.PipelineReport, specDigests map[string]string) {
-	revCmd := workspace.SafeGitCommand(repoRoot, "rev-parse", "HEAD")
-	revOut, err := revCmd.Output()
-	if err != nil {
-		return
-	}
-	commitSHA := strings.TrimSpace(string(revOut))
-	if len(commitSHA) != 40 {
-		return
-	}
-
-	walkthroughContent := inspectcmd.NormalizeAndScrubWalkthrough(repoRoot, wtPath, rawWalkthrough)
-	gatesPassed := 42
-	if report != nil && report.GatesPassed >= 42 {
-		gatesPassed = report.GatesPassed
-	}
-
-	tokenID := resolveCapBACTokenID(key)
-	receipt := task.ComputeReleaseReceipt(key, commitSHA, now, tokenID)
-	payload := task.ReleaseNotePayload{
-		TaskKey:            key,
-		CommitSHA:          commitSHA,
-		Timestamp:          now,
-		Phase:              "SYNC",
-		DoDGatesPassed:     gatesPassed,
-		CapBACTokenID:      tokenID,
-		SessionID:          resolveTaskSyncSessionID(repoRoot, key),
-		HookTrace:          buildReleaseHookTraceSnapshot(wtPath),
-		SpecDigests:        specDigests,
-		WalkthroughContent: walkthroughContent,
-		SHA256Receipt:      receipt,
-	}
-	if report != nil {
-		payload.SensorSummary = report.SensorSummary
-		payload.UnindexedExtensions = report.UnindexedExtensions
-	}
-
-	if noteErr := task.RecordReleaseNote(repoRoot, "", payload); noteErr != nil {
-		fmt.Printf("⚠️  %s %v\n", tui.UiWarnStyle.Render("Warning: failed recording git note release receipt:"), noteErr)
-		return
-	}
-	fmt.Printf("📜 %s %s\n",
-		tui.UiSuccessStyle.Render("Cryptographic release receipt recorded in Git Notes"),
-		tui.UiMutedStyle.Render("(refs/notes/nomos/releases)"))
 }
 
 func resolveCapBACTokenID(key string) string {

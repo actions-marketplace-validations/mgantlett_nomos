@@ -30,17 +30,18 @@ type GateResult struct {
 
 // VerifyContext provides contextual metadata for quality gate evaluation (#VerifyContext).
 type VerifyContext struct {
-	RepoRoot         string `json:"repo_root"`
-	WorktreePath     string `json:"worktree_path"`
-	TaskID           string `json:"task_id"`
-	CommitRange      string `json:"commit_range,omitempty"`
-	Phase            string `json:"phase"`
-	IsBaseline       bool   `json:"is_baseline"`
-	AllFiles         bool   `json:"all_files,omitempty"`
-	Strict           bool   `json:"strict,omitempty"`
-	AdvisoryDebtMode bool   `json:"advisory_debt_mode,omitempty"`
-	LayerScope       any    `json:"layer_scope,omitempty"`
-	CoverageRep      any    `json:"-"`
+	RepoRoot                        string `json:"repo_root"`
+	WorktreePath                    string `json:"worktree_path"`
+	TaskID                          string `json:"task_id"`
+	CommitRange                     string `json:"commit_range,omitempty"`
+	Phase                           string `json:"phase"`
+	IsBaseline                      bool   `json:"is_baseline"`
+	AllFiles                        bool   `json:"all_files,omitempty"`
+	Strict                          bool   `json:"strict,omitempty"`
+	AdvisoryDebtMode                bool   `json:"advisory_debt_mode,omitempty"`
+	SkipPlaneSeparationForCoupledUnion bool `json:"-"`
+	LayerScope                      any    `json:"layer_scope,omitempty"`
+	CoverageRep                     any    `json:"-"`
 }
 
 // Gate defines the interface for an invariant evaluation step.

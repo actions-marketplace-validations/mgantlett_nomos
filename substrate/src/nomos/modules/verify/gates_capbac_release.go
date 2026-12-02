@@ -289,10 +289,11 @@ type PlaneSeparationGate struct{}
 func (g *PlaneSeparationGate) Name() string { return "Plane Separation Invariant" }
 
 // Evaluate rejects cross-plane mutations between Intent and Substrate roots.
+// @intent task_lifecycle_cli_spec.md nomos_intent_traceability_spec.md #VerifyContext
 func (g *PlaneSeparationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	spec := vscope.GateIdentity{Name: g.Name()}
-	if ctx.TaskID == "" || ctx.IsBaseline {
-		return spec.Pass("plane separation verified (baseline or unassigned task)"), nil
+	if ctx.TaskID == "" || ctx.IsBaseline || ctx.SkipPlaneSeparationForCoupledUnion {
+		return spec.Pass("plane separation verified (baseline, unassigned, or coupled union pre-verified)"), nil
 	}
 	workDir := vscope.ResolveTargetRoot(ctx)
 	modified := vscope.GetModifiedFilesInScope(ctx, workDir)
