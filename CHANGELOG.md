@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.40.0] - 2026-12-02
+
+> Support atomic coupled two-plane sync via nomos task sync --pair; Add federated sibling-consumer impact radar and ghost worktree auto-pruning; Target-language AST gates on embedded templates and AST-symbol test migration audit; Document VerifyContext.SkipPlaneSeparationForCoupledUnion in traceability spec (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `intent/architecture/specs/`, `nomos cli`, `nomos verify`, `nomos handshake`, `nomos.yaml`.
+
+### Intent & Specifications (`intent/architecture/specs/`)
+- **Document VerifyContext.SkipPlaneSeparationForCoupledUnion in traceability spec (`INT-2442`)**: Document VerifyContext.SkipPlaneSeparationForCoupledUnion in `nomos_intent_traceability_spec.md` (#VerifyContext).
+- **Align HandshakeEvent and WorkspaceImpactReport struct fields in specs (`INT-2441`)**: Align HandshakeEvent GhostWorktrees and WorkspaceImpactReport FederatedImpacts structs.
+- **Add FederatedConsumers field to `go_ssot_and_json_schema_spec.md` (`INT-2440`)**: Add FederatedConsumers field to QualityGatesConfig SSoT in `go_ssot_and_json_schema_spec.md`.
+
+### CLI, Distribution & Hooks (`nomos cli`, `nomos verify`)
+- **Support atomic coupled two-plane sync via nomos task sync --pair (`INT-2430`, `SUB-4118`)**: Coupled `nomos.yaml` + Go SSoT threshold additions land in one atomic --pair sync without 3-step chicken-and-egg tasks.
+- **Carry forward verified Git tree receipts across nomos task sync (`INT-2426`, `SUB-4114`)**: Zero duplicate 42-gate re-execution during nomos task sync when working tree matches pre-verified receipt.
+
+### Verification & Quality Gates (`nomos verify`, `nomos cli`)
+- **Enforce target-language AST gates on embedded templates and AST-symbol test migration audit (`INT-2428`, `SUB-4116`)**: Oversized (>400 LOC) or any-typed .ts.tmpl/.py.tmpl/.sh.tmpl templates fail nomos verify pre-commit before scaffolding.
+- **Add per-package Merkle test cache and EDIT vs SYNC suite tiering in GoToolchainGate (`INT-2427`, `SUB-4115`)**: Unchanged Go packages reuse verified Merkle test receipts in under 4s during EDIT phase.
+
+### Release & Packaging (`nomos handshake`, `nomos.yaml`)
+- **Add federated sibling-consumer impact radar and ghost worktree auto-pruning (`INT-2429`, `SUB-4117`)**: Nomos verify --impact flags downstream consumer breakage when exported paths, templates, or Go symbols move.
+
+---
+
 ## [v4.39.4] - 2026-12-01
 
 > Attach ComplexitySummary, TrivialWrappers, and WrapperBurstFiles to XrayReport for CLI/JSON/Web X-Ray parity; Add 11-language NPath, cognitive/nesting/exit metrics, anti-hill-climbing wrapper detection, and fast xray --functions readout (Apache 2.0)
