@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	intentSpecRefRe    = regexp.MustCompile(`@intent[^\n]*?\b([A-Za-z0-9_-]+\.md)\b`)
-	taskVectorTokenRe  = regexp.MustCompile(`TC-[A-Z0-9]+-[0-9]+\b`)
-	taskUnderVectorRe  = regexp.MustCompile(`TC_([A-Z0-9]+)_([0-9]+)\b`)
+	intentSpecRefRe   = regexp.MustCompile(`@intent[^\n]*?\b([A-Za-z0-9_-]+\.md)\b`)
+	taskVectorTokenRe = regexp.MustCompile(`TC-[A-Z0-9]+-[0-9]+\b`)
+	taskUnderVectorRe = regexp.MustCompile(`TC_([A-Z0-9]+)_([0-9]+)\b`)
 )
 
 // StaleSpecObligation identifies an Intent specification modified after its latest SUB-* verification receipt (#StaleSpecObligation).

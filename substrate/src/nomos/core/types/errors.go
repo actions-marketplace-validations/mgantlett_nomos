@@ -17,12 +17,12 @@ var (
 
 // Standard Nomos core error code constants adhering to NomosError invariants.
 const (
-	ErrCodeCore             = "ERR_CORE"
-	ErrCodeIntent           = "ERR_INTENT"
-	ErrCodeSubstrate        = "ERR_SUBSTRATE"
-	ErrCodeBoundary         = "ERR_BOUNDARY"
-	ErrCodeInvariant        = "ERR_INVARIANT"
-	ErrCodeCapBAC           = "ERR_CAPBAC"
+	ErrCodeCore               = "ERR_CORE"
+	ErrCodeIntent             = "ERR_INTENT"
+	ErrCodeSubstrate          = "ERR_SUBSTRATE"
+	ErrCodeBoundary           = "ERR_BOUNDARY"
+	ErrCodeInvariant          = "ERR_INVARIANT"
+	ErrCodeCapBAC             = "ERR_CAPBAC"
 	ErrCodePhaseViolation     = "ERR_PHASE_VIOLATION"
 	ErrCodeValidationFailed   = "ERR_VALIDATION_FAILED"
 	ErrCodeCrossPlaneMutation = "ERR_CROSS_PLANE_MUTATION"

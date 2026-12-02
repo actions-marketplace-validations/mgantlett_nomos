@@ -212,4 +212,3 @@ func TestCapabilityFlowGraph_ShellTokenReleaseSinksAndPrePushCheck(t *testing.T)
 		t.Fatalf("TC-FLOW-12: expected CheckWorkspaceReleaseTaint allow after Exit 0 clear, got %+v", prePush)
 	}
 }
-

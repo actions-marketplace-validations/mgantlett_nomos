@@ -284,5 +284,3 @@ func CheckBilateralParity(sourceRoot, targetRoot string) (*ParityAuditReport, er
 	}
 	return CheckAssetParity(sourceRoot, targetRoot, assets)
 }
-
-

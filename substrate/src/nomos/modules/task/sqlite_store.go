@@ -378,5 +378,3 @@ func (s *SQLiteTaskStore) BindTwin(keyA, keyB string) error {
 	}
 	return s.UpdateTask(*tB)
 }
-
-

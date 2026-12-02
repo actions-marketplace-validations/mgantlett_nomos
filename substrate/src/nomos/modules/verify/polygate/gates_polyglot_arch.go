@@ -191,7 +191,7 @@ func recordOrphanPolyglotCandidate(ctx *vscope.VerifyContext, root, path string,
 }
 
 func isPolyglotEntrypointOrFrameworkFile(path, ext string) bool {
-	slash, base := "/" + filepath.ToSlash(path), filepath.Base(path)
+	slash, base := "/"+filepath.ToSlash(path), filepath.Base(path)
 	if strings.HasPrefix(base, "+") || strings.Contains(base, ".config.") {
 		return true
 	}

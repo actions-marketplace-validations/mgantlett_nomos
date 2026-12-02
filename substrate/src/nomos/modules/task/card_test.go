@@ -85,4 +85,3 @@ func TestTaskCardRemedy(t *testing.T) {
 		t.Fatalf("unexpected remedy text:\n%s", rem)
 	}
 }
-

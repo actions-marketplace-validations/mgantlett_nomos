@@ -265,4 +265,3 @@ func writeTestFile(t *testing.T, base, rel string, content []byte) {
 		t.Fatalf("failed writing file: %v", err)
 	}
 }
-

@@ -82,4 +82,3 @@ func TestVerifyScopeAndTDDModeHelpers(t *testing.T) {
 		t.Fatalf("expected ValidateConfig to reject invalid isolation_mode")
 	}
 }
-

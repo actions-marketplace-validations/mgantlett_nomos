@@ -82,4 +82,3 @@ func TestMCPBoundaryInterceptor_ComplianceVectors(t *testing.T) {
 		t.Fatalf("TC-MCP-04: expected mutating MCP call blocked under credential taint, got %+v", issueBlocked)
 	}
 }
-

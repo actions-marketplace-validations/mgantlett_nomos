@@ -79,4 +79,3 @@ func TestFindRepoRoot_Error(t *testing.T) {
 		t.Errorf("expected error when finding repo root in non-git directory %s, got root %s", tempDir, root)
 	}
 }
-

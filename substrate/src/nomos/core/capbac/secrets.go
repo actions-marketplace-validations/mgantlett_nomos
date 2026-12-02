@@ -39,4 +39,3 @@ func MatchSecretTokenLabel(content string) string {
 	}
 	return ""
 }
-

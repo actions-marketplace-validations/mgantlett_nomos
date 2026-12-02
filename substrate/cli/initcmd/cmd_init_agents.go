@@ -121,7 +121,7 @@ func hasAgentHomeSignal(homeDir, agent string) bool {
 	homeRels := map[string][]string{
 		AgentClaude: {ClaudeDirToken}, AgentCursor: {CursorDirToken},
 		AgentOpenCode: {filepath.Join(".config", "opencode"), OpenCodeDirToken},
-		AgentGemini: {GeminiDirToken}, AgentAgy: {AgentsDirToken, filepath.Join(GeminiDirToken, "antigravity")},
+		AgentGemini:   {GeminiDirToken}, AgentAgy: {AgentsDirToken, filepath.Join(GeminiDirToken, "antigravity")},
 		AgentVSCode: {CopilotDirToken},
 	}
 	return anyRelPathExists(homeDir, homeRels[agent]...)

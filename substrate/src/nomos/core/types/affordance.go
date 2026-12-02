@@ -182,4 +182,3 @@ func walkthroughHintPath(key, wt string) string {
 	}
 	return filepath.ToSlash(filepath.Join(".tmp", fname))
 }
-

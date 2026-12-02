@@ -20,7 +20,7 @@ type HookInstallReceipt struct {
 }
 
 type hookInstallFlags struct {
-	claude, gemini, opencode, cursor    bool
+	claude, gemini, opencode, cursor     bool
 	antigravity, vscode, codex, windsurf bool
 	userScope, jsonOutput                bool
 	targetDir                            string

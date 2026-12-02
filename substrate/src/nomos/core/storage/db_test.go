@@ -178,4 +178,3 @@ func TestOpenDB_MigratesUserVersion5ToCurrentSchema(t *testing.T) {
 		t.Fatalf("expected exclude_scope_paths and role columns after v5->v6 migration, got %v", err)
 	}
 }
-

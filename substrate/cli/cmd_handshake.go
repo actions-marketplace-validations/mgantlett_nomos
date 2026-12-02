@@ -87,6 +87,7 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	fmt.Println(tui.KvLine("Active Repository", 17, tui.UiBoldValueStyle.Render(event.Repository)))
 	fmt.Println(tui.KvLine("Workstation Seat", 17, tui.UiValueStyle.Render(event.Seat)))
 	renderHandshakePhaseAndLease(event)
+	renderHandshakeGhostWorktrees(event)
 
 	if installed {
 		fmt.Println(tui.KvLine("Defense Hooks", 17, tui.UiSuccessStyle.Render(hookMsg)))
@@ -147,6 +148,18 @@ func renderHandshakeActiveWorktrees(keys []string) {
 		strings.Join(styled, ", "),
 		tui.UiMutedStyle.Render("(isolated - safe to run parallel tasks)"))
 	fmt.Println(tui.KvLine("Active Worktrees", 17, val))
+}
+
+func renderHandshakeGhostWorktrees(event *handshake.HandshakeEvent) {
+	if event == nil {
+		return
+	}
+	if len(event.PrunedGhostWorktrees) > 0 {
+		fmt.Println(tui.KvLine("Ghost Worktrees", 17, tui.UiSuccessStyle.Render(fmt.Sprintf("auto-pruned %d empty dir(s): %s", len(event.PrunedGhostWorktrees), strings.Join(event.PrunedGhostWorktrees, ", ")))))
+	}
+	if len(event.GhostWorktrees) > 0 {
+		fmt.Println(tui.KvLine("Ghost Worktree Warn", 17, tui.UiWarnStyle.Render(fmt.Sprintf("%d dir(s) lacking .git (%s) -> run 'nomos task prune'", len(event.GhostWorktrees), strings.Join(event.GhostWorktrees, ", ")))))
+	}
 }
 
 func renderHandshakeUpdateAndDriftAdvisories(hookRoot string) {

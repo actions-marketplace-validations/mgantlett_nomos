@@ -14,7 +14,7 @@ type Role string
 const (
 	RoleArchitect Role = "architect"
 	RoleDeveloper Role = "developer"
-	RoleObserver Role = "observer"
+	RoleObserver  Role = "observer"
 	RoleGuest     Role = "guest"
 	RoleCritic    Role = "critic"
 )

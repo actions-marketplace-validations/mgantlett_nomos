@@ -16,17 +16,17 @@ var regexTaskKey = regexp.MustCompile(`^(INT|SUB)-[0-9]+(-[a-z0-9-]+)?$`)
 type Status string
 
 const (
-	StatusBacklog Status = "BACKLOG"
-	StatusTodo    Status = "TODO"
-	StatusReady   Status = "READY"
-	StatusPlan    Status = "PLAN"
-	StatusEdit    Status = "EDIT"
+	StatusBacklog    Status = "BACKLOG"
+	StatusTodo       Status = "TODO"
+	StatusReady      Status = "READY"
+	StatusPlan       Status = "PLAN"
+	StatusEdit       Status = "EDIT"
 	StatusInProgress Status = "IN_PROGRESS"
-	StatusReview  Status = "REVIEW"
-	StatusSync    Status = "SYNC"
-	StatusDone    Status = "DONE"
-	StatusBlocked Status = "BLOCKED"
-	StatusAborted Status = "ABORTED"
+	StatusReview     Status = "REVIEW"
+	StatusSync       Status = "SYNC"
+	StatusDone       Status = "DONE"
+	StatusBlocked    Status = "BLOCKED"
+	StatusAborted    Status = "ABORTED"
 )
 
 // SchemaType defines the plane-tailored task classification.
@@ -194,4 +194,3 @@ func FormatTaskKey(prefix string, num int) (string, error) {
 	}
 	return fmt.Sprintf("%s-%d", upper, num), nil
 }
-

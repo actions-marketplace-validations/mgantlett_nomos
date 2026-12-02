@@ -57,8 +57,8 @@ type IssueReport struct {
 }
 
 type issueOptions struct {
-	outputPath, body                       string
-	dryRun, web, autoYes, clearHistory     bool
+	outputPath, body                   string
+	dryRun, web, autoYes, clearHistory bool
 }
 
 // NewIssueCmd constructs the canonical 'nomos issue' command.

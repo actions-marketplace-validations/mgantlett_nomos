@@ -26,21 +26,21 @@ const (
 type FlowRole string
 
 const (
-	FlowRoleNeutral              FlowRole = "neutral"
-	FlowRoleSource               FlowRole = "source"
-	FlowRoleSanitizer            FlowRole = "sanitizer"
-	FlowRoleSinkShellEval        FlowRole = "sink_shell_eval"
+	FlowRoleNeutral               FlowRole = "neutral"
+	FlowRoleSource                FlowRole = "source"
+	FlowRoleSanitizer             FlowRole = "sanitizer"
+	FlowRoleSinkShellEval         FlowRole = "sink_shell_eval"
 	FlowRoleSinkPrivilegedRelease FlowRole = "sink_privileged_release"
-	FlowRoleSinkExfiltration     FlowRole = "sink_exfiltration"
+	FlowRoleSinkExfiltration      FlowRole = "sink_exfiltration"
 )
 
 const maxActiveTaintEdges = 32
 
 var (
-	remoteShellPipeRe   = regexp.MustCompile(`(?i)\b(?:curl|wget)\b[^;\n]*\|\s*(?:sudo\s+)?(?:ba)?sh\b`)
-	remoteHTTPFetchRe   = regexp.MustCompile(`(?i)\b(?:curl|wget)\b[^\n]*https?://([^\s/'"]+)`)
-	curlExfilFlagRe     = regexp.MustCompile(`(?i)\bcurl\b[^\n]*(?:\s-(?:d|F|T)\b|--(?:data|data-raw|data-binary|data-urlencode|form|json|upload-file)\b|-X\s*(?:POST|PUT|PATCH)\b)`)
-	wgetExfilFlagRe     = regexp.MustCompile(`(?i)\bwget\b[^\n]*--post-(?:data|file)\b`)
+	remoteShellPipeRe    = regexp.MustCompile(`(?i)\b(?:curl|wget)\b[^;\n]*\|\s*(?:sudo\s+)?(?:ba)?sh\b`)
+	remoteHTTPFetchRe    = regexp.MustCompile(`(?i)\b(?:curl|wget)\b[^\n]*https?://([^\s/'"]+)`)
+	curlExfilFlagRe      = regexp.MustCompile(`(?i)\bcurl\b[^\n]*(?:\s-(?:d|F|T)\b|--(?:data|data-raw|data-binary|data-urlencode|form|json|upload-file)\b|-X\s*(?:POST|PUT|PATCH)\b)`)
+	wgetExfilFlagRe      = regexp.MustCompile(`(?i)\bwget\b[^\n]*--post-(?:data|file)\b`)
 	inlineNetPostExfilRe = regexp.MustCompile(`(?i)(?:requests\.(?:post|put|patch)\(|urlopen\([^\n]*\bdata\s*=|Request\([^\n]*method\s*=\s*['"](?:POST|PUT|PATCH)['"]|fetch\([^\n]*method\s*[:=]\s*['"](?:POST|PUT|PATCH)['"])`)
 	netExfilCmdRe        = regexp.MustCompile(`(?i)(?:^|[;&|]\s*)(?:scp|nc|ncat|netcat)\s+`)
 	verifySanitizerRe    = regexp.MustCompile(`^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S+/)?nomos\s+(?:verify|task\s+review)(?:\s|$)`)
@@ -303,4 +303,3 @@ func detectCredentialAccess(targetFile, cmdLine string) (string, bool) {
 	}
 	return "", false
 }
-

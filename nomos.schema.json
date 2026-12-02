@@ -323,6 +323,13 @@
                 "type": "string"
               }
             },
+            "federated_consumers": {
+              "description": "Optional local sibling consumer repository paths scanned by nomos verify --impact for downstream breakage.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "forbid_assertion_weakening": {
               "description": "Reject net assertion stripping, Fatal-to-Log downgrades, and test-case deletion in modified pre-existing test suites (default: true).",
               "type": "boolean",

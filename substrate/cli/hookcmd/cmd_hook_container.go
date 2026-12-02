@@ -64,7 +64,9 @@ func EvaluateContainerPreToolHookWithProfile(p *shellguard.HookPayload, profile 
 		func() shellguard.HookDecision { return evaluateContainerTargetGuard(p, baseCwd) },
 		func() shellguard.HookDecision { return evaluateCapabilityFlowGuard(p, baseCwd) },
 		func() shellguard.HookDecision { return evaluateContainerSandboxPolicies(p, baseCwd) },
-		func() shellguard.HookDecision { return EvaluateLoopCircuitBreakerWithStrikes(p, "", profile.LoopStrikes) },
+		func() shellguard.HookDecision {
+			return EvaluateLoopCircuitBreakerWithStrikes(p, "", profile.LoopStrikes)
+		},
 	}
 	return runPreToolCheckChain(checks)
 }

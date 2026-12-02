@@ -315,9 +315,9 @@ func runJVMBuildTool(cmdCtx context.Context, root, name, wrapper, compileGoal, q
 			return "", nil
 		}
 	}
-	goal, label := compileGoal, "JVM(" + name + ")"
+	goal, label := compileGoal, "JVM("+name+")"
 	if runTests {
-		goal, label = astdebt.DirTest, "JVM(" + name + "+test)"
+		goal, label = astdebt.DirTest, "JVM("+name+"+test)"
 	}
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, bin, []string{goal, quietFlag}, nil, "JVM "+name+" "+goal+" failed", "resolve Java/Kotlin compiler or test errors")
 	return label, fail

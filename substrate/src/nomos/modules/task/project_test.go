@@ -45,4 +45,3 @@ func TestResolveRepoProject_AndProjectMatching(t *testing.T) {
 		t.Fatal("unexpected in-progress status classification")
 	}
 }
-

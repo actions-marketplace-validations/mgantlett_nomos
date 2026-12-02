@@ -68,6 +68,7 @@ var configFieldDescriptions = map[string]string{
 	"approved_test_deletions":      "Explicit human-approved verification suite paths, globs, or path::TestSymbol entries permitted to be deleted from baseline.",
 	"immutable_test_paths":         "Workspace-relative verification suite globs that remain write-protected across every SUB-* task.",
 	"ask_first_paths":              "Workspace-relative path globs that emit a PreToolUse ask decision requiring operator approval before mutation.",
+	"federated_consumers":          "Optional local sibling consumer repository paths scanned by nomos verify --impact for downstream breakage.",
 	"benchmark_ratchet":            "Opt-in runtime benchmark regression gate enforcing bounded latency and allocation budgets.",
 	"command":                      "Shell command executed to collect Go -bench or JSON runtime metrics.",
 	"baseline_file":                "Workspace-relative JSON file recording pinned benchmark baseline metrics (default: nomos.bench.baseline.json).",

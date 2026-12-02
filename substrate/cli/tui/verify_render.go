@@ -111,22 +111,27 @@ func RenderImpactMap(out io.Writer, rep *impact.WorkspaceImpactReport) {
 	}
 	fmt.Fprintln(out, RenderBrandTitle("🧭 Nomos 1-Hop AST Blast-Radius & Impact Map"))
 	fmt.Fprintln(out, UiRule(RuleStandard))
-	if len(rep.ImpactedPackages) == 0 && len(rep.IndirectBoundaries) == 0 {
+	if len(rep.ImpactedPackages) == 0 && len(rep.IndirectBoundaries) == 0 && len(rep.FederatedImpacts) == 0 {
 		fmt.Fprintf(out, "  %s\n", UiMutedStyle.Render("No modified source files detected in workspace."))
 		return
 	}
 	for _, item := range rep.ImpactedPackages {
 		fmt.Fprintf(out, "  %s %s\n", UiSubstrateStyle.Render("•"), UiValueStyle.Render(item))
 	}
-	if len(rep.IndirectBoundaries) == 0 {
-		return
-	}
-	fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("⚡ Indirect Coupling Boundaries (Runtime / Wire / Non-AST):"))
-	for _, b := range rep.IndirectBoundaries {
-		syms := ""
-		if len(b.Symbols) > 0 {
-			syms = " [" + strings.Join(b.Symbols, ", ") + "]"
+	if len(rep.IndirectBoundaries) > 0 {
+		fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("⚡ Indirect Coupling Boundaries (Runtime / Wire / Non-AST):"))
+		for _, b := range rep.IndirectBoundaries {
+			syms := ""
+			if len(b.Symbols) > 0 {
+				syms = " [" + strings.Join(b.Symbols, ", ") + "]"
+			}
+			fmt.Fprintf(out, "    • [%s] %s — %s%s\n", UiLabelStyle.Render(b.Category), UiBoldValueStyle.Render(b.File), UiMutedStyle.Render(b.Summary), UiValueStyle.Render(syms))
 		}
-		fmt.Fprintf(out, "    • [%s] %s — %s%s\n", UiLabelStyle.Render(b.Category), UiBoldValueStyle.Render(b.File), UiMutedStyle.Render(b.Summary), UiValueStyle.Render(syms))
+	}
+	if len(rep.FederatedImpacts) > 0 {
+		fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("🌐 Federated Sibling Consumer References:"))
+		for _, f := range rep.FederatedImpacts {
+			fmt.Fprintf(out, "    • [%s] %s -> %s (%s)\n", UiLabelStyle.Render(f.ConsumerRepo), UiBoldValueStyle.Render(f.ConsumerFile), UiMutedStyle.Render(f.ReferencedToken), UiValueStyle.Render(f.SourceFile))
+		}
 	}
 }
