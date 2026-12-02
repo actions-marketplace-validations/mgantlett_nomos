@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -221,7 +222,9 @@ func scanDiscoveredGoPackages(targetDir, modPath string) (map[string]*discovered
 			return skipNonPkgDir(targetDir, path, d.Name())
 		}
 		if strings.HasSuffix(d.Name(), ".go") {
-			recordDiscoveredGoFile(pkgs, targetDir, modPath, path, d.Name())
+			if ok, mErr := build.Default.MatchFile(filepath.Dir(path), d.Name()); mErr == nil && ok {
+				recordDiscoveredGoFile(pkgs, targetDir, modPath, path, d.Name())
+			}
 		}
 		return nil
 	})
@@ -351,21 +354,18 @@ func relPkgSpec(targetDir, absDir string) string {
 }
 
 func joinModImport(modPath, relSpec string) string {
-	if modPath == "" {
-		return ""
-	}
-	if relSpec == "." {
+	if modPath == "" || relSpec == "." {
 		return modPath
 	}
 	return modPath + "/" + strings.TrimPrefix(relSpec, "./")
 }
 
 func importPathToRelPkg(impPath, modPath string) string {
-	if modPath == "" || impPath == modPath {
-		if impPath == modPath && modPath != "" {
-			return "."
-		}
+	if modPath == "" {
 		return impPath
+	}
+	if impPath == modPath {
+		return "."
 	}
 	if rest, ok := strings.CutPrefix(impPath, modPath+"/"); ok {
 		return "./" + rest

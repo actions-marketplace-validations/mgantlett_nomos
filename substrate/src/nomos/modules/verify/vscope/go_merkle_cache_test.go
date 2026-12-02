@@ -71,6 +71,21 @@ func TestExpandAndSplitCachedGoPackages_SaveAndReuse(t *testing.T) {
 	}
 }
 
+func TestExpandAndSplitCachedGoPackages_ExcludesBuildTagOnlyPackage(t *testing.T) {
+	modDir := t.TempDir()
+	writePkgFile(t, filepath.Join(modDir, "go.mod"), "module example.com/buildtagtest\n\ngo 1.24\n")
+	writePkgFile(t, filepath.Join(modDir, "core", "core.go"), "package core\nfunc Ok() int { return 1 }\n")
+	writePkgFile(t, filepath.Join(modDir, "foundryonly", "secret.go"), "//go:build foundry\n\npackage foundryonly\nfunc Hidden() int { return 2 }\n")
+
+	plan, err := ExpandAndSplitCachedGoPackages(modDir, "", []string{"./..."})
+	if err != nil {
+		t.Fatalf("ExpandAndSplitCachedGoPackages failed: %v", err)
+	}
+	if len(plan.UncachedPkgs) != 1 || plan.UncachedPkgs[0] != "./core" {
+		t.Fatalf("expected only ./core (excluding //go:build foundry package), got %v", plan.UncachedPkgs)
+	}
+}
+
 func writePkgFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
