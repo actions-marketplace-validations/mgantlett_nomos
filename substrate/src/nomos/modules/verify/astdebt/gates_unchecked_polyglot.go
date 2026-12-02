@@ -44,6 +44,10 @@ type pyExceptHeader struct {
 
 // CheckPolyglotUncheckedErrors executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
 func CheckPolyglotUncheckedErrors(ext, relPath string, content []byte) []string {
+	if _, virtualExt, isTmpl := polyast.ResolveEmbeddedTemplateLanguage(relPath); isTmpl {
+		ext = virtualExt
+		content = polyast.StripGoTemplatePlaceholders(content, virtualExt)
+	}
 	text := string(content)
 	if IsJSFamilyExt(ext) {
 		return scanBraceSilentCatches(relPath, text, true)

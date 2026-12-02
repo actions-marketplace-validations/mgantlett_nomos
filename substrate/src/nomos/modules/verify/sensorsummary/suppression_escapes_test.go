@@ -55,6 +55,13 @@ func TestScanSuppressionEscapes_TC_AGT_12(t *testing.T) {
 			wantSub:  "rust #[allow(...)]",
 		},
 		{
+			name:     "ts_template_any_annotation_flagged",
+			relPath:  "substrate/cli/templates/hooks/nomos.ts.tmpl",
+			src:      "export function hook(x: any) { return x; }\n",
+			wantHits: 1,
+			wantSub:  "typescript any type-escape",
+		},
+		{
 			name:     "test_files_exempted",
 			relPath:  "src/lib/client.test.ts",
 			src:      "// @ts-ignore\nconst mock = {} as any;\n",

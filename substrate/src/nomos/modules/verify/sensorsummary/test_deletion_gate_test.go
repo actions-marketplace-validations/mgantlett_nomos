@@ -159,3 +159,34 @@ func TestScanDeletedTestSuites_RejectsUnapprovedDeletionAndPermitsRenameOrApprov
 		t.Fatalf("expected pure git mv rename not to trigger test_file_deleted, got %v", renamed)
 	}
 }
+
+// @verifies TC-AGT-14
+func TestScanDeletedTestSuites_PermitsLosslessPackageSymbolMigrationAndBlocksPartialMerge(t *testing.T) {
+	repo := t.TempDir()
+	mustRunDeletionTestGit(t, repo, "init", "-b", "main")
+	mustRunDeletionTestGit(t, repo, "config", "user.email", "test@nomos.local")
+	mustRunDeletionTestGit(t, repo, "config", "user.name", "Nomos Test")
+
+	suitePath := filepath.Join(repo, "pkg", "demo", "suite_test.go")
+	extraPath := filepath.Join(repo, "pkg", "demo", "extra_test.go")
+	mustWriteDeletionTestFile(t, suitePath, "package demo\n\nimport \"testing\"\n\nfunc TestBase(t *testing.T) { if 1+1 != 2 { t.Fatal(\"bad\") } }\n")
+	mustWriteDeletionTestFile(t, extraPath, "package demo\n\nimport \"testing\"\n\nfunc TestExtra(t *testing.T) { if 2+2 != 4 { t.Fatal(\"bad\") } }\n")
+	mustRunDeletionTestGit(t, repo, "add", "-A")
+	mustRunDeletionTestGit(t, repo, "commit", "--no-verify", "-m", "chore: seed baseline suites")
+	mustRunDeletionTestGit(t, repo, "checkout", "-b", "feature/SUB-88")
+
+	if err := os.Remove(extraPath); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteDeletionTestFile(t, suitePath, "package demo\n\nimport \"testing\"\n\nfunc TestBase(t *testing.T) { if 1+1 != 2 { t.Fatal(\"bad\") } }\nfunc TestExtra(t *testing.T) { if 2+2 != 4 { t.Fatal(\"bad\") } }\n")
+
+	ctx := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo}
+	if merged := ScanDeletedTestSuites(ctx, repo, nil); len(merged) != 0 {
+		t.Fatalf("expected lossless package-level TestExtra migration to pass, got %v", merged)
+	}
+
+	mustWriteDeletionTestFile(t, suitePath, "package demo\n\nimport \"testing\"\n\nfunc TestBase(t *testing.T) { if 1+1 != 2 { t.Fatal(\"bad\") } }\nfunc TestExtra(t *testing.T) {}\n")
+	if weakened := ScanDeletedTestSuites(ctx, repo, nil); len(weakened) != 1 || !strings.Contains(weakened[0], "pkg/demo/extra_test.go::TestExtra") {
+		t.Fatalf("expected weakened migrated TestExtra to fail closed, got %v", weakened)
+	}
+}

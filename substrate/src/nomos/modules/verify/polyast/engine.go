@@ -13,6 +13,7 @@ const (
 	langCSharp     = "csharp"
 	langTypeScript = "typescript"
 	langRust       = "rust"
+	langPython     = "python"
 )
 
 // PolyglotASTEngine executes pure-Go polyglot lexical and structural AST analysis (#PolyglotASTEngine).
@@ -76,6 +77,9 @@ func (e *PolyglotASTEngine) ParseAndEvaluate(_ context.Context, filePath string,
 	if lang == "" {
 		return nil, fmt.Errorf("unsupported polyglot file type: %s", filePath)
 	}
+	if _, virtualExt, isTmpl := ResolveEmbeddedTemplateLanguage(filePath); isTmpl {
+		content = StripGoTemplatePlaceholders(content, virtualExt)
+	}
 	totalLines := countSourceLines(content)
 	if rep, handled, err := evaluateNonFunctionLanguage(lang, filePath, content, totalLines); handled {
 		return rep, err
@@ -105,7 +109,7 @@ func evaluateNonFunctionLanguage(lang, filePath string, content []byte, totalLin
 		rep.HeadingLevels = levels
 		rep.OutlineVerified = verified
 		return rep, true, nil
-	case "yaml":
+	case "yaml", "shell":
 		return emptyFuncReport(filePath, totalLines), true, nil
 	case "html":
 		if err := ValidateHTMLSyntax(filePath, content); err != nil {
@@ -140,7 +144,7 @@ var extToLangMap = map[string]string{
 	".mjs":    langTypeScript,
 	".cjs":    langTypeScript,
 	".svelte": "svelte",
-	".py":     "python",
+	".py":     langPython,
 	".rb":     "ruby",
 	".rake":   "ruby",
 	".rs":     langRust,
@@ -162,8 +166,11 @@ var extToLangMap = map[string]string{
 	".yml":    "yaml",
 }
 
-// DetectLanguage resolves the canonical language identifier from the file extension.
+// DetectLanguage resolves the canonical language identifier from the file extension or template suffix.
 func DetectLanguage(filePath string) string {
+	if lang, _, ok := ResolveEmbeddedTemplateLanguage(filePath); ok {
+		return lang
+	}
 	return extToLangMap[strings.ToLower(filepath.Ext(filePath))]
 }
 

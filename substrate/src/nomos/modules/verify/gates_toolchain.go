@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
@@ -74,7 +75,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 }
 
 func evaluatePolyglotUncheckedFile(ctx *vscope.VerifyContext, root, path string) []string {
-	ext := strings.ToLower(filepath.Ext(path))
+	ext := polyast.ResolveTargetExt(path)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil

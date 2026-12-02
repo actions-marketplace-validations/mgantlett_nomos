@@ -9,6 +9,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 const SepArrow = " -> "
@@ -58,7 +59,8 @@ func IsSupportedPolyglotSourceFile(path string) bool {
 	case astdebt.ExtGo, astdebt.ExtTS, astdebt.ExtTSX, astdebt.ExtJS, astdebt.ExtJSX, astdebt.ExtMJS, astdebt.ExtCJS, astdebt.ExtSvelte, astdebt.ExtRS, astdebt.ExtPy, astdebt.ExtRB, astdebt.ExtRake, astdebt.ExtC, astdebt.ExtCPP, astdebt.ExtCC, astdebt.ExtCXX, astdebt.ExtH, astdebt.ExtHPP, astdebt.ExtJava, astdebt.ExtKT, astdebt.ExtKTS, astdebt.ExtCS:
 		return true
 	default:
-		return false
+		_, _, isTmpl := polyast.ResolveEmbeddedTemplateLanguage(path)
+		return isTmpl
 	}
 }
 

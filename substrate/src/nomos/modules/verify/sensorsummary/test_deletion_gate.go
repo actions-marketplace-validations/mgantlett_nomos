@@ -83,6 +83,15 @@ func ScanDeletedTestSuites(ctx *vscope.VerifyContext, root string, approvals []s
 		if IsTestFileDeletionApproved(rel, approvals) {
 			continue
 		}
+		if missing, migrated := auditDeletedGoSuiteMigration(gitDir, root, baseRef, rel); migrated {
+			continue
+		} else if len(missing) > 0 {
+			violations = append(violations, fmt.Sprintf(
+				"%s: test_file_deleted (missing migrated Go test symbol(s): %s)",
+				rel, strings.Join(missing, ", "),
+			))
+			continue
+		}
 		violations = append(violations, fmt.Sprintf(
 			"%s: test_file_deleted (verification suite deleted from baseline without test-deletion approval)",
 			rel,
@@ -111,6 +120,9 @@ func AuditGitTestDeletions(repoRoot, baseRef string, approvals []string) (delete
 			approved = append(approved, rel)
 			continue
 		}
+		if _, migrated := auditDeletedGoSuiteMigration(repoRoot, repoRoot, effBase, rel); migrated {
+			continue
+		}
 		deletedFiles = append(deletedFiles, rel)
 	}
 	for _, rel := range diff.modified {
@@ -132,19 +144,20 @@ func auditModifiedSuiteDeletions(repoRoot, baseRef, relPath string, approvals []
 		return nil, nil
 	}
 	if strings.HasSuffix(strings.ToLower(relPath), ".go") {
-		return auditGoModifiedSuiteDeletions(relPath, baseSrc, curSrc, approvals)
+		return auditGoModifiedSuiteDeletions(repoRoot, relPath, baseSrc, curSrc, approvals)
 	}
 	return auditPolyglotModifiedSuiteDeletions(relPath, baseSrc, curSrc, approvals)
 }
 
-func auditGoModifiedSuiteDeletions(relPath string, baseSrc, curSrc []byte, approvals []string) (unapproved, approved []string) {
+func auditGoModifiedSuiteDeletions(repoRoot, relPath string, baseSrc, curSrc []byte, approvals []string) (unapproved, approved []string) {
 	baseMap, okBase := parseGoTestMetrics(baseSrc)
 	curMap, okCur := parseGoTestMetrics(curSrc)
 	if !okBase || !okCur || len(curMap) >= len(baseMap) || sumGoSubtests(curMap) > sumGoSubtests(baseMap) {
 		return nil, nil
 	}
+	pkgMap := collectSurvivingGoPackageTestMetrics(repoRoot, filepath.Dir(filepath.FromSlash(relPath)))
 	for _, name := range sortedGoTestNames(baseMap) {
-		if _, exists := curMap[name]; exists {
+		if _, exists := curMap[name]; exists || hasMigratedGoTestSymbol(pkgMap, name, baseMap[name]) {
 			continue
 		}
 		token := relPath + "::" + name
@@ -155,6 +168,63 @@ func auditGoModifiedSuiteDeletions(relPath string, baseSrc, curSrc []byte, appro
 		}
 	}
 	return unapproved, approved
+}
+
+func auditDeletedGoSuiteMigration(gitDir, root, baseRef, relPath string) ([]string, bool) {
+	if !strings.HasSuffix(strings.ToLower(relPath), "_test.go") {
+		return nil, false
+	}
+	showRef := strings.Split(baseRef, "..")[0]
+	baseSrc, err := workspace.RunSafeGit(gitDir, "show", showRef+":"+relPath)
+	if err != nil || len(baseSrc) == 0 {
+		return nil, false
+	}
+	baseMap, okBase := parseGoTestMetrics(baseSrc)
+	if !okBase || len(baseMap) == 0 {
+		return nil, false
+	}
+	pkgMap := collectSurvivingGoPackageTestMetrics(root, filepath.Dir(filepath.FromSlash(relPath)))
+	var missing []string
+	for _, name := range sortedGoTestNames(baseMap) {
+		if !hasMigratedGoTestSymbol(pkgMap, name, baseMap[name]) {
+			missing = append(missing, relPath+"::"+name)
+		}
+	}
+	return missing, len(missing) == 0
+}
+
+func collectSurvivingGoPackageTestMetrics(root, relDir string) map[string]goTestMetrics {
+	pkgDir := filepath.Join(root, relDir)
+	entries, err := os.ReadDir(pkgDir)
+	if err != nil {
+		return nil
+	}
+	combined := make(map[string]goTestMetrics)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), "_test.go") {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(pkgDir, entry.Name()))
+		if rErr != nil {
+			continue
+		}
+		if m, ok := parseGoTestMetrics(raw); ok {
+			for k, v := range m {
+				combined[k] = v
+			}
+		}
+	}
+	return combined
+}
+
+func hasMigratedGoTestSymbol(pkgMap map[string]goTestMetrics, name string, baseM goTestMetrics) bool {
+	curM, exists := pkgMap[name]
+	if !exists {
+		return false
+	}
+	baseAsserts := baseM.directAsserts + baseM.helperAsserts
+	curAsserts := curM.directAsserts + curM.helperAsserts
+	return curAsserts >= baseAsserts && curM.subtests >= baseM.subtests
 }
 
 func auditPolyglotModifiedSuiteDeletions(relPath string, baseSrc, curSrc []byte, approvals []string) (unapproved, approved []string) {

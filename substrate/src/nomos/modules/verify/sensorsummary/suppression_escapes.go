@@ -13,6 +13,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 var (
@@ -31,9 +32,12 @@ func ScanSuppressionEscapes(relPath string, src []byte) []string {
 	if len(src) == 0 || isExemptSuppressionFile(relPath) {
 		return nil
 	}
-	ext := strings.ToLower(filepath.Ext(relPath))
+	ext := polyast.ResolveTargetExt(relPath)
 	if !isSuppressionTargetExt(ext) {
 		return nil
+	}
+	if _, virtualExt, isTmpl := polyast.ResolveEmbeddedTemplateLanguage(relPath); isTmpl {
+		src = polyast.StripGoTemplatePlaceholders(src, virtualExt)
 	}
 	var violations []string
 	for idx, line := range strings.Split(string(src), "\n") {
