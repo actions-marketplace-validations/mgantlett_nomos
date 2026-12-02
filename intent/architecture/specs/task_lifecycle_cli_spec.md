@@ -71,6 +71,8 @@ The protocol requires zero external SaaS services or shared databases.
 4. **Multi-Seat Key Allocation:** Distributed `chore` and `create` allocate `max(local SQLite, cached remote claims and branches) + 1` with CAS retry on races.
 5. **Fail-Closed Write Policy:** Distributed write transitions reject remote CAS errors unless the caller passes `--offline`.
 6. **Law 5 Scrubbing:** Claim payloads scrub workstation home directory paths before writing `refs/nomos/claims/<KEY>`.
+7. **Claim CLI Flags:** `nomos task claim` accepts `--list`, `--renew`, `--release`, `--sync`, `--offline`, `--remote`, `--seat`, `--harness`, `--paths`, `--symbols`, `--ttl`, and `--json`.
+8. **CAS Conflict Error:** Concurrent remote compare-and-swap races return `ERR_CLAIM_CONFLICT` and revert local claim refs cleanly.
 
 | `ClaimEnvelope` Wire Field | Type / Default | Purpose |
 | :--- | :--- | :--- |
