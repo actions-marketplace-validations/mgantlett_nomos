@@ -179,6 +179,62 @@ test('downloadVerifiedBinary verifies SHA-256 and rejects tampered archives offl
 	}
 });
 
+test('downloadVerifiedBinary routes archive via /dl/?via=vscode with direct GitHub checksums and 503 fallback', async () => {
+	if (process.platform === 'win32') return;
+	const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nomos-vscode-dl-via-'));
+	const payloadDir = path.join(workDir, 'payload');
+	fs.mkdirSync(payloadDir, { recursive: true });
+	fs.writeFileSync(path.join(payloadDir, 'nomos'), '#!/bin/sh\necho nomos-dl-vscode\n', { mode: 0o755 });
+	const target = resolveTargetPlatform('99.0.0', process.platform, process.arch);
+	const tarPath = path.join(workDir, target.archive);
+	execFileSync('tar', ['-czf', tarPath, '-C', payloadDir, 'nomos']);
+	const goodSha = computeFileSha256(tarPath);
+
+	const seen = [];
+	const srv = http.createServer((req, res) => {
+		seen.push({ url: req.url, ua: req.headers['user-agent'] });
+		if (req.url === '/gh/v99.0.0/checksums.txt') {
+			res.end(`${goodSha}  ${target.archive}\n`);
+			return;
+		}
+		if (req.url === `/dl/v99.0.0/${target.archive}?via=vscode` || req.url === `/gh/v99.0.0/${target.archive}`) {
+			res.end(fs.readFileSync(tarPath));
+			return;
+		}
+		if (req.url?.startsWith('/dl-fail/')) {
+			res.statusCode = 503;
+			res.end();
+			return;
+		}
+		res.statusCode = 404;
+		res.end();
+	});
+	await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+	const base = `http://127.0.0.1:${srv.address().port}`;
+	try {
+		const bin = await downloadVerifiedBinary('99.0.0', path.join(workDir, 'store-dl'), {
+			dlBaseUrl: `${base}/dl`,
+			githubReleaseBaseUrl: `${base}/gh`
+		});
+		assert.equal(fs.existsSync(bin), true);
+		assert.ok(seen.some((r) => r.url === `/dl/v99.0.0/${target.archive}?via=vscode` && r.ua === 'sophialabs-nomos-vscode'));
+		assert.ok(seen.some((r) => r.url === '/gh/v99.0.0/checksums.txt'));
+		assert.equal(seen.some((r) => r.url === `/gh/v99.0.0/${target.archive}`), false);
+
+		seen.length = 0;
+		const binFb = await downloadVerifiedBinary('99.0.0', path.join(workDir, 'store-fb'), {
+			dlBaseUrl: `${base}/dl-fail`,
+			githubReleaseBaseUrl: `${base}/gh`
+		});
+		assert.equal(fs.existsSync(binFb), true);
+		assert.ok(seen.some((r) => r.url === `/dl-fail/v99.0.0/${target.archive}?via=vscode`));
+		assert.ok(seen.some((r) => r.url === `/gh/v99.0.0/${target.archive}`));
+	} finally {
+		srv.close();
+		fs.rmSync(workDir, { recursive: true, force: true });
+	}
+});
+
 test('activate registers all 6 Nomos commands, MCP provider, status bar, and save watcher cleanly', () => {
 	const Module = require('node:module');
 	const registered = [];

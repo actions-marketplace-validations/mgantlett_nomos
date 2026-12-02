@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const RELEASE_BASE_URL = 'https://github.com/mgantlett/nomos/releases/download';
+const DL_BASE_URL = 'https://sophialabs.ca/dl';
 
 /** Maps Node platform/arch onto the canonical GoReleaser archive triple. */
 function resolveTargetPlatform(rawVersion, platform = process.platform, arch = process.arch) {
@@ -111,10 +112,10 @@ function extractArchive(archivePath, destDir, ext) {
 	execFileSync('tar', ['-xzf', archivePath, '-C', destDir]);
 }
 
-async function fetchBuffer(url, fetchFn) {
+async function fetchBuffer(url, fetchFn, timeoutMs = 30000) {
 	const res = await fetchFn(url, {
 		headers: { 'User-Agent': 'sophialabs-nomos-vscode' },
-		signal: AbortSignal.timeout(30000)
+		signal: AbortSignal.timeout(timeoutMs)
 	});
 	if (!res.ok) {
 		throw new Error(`HTTP ${res.status} fetching ${url}`);
@@ -122,23 +123,46 @@ async function fetchBuffer(url, fetchFn) {
 	return Buffer.from(await res.arrayBuffer());
 }
 
+async function fetchArchiveWithFallback(primaryUrl, fallbackUrl, fetchFn) {
+	if (!primaryUrl || primaryUrl === fallbackUrl) {
+		return fetchBuffer(fallbackUrl, fetchFn);
+	}
+	try {
+		return await fetchBuffer(primaryUrl, fetchFn, 8000);
+	} catch (err) {
+		void err;
+		return fetchBuffer(fallbackUrl, fetchFn);
+	}
+}
+
+function resolveBinaryDownloadUrls(tag, archive, opts) {
+	const overrideBase = String(opts.releaseBaseUrl || process.env.NOMOS_RELEASE_BASE_URL || '').trim().replace(/\/+$/, '');
+	const ghBase = String(opts.githubReleaseBaseUrl || RELEASE_BASE_URL).replace(/\/+$/, '');
+	const dlBase = String(opts.dlBaseUrl || DL_BASE_URL).replace(/\/+$/, '');
+	const checksumsUrl = overrideBase ? `${overrideBase}/${tag}/checksums.txt` : `${ghBase}/${tag}/checksums.txt`;
+	const fallbackArchiveUrl = overrideBase ? `${overrideBase}/${tag}/${archive}` : `${ghBase}/${tag}/${archive}`;
+	const primaryArchiveUrl = overrideBase ? fallbackArchiveUrl : `${dlBase}/${tag}/${archive}?via=vscode`;
+	return { checksumsUrl, primaryArchiveUrl, fallbackArchiveUrl };
+}
+
 /** Downloads and SHA-256 verifies the pinned static `nomos` release binary into `storageDir`. */
 async function downloadVerifiedBinary(version, storageDir, opts = {}) {
 	const fetchFn = opts.fetchFn || globalThis.fetch;
 	const target = resolveTargetPlatform(version, opts.platform, opts.arch);
 	const tag = `v${target.version}`;
-	const base = opts.releaseBaseUrl || process.env.NOMOS_RELEASE_BASE_URL || RELEASE_BASE_URL;
+	const urls = resolveBinaryDownloadUrls(tag, target.archive, opts);
+
 	const destDir = path.join(storageDir, 'bin', tag);
 	const binPath = path.join(destDir, target.binName);
 	if (isExecutableFile(binPath, opts.platform)) return binPath;
 
-	const checksumsBuf = await fetchBuffer(`${base}/${tag}/checksums.txt`, fetchFn);
+	const checksumsBuf = await fetchBuffer(urls.checksumsUrl, fetchFn);
 	const expected = parseExpectedSha256(checksumsBuf.toString('utf8'), target.archive);
 	if (!expected) {
 		throw new Error(`SHA-256 checksum missing for ${target.archive} in ${tag}/checksums.txt`);
 	}
 
-	const archiveBuf = await fetchBuffer(`${base}/${tag}/${target.archive}`, fetchFn);
+	const archiveBuf = await fetchArchiveWithFallback(urls.primaryArchiveUrl, urls.fallbackArchiveUrl, fetchFn);
 	const tmpDir = path.join(storageDir, 'tmp', `${tag}-${Date.now()}`);
 	fs.mkdirSync(tmpDir, { recursive: true });
 	const archivePath = path.join(tmpDir, target.archive);

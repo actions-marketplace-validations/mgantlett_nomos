@@ -173,13 +173,36 @@ else
         fi
 
         BASE_URL="https://github.com/${REPO}/releases/download/${LATEST_RELEASE}"
-        DOWNLOAD_URL="${BASE_URL}/${TAR_FILE}"
-        CHECKSUMS_URL="${BASE_URL}/checksums.txt"
-
-        echo "🌐 Downloading $DOWNLOAD_URL..."
-        if ! curl -fsSL -o "$TMP_DIR/$TAR_FILE" "$DOWNLOAD_URL"; then
-            echo "❌ Error: Failed to download release archive ($DOWNLOAD_URL)."
-            exit 1
+        if [ -n "${NOMOS_RELEASE_BASE_URL:-}" ]; then
+            OVERRIDE_BASE="${NOMOS_RELEASE_BASE_URL%/}"
+            DOWNLOAD_URL="${OVERRIDE_BASE}/${TAR_FILE}"
+            CHECKSUMS_URL="${OVERRIDE_BASE}/checksums.txt"
+            echo "🌐 Downloading $DOWNLOAD_URL..."
+            if ! curl -fsSL -o "$TMP_DIR/$TAR_FILE" "$DOWNLOAD_URL"; then
+                echo "❌ Error: Failed to download release archive ($DOWNLOAD_URL)."
+                exit 1
+            fi
+        elif [ "$REPO" = "mgantlett/nomos" ]; then
+            DL_BASE="${NOMOS_DL_BASE_URL:-https://sophialabs.ca/dl}"
+            DL_URL="${DL_BASE%/}/${LATEST_RELEASE}/${TAR_FILE}?via=curl"
+            FALLBACK_URL="${BASE_URL}/${TAR_FILE}"
+            CHECKSUMS_URL="${BASE_URL}/checksums.txt"
+            echo "🌐 Downloading $DL_URL..."
+            if ! curl -fsSL --connect-timeout 8 --max-time 30 -o "$TMP_DIR/$TAR_FILE" "$DL_URL"; then
+                echo "⚠️  Falling back to GitHub Releases ($FALLBACK_URL)..."
+                if ! curl -fsSL -o "$TMP_DIR/$TAR_FILE" "$FALLBACK_URL"; then
+                    echo "❌ Error: Failed to download release archive ($FALLBACK_URL)."
+                    exit 1
+                fi
+            fi
+        else
+            DOWNLOAD_URL="${BASE_URL}/${TAR_FILE}"
+            CHECKSUMS_URL="${BASE_URL}/checksums.txt"
+            echo "🌐 Downloading $DOWNLOAD_URL..."
+            if ! curl -fsSL -o "$TMP_DIR/$TAR_FILE" "$DOWNLOAD_URL"; then
+                echo "❌ Error: Failed to download release archive ($DOWNLOAD_URL)."
+                exit 1
+            fi
         fi
         if ! curl -fsSL -o "$TMP_DIR/checksums.txt" "$CHECKSUMS_URL"; then
             echo "❌ Error: Failed to download release checksums ($CHECKSUMS_URL)."
