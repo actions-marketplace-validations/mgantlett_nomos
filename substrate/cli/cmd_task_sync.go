@@ -290,9 +290,13 @@ func autoCommitDirtyWorktree(wtPath, key string, rec *task.TaskRecord, walkthrou
 }
 
 func buildAutoCommitOptions(wtPath string, rec *task.TaskRecord, walkthroughPath, rawWalkthrough string) *taskcmd.CommitCmdOptions {
+	rationale := ""
+	if strings.TrimSpace(walkthroughPath) == "" {
+		rationale = strings.TrimSpace(rawWalkthrough)
+	}
 	return &taskcmd.CommitCmdOptions{
 		Dir:             wtPath,
-		Rationale:       strings.TrimSpace(rawWalkthrough),
+		Rationale:       rationale,
 		WalkthroughFile: walkthroughPath,
 		TaskRecord:      rec,
 		AutoStage:       true,

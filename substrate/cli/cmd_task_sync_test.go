@@ -285,6 +285,40 @@ func TestAutoCommitOptions_HonorsExplicitConventionalInlineMessage(t *testing.T)
 	}
 }
 
+func TestAutoCommitOptions_WalkthroughFileHydratesCleanProseWithoutDuplicateBullets(t *testing.T) {
+	tmpDir := t.TempDir()
+	walkPath := filepath.Join(tmpDir, "walkthrough-SUB-4167.md")
+	rawWalkthrough := strings.Join([]string{
+		"# Walkthrough: SUB-4167",
+		"",
+		"## Summary of Changes",
+		"- Implemented first deliverable cleanly in claims package.",
+		"- Implemented second deliverable cleanly in taskcmd package.",
+		"",
+		"## Verification",
+		"- go test ./cli/... passed.",
+	}, "\n")
+	if err := os.WriteFile(walkPath, []byte(rawWalkthrough), 0o644); err != nil {
+		t.Fatalf("write walkthrough: %v", err)
+	}
+	rec := &task.TaskRecord{
+		Key:   "SUB-4167",
+		Title: "feat(cli): implement fault-tolerant HandoffCapsule",
+	}
+	got := taskcmd.FormatCommitMessage("SUB-4167", buildAutoCommitOptions(tmpDir, rec, walkPath, rawWalkthrough))
+	for _, forbidden := range []string{"# Walkthrough:", "## Summary of Changes", "## Verification"} {
+		if strings.Contains(got, forbidden) {
+			t.Fatalf("expected walkthrough markdown heading %q to be stripped from commit message, got:\n%s", forbidden, got)
+		}
+	}
+	if strings.Count(got, "Implemented first deliverable cleanly in claims package.") != 1 {
+		t.Fatalf("expected first summary bullet exactly once in commit body, got:\n%s", got)
+	}
+	if strings.Count(got, "Implemented second deliverable cleanly in taskcmd package.") != 1 {
+		t.Fatalf("expected second summary bullet exactly once in commit body, got:\n%s", got)
+	}
+}
+
 func seedLateTwinIntentRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
