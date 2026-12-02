@@ -408,6 +408,11 @@ type UpdateCheckCache struct {
 * **`nomos verify --fixes [--json]`**: Extracts deterministic `#VerifyFixPlan` repair recipes from failed DoD gates (`gate_name`, `probe_id`, `file`, `line`, `action_kind`, `safe_auto_fix`, `command`, `patch_hint`).
 * **`nomos verify --fix`**: Applies lossless mechanical repairs inside active worktrees (`gofmt` on modified Go files and canonical `nomos.schema.json` sync). It then re-runs `nomos verify` and rejects `--baseline` (`ERR_BOUNDARY`).
 
+### 4.22 Atomic Coupled Two-Plane Sync (`#CoupledPairSync`)
+* **`nomos task sync --pair <INT-KEY> <SUB-KEY> [-m <summary> | -F <walkthrough>]`**: Accepts one bilaterally twinned `INT-*` and `SUB-*` pair in either argument order. Rejects non-twinned pairs, same-plane keys, or missing worktrees (`ERR_VALIDATION_FAILED`).
+* **Per-Branch Purity & Union Verification**: Independently enforces `PlaneSeparationGate` on each worktree before building one detached union scratch worktree. Runs the 42-gate pipeline on the union scratch worktree with `SkipPlaneSeparationForCoupledUnion: true`.
+* **Atomic Two-Commit Trunk Landing**: Stores `preMergeSHA` on `main`, then lands `INT` and rebased `SUB` sequentially. Rolls `main` back to `preMergeSHA` on any error. Records `refs/notes/nomos/releases` receipts for both commits, prunes both worktrees, and recompiles once.
+
 ---
 
 ## 5. Table-Driven Verification Vectors
@@ -448,6 +453,7 @@ type UpdateCheckCache struct {
 | `TC-SYNC-024` | Law 2 (Working-Tree Verify Receipt Cache) | Unstaged `nomos verify` -> `nomos task commit` -> `nomos task sync` | Computes temp-index tree SHA once; reuses fresh receipt across `pre-commit` and `sync` |
 | `TC-SYNC-025` | Law 1 & Law 2 (Inline 1-Turn Sync) | `nomos task sync SUB-99 -m "<summary>"` vs `-m` + `-F` | Merges and seals receipt in 1 call; rejects `-m` with `-F` |
 | `TC-SYNC-026` | Law 4 & Law 6 (Configured Go Build Tags) | `nomos.yaml` sets `go_build_tags` before `RecompileSubstrateBinary` and `post-sync.sh` | Compiles with `-tags`; exports `NOMOS_RECOMPILED_TARGETS` and `NOMOS_RECOMPILED_BUILD_TAGS` |
+| `TC-SYNC-027` | Law 2 & Law 7 (Atomic Coupled Pair Sync) | `nomos task sync --pair INT-99 SUB-99 -m "<summary>"` | Enforces per-branch plane purity, verifies union tree, lands two plane-pure commits atomically |
 | `TC-SCH-01` | Law 4 (Intent Schema Type) | `TaskRecord{Key: "INT-101", Plane: "intent", SchemaType: "intent"}` | Validates intent plane schema binding cleanly |
 | `TC-SCH-02` | Law 4 (Substrate Schema Type) | `TaskRecord{Key: "SUB-101", Plane: "substrate", SchemaType: "substrate"}` | Validates substrate plane schema binding cleanly |
 | `TC-SCH-03` | Law 7 (Plane-Key Mismatch) | `TaskRecord{Key: "INT-101", Plane: "substrate"}` | Rejects cross-plane key/plane mismatch (`ERR_VALIDATION_FAILED`) |
