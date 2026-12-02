@@ -164,3 +164,24 @@ func isolateSessionTestEnv(t *testing.T) {
 	t.Setenv("OPENCODE_STORAGE_DIR", filepath.Join(fakeHome, "opencode"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(fakeHome, ".local", "share"))
 }
+
+func TestHookLedger_CodexRelativeWorktreePathAttribution(t *testing.T) {
+	isolateSessionTestEnv(t)
+	repoDir := filepath.Join(t.TempDir(), "repo")
+	wtDir := filepath.Join(repoDir, "worktrees", "repo-SUB-1")
+	if err := os.MkdirAll(wtDir, 0o755); err != nil {
+		t.Fatalf("mkdir wtDir: %v", err)
+	}
+	RecordHookLifecycleEvent(HookLifecycleInput{
+		Stage: HookStagePreTool, SessionID: "codex-rel-sess-1", AgentType: "Codex CLI (Tier 1)",
+		WorkspaceDir: repoDir, ToolName: "apply_patch", TargetFile: "worktrees/repo-SUB-1/broken.go",
+		ObservedAt: time.Now().UTC(),
+	})
+	sessions, err := DiscoverSessions("", repoDir)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("expected 1 session, err=%v len=%d", err, len(sessions))
+	}
+	if sessions[0].TaskKey != "SUB-1" || sessions[0].WorktreePath != filepath.ToSlash(wtDir) {
+		t.Fatalf("expected relative worktree path resolved to SUB-1 (%s), got %+v", wtDir, sessions[0])
+	}
+}

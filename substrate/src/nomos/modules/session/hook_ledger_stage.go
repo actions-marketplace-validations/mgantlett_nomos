@@ -15,23 +15,33 @@ func applyWorkspaceAndParentContext(rec *HookLedgerRecord, in HookLifecycleInput
 		registerChildOnParent(ledgerDir, pID, rec.ID, now)
 	}
 	for _, candidate := range append([]string{in.WorkspaceDir, in.TargetFile, in.CommandLine}, in.TargetFiles...) {
-		observePathAndTaskTokens(rec, candidate)
+		observePathAndTaskTokens(rec, in.WorkspaceDir, candidate)
 	}
 	if rec.Repo == "" && in.WorkspaceDir != "" {
 		rec.Repo = detectSessionRepo(rec.WorktreePath, in.WorkspaceDir, in.WorkspaceDir)
 	}
 }
 
-func observePathAndTaskTokens(rec *HookLedgerRecord, sample string) {
-	if strings.TrimSpace(sample) == "" {
+func observePathAndTaskTokens(rec *HookLedgerRecord, baseDir, sample string) {
+	trimmed := strings.TrimSpace(sample)
+	if trimmed == "" {
 		return
 	}
-	slash := filepath.ToSlash(sample)
+	slash := filepath.ToSlash(trimmed)
+	if strings.HasPrefix(slash, "worktrees/") && strings.TrimSpace(baseDir) != "" {
+		slash = filepath.ToSlash(filepath.Join(strings.TrimSpace(baseDir), trimmed))
+	}
 	idx := strings.Index(slash, "/worktrees/")
 	if idx < 0 {
+		if strings.HasPrefix(slash, "worktrees/") {
+			recordObservedWorktreeSegment(rec, "", slash[len("worktrees/"):])
+		}
 		return
 	}
-	rest := slash[idx+len("/worktrees/"):]
+	recordObservedWorktreeSegment(rec, slash[:idx+len("/worktrees/")], slash[idx+len("/worktrees/"):])
+}
+
+func recordObservedWorktreeSegment(rec *HookLedgerRecord, prefix, rest string) {
 	seg := rest
 	if end := strings.IndexAny(seg, "/ \"';&\n\t)"); end >= 0 {
 		seg = seg[:end]
@@ -39,7 +49,10 @@ func observePathAndTaskTokens(rec *HookLedgerRecord, sample string) {
 	if seg == "" {
 		return
 	}
-	wt := slash[:idx+len("/worktrees/")+len(seg)]
+	wt := prefix + seg
+	if prefix == "" {
+		wt = "worktrees/" + seg
+	}
 	rec.WorktreePath = wt
 	rec.Repo = detectSessionRepo(wt, wt, "")
 	rec.UnboundReads = 0
