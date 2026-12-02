@@ -368,9 +368,10 @@ type UpdateCheckCache struct {
 * **Statutory Semver Pin Parity**: Asserts matching release version pins across `substrate/cli/root.go` (`RootCmdVersion`), top `CHANGELOG.md` heading (`## [vX.Y.Z]`), and `packaging/aur/PKGBUILD` (`pkgver=X.Y.Z`).
 * **Changelog Airlock**: Rejects workstation home prefixes, `forbidden_literals`, `prohibited_packages`, raw credentials, and Unicode em-dash or en-dash drift inside `CHANGELOG.md` before tagging.
 
-### 4.14 Working-Tree Verification Receipt Cache
+### 4.14 Working-Tree Verification Receipt Cache {#WorktreeVerifyReceipt}
 * **Unstaged Tree Hashing**: Computes deterministic working-tree OIDs via a temporary Git index (`GIT_INDEX_FILE` and `git write-tree`) during unstaged `nomos verify` runs.
 * **Cross-Phase Receipt Reuse**: Reuses valid `42/42` receipts (`TTL <= 5m`, matching working-tree OID and trunk `HEAD` SHA) across `nomos verify`, `pre-commit`, `nomos task review`, and `nomos task sync`.
+* **Tree-OID Equivalence Across Sync Rewrites**: During `nomos task sync` auto-commit, squash, and rebase onto `main`, Nomos compares post-rewrite `HEAD^{tree}` OIDs against pre-rewrite tree OIDs. Identical tree OIDs and unchanged `main` `HEAD` SHAs preserve clean working-tree receipts across rewrites without duplicate verification. Any tree OID delta, trunk advance, or `NOMOS_NO_VERIFY_CACHE=1` invalidates fail-closed.
 * **Fail-Closed Invalidation**: Purges or bypasses cached receipts on any file byte mutation, untracked file addition, trunk `HEAD` advance, `--all` scan, or `NOMOS_NO_VERIFY_CACHE=1`.
 
 ### 4.15 Day-0 Progressive Onboarding (`nomos init`, Modes & `--help-agent`)
