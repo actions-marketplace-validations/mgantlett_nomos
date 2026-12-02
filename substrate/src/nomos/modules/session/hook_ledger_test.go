@@ -185,3 +185,52 @@ func TestHookLedger_CodexRelativeWorktreePathAttribution(t *testing.T) {
 		t.Fatalf("expected relative worktree path resolved to SUB-1 (%s), got %+v", wtDir, sessions[0])
 	}
 }
+
+// @verifies TC-SES-08
+func TestHookLedger_SkipsTempTestPathsWhenNomosHomeUnset(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NOMOS_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(home, ".nomos"), 0o755); err != nil {
+		t.Fatalf("mkdir .nomos: %v", err)
+	}
+
+	tmpWs := filepath.Join(t.TempDir(), "002")
+	now := time.Now().UTC()
+	RecordHookLifecycleEvent(HookLifecycleInput{
+		Stage: HookStagePreTool, SessionID: "ses_oc_e2e_test", AgentType: "OpenCode (Tier 1)",
+		WorkspaceDir: tmpWs, ToolName: "edit", Denied: true, ObservedAt: now,
+	})
+	RecordHookLifecycleEvent(HookLifecycleInput{
+		Stage: HookStageStop, SessionID: "ses_oc_e2e_test", AgentType: "OpenCode (Tier 1)",
+		WorkspaceDir: tmpWs, ObservedAt: now.Add(time.Second),
+	})
+	RecordHookLifecycleEvent(HookLifecycleInput{
+		Stage: HookStagePreTool, SessionID: "live-sess-1", AgentType: "AGY-IDE (Tier 1)",
+		WorkspaceDir: filepath.Join("workstations", "real-repo"), ToolName: "edit_file",
+		TargetFile: filepath.Join(t.TempDir(), "001", "worktrees", "repo-SUB-1", "a.go"), ObservedAt: now,
+	})
+	RecordWorktreeVerifyOutcome(filepath.Join(tmpWs, "worktrees", "repo-SUB-1"), false)
+
+	rec := HookLedgerRecord{ID: "live-sess-1", Repo: "real-repo", WorktreePath: "worktrees/real-repo-SUB-9"}
+	observePathAndTaskTokens(&rec, "", filepath.Join(t.TempDir(), "001", "worktrees", "repo-SUB-1", "a.go"))
+	if rec.Repo != "real-repo" || rec.WorktreePath != "worktrees/real-repo-SUB-9" {
+		t.Fatalf("expected temp path not to overwrite real session repo/worktree, got %+v", rec)
+	}
+
+	ledgerDir := filepath.Join(GetNomosSessionsDir(), "ledger")
+	if got := loadAllLedgerRecords(ledgerDir); len(got) != 0 {
+		t.Fatalf("expected 0 polluted ledger records when NOMOS_HOME is unset, got %d (%+v)", len(got), got)
+	}
+
+	t.Setenv("NOMOS_HOME", filepath.Join(t.TempDir(), "explicit-nomos-home"))
+	RecordHookLifecycleEvent(HookLifecycleInput{
+		Stage: HookStagePreTool, SessionID: "cleanroom-sess-1", AgentType: "OpenCode (Tier 1)",
+		WorkspaceDir: tmpWs, ToolName: "edit", ObservedAt: now,
+	})
+	explicitDir := filepath.Join(GetNomosSessionsDir(), "ledger")
+	if got := loadAllLedgerRecords(explicitDir); len(got) != 1 {
+		t.Fatalf("expected 1 ledger record when NOMOS_HOME is explicitly set, got %d", len(got))
+	}
+}

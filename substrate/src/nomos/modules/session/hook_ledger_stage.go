@@ -2,6 +2,7 @@
 package session
 
 import (
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,6 +31,9 @@ func observePathAndTaskTokens(rec *HookLedgerRecord, baseDir, sample string) {
 	slash := filepath.ToSlash(trimmed)
 	if strings.HasPrefix(slash, "worktrees/") && strings.TrimSpace(baseDir) != "" {
 		slash = filepath.ToSlash(filepath.Join(strings.TrimSpace(baseDir), trimmed))
+	}
+	if strings.TrimSpace(os.Getenv("NOMOS_HOME")) == "" && isInsideTempDir(slash) {
+		return
 	}
 	idx := strings.Index(slash, "/worktrees/")
 	if idx < 0 {

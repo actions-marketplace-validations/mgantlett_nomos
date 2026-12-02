@@ -85,6 +85,9 @@ type HookLedgerRecord struct {
 
 // RecordHookLifecycleEvent updates the canonical Nomos session ledger for a hook invocation.
 func RecordHookLifecycleEvent(in HookLifecycleInput) {
+	if shouldSkipEphemeralLedgerWrite(in) {
+		return
+	}
 	ledgerDir := filepath.Join(GetNomosSessionsDir(), "ledger")
 	if err := os.MkdirAll(ledgerDir, 0o755); err != nil {
 		return
@@ -205,6 +208,9 @@ func matchLedgerSessionID(ledgerDir, target string) string {
 
 // RecordWorktreeVerifyOutcome updates GateBlocked and VerifiedPass for all ledger sessions bound to worktreeDir.
 func RecordWorktreeVerifyOutcome(worktreeDir string, passed bool) {
+	if strings.TrimSpace(os.Getenv("NOMOS_HOME")) == "" && (isGoTestBinary() || isInsideTempDir(worktreeDir)) {
+		return
+	}
 	cleanWt := filepath.ToSlash(filepath.Clean(strings.TrimSpace(worktreeDir)))
 	if cleanWt == "" || cleanWt == "." {
 		return
@@ -264,4 +270,46 @@ func bindParentOnChild(ledgerDir, parentID, childID, wtPath, repo string, now ti
 		child.Repo = repo
 	}
 	saveLedgerRecord(ledgerDir, child)
+}
+
+func isInsideTempDir(path string) bool {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return false
+	}
+	tmpRoot := filepath.ToSlash(filepath.Clean(os.TempDir()))
+	clean := filepath.ToSlash(filepath.Clean(trimmed))
+	if tmpRoot == "" || tmpRoot == "." {
+		return false
+	}
+	return clean == tmpRoot || strings.HasPrefix(clean, tmpRoot+"/")
+}
+
+func isGoTestTempPath(path string) bool {
+	if !isInsideTempDir(path) {
+		return false
+	}
+	tmpRoot := filepath.ToSlash(filepath.Clean(os.TempDir()))
+	clean := filepath.ToSlash(filepath.Clean(strings.TrimSpace(path)))
+	rest := strings.TrimPrefix(clean, tmpRoot+"/")
+	return strings.HasPrefix(rest, "Test")
+}
+
+func isGoTestBinary() bool {
+	return len(os.Args) > 0 && strings.HasSuffix(filepath.Base(os.Args[0]), ".test")
+}
+
+func shouldSkipEphemeralLedgerWrite(in HookLifecycleInput) bool {
+	if strings.TrimSpace(os.Getenv("NOMOS_HOME")) != "" {
+		return false
+	}
+	if isGoTestBinary() || isInsideTempDir(in.WorkspaceDir) || isGoTestTempPath(in.TargetFile) {
+		return true
+	}
+	for _, f := range in.TargetFiles {
+		if isGoTestTempPath(f) {
+			return true
+		}
+	}
+	return false
 }
