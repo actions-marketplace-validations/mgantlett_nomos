@@ -41,6 +41,8 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 	cmd.AddCommand(newTaskSyncCmd())
 	cmd.AddCommand(newTaskAbortCmd())
 	cmd.AddCommand(taskcmd.NewTaskClaimCmd())
+	cmd.AddCommand(taskcmd.NewTaskHandoffCmd())
+	cmd.AddCommand(taskcmd.NewTaskTakeoverCmd())
 	cmd.AddCommand(taskcmd.NewTaskPruneCmd())
 	cmd.AddCommand(newTaskListCmd())
 	cmd.AddCommand(newTaskDAGCmd())
