@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 )
 
 func TestNewRootCmd_Registration(t *testing.T) {
@@ -176,5 +177,38 @@ func TestRootCmd_ZeroFootprintForVersionAndHook(t *testing.T) {
 	}
 	if len(homeEntries) != 0 {
 		t.Fatalf("expected zero HOME files for version and hook commands, found %d", len(homeEntries))
+	}
+}
+
+// TestRootCmd_PolishLocalizationAndLangFlag verifies --lang pl and NOMOS_LANG=pl render Polish help while keeping CLI verbs English.
+// @verifies TC-I18N-04
+func TestRootCmd_PolishLocalizationAndLangFlag(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocale(i18n.LocaleEN) })
+
+	rootFlag := cli.NewRootCmd()
+	bufFlag := new(bytes.Buffer)
+	rootFlag.SetOut(bufFlag)
+	rootFlag.SetArgs([]string{"--lang", "pl", "--help"})
+	if err := rootFlag.Execute(); err != nil {
+		t.Fatalf("help with --lang pl failed: %v", err)
+	}
+	outFlag := bufFlag.String()
+	for _, want := range []string{"Deterministyczna Warstwa Wykonawcza", "Polecenia jakości i weryfikacji niezmienników:", "verify", "init", "xray", "--lang"} {
+		if !strings.Contains(outFlag, want) {
+			t.Fatalf("expected Polish help output to contain %q, got:\n%s", want, outFlag)
+		}
+	}
+
+	i18n.SetLocale(i18n.LocaleEN)
+	t.Setenv(i18n.EnvNomosLang, "pl")
+	rootEnv := cli.NewRootCmd()
+	bufEnv := new(bytes.Buffer)
+	rootEnv.SetOut(bufEnv)
+	rootEnv.SetArgs([]string{"--help"})
+	if err := rootEnv.Execute(); err != nil {
+		t.Fatalf("help with NOMOS_LANG=pl failed: %v", err)
+	}
+	if !strings.Contains(bufEnv.String(), "Polecenia diagnostyczne i systemowe:") {
+		t.Fatalf("expected NOMOS_LANG=pl help output in Polish, got:\n%s", bufEnv.String())
 	}
 }

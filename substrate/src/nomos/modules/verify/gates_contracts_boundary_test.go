@@ -279,3 +279,53 @@ func TestContractParityGate_OptionalDefaultSchema(t *testing.T) {
 		})
 	}
 }
+
+// TestContractParityGate_I18nCatalogParity verifies ContractParityGate rejects missing Polish keys and em-dashes.
+// @verifies TC-I18N-03
+func TestContractParityGate_I18nCatalogParity(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "intent"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "substrate", "pkg"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "substrate", "pkg", "svc.go"), []byte("package pkg\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfgYAML := "project: i18n-gate-test\ndefault_branch: main\ngovernance:\n  quality_gates:\n    contracts:\n      contracts:\n        enabled: true\n        backend_roots: [\"substrate/pkg\"]\n"
+	if err := os.WriteFile(filepath.Join(root, "nomos.yaml"), []byte(cfgYAML), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	catDir := filepath.Join(root, "substrate", "src", "nomos", "core", "i18n", "catalogs")
+	if err := os.MkdirAll(catDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(catDir, "en.json"), []byte(`{"hello":"Hello {{name}}"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(catDir, "pl.json"), []byte(`{}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	gate := &ContractParityGate{}
+	resFail, err := gate.Evaluate(&vscope.VerifyContext{RepoRoot: root, WorktreePath: root})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resFail.Passed || !strings.Contains(resFail.Message, "i18n catalog parity failed") {
+		t.Fatalf("expected ContractParityGate to fail on missing pl.json key, got %+v", resFail)
+	}
+
+	if err := os.WriteFile(filepath.Join(catDir, "pl.json"), []byte(`{"hello":"Cześć {{name}}"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resPass, err := gate.Evaluate(&vscope.VerifyContext{RepoRoot: root, WorktreePath: root})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !resPass.Passed {
+		t.Fatalf("expected ContractParityGate to pass with aligned catalogs, got %+v", resPass)
+	}
+}

@@ -548,6 +548,15 @@
       },
       "additionalProperties": false
     },
+    "locale": {
+      "description": "Display language for human-facing CLI output: en (default) or pl (Polish).",
+      "type": "string",
+      "enum": [
+        "en",
+        "pl"
+      ],
+      "default": "en"
+    },
     "project": {
       "description": "Canonical repository or project identifier.",
       "type": "string"

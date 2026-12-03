@@ -15,6 +15,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -46,7 +47,7 @@ func NewInitCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "init",
-		Short:   "Initialize Nomos governance with Branch Guard, auto-baseline, or isolated worktrees",
+		Short:   i18n.T("init.short"),
 		Long:    tui.HelpInitLong,
 		Example: tui.HelpInitExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -63,13 +64,13 @@ func NewInitCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&targetDir, "dir", "d", "", "Target directory to initialize (defaults to current directory)")
-	cmd.Flags().BoolVar(&opts.Baseline, "baseline", false, "Snapshot Day-0 brownfield structural debt bounds into nomos.baseline.json")
-	cmd.Flags().BoolVar(&opts.Worktrees, "worktrees", false, "Enable isolated git worktrees and formal INT/SUB lifecycle instead of Branch Guard")
-	cmd.Flags().BoolVar(&opts.Local, "local", false, "Register all Nomos files in .git/info/exclude for a zero-footprint local stealth trial")
-	cmd.Flags().BoolVar(&opts.Strict, "strict", false, "Enforce strict_mode: true without automatic brownfield baseline relaxation")
-	cmd.Flags().BoolVar(&opts.CI, "ci", false, "Generate offline GitHub Actions and GitLab CI workflows running nomos verify")
-	cmd.Flags().StringVar(&opts.Agents, "agents", "", "Comma-separated agent targets (claude, cursor, opencode, gemini, agy, or all)")
+	cmd.Flags().StringVarP(&targetDir, "dir", "d", "", i18n.T("init.flag.dir"))
+	cmd.Flags().BoolVar(&opts.Baseline, "baseline", false, i18n.T("init.flag.baseline"))
+	cmd.Flags().BoolVar(&opts.Worktrees, "worktrees", false, i18n.T("init.flag.worktrees"))
+	cmd.Flags().BoolVar(&opts.Local, "local", false, i18n.T("init.flag.local"))
+	cmd.Flags().BoolVar(&opts.Strict, "strict", false, i18n.T("init.flag.strict"))
+	cmd.Flags().BoolVar(&opts.CI, "ci", false, i18n.T("init.flag.ci"))
+	cmd.Flags().StringVar(&opts.Agents, "agents", "", i18n.T("init.flag.agents"))
 	return cmd
 }
 

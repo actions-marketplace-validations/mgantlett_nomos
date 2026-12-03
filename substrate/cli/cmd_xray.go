@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
@@ -34,7 +35,7 @@ func NewXrayCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "xray [dir|paths...]",
-		Short:   "Run zero-init read-only brownfield AI-hangover & structural debt diagnostics",
+		Short:   i18n.T("xray.short"),
 		Long:    tui.HelpXrayLong,
 		Example: tui.HelpXrayExample,
 		Args:    cobra.ArbitraryArgs,
@@ -57,14 +58,14 @@ func NewXrayCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.diffBaseRef, "diff", "", "Restrict X-Ray scan to files added or modified since the given Git ref plus untracked files")
-	cmd.Flags().BoolVar(&opts.functionsMode, "functions", false, "Emit compact per-function complexity table (cognitive, cyclomatic, nesting, npath, exits, wrappers)")
-	cmd.Flags().BoolVar(&opts.jsonOutput, tui.FlagNameJSON, false, "Emit structured XrayReport as JSON")
+	cmd.Flags().StringVar(&opts.diffBaseRef, "diff", "", i18n.T("xray.flag.diff"))
+	cmd.Flags().BoolVar(&opts.functionsMode, "functions", false, i18n.T("xray.flag.functions"))
+	cmd.Flags().BoolVar(&opts.jsonOutput, tui.FlagNameJSON, false, i18n.T("xray.flag.json"))
 	cmd.Flags().BoolVar(&opts.markdownOutput, "markdown", false, "Emit shareable GitHub Markdown diagnostic card")
 	cmd.Flags().BoolVar(&opts.sarifOutput, "sarif", false, "Emit OASIS SARIF 2.1.0 JSON report for GitHub Code Scanning")
 	cmd.Flags().BoolVar(&opts.badgeOutput, "badge", false, "Emit a shareable Shields.io Markdown score badge snippet")
 	cmd.Flags().BoolVar(&opts.badgeSVGOutput, "badge-svg", false, "Emit a standalone deterministic SVG score badge")
-	cmd.Flags().IntVar(&opts.topHotspots, "top", xray.DefaultTopHotspots, "Maximum number of ranked structural hotspots to display")
+	cmd.Flags().IntVar(&opts.topHotspots, "top", xray.DefaultTopHotspots, i18n.T("xray.flag.top"))
 	cmd.Flags().IntVar(&opts.maxFileLOC, "max-file-loc", 0, "Override monolith file LOC threshold (defaults to nomos.yaml or 400)")
 	cmd.Flags().IntVar(&opts.maxFuncLOC, "max-func-loc", 0, "Override oversized function LOC threshold (defaults to nomos.yaml or 60)")
 	cmd.Flags().IntVar(&opts.maxComplexity, "max-complexity", 0, "Override function cyclomatic complexity threshold (defaults to nomos.yaml or 15)")

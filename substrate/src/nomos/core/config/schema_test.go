@@ -189,3 +189,28 @@ func TestLoadConfigRejectsUnknownKeysAndDisambiguatesContractsDescriptions(t *te
 		t.Fatalf("expected distinct outer vs inner contracts descriptions, got outer=%q inner=%q", outer.Description, inner.Description)
 	}
 }
+
+func TestLocaleConfigValidationAndSchema(t *testing.T) {
+	raw, err := GenerateConfigJSONSchema()
+	if err != nil {
+		t.Fatalf("GenerateConfigJSONSchema failed: %v", err)
+	}
+	var parsed JSONSchemaNode
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal schema: %v", err)
+	}
+	locNode := parsed.Properties["locale"]
+	if locNode == nil || locNode.Type != "string" || locNode.Default != "en" || len(locNode.Enum) != 2 {
+		t.Fatalf("expected locale enum [en, pl] with default en, got %+v", locNode)
+	}
+
+	cfg := DefaultNomosConfig()
+	cfg.Locale = "pl"
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("expected locale=pl to pass ValidateConfig, got %v", err)
+	}
+	cfg.Locale = "xx"
+	if err := ValidateConfig(cfg); err == nil {
+		t.Fatal("expected unsupported locale=xx to fail ValidateConfig")
+	}
+}

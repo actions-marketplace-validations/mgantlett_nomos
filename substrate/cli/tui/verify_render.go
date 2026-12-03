@@ -4,8 +4,10 @@ package tui
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
@@ -16,16 +18,19 @@ func RenderVerificationSummary(report *verify.PipelineReport) {
 	if report == nil {
 		return
 	}
-	fmt.Println(RenderBrandTitle("🛡️  Nomos Deterministic Engineering Substrate · Definition of Done"))
+	fmt.Println(RenderBrandTitle(i18n.T("verify.title")))
 	fmt.Println(UiRule(RuleStandard))
 	for _, law := range report.LawReports {
-		status := "PASS"
+		status := i18n.T("verify.status.pass")
 		if !law.Passed {
-			status = "FAIL"
+			status = i18n.T("verify.status.fail")
 		}
-		cells := fmt.Sprintf("[%d/%d Cells]", law.PassedCells, law.TotalCells)
+		cells := i18n.TF("verify.cells_badge", map[string]string{
+			"passed": strconv.Itoa(law.PassedCells),
+			"total":  strconv.Itoa(law.TotalCells),
+		})
 		fmt.Printf("  %s %s %s     %s   %s\n",
-			UiLabelStyle.Render(fmt.Sprintf("Law %d:", law.Law)),
+			UiLabelStyle.Render(i18n.TF("verify.law_prefix", map[string]string{"law": strconv.Itoa(law.Law)})),
 			PadStyled(law.Name, 30, UiBoldValueStyle),
 			PadStyled(cells, 11, UiMutedStyle),
 			StyleSemanticBadge(status),
@@ -36,24 +41,30 @@ func RenderVerificationSummary(report *verify.PipelineReport) {
 		renderFailedGatesBlock(report)
 		return
 	}
-	fmt.Printf("  %s\n", UiSuccessStyle.Render(fmt.Sprintf("✅ All Laws Enforced · %d/%d Gates Satisfied", report.GatesPassed, report.GatesTotal)))
+	fmt.Printf("  %s\n", UiSuccessStyle.Render(i18n.TF("verify.all_laws_enforced", map[string]string{
+		"passed": strconv.Itoa(report.GatesPassed),
+		"total":  strconv.Itoa(report.GatesTotal),
+	})))
 	if sLine := sensorsummary.FormatSensorSummaryLine(report.SensorSummary, report.UnindexedExtensions); sLine != "" {
-		fmt.Printf("  %s\n", UiMutedStyle.Render("🔬 Sensor Coverage: "+sLine))
+		fmt.Printf("  %s\n", UiMutedStyle.Render(i18n.TF("verify.sensor_coverage", map[string]string{"summary": sLine})))
 	}
 }
 
 func renderFailedGatesBlock(report *verify.PipelineReport) {
-	fmt.Printf("  %s\n", UiDangerStyle.Render(fmt.Sprintf("❌ Verification Failed · %d/%d Gates Passed", report.GatesPassed, report.GatesTotal)))
+	fmt.Printf("  %s\n", UiDangerStyle.Render(i18n.TF("verify.failed_summary", map[string]string{
+		"passed": strconv.Itoa(report.GatesPassed),
+		"total":  strconv.Itoa(report.GatesTotal),
+	})))
 	for _, res := range report.GateResults {
 		if res.Passed {
 			continue
 		}
 		fmt.Printf("    ⚠️  %s %s\n", UiDangerStyle.Render("["+res.GateName+"]"), UiValueStyle.Render(res.Message))
 		if res.Remedy != "" {
-			fmt.Printf("       %s %s\n", UiWarnStyle.Render("Remedy:"), UiValueStyle.Render(res.Remedy))
+			fmt.Printf("       %s %s\n", UiWarnStyle.Render(i18n.T("verify.remedy_label")), UiValueStyle.Render(res.Remedy))
 		}
 		if res.ProbeID != "" {
-			fmt.Printf("       %s %s\n", UiLabelStyle.Render("Inspect:"), UiCommandStyle.Render("nomos capabilities "+res.ProbeID))
+			fmt.Printf("       %s %s\n", UiLabelStyle.Render(i18n.T("verify.inspect_label")), UiCommandStyle.Render("nomos capabilities "+res.ProbeID))
 		}
 	}
 }

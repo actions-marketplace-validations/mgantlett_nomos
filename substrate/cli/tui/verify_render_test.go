@@ -2,9 +2,11 @@ package tui
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
@@ -51,5 +53,33 @@ func TestRenderImpactMap(t *testing.T) {
 	})
 	if !strings.Contains(fullBuf.String(), "substrate/cli") || !strings.Contains(fullBuf.String(), "NewVerifyCmd") {
 		t.Fatalf("expected impact details in output, got: %s", fullBuf.String())
+	}
+}
+
+// @verifies TC-I18N-04
+func TestRenderVerificationSummary_PolishLocale(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocale(i18n.LocaleEN) })
+	i18n.SetLocale(i18n.LocalePL)
+
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	RenderVerificationSummary(&verify.PipelineReport{
+		Passed:      true,
+		GatesPassed: 42,
+		GatesTotal:  42,
+		LawReports:  []*verify.LawReport{{Law: 1, Name: "Dual-Core", PassedCells: 3, TotalCells: 3, Passed: true, Domain: "Core"}},
+	})
+	_ = w.Close()
+	os.Stdout = origStdout
+
+	var out bytes.Buffer
+	_, _ = out.ReadFrom(r)
+	_ = r.Close()
+	if !strings.Contains(out.String(), "bramek zaliczonych") || !strings.Contains(out.String(), "Definicja Ukończenia") {
+		t.Fatalf("expected Polish verify summary, got:\n%s", out.String())
 	}
 }

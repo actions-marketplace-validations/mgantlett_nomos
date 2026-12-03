@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
@@ -58,6 +59,9 @@ func (g *ContractParityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRe
 	}
 	if schemaIssue := verifySchemaArtifacts(root, schemaFiles); schemaIssue != "" {
 		return spec.Fail(fmt.Sprintf("contract schema verification failed: %s", schemaIssue), "regenerate nomos.schema.json from config.GenerateConfigJSONSchema() or fix schema_files in nomos.yaml (Law 4)"), nil
+	}
+	if i18nIssues := i18n.VerifyRepoI18nCatalogs(root); len(i18nIssues) > 0 {
+		return spec.Fail(fmt.Sprintf("i18n catalog parity failed: %s", strings.Join(i18nIssues, "; ")), "align catalogs/pl.json keys, placeholders, Polish plural forms, and punctuation with catalogs/en.json (Law 4)"), nil
 	}
 	backendCount, bErr := countPolyglotFiles(root, contracts.BackendRoots)
 	if len(contracts.BackendRoots) > 0 && (bErr != nil || backendCount == 0) {

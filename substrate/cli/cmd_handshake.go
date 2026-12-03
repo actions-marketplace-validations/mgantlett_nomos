@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
@@ -23,7 +24,7 @@ func NewHandshakeCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "handshake",
-		Short: "Initialize JIT session orientation telemetry and verify CapBAC tokens",
+		Short: i18n.T("handshake.short"),
 		Long: `Run on session boot to initialize state, sync protocols, and receive dynamic
 Just-In-Time (JIT) Phase Invariant Envelopes under indirect control.`,
 		Example: tui.HelpHandshakeExample,
@@ -77,15 +78,15 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 		renderBrownfieldHandshakeBanner(event, event.BrownfieldTopology, hookRoot)
 		return
 	}
-	hookMsg := "VERIFIED"
+	hookMsg := i18n.T("handshake.hooks_verified")
 	if installed {
-		hookMsg = "AUTO-INSTALLED (pre-commit, commit-msg, pre-push)"
+		hookMsg = i18n.T("handshake.hooks_installed")
 	}
 
-	fmt.Println(tui.RenderBrandTitle("🤝 Nomos JIT Session Handshake"))
+	fmt.Println(tui.RenderBrandTitle(i18n.T("handshake.title")))
 	fmt.Println(tui.UiRule(tui.RuleNarrow))
-	fmt.Println(tui.KvLine("Active Repository", 17, tui.UiBoldValueStyle.Render(event.Repository)))
-	fmt.Println(tui.KvLine("Workstation Seat", 17, tui.UiValueStyle.Render(event.Seat)))
+	fmt.Println(tui.KvLine(i18n.T("handshake.active_repo"), 17, tui.UiBoldValueStyle.Render(event.Repository)))
+	fmt.Println(tui.KvLine(i18n.T("handshake.workstation_seat"), 17, tui.UiValueStyle.Render(event.Seat)))
 	renderHandshakePhaseAndLease(event)
 	renderHandshakeGhostWorktrees(event)
 

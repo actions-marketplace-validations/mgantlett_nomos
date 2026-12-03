@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"gopkg.in/yaml.v3"
 )
 
@@ -193,6 +194,7 @@ type CoordinationConfig struct {
 type EcosystemConfig struct {
 	Project       string              `yaml:"project" json:"project"`
 	DefaultBranch string              `yaml:"default_branch" json:"default_branch"`
+	Locale        string              `yaml:"locale,omitempty" json:"locale,omitempty"`
 	GoBuildTags   []string            `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
 	Coordination  *CoordinationConfig `yaml:"coordination,omitempty" json:"coordination,omitempty"`
 	Governance    GovernanceConfig    `yaml:"governance" json:"governance"`
@@ -375,6 +377,9 @@ func validateGovernanceModes(cfg *EcosystemConfig) error {
 	}
 	if !IsValidIsolationMode(cfg.Governance.Boundary.IsolationMode) {
 		return fmt.Errorf("isolation_mode must be worktree or branch, got %q", cfg.Governance.Boundary.IsolationMode)
+	}
+	if !i18n.IsValidLocale(cfg.Locale) {
+		return fmt.Errorf("locale must be en or pl, got %q", cfg.Locale)
 	}
 	return ValidateCoordinationConfig(cfg.Coordination)
 }
