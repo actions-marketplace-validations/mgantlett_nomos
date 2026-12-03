@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -159,7 +160,8 @@ func VerifyCorpusWireBoundaryCached(ctx *vscope.VerifyContext, root string, modi
 	if err != nil && len(sources) == 0 {
 		return ""
 	}
-	findings := filterFindingsByScope(ScanCorpusBoundaryWireDrift(sources), modifiedRel)
+	newGoTags := collectNewlyDeclaredGoWireKeys(ctx, root, sources, modifiedRel)
+	findings := filterFindingsByScope(ScanCorpusBoundaryWireDrift(sources), modifiedRel, newGoTags)
 	if len(findings) == 0 {
 		return ""
 	}
@@ -174,7 +176,59 @@ func VerifyCorpusWireBoundaryCached(ctx *vscope.VerifyContext, root string, modi
 	return fmt.Sprintf("detected %d wire-boundary contract drift violation(s): %s", len(findings), strings.Join(parts, "; "))
 }
 
-func filterFindingsByScope(findings []BoundaryDriftFinding, modifiedRel []string) []BoundaryDriftFinding {
+func resolveGitBaseRef(ctx *vscope.VerifyContext, root string) string {
+	if ctx != nil && strings.TrimSpace(ctx.CommitRange) != "" {
+		if idx := strings.Index(ctx.CommitRange, ".."); idx > 0 {
+			if left := strings.TrimSpace(ctx.CommitRange[:idx]); left != "" {
+				return left
+			}
+		}
+	}
+	for _, branch := range []string{"main", "origin/main", "master", "develop", "trunk"} {
+		if out, err := workspace.RunSafeGit(root, "merge-base", "HEAD", branch); err == nil {
+			if sha := strings.TrimSpace(string(out)); sha != "" {
+				return sha
+			}
+		}
+	}
+	return "HEAD"
+}
+
+func collectNewlyDeclaredGoWireKeys(ctx *vscope.VerifyContext, root string, sources map[string][]byte, modifiedRel []string) map[string]bool {
+	if ctx == nil || len(modifiedRel) == 0 || len(sources) == 0 || !vscope.HasGitMetadata(root) {
+		return nil
+	}
+	allowed := make(map[string]bool, len(modifiedRel))
+	for _, rel := range modifiedRel {
+		allowed[filepath.ToSlash(rel)] = true
+	}
+	baseKeys := make(map[string]bool)
+	modified := make(map[string]bool)
+	baseRef := resolveGitBaseRef(ctx, root)
+	for rel, data := range sources {
+		slashRel := filepath.ToSlash(rel)
+		if !strings.EqualFold(filepath.Ext(slashRel), ".go") || isGeneratedBoundarySource(slashRel, data) {
+			continue
+		}
+		if !allowed[slashRel] {
+			collectGoJSONTags(data, baseKeys)
+			continue
+		}
+		collectGoJSONTags(data, modified)
+		if baseBytes, err := workspace.RunSafeGit(root, "show", baseRef+":"+slashRel); err == nil {
+			collectGoJSONTags(baseBytes, baseKeys)
+		}
+	}
+	newTags := make(map[string]bool)
+	for tag := range modified {
+		if !baseKeys[tag] {
+			newTags[tag] = true
+		}
+	}
+	return newTags
+}
+
+func filterFindingsByScope(findings []BoundaryDriftFinding, modifiedRel []string, newGoTags map[string]bool) []BoundaryDriftFinding {
 	if len(modifiedRel) == 0 || len(findings) == 0 {
 		return findings
 	}
@@ -184,7 +238,7 @@ func filterFindingsByScope(findings []BoundaryDriftFinding, modifiedRel []string
 	}
 	var out []BoundaryDriftFinding
 	for _, f := range findings {
-		if allowed[filepath.ToSlash(f.File)] {
+		if allowed[filepath.ToSlash(f.File)] || (f.Kind == KindPhantomWireKey && newGoTags[f.ClosestTag]) {
 			out = append(out, f)
 		}
 	}

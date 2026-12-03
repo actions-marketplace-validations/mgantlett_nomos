@@ -13,6 +13,7 @@ import (
 
 func loadCompiledCatalog(t *testing.T) inspectcmd.CapabilitiesCatalog {
 	t.Helper()
+	t.Setenv("NOMOS_PLUGINS_ROOT", t.TempDir())
 	var buf strings.Builder
 	root := cli.NewRootCmd()
 	root.SetOut(&buf)
