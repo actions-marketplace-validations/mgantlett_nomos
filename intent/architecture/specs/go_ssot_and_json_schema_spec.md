@@ -69,6 +69,7 @@ flowchart LR
 ### 4.1 `ContractParityGate` (`Cell 4.2 (contract_parity)` - `config/schema.go` & `gates_contracts_boundary.go`)
 - `config.GenerateConfigJSONSchema()` reflects `config.EcosystemConfig` together with `config.DefaultNomosConfig()` into a canonical Draft 2020-12 JSON Schema (`additionalProperties: false`, field descriptions, numeric bounds, and default values).
 - `config.VerifyConfigJSONSchemaParity(schemaPath)` recomputes the schema in memory and fails closed if `nomos.schema.json` drifts by a single byte from `config.EcosystemConfig`.
+- `i18n.VerifyRepoI18nCatalogs(root)` validates key parity, placeholder parity, Polish CLDR plural forms, protected identifiers, and dash hygiene across embedded and on-disk catalogs.
 - `AuditArchitecturalEngines` verifies that required architectural invariants remain grounded across `substrate/` packages and `intent/` specifications.
 
 ### 4.2 `IntentSteelmanGate` (`Cell 4.1 (intent_steelman)` - `intent_steelman.go`)
@@ -93,6 +94,7 @@ package config
 type EcosystemConfig struct {
 	Project       string              `yaml:"project" json:"project"`
 	DefaultBranch string              `yaml:"default_branch" json:"default_branch"`
+	Locale        string              `yaml:"locale,omitempty" json:"locale,omitempty"`
 	GoBuildTags   []string            `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
 	Coordination  *CoordinationConfig `yaml:"coordination,omitempty" json:"coordination,omitempty"`
 	Governance    GovernanceConfig    `yaml:"governance" json:"governance"`
@@ -310,6 +312,10 @@ type SourceRootResolver interface {
 | `TC-ROOT-03` | `SourceRootConfig.Validate` | Source root configured with unsupported language identifier | **FAIL** (`Validate()` rejects unknown `SupportedLanguage`) |
 | `TC-ROOT-04` | `PolyglotWorkspaceManifest` | Manifest with duplicate or escaping `../` root paths | **FAIL** (`Validate()` rejects path traversal and duplicate roots) |
 | `TC-SSOT-08` | `VerifyDocSurfaceParity` | `llms.txt` or `CAPABILITIES.md` drifts from compiled `CapabilitiesCatalog` | **FAIL** (Rejects count, capability ID, or `llms.txt` parity drift) |
+| `TC-I18N-01` | `i18n.ResolveLocale` | `--lang`, `NOMOS_LANG`, and `nomos.yaml` `locale` precedence evaluated | **PASS** (Resolves `flag > env > config > en` cleanly) |
+| `TC-I18N-02` | `i18n.PluralCategory` & `Tn` | Polish CLDR cardinal counts across `0, 1, 2-4, 5-21, 22-24` | **PASS** (Selects `one`, `few`, `many` forms accurately) |
+| `TC-I18N-03` | `ContractParityGate` & `VerifyCatalogParity` | Target `pl.json` drops key, plural form, protected token, or uses em-dash | **FAIL** (Rejects catalog parity drift under Law 4) |
+| `TC-I18N-04` | `NewRootCmd` & `RenderVerificationSummary` | `nomos --lang pl --help` or `NOMOS_LANG=pl` executed | **PASS** (Renders Polish prose while keeping CLI verbs English) |
 
 ---
 
