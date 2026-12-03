@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [v4.42.0] - 2026-12-03
 
-> SUB-4168 (Ambient Peer-Claim Radar in Handshake, Physics, and Hooks); Add CoordinationConfig SSoT, `nomos.schema.json` parity, and SafeGitCommandContext; Universal Hook Session Ledger, Subagent Rollup, and Nomos-Owned Metadata; Route managed launcher archive downloads through sophialabs.ca/dl with GitHub checksums and fallback (Apache 2.0)
+> Zero-SaaS Git-Ref Distributed Task Claims, Cross-Harness HandoffCapsule & Lease Takeover, and Ambient Peer-Claim Radar; CoordinationConfig SSoT & SafeGitCommandContext; Universal 8-Agent Hook Session Ledger & Subagent Rollup; Managed Launcher /dl Distribution Routing (Apache 2.0)
 
 ### Agent Upgrade & New Surfaces
 - **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
@@ -17,13 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Intent & Specifications (`README.md`, `intent/architecture/specs/`)
 - **Document distributed task claims, handoff, and takeover CLI surface (`INT-2466`)**: Document distributed task claim, handoff, and takeover CLI commands.
-- **INT-2449 (Open-Core Git-Ref Claims, HandoffCapsule Takeover, and Peer Radar) (`INT-2449`, `SUB-4183`)**: Updated `intent/architecture/specs/task_lifecycle_cli_spec.md` with `INV-TSK-007` (zero-SaaS `refs/nomos/claims/<KEY>` atomic CAS transport, automatic `start`/`chore`/`sync`/`abort` claim lifecycle in distributed mode, explicit `nomos task claim`, `handoff`, and `takeover` verbs, multi-seat key allocation, fail-closed write policy with `--offline` bypass, and `ClaimEnvelope` wire schema) and `INV-TSK-008` (auto-checkpoint WIP commits to non-branch `refs/nomos/handoffs/<KEY>`, `HandoffCapsule` state, 1800s TTL auto-renewals on `verify`/`commit`/`claim --renew`, zero-network `post-tool` budget, and `--force --reason` takeover audit trail), plus Section 3 state transition rows.
+- **Open-Core Git-Ref Claims, HandoffCapsule Takeover, and Peer Radar (`INT-2449`, `SUB-4183`)**: Updated `intent/architecture/specs/task_lifecycle_cli_spec.md` with `INV-TSK-007` (zero-SaaS `refs/nomos/claims/<KEY>` atomic CAS transport, automatic `start`/`chore`/`sync`/`abort` claim lifecycle in distributed mode, explicit `nomos task claim`, `handoff`, and `takeover` verbs, multi-seat key allocation, fail-closed write policy with `--offline` bypass, and `ClaimEnvelope` wire schema) and `INV-TSK-008` (auto-checkpoint WIP commits to non-branch `refs/nomos/handoffs/<KEY>`, `HandoffCapsule` state, 1800s TTL auto-renewals on `verify`/`commit`/`claim --renew`, zero-network `post-tool` budget, and `--force --reason` takeover audit trail), plus Section 3 state transition rows.
 
 ### CLI, Distribution & Hooks (`nomos cli`)
 - **Avoid dumping raw walkthrough markdown into sync commit rationale (`SUB-4189`)**: Prevent nomos task sync -F from dumping raw walkthrough markdown or duplicating bullets in commit bodies.
-- **SUB-4168 (Ambient Peer-Claim Radar in Handshake, Physics, and Hooks) (`INT-2461`, `SUB-4168`)**: Implemented 0ms local-cache peer-claim and low-TTL advisories in `substrate/cli/hookcmd/peer_claim_radar.go` and `peer_claim_radar_test.go`, wired into `EvaluatePostToolHook` (`[Nomos Fleet Claim Advisory]` and `[Nomos Lease TTL Advisory]` in `cmd_hook_post.go`) and opt-in fail-closed `EvaluatePreToolHookWithProfile` lockouts when `coordination.collision_policy: block` (`cmd_hook_pre.go`).
-- **SUB-4167 (Fault-Tolerant Cross-Harness HandoffCapsule and Lease Takeover) (`INT-2460`, `SUB-4167`)**: Implemented `substrate/src/nomos/modules/task/claims/handoff.go` and `handoff_test.go` providing `HandoffClaim` (WIP snapshotting via `git write-tree` + `git commit-tree` pushed to non-branch `refs/nomos/handoffs/<KEY>`, publishing `HandoffCapsule` with diagnostics, remaining CapBAC budget, and failed hypotheses inside `refs/nomos/claims/<KEY>` with status `HANDED_OFF`) and `TakeoverClaim` (fail-closed `ERR_CLAIM_ACTIVE` rejection on live leases unless handed off, TTL expired, or `--force --reason "<why>"` recorded in audit fields, fetching `refs/nomos/handoffs/<KEY>`).
-- **SUB-4166 (Zero-SaaS Git-Ref Distributed Task Claims & TTL Heartbeats) (`INT-2459`, `SUB-4166`)**: Implemented `substrate/src/nomos/modules/task/claims/` (`types.go`, `store.go`, `claims_test.go`) providing zero-SaaS distributed task claims stored under `refs/nomos/claims/<KEY>` with atomic `git push --force-with-lease` CAS, Law 5 path scrubbing (`ScrubScopePaths`), TTL heartbeat expiration/renewal (`ClaimEnvelope`, `AcquireClaim`, `RenewClaim`, `ReleaseClaim`), and distributed `max + 1` key allocation (`AllocateDistributedNextKey`).
+- **Ambient Peer-Claim Radar in Handshake, Physics, and Hooks (`INT-2461`, `SUB-4168`)**: Implemented 0ms local-cache peer-claim and low-TTL advisories in `substrate/cli/hookcmd/peer_claim_radar.go` and `peer_claim_radar_test.go`, wired into `EvaluatePostToolHook` (`[Nomos Fleet Claim Advisory]` and `[Nomos Lease TTL Advisory]` in `cmd_hook_post.go`) and opt-in fail-closed `EvaluatePreToolHookWithProfile` lockouts when `coordination.collision_policy: block` (`cmd_hook_pre.go`).
+- **Fault-Tolerant Cross-Harness HandoffCapsule and Lease Takeover (`INT-2460`, `SUB-4167`)**: Implemented `substrate/src/nomos/modules/task/claims/handoff.go` and `handoff_test.go` providing `HandoffClaim` (WIP snapshotting via `git write-tree` + `git commit-tree` pushed to non-branch `refs/nomos/handoffs/<KEY>`, publishing `HandoffCapsule` with diagnostics, remaining CapBAC budget, and failed hypotheses inside `refs/nomos/claims/<KEY>` with status `HANDED_OFF`) and `TakeoverClaim` (fail-closed `ERR_CLAIM_ACTIVE` rejection on live leases unless handed off, TTL expired, or `--force --reason "<why>"` recorded in audit fields, fetching `refs/nomos/handoffs/<KEY>`).
+- **Zero-SaaS Git-Ref Distributed Task Claims & TTL Heartbeats (`INT-2459`, `SUB-4166`)**: Implemented `substrate/src/nomos/modules/task/claims/` (`types.go`, `store.go`, `claims_test.go`) providing zero-SaaS distributed task claims stored under `refs/nomos/claims/<KEY>` with atomic `git push --force-with-lease` CAS, Law 5 path scrubbing (`ScrubScopePaths`), TTL heartbeat expiration/renewal (`ClaimEnvelope`, `AcquireClaim`, `RenewClaim`, `ReleaseClaim`), and distributed `max + 1` key allocation (`AllocateDistributedNextKey`).
 
 ### Configuration & Workspace (`nomos.yaml`, `workspace`)
 - **Add CoordinationConfig SSoT, `nomos.schema.json` parity, and SafeGitCommandContext (`INT-2458`, `SUB-4183`)**: CoordinationConfig defaults, validation, and JSON Schema Draft 2020-12 parity verified.
@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Universal Hook Session Ledger, Subagent Rollup, and Nomos-Owned Metadata (`INT-2454`, `SUB-4180`)**: All 8 frontier coding agents record canonical hook session heartbeats, bounded event ring buffers, and verify-backed GateBlocked state.
 
 ### Release & Packaging
-- **Register missing remote task record locally before (`SUB-4191`)**: Register missing remote task record locally before minting takeover CapBAC lease.
+- **Register missing remote task record locally before minting takeover CapBAC lease (`SUB-4191`)**: Register missing remote task record locally before minting takeover CapBAC lease.
 - **Remove tracked Python bytecode caches and ignore __pycache__ (`SUB-4185`)**.
 - **Route managed launcher archive downloads through sophialabs.ca/dl with GitHub checksums and fallback (`INT-2456`, `SUB-4182`)**: Route managed launcher archives via sophialabs.ca/dl with direct GitHub checksums and fallback.
 
@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [v4.41.0] - 2026-12-02
 
-> Auto-arm surface gates, n/a telemetry, handshake graduation ladder, and trunk IFC sanitization; Align README, llms.txt, CLI help, and packaging copy from 42 AST gates to 42 deterministic quality gates; Replace stale Nomos hook matchers on sync while preserving custom hooks; Skip go/build constraint-excluded packages in Go (Apache 2.0)
+> Auto-arm surface gates, n/a telemetry, handshake graduation ladder, and trunk IFC sanitization; Align README, llms.txt, CLI help, and packaging copy from 42 AST gates to 42 deterministic quality gates; Replace stale Nomos hook matchers on sync while preserving custom hooks; Skip go/build constraint-excluded packages in Go Merkle cache expansion (Apache 2.0)
 
 ### Agent Upgrade & New Surfaces
 - **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
@@ -55,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Release & Packaging (`README.md`, `.goreleaser.yaml`)
 - **Align README, llms.txt, CLI help, and packaging copy from 42 AST gates to 42 deterministic quality gates (`SUB-4173`)**: Align README, llms.txt, CLI help, doc parity SSoT, and packaging descriptions from 42 AST gates to 42 deterministic/DoD gates.
 - **Replace stale Nomos hook matchers on sync while preserving custom hooks (`SUB-4164`)**.
-- **Skip go/build constraint-excluded packages in Go (`SUB-4158`)**: Skip go/build constraint-excluded packages in Go Merkle cache expansion.
+- **Skip go/build constraint-excluded packages in Go Merkle cache expansion (`SUB-4158`)**: Skip go/build constraint-excluded packages in Go Merkle cache expansion.
 
 ---
 
@@ -190,7 +190,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [v4.38.0] - 2026-11-30
 
-> Add Instruction/Skill Drift Scanner, Workaround & Chesterton's-Fence Comment Hygiene, and 3-Step Tonight Ramp; Honor `go_build_tags` during substrate binary; Add fail-closed test-deletion approval gate and PR Proof surfacing; Auto-seal touched `spec_digests` on late-arriving INT twin sync when SUB twin is already DONE (Apache 2.0)
+> Add Instruction/Skill Drift Scanner, Workaround & Chesterton's-Fence Comment Hygiene, and 3-Step Tonight Ramp; Honor `go_build_tags` during substrate binary recompile; Add fail-closed test-deletion approval gate and PR Proof surfacing; Auto-seal touched `spec_digests` on late-arriving INT twin sync when SUB twin is already DONE (Apache 2.0)
 
 ### Agent Upgrade & New Surfaces
 - **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
@@ -204,7 +204,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Add fail-closed test-deletion approval gate and PR Proof surfacing (`INT-2394`, `SUB-4044`)**: Add fail-closed test-deletion approval gate, whole-suite and padding-proof case deletion guards, polyglot assertion erosion parity, and PR Proof TestDeletionAudit surfacing (`TC-AGT-14`, `TC-PR-04`).
 
 ### Configuration & Workspace (`nomos.yaml`)
-- **Honor `go_build_tags` during substrate binary (`INT-2396`, `SUB-4048`)**: Honor `go_build_tags` during substrate binary recompile and export NOMOS_RECOMPILED_TARGETS/NOMOS_RECOMPILED_BUILD_TAGS to post-sync scripts (`TC-SYNC-026`).
+- **Honor `go_build_tags` during substrate binary recompile (`INT-2396`, `SUB-4048`)**: Honor `go_build_tags` during substrate binary recompile and export NOMOS_RECOMPILED_TARGETS/NOMOS_RECOMPILED_BUILD_TAGS to post-sync scripts (`TC-SYNC-026`).
 
 ### Release & Packaging (`nomos verify`)
 - **Render Instruction Drift, Untracked Workarounds, and 3-Step Tonight Ramp in TUI xray card (`SUB-4074`)**: Render Instruction Drift, Untracked Workarounds, and 3-Step Tonight Ramp in interactive xray card.
@@ -449,21 +449,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [v4.30.0] - 2026-11-22
 
-> Upgrade Living Ledger DAG and 4-Layer Compiler to Agent-to-Agent Handoff IR; Scope subdir git ls-files, target Go; Scope IntentTraceability, IPLeak, and brownfield; Add hotspot AST symbol outlines and 22-read search circuit breaker (Apache 2.0)
+> Upgrade Living Ledger DAG and 4-Layer Compiler to Agent-to-Agent Handoff IR; Scope subdir git ls-files, target Go reverse imports, and emit 1-hop seam hints; Scope IntentTraceability, IPLeak, and brownfield env secret checks to O(diff); Add hotspot AST symbol outlines and 22-read search circuit breaker (Apache 2.0)
 
 ### CLI, Distribution & Hooks (`nomos cli`, `nomos hook`)
 - **Upgrade Living Ledger DAG and 4-Layer Compiler to Agent-to-Agent Handoff IR (`INT-2226`, `SUB-3456`)**: Structured TaskRecord IR fields (`scope_paths`, obligations, `acceptance_criteria`, `verify_cmd`) persist in SQLite while auto-rendering read-only Markdown Description.
 - **Add hotspot AST symbol outlines and 22-read search circuit breaker (`INT-2218`, `SUB-3433`)**: Append Tree-sitter function line-range outlines on >=500-LOC hotspot reads and pause broad Grep/Glob/list_dir calls at >=22 consecutive zero-edit reads in active worktrees/branches.
 
 ### Verification & Quality Gates (`nomos verify`)
-- **Scope IntentTraceability, IPLeak, and brownfield (`SUB-3428`)**: Scope IntentTraceability, IPLeak, and brownfield env secret checks to O(diff).
+- **Scope IntentTraceability, IPLeak, and brownfield env secret checks to O(diff) (`SUB-3428`)**: Scope IntentTraceability, IPLeak, and brownfield env secret checks to O(diff).
 - **Parallelize xray scanner, eliminate O(repo) diff walks, and surface 1-hop seam radar for 1M+ LOC monorepos (`INT-2214`, `SUB-3424`)**: Parallelize multi-million-LOC AST scanning, index git 1-hop impact lookups, and enable branch-mode seam radar.
 
 ### Release & Packaging (`README.md`, `nomos hook`, `.github/workflows/ci.yaml`)
 - **Align Sovereign table row in `README.md` with Sophia & Nomos and Sophia Flight Deck (`SUB-3462`)**: Align Sovereign table with Sophia & Nomos and Sophia Flight Deck.
 - **Lead with text pitch and quickstart above split-terminal graphic (`SUB-3443`)**: Lead with text pitch and quickstart above split-terminal graphic.
 - **Add 3.6M-LOC monorepo scaling & 24-episode benchmark receipts (`SUB-3431`)**: Add 3.6M-LOC monorepo scaling & 30-episode benchmark receipts.
-- **Scope subdir git ls-files, target Go (`INT-2216`, `SUB-3430`)**: Scope subdir git ls-files, target Go reverse imports, and emit monorepo 1-hop seam read hints.
+- **Scope subdir git ls-files, target Go reverse imports, and emit monorepo 1-hop seam read hints (`INT-2216`, `SUB-3430`)**: Scope subdir git ls-files, target Go reverse imports, and emit monorepo 1-hop seam read hints.
 - **Harmonize README 6-badge hero Title Case and high-contrast #0284C7 palette (`SUB-3427`)**: Harmonize 6-badge hero Title Case and high-contrast #0284C7 palette.
 - **Swap static Web X-Ray shield in `README.md` to live self-scanning Nomos X-Ray SVG badge (`SUB-3425`)**: Swap static Web X-Ray shield to live self-scanning Nomos X-Ray SVG badge.
 - **Tighten README hero badges to single-row high-signal bar and relocate Marketplace and DOI links (`SUB-3423`)**: Tighten hero badges to single-row bar and relocate Marketplace and DOI links.
