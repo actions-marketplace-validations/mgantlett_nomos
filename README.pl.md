@@ -1,6 +1,6 @@
 # Nomos (Νόμος) - Dokumentacja po polsku (PL)
 
-> Wersja angielska: [README.md](README.md) · Słownik i reguły lokalizacji: [intent/i18n/glossary.pl.yaml](intent/i18n/glossary.pl.yaml)
+> Wersja angielska: [README.md](README.md) · Portugalski (BR): [README.pt-BR.md](README.pt-BR.md) · Słownik i reguły lokalizacji: [intent/i18n/glossary.pl.yaml](intent/i18n/glossary.pl.yaml)
 
 **Agenci zgadują; Git nie może. Deterministyczna warstwa wykonawcza w Go na licencji Apache 2.0 między agentem programistycznym a repozytorium Git (0 tokenów LLM).**
 

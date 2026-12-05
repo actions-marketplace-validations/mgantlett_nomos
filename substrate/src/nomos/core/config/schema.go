@@ -38,7 +38,7 @@ type JSONSchemaNode struct {
 var configFieldDescriptions = map[string]string{
 	"project":                      "Canonical repository or project identifier.",
 	"default_branch":               "Protected trunk branch name (default: main).",
-	"locale":                       "Display language for human-facing CLI output: en (default) or pl (Polish).",
+	"locale":                       "Display language for human-facing CLI output: en (default), pl (Polish), or pt-br (Brazilian Portuguese).",
 	"go_build_tags":                "Optional Go compiler build tags passed via -tags when nomos task sync recompiles substrate binaries into GOBIN.",
 	"governance":                   "Boundary enforcement and Definition of Done quality gate policies.",
 	"boundary":                     "Package import and CLI command boundary protections.",
@@ -221,7 +221,7 @@ func applyStringEnumMetadata(name string, propNode *JSONSchemaNode) {
 		propNode.Enum = []string{CollisionPolicyAdvisory, CollisionPolicyBlock}
 		propNode.Default = CollisionPolicyAdvisory
 	case "locale":
-		propNode.Enum = []string{i18n.LocaleEN, i18n.LocalePL}
+		propNode.Enum = []string{i18n.LocaleEN, i18n.LocalePL, i18n.LocalePTBR}
 		propNode.Default = i18n.LocaleEN
 	}
 }

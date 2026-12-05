@@ -26,23 +26,37 @@ func TestLocaleResolutionAndValidation(t *testing.T) {
 		t.Fatalf("expected unsupported locales to fall back to en, got %q", got)
 	}
 
-	if !IsValidLocale("") || !IsValidLocale("en") || !IsValidLocale("pl") || !IsValidLocale("pl-PL") {
+	if !IsValidLocale("") || !IsValidLocale("en") || !IsValidLocale("pl") || !IsValidLocale("pl-PL") || !IsValidLocale("pt-br") || !IsValidLocale("pt") || !IsValidLocale("pt_BR.UTF-8") {
 		t.Fatal("expected valid locales to pass IsValidLocale")
 	}
 	if IsValidLocale("zz") {
 		t.Fatal("expected unsupported locale zz to fail IsValidLocale")
 	}
 
-	if !reflect.DeepEqual(SupportedLocales(), []string{"en", "pl"}) {
+	if !reflect.DeepEqual(SupportedLocales(), []string{"en", "pl", "pt-br"}) {
 		t.Fatalf("unexpected SupportedLocales: %v", SupportedLocales())
+	}
+
+	if got := ResolveLocale("", "pt_BR.UTF-8", "en"); got != LocalePTBR {
+		t.Fatalf("expected pt_BR.UTF-8 to normalize to pt-br, got %q", got)
+	}
+	if got := ResolveLocale("", "", "pt"); got != LocalePTBR {
+		t.Fatalf("expected config locale pt to normalize to pt-br, got %q", got)
 	}
 
 	SetLocale("pl")
 	if ActiveLocale() != LocalePL {
 		t.Fatalf("expected ActiveLocale pl, got %q", ActiveLocale())
 	}
-	if got := T("cli.root.flag.lang"); got != "Język komunikatów CLI dla użytkownika (en, pl)" {
+	if got := T("cli.root.flag.lang"); got != "Język komunikatów CLI dla użytkownika (en, pl, pt-br)" {
 		t.Fatalf("unexpected Polish translation: %q", got)
+	}
+	SetLocale("pt-BR")
+	if ActiveLocale() != LocalePTBR {
+		t.Fatalf("expected ActiveLocale pt-br, got %q", ActiveLocale())
+	}
+	if got := T("cli.root.flag.lang"); got != "Idioma de exibição para mensagens CLI voltadas ao usuário (en, pl, pt-br)" {
+		t.Fatalf("unexpected Brazilian Portuguese translation: %q", got)
 	}
 	if got := T("missing.key.fallback"); got != "missing.key.fallback" {
 		t.Fatalf("expected missing key fallback to return key, got %q", got)
@@ -91,6 +105,21 @@ func TestPolishCLDRPluralizationAndInterpolation(t *testing.T) {
 		}
 		if got := Tn("count.files", tc.count, nil); got != tc.rendered {
 			t.Fatalf("count %d: expected %q, got %q", tc.count, tc.rendered, got)
+		}
+	}
+
+	SetLocale(LocalePTBR)
+	for _, tc := range []struct {
+		count    int
+		rendered string
+	}{
+		{0, "0 arquivos"},
+		{1, "1 arquivo"},
+		{2, "2 arquivos"},
+		{5, "5 arquivos"},
+	} {
+		if got := Tn("count.files", tc.count, nil); got != tc.rendered {
+			t.Fatalf("pt-br count %d: expected %q, got %q", tc.count, tc.rendered, got)
 		}
 	}
 

@@ -379,7 +379,7 @@ func validateGovernanceModes(cfg *EcosystemConfig) error {
 		return fmt.Errorf("isolation_mode must be worktree or branch, got %q", cfg.Governance.Boundary.IsolationMode)
 	}
 	if !i18n.IsValidLocale(cfg.Locale) {
-		return fmt.Errorf("locale must be en or pl, got %q", cfg.Locale)
+		return fmt.Errorf("locale must be en, pl, or pt-br, got %q", cfg.Locale)
 	}
 	return ValidateCoordinationConfig(cfg.Coordination)
 }

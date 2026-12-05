@@ -1,7 +1,7 @@
 {
   "cli.root.short": "Deterministic execution substrate between coding agents and Git",
   "cli.root.long": "Nomos Open-Core Deterministic Execution Substrate\nProgressive guardrails between coding agents and Git: zero-write codebase X-Ray, Branch Guard on normal feat/* branches, 42 deterministic quality gates, receipt-gated SQLite memory, and optional isolated git worktrees.",
-  "cli.root.flag.lang": "Output language for human-facing CLI text (en, pl)",
+  "cli.root.flag.lang": "Output language for human-facing CLI text (en, pl, pt-br)",
   "cli.root.flag.help_agent": "Show internal agent lifecycle and RPC commands",
   "cli.root.group.lifecycle": "Workspace & Lifecycle Commands:",
   "cli.root.group.quality": "Quality & Invariant Verification Commands:",

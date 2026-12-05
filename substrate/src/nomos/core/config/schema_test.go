@@ -200,14 +200,18 @@ func TestLocaleConfigValidationAndSchema(t *testing.T) {
 		t.Fatalf("unmarshal schema: %v", err)
 	}
 	locNode := parsed.Properties["locale"]
-	if locNode == nil || locNode.Type != "string" || locNode.Default != "en" || len(locNode.Enum) != 2 {
-		t.Fatalf("expected locale enum [en, pl] with default en, got %+v", locNode)
+	if locNode == nil || locNode.Type != "string" || locNode.Default != "en" || len(locNode.Enum) != 3 {
+		t.Fatalf("expected locale enum [en, pl, pt-br] with default en, got %+v", locNode)
 	}
 
 	cfg := DefaultNomosConfig()
 	cfg.Locale = "pl"
 	if err := ValidateConfig(cfg); err != nil {
 		t.Fatalf("expected locale=pl to pass ValidateConfig, got %v", err)
+	}
+	cfg.Locale = "pt-br"
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("expected locale=pt-br to pass ValidateConfig, got %v", err)
 	}
 	cfg.Locale = "xx"
 	if err := ValidateConfig(cfg); err == nil {

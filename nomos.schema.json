@@ -549,11 +549,12 @@
       "additionalProperties": false
     },
     "locale": {
-      "description": "Display language for human-facing CLI output: en (default) or pl (Polish).",
+      "description": "Display language for human-facing CLI output: en (default), pl (Polish), or pt-br (Brazilian Portuguese).",
       "type": "string",
       "enum": [
         "en",
-        "pl"
+        "pl",
+        "pt-br"
       ],
       "default": "en"
     },

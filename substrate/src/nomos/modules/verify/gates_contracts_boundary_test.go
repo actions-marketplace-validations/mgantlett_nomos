@@ -321,6 +321,9 @@ func TestContractParityGate_I18nCatalogParity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(catDir, "pl.json"), []byte(`{"hello":"Cześć {{name}}"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(catDir, "pt-br.json"), []byte(`{"hello":"Olá {{name}}"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
 	resPass, err := gate.Evaluate(&vscope.VerifyContext{RepoRoot: root, WorktreePath: root})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

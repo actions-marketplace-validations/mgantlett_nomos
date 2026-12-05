@@ -12,6 +12,11 @@ func PluralCategory(locale string, count int) string {
 	switch NormalizeLocale(locale) {
 	case LocalePL:
 		return polishPluralCategory(n)
+	case LocalePTBR:
+		if n == 1 {
+			return "one"
+		}
+		return "other"
 	default:
 		if n == 1 {
 			return "one"
@@ -37,6 +42,8 @@ func RequiredPluralCategories(locale string) []string {
 	switch NormalizeLocale(locale) {
 	case LocalePL:
 		return []string{"one", "few", "many", "other"}
+	case LocalePTBR:
+		return []string{"one", "other"}
 	default:
 		return []string{"one", "other"}
 	}

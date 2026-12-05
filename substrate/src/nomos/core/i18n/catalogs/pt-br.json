@@ -1,0 +1,53 @@
+{
+  "cli.root.short": "Substrato determinístico de execução entre agentes de código e Git",
+  "cli.root.long": "Nomos Open-Core: Substrato Determinístico de Execução\nBarreiras progressivas entre agentes de código e Git: raio-X somente leitura sem gravação, proteção de branches feat/*, 42 barreiras determinísticas de qualidade, memória SQLite baseada em recibos e worktree Git isolados opcionais.",
+  "cli.root.flag.lang": "Idioma de exibição para mensagens CLI voltadas ao usuário (en, pl, pt-br)",
+  "cli.root.flag.help_agent": "Exibir comandos internos de ciclo de vida do agente e RPC",
+  "cli.root.group.lifecycle": "Comandos de Área de Trabalho e Ciclo de Vida:",
+  "cli.root.group.quality": "Comandos de Qualidade e Verificação de Invariantes:",
+  "cli.root.group.agent": "Comandos de Memória Cognitiva:",
+  "cli.root.group.agent_expanded": "Comandos de Inicialização de Agente e Memória Cognitiva:",
+  "cli.root.group.diagnostics": "Comandos de Diagnóstico e Sistema:",
+  "cli.root.help_agent_hint": "Ciclo de Vida do Agente e RPCs Internos: execute \"nomos --help-agent\" para comandos handshake, hook, directive, capabilities, physics, session e mcp.",
+  "verify.title": "🛡️  Nomos Substrato Determinístico de Engenharia · Definição de Pronto (DoD)",
+  "verify.law_prefix": "Lei {{law}}:",
+  "verify.cells_badge": "[{{passed}}/{{total}} Células]",
+  "verify.status.pass": "PASS",
+  "verify.status.fail": "FAIL",
+  "verify.all_laws_enforced": "✅ Todas as leis aplicadas · {{passed}}/{{total}} barreiras satisfeitas",
+  "verify.sensor_coverage": "🔬 Cobertura de sensores: {{summary}}",
+  "verify.failed_summary": "❌ Verificação falhou · {{passed}}/{{total}} barreiras aprovadas",
+  "verify.remedy_label": "Correção:",
+  "verify.inspect_label": "Inspecionar:",
+  "verify.gate_count": {
+    "one": "{{count}} barreira",
+    "other": "{{count}} barreiras"
+  },
+  "handshake.short": "Inicializar telemetria de sessão JIT e verificar tokens CapBAC",
+  "handshake.title": "🤝 Nomos Handshake de Sessão JIT",
+  "handshake.active_repo": "Repositório Ativo",
+  "handshake.workstation_seat": "Estação de Trabalho",
+  "handshake.hooks_verified": "VERIFICADOS",
+  "handshake.hooks_installed": "INSTALADOS AUTOMATICAMENTE (pre-commit, commit-msg, pre-push)",
+  "init.short": "Inicializar governança Nomos com proteção de branch, baseline ou worktree isolados",
+  "init.flag.dir": "Diretório alvo para inicialização (padrão: diretório atual)",
+  "init.flag.baseline": "Registrar baseline inicial da dívida estrutural em nomos.baseline.json",
+  "init.flag.worktrees": "Habilitar worktree Git isolados e ciclo formal INT/SUB em vez da proteção de branch",
+  "init.flag.local": "Registrar arquivos Nomos em .git/info/exclude para teste local sem rastros no repositório",
+  "init.flag.strict": "Aplicar strict_mode: true sem relaxamento automático de baseline",
+  "init.flag.ci": "Gerar workflows offline para GitHub Actions e GitLab CI executando nomos verify",
+  "init.flag.agents": "Lista de agentes alvo separados por vírgula (claude, cursor, opencode, gemini, agy ou all)",
+  "xray.short": "Executar diagnóstico X-Ray somente leitura de dívida estrutural sem inicialização prévia",
+  "xray.flag.diff": "Restringir o X-Ray aos arquivos adicionados ou modificados desde o ref Git informado e não rastreados",
+  "xray.flag.functions": "Exibir tabela compacta de complexidade por função (cognitive, cyclomatic, nesting, npath, exits, wrappers)",
+  "xray.flag.json": "Emitir relatório estruturado XrayReport em JSON",
+  "xray.flag.top": "Número máximo de pontos críticos estruturais ranqueados a exibir",
+  "count.files": {
+    "one": "{{count}} arquivo",
+    "other": "{{count}} arquivos"
+  },
+  "count.errors": {
+    "one": "{{count}} erro",
+    "other": "{{count}} erros"
+  }
+}

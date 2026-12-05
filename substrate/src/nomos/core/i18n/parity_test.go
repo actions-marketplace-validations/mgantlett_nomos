@@ -57,8 +57,16 @@ func TestVerifyEmbeddedAndParityRejection(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(catDir, "pl.json"), missingPlural, 0600); err != nil {
 		t.Fatal(err)
 	}
+	validPtBr := []byte(`{"greeting":"Olá {{name}}","files":{"one":"{{count}} arquivo","other":"{{count}} arquivos"},"cmd":"Execute nomos verify"}`)
+	if err := os.WriteFile(filepath.Join(catDir, "pt-br.json"), validPtBr, 0600); err != nil {
+		t.Fatal(err)
+	}
 	repoIssues := VerifyRepoI18nCatalogs(tmp)
 	if len(repoIssues) == 0 || !strings.Contains(strings.Join(repoIssues, "; "), "plural") {
 		t.Fatalf("expected VerifyRepoI18nCatalogs to report missing Polish plural form, got %v", repoIssues)
+	}
+
+	if issues := VerifyCatalogParity(LocaleEN, LocalePTBR, base, validPtBr); len(issues) != 0 {
+		t.Fatalf("expected valid pt-br catalog to pass parity, got %v", issues)
 	}
 }

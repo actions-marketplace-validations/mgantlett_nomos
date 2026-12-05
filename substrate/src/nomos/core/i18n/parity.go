@@ -19,39 +19,60 @@ func VerifyEmbeddedCatalogs() []string {
 	if err != nil {
 		return []string{fmt.Sprintf("missing embedded base catalog %s.json: %v", LocaleEN, err)}
 	}
-	targetBytes, err := embeddedCatalogFS.ReadFile("catalogs/" + LocalePL + ".json")
-	if err != nil {
-		return []string{fmt.Sprintf("missing embedded target catalog %s.json: %v", LocalePL, err)}
+	var issues []string
+	for _, target := range SupportedLocales() {
+		if target == LocaleEN {
+			continue
+		}
+		targetBytes, readErr := embeddedCatalogFS.ReadFile("catalogs/" + target + ".json")
+		if readErr != nil {
+			issues = append(issues, fmt.Sprintf("missing embedded target catalog %s.json: %v", target, readErr))
+			continue
+		}
+		issues = append(issues, VerifyCatalogParity(LocaleEN, target, baseBytes, targetBytes)...)
 	}
-	return VerifyCatalogParity(LocaleEN, LocalePL, baseBytes, targetBytes)
+	return issues
 }
 
 // VerifyRepoI18nCatalogs validates on-disk Open-Core and UI locale catalogs under repoRoot (@intent go_ssot_and_json_schema_spec.md).
 func VerifyRepoI18nCatalogs(repoRoot string) []string {
 	var issues []string
-	catalogDirs := []string{
-		filepath.Join(repoRoot, "substrate", "src", "nomos", "core", "i18n", "catalogs"),
-		filepath.Join(repoRoot, "substrate", "cockpit-ui", "src", "lib", "i18n", "catalogs"),
+	openCoreDir := filepath.Join(repoRoot, "substrate", "src", "nomos", "core", "i18n", "catalogs")
+	cockpitDir := filepath.Join(repoRoot, "substrate", "cockpit-ui", "src", "lib", "i18n", "catalogs")
+	issues = append(issues, verifyCatalogDir(openCoreDir, []string{LocalePL, LocalePTBR}, nil)...)
+	issues = append(issues, verifyCatalogDir(cockpitDir, []string{LocalePL}, []string{LocalePTBR})...)
+	return issues
+}
+
+func verifyCatalogDir(dir string, requiredTargets, optionalTargets []string) []string {
+	enPath := filepath.Join(dir, LocaleEN+".json")
+	enData, enErr := os.ReadFile(enPath)
+	if os.IsNotExist(enErr) {
+		return nil
 	}
-	for _, dir := range catalogDirs {
-		enPath := filepath.Join(dir, LocaleEN+".json")
-		plPath := filepath.Join(dir, LocalePL+".json")
-		enData, enErr := os.ReadFile(enPath)
-		plData, plErr := os.ReadFile(plPath)
-		if os.IsNotExist(enErr) && os.IsNotExist(plErr) {
-			continue
-		}
-		if enErr != nil {
-			issues = append(issues, fmt.Sprintf("unreadable base catalog %s: %v", enPath, enErr))
-			continue
-		}
-		if plErr != nil {
-			issues = append(issues, fmt.Sprintf("missing target catalog %s: %v", plPath, plErr))
-			continue
-		}
-		issues = append(issues, VerifyCatalogParity(LocaleEN, LocalePL, enData, plData)...)
+	if enErr != nil {
+		return []string{fmt.Sprintf("unreadable base catalog %s: %v", enPath, enErr)}
+	}
+	var issues []string
+	for _, loc := range requiredTargets {
+		issues = append(issues, checkCatalogFilePair(enData, dir, loc, true)...)
+	}
+	for _, loc := range optionalTargets {
+		issues = append(issues, checkCatalogFilePair(enData, dir, loc, false)...)
 	}
 	return issues
+}
+
+func checkCatalogFilePair(enData []byte, dir, targetLocale string, required bool) []string {
+	targetPath := filepath.Join(dir, targetLocale+".json")
+	targetData, err := os.ReadFile(targetPath)
+	if os.IsNotExist(err) && !required {
+		return nil
+	}
+	if err != nil {
+		return []string{fmt.Sprintf("missing target catalog %s: %v", targetPath, err)}
+	}
+	return VerifyCatalogParity(LocaleEN, targetLocale, enData, targetData)
 }
 
 // VerifyCatalogParity checks key parity, placeholders, CLDR plurals, protected tokens, and dash hygiene (@intent go_ssot_and_json_schema_spec.md).

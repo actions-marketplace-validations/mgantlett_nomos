@@ -13,11 +13,13 @@ const (
 	LocaleEN = "en"
 	// LocalePL is the Polish target locale identifier.
 	LocalePL = "pl"
+	// LocalePTBR is the Brazilian Portuguese target locale identifier.
+	LocalePTBR = "pt-br"
 	// EnvNomosLang is the environment variable overriding the configured display locale.
 	EnvNomosLang = "NOMOS_LANG"
 )
 
-//go:embed catalogs/en.json catalogs/pl.json
+//go:embed catalogs/en.json catalogs/pl.json catalogs/pt-br.json
 var embeddedCatalogFS embed.FS
 
 type catalogEntry struct {
@@ -33,8 +35,9 @@ var (
 )
 
 func loadEmbeddedCatalogs() map[string]map[string]catalogEntry {
-	out := make(map[string]map[string]catalogEntry, 2)
-	for _, loc := range []string{LocaleEN, LocalePL} {
+	supported := SupportedLocales()
+	out := make(map[string]map[string]catalogEntry, len(supported))
+	for _, loc := range supported {
 		raw, err := embeddedCatalogFS.ReadFile("catalogs/" + loc + ".json")
 		if err != nil {
 			out[loc] = map[string]catalogEntry{}
@@ -73,7 +76,7 @@ func parseCatalogBytes(data []byte) (map[string]catalogEntry, error) {
 
 // SupportedLocales returns the canonical list of supported display locales (@intent go_ssot_and_json_schema_spec.md).
 func SupportedLocales() []string {
-	return []string{LocaleEN, LocalePL}
+	return []string{LocaleEN, LocalePL, LocalePTBR}
 }
 
 // NormalizeLocale normalizes a BCP-47 or POSIX locale tag to a supported base code (@intent go_ssot_and_json_schema_spec.md).
@@ -82,7 +85,14 @@ func NormalizeLocale(raw string) string {
 	if trimmed == "" {
 		return ""
 	}
-	if idx := strings.IndexAny(trimmed, "-_."); idx > 0 {
+	if idx := strings.IndexByte(trimmed, '.'); idx > 0 {
+		trimmed = trimmed[:idx]
+	}
+	trimmed = strings.ReplaceAll(trimmed, "_", "-")
+	if trimmed == LocalePTBR || trimmed == "pt" {
+		return LocalePTBR
+	}
+	if idx := strings.IndexByte(trimmed, '-'); idx > 0 {
 		trimmed = trimmed[:idx]
 	}
 	switch trimmed {
