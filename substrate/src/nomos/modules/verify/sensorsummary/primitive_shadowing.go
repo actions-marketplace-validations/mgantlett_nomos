@@ -181,7 +181,100 @@ func recordCharLiteralMarker(lit *ast.BasicLit, fnName string, m *fileShellLexMa
 const (
 	minInlineScriptLines     = 20
 	minInlineGolfedSemicolon = 3
+	minBooleanGolfLineLen    = 140
+	minBooleanGolfOps        = 4
 )
+
+var booleanGolfExts = map[string]bool{
+	".go": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true,
+	".mjs": true, ".cjs": true, ".rs": true, ".java": true,
+}
+
+func isBooleanGolfCandidate(norm string) bool {
+	if workspace.IsPolyglotTestPath(norm) || strings.HasSuffix(norm, ".d.ts") || strings.Contains(norm, ".min.") {
+		return false
+	}
+	for _, skip := range []string{"vendor/", "/vendor/", "node_modules/", "/node_modules/", ".svelte-kit/", "/.svelte-kit/"} {
+		if strings.Contains(norm, skip) {
+			return false
+		}
+	}
+	return booleanGolfExts[strings.ToLower(filepath.Ext(norm))]
+}
+
+type booleanGolfHit struct {
+	trimmed string
+	msg     string
+}
+
+func collectSingleLineBooleanGolfHits(relPath string, src []byte) []booleanGolfHit {
+	norm := filepath.ToSlash(relPath)
+	if len(src) == 0 || !isBooleanGolfCandidate(norm) {
+		return nil
+	}
+	ext := strings.ToLower(filepath.Ext(norm))
+	rawLines := strings.Split(string(src), "\n")
+	strippedLines := strings.Split(polyast.StripCLikeLiterals(string(src), ext != ".go" && ext != ".rs"), "\n")
+	limit := len(rawLines)
+	if len(strippedLines) < limit {
+		limit = len(strippedLines)
+	}
+	var out []booleanGolfHit
+	for i := 0; i < limit; i++ {
+		trimmed := strings.TrimSpace(rawLines[i])
+		if len(trimmed) <= minBooleanGolfLineLen {
+			continue
+		}
+		code := strippedLines[i]
+		ops := strings.Count(code, "||") + strings.Count(code, "&&")
+		if ops >= minBooleanGolfOps {
+			out = append(out, booleanGolfHit{
+				trimmed: trimmed,
+				msg: fmt.Sprintf(
+					"%s:%d: single_line_boolean_golf (%d logical operators packed onto a %d-char line; split multi-clause predicates onto readable lines instead of compressing to evade LOC caps)",
+					norm, i+1, ops, len(trimmed),
+				),
+			})
+		}
+	}
+	return out
+}
+
+// ScanSingleLineBooleanGolf flags non-test source lines packing >= 4 logical operators
+// onto a single >140-char line to evade LOC ceilings (@intent polyglot_ast_gate_spec.md #AntiShimGate).
+func ScanSingleLineBooleanGolf(relPath string, src []byte) []string {
+	hits := collectSingleLineBooleanGolfHits(relPath, src)
+	if len(hits) == 0 {
+		return nil
+	}
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.msg
+	}
+	return out
+}
+
+// ScanSingleLineBooleanGolfDelta rejects only net-new compressed logical lines introduced relative to baseBytes.
+func ScanSingleLineBooleanGolfDelta(relPath string, baseBytes, curBytes []byte) []string {
+	curHits := collectSingleLineBooleanGolfHits(relPath, curBytes)
+	baseHits := collectSingleLineBooleanGolfHits(relPath, baseBytes)
+	if len(curHits) <= len(baseHits) {
+		return nil
+	}
+	baseCounts := make(map[string]int, len(baseHits))
+	for _, h := range baseHits {
+		baseCounts[h.trimmed]++
+	}
+	var out []string
+	for _, h := range curHits {
+		if baseCounts[h.trimmed] > 0 {
+			baseCounts[h.trimmed]--
+			continue
+		}
+		out = append(out, h.msg)
+	}
+	return out
+}
 
 // ScanInlineScriptGolf inspects raw backtick string literals (>= 20 lines) in non-test Go files
 // and flags semicolon-packed inline script golfing (@intent polyglot_ast_gate_spec.md #AntiShimGate).

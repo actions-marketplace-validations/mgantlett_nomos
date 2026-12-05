@@ -94,3 +94,51 @@ func TestScanInlineScriptGolfRejectsSemicolonGolfAndAllowsReadableScripts(t *tes
 		t.Fatalf("expected readable multi-line inline script to pass with 0 hits, got %v", cleanHits)
 	}
 }
+
+// @verifies TC-TS-31
+func TestScanSingleLineBooleanGolfRejectsCompressedPredicatesAndAllowsReadableCode(t *testing.T) {
+	golfed := "export function isHost(h: string): boolean {\n" +
+		"\treturn h === 'example-portal.io' || h === 'www.example-portal.io' || h === 'staging.example-portal.io' || h === 'dev.example-portal.io' || h.includes('app.example-portal.io');\n" +
+		"}\n"
+	hits := ScanSingleLineBooleanGolf("src/lib/policy.ts", []byte(golfed))
+	if len(hits) != 1 || !strings.Contains(hits[0], "single_line_boolean_golf") {
+		t.Fatalf("expected 1 single_line_boolean_golf violation, got %v", hits)
+	}
+
+	multiLine := "export function isHost(h: string): boolean {\n" +
+		"\treturn (\n" +
+		"\t\th === 'example.io' ||\n" +
+		"\t\th === 'www.example.io' ||\n" +
+		"\t\th === 'staging.example.io' ||\n" +
+		"\t\th === 'dev.example.io' ||\n" +
+		"\t\th.includes('app.example.io')\n" +
+		"\t);\n" +
+		"}\n"
+	if hits := ScanSingleLineBooleanGolf("src/lib/policy.ts", []byte(multiLine)); len(hits) != 0 {
+		t.Fatalf("expected multi-line predicate to pass, got %v", hits)
+	}
+
+	inLiteral := "export const doc = `a && b && c && d && e && " + strings.Repeat("x", 120) + "`;\n" +
+		"// comment with a || b || c || d || e " + strings.Repeat("y", 120) + "\n"
+	if hits := ScanSingleLineBooleanGolf("src/lib/policy.ts", []byte(inLiteral)); len(hits) != 0 {
+		t.Fatalf("expected strings and comments to be ignored, got %v", hits)
+	}
+
+	if hits := ScanSingleLineBooleanGolf("src/lib/policy.test.ts", []byte(golfed)); len(hits) != 0 {
+		t.Fatalf("expected test files to be skipped, got %v", hits)
+	}
+	if hits := ScanSingleLineBooleanGolf("pkg/policy_test.go", []byte(golfed)); len(hits) != 0 {
+		t.Fatalf("expected Go _test.go files to be skipped, got %v", hits)
+	}
+
+	if deltaHits := ScanSingleLineBooleanGolfDelta("src/lib/policy.ts", []byte(multiLine), []byte(golfed)); len(deltaHits) != 1 || !strings.Contains(deltaHits[0], "single_line_boolean_golf") {
+		t.Fatalf("expected delta compression to flag 1 violation, got %v", deltaHits)
+	}
+	editedUnrelated := golfed + "// harmless comment update\n"
+	if deltaHits := ScanSingleLineBooleanGolfDelta("src/lib/policy.ts", []byte(golfed), []byte(editedUnrelated)); len(deltaHits) != 0 {
+		t.Fatalf("expected pre-existing untouched line to produce 0 delta violations, got %v", deltaHits)
+	}
+	if deltaHits := ScanSingleLineBooleanGolfDelta("src/lib/policy.ts", []byte(golfed), []byte(multiLine)); len(deltaHits) != 0 {
+		t.Fatalf("expected expanding compressed predicate to produce 0 delta violations, got %v", deltaHits)
+	}
+}

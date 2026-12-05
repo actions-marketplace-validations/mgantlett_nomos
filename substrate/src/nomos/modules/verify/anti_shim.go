@@ -231,6 +231,7 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, po
 			if curBytes, cErr := os.ReadFile(path); cErr == nil {
 				filtered = append(filtered, sensorsummary.ScanAssertionWeakeningWithApprovals(relPath, baseBytes, curBytes, policy.approvedDeletions)...)
 				filtered = append(filtered, sensorsummary.ScanChestertonsFenceStripping(relPath, baseBytes, curBytes)...)
+				filtered = append(filtered, sensorsummary.ScanSingleLineBooleanGolfDelta(relPath, baseBytes, curBytes)...)
 			}
 		}
 	}
