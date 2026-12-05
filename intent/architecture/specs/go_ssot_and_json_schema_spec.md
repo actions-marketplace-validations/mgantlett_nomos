@@ -314,8 +314,8 @@ type SourceRootResolver interface {
 | `TC-SSOT-08` | `VerifyDocSurfaceParity` | `llms.txt` or `CAPABILITIES.md` drifts from compiled `CapabilitiesCatalog` | **FAIL** (Rejects count, capability ID, or `llms.txt` parity drift) |
 | `TC-I18N-01` | `i18n.ResolveLocale` | `--lang`, `NOMOS_LANG`, and `nomos.yaml` `locale` precedence evaluated | **PASS** (Resolves `flag > env > config > en` cleanly) |
 | `TC-I18N-02` | `i18n.PluralCategory` & `Tn` | Polish CLDR cardinal counts across `0, 1, 2-4, 5-21, 22-24` | **PASS** (Selects `one`, `few`, `many` forms accurately) |
-| `TC-I18N-03` | `ContractParityGate` & `VerifyCatalogParity` | Target `pl.json` drops key, plural form, protected token, or uses em-dash | **FAIL** (Rejects catalog parity drift under Law 4) |
-| `TC-I18N-04` | `NewRootCmd` & `RenderVerificationSummary` | `nomos --lang pl --help` or `NOMOS_LANG=pl` executed | **PASS** (Renders Polish prose while keeping CLI verbs English) |
+| `TC-I18N-03` | `ContractParityGate` & `VerifyCatalogParity` | Target catalog (`pl.json` or `pt-br.json`) drops key, plural, token, or uses em-dash | **FAIL** (Rejects catalog parity drift under Law 4) |
+| `TC-I18N-04` | `NewRootCmd` & `RenderVerificationSummary` | `nomos --lang pl --help` or `nomos --lang pt-br --help` executed | **PASS** (Renders localized prose while keeping CLI verbs English) |
 
 ---
 
