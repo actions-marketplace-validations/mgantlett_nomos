@@ -1,6 +1,6 @@
-# Nomos (Νόμος)
+# Nomos
 
-**Agents guess; Git cannot. The Apache 2.0 Go execution substrate beneath any coding agent (0 LLM tokens, certified up to `3.60M` LOC).**
+**Agents guess; Git cannot. An Apache 2.0 static Go binary beneath any coding agent (0 LLM tokens, zero cloud account).**
 
 [![CI](https://github.com/mgantlett/nomos/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/mgantlett/nomos/actions/workflows/ci.yaml)
 [![Release](https://img.shields.io/github/v/release/mgantlett/nomos?label=Release&color=0284C7)](https://github.com/mgantlett/nomos/releases/latest)
@@ -75,7 +75,7 @@ Every single-repository governance capability ships locally in the open-source `
 ### 1. What You Touch Once (`30` Seconds: `nomos xray`, `nomos init`)
 - **On-Demand 5s Stethoscope (`nomos xray . [--markdown]`):** Walks `git ls-files` across 11 languages for an `AI Hangover Score` (`0-100`, `Grade A-F`), stale `CLAUDE.md` / `AGENTS.md` / `SKILL.md` path, script, and `file#Symbol` drift, untracked `HACK` / `WORKAROUND` / `FIXME` landmines, clones, monoliths (`>400 LOC`), stubs, swallowed errors, secret/host-path leaks, CWE sinks, and ready-to-lock `architecture_boundaries` with **zero repository writes**. Run it on Day 0 or whenever you want a codebase report card.
 - **Ratchet-by-Default Drop-In (`nomos init`):** Starts in safe **Ratchet mode** (`strict_mode: false`, compact `~18`-line `nomos.yaml`, auto-locked `nomos.baseline.json` when Day-0 debt exists) so **zero existing legacy files fail** and clean repos stay smooth (`nomos` itself holds `0/100 Grade A` under `strict_mode: true`). Auto-detects installed agents across repo, `$PATH`, and `$HOME` without dumping unused IDE folders, writes a compact `~13`-line `AGENTS.md` block, and wires native lifecycle + Git hooks (`nomos --help` for daily commands; `nomos --help-agent` for agent RPCs). Promote anytime with `nomos init --strict`.
-- **Visible Saves & Guided Graduation (`nomos status`):** Hooks stay silent on clean edits and surface real saves at natural checkpoints. `post-commit` prints a 1-line Shield Receipt on your first verified commit or whenever shortcuts are caught or lessons distilled. `nomos status` renders your **Shield Scorecard** (blocked shortcuts, verified commits, distilled lessons, baseline anchor) plus a 4-rung graduation ladder (`Stealth` -> `Branch Guard` -> `CI PR Proofs` -> `Strict / Worktrees`).
+- **Visible Saves & Guided Progression (`nomos status`):** Hooks stay silent on clean edits and surface real saves at natural checkpoints. `post-commit` prints a 1-line verification receipt on your first verified commit or whenever shortcuts are caught or lessons distilled. `nomos status` renders your **status scorecard** (blocked shortcuts, verified commits, distilled lessons, baseline anchor) plus a 4-stage progression (`Stealth` -> `Branch Guard` -> `CI PR Proofs` -> `Strict / Worktrees`).
 - **Zero-Footprint Stealth Trial (`nomos init --local`):** Registers generated configs and hooks in `.git/info/exclude` instead of `.gitignore`, leaving `git status` 100% clean while you evaluate solo; promote anytime with `nomos init`.
 
 ### 2. What Runs Invisibly Underneath Every Agent Turn (`0` Commands to Learn)
@@ -180,8 +180,7 @@ Enforce zero-trust PR mutation proofs in GitHub Actions ([GitHub Marketplace](ht
 | **`3.60M`-LOC Polyglot Monorepo Scale (`MonorepoScale-Bench`)** | **`361.6ms` `42`-Gate Diff Verify · `3.58s-4.33s` Cold `xray` · `3.0x` `Pass@1` / `4.0x` `Pass@2` Debt-Free PRs** | `getsentry/sentry` (`3.60M` LOC), `grafana/grafana` (`3.52M` LOC), `rust-analyzer` (`605k` LOC); `3/4` vs. `0/4` debt-free on `3.5M+` LOC ([Dispatch D-16](https://sophialabs.ca/dispatches/million-loc-polyglot-monorepo-scale-audit)) |
 | **`233k`-LOC Mature OSS Brownfield Ratchet** | **`6/6` `42`-Gate Clean · `2x` Debt-Free · `-14.7%` Tokens** | Zero-hint refactors across `sqlglot` (`152k` LOC), `commander.js`, `go-chi`, and `BurntSushi/toml` (blocked `+26` hidden complexity debt) |
 | **`Terminal-Bench 2.0` (`k=5` · `445` Docker Runs)** | **`76.40%` `Pass@1` (`340/445`) · `92.13%` `Pass@5` (`82/89` Tasks)** | Lightweight `Gemini Flash` across `89` tasks (`91.20%` cached tokens, [`nomos-harbor`](https://github.com/mgantlett/nomos-harbor)) |
-| **Self-Dogfooding Velocity (`main` + 1-Seat Studio)** | **`2,270+` Verified `2PC` Tasks · `42+` SemVer Cuts · `0` Rollbacks** | `100%` `42`-gate deterministic pass rate + `SHA-256` Git Notes receipts ([Live Telemetry](https://sophialabs.ca/system/analytics)) |
-| **Footprint & Gate Latency** | **`~20 MB` binary (`CGO_ENABLED=0`) · `~4ms` hook · `~24ms` `--fast-file`** | `860+` automated tests across `16` packages + `7/7` adversarial fail-closed vectors ([`cleanroom_tracetrial_bench_test.go`](substrate/cli/cleanroom_tracetrial_bench_test.go)) |
+| **Runtime Footprint & Local Test Suite** | **`~20 MB` static binary (`CGO_ENABLED=0`) · `~4ms` hook · `~24ms` `--fast-file`** | `860+` automated tests across `16` packages + `7/7` adversarial fail-closed vectors ([`cleanroom_tracetrial_bench_test.go`](substrate/cli/cleanroom_tracetrial_bench_test.go) · [Live Telemetry](https://sophialabs.ca/system/analytics)) |
 
 <details>
 <summary><b>Expand Full Per-Model Benchmark Tables (108-Run GPU Matrix, 1,541-Run Security/OSS Audit, Harbor & TraceTrial-Bench)</b></summary>
@@ -271,19 +270,9 @@ Full 21-cell / 42-probe breakdown in [`CAPABILITIES.md`](CAPABILITIES.md) ([Deve
 
 ## Open-Core Boundary
 
-Nomos Community Edition is **100% open-source under Apache 2.0** with zero telemetry, zero cloud account requirements, and zero crippled CLI commands. Every single-developer and single-repository governance capability runs locally out of the box (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`intent/intent.md`](intent/intent.md)):
+Nomos is **100% open-source under the Apache License, Version 2.0** with zero telemetry, zero cloud account requirements, and zero crippled CLI commands. Every single-developer and single-repository governance capability runs locally out of the box: `nomos xray` brownfield audits, `nomos init` baseline ratcheting, 42 polyglot AST checks, pre-tool security airlocks, isolated Git worktrees, **Receipt-Gated Episodic Memory** in local `mneme.db`, PR diff-mutation proofs, and 2PC Git Notes sync (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`intent/intent.md`](intent/intent.md)).
 
-| Capability Layer | Nomos Community Edition (Apache 2.0) | Sophia & Nomos (Sovereign) |
-| :--- | :--- | :--- |
-| **Zero-Init Brownfield X-Ray, Day-0 Debt Ratchet & Trunk-Pinned `nomos.yaml`** (`nomos xray`, `nomos init`, `nomos.baseline.json`) | ✅ Included | ✅ Included + X-Ray Debt Atlas HUD & Disjoint-AST Fleet Burndown (`nomos code --burndown`) |
-| **Indirect Control for Tier 1 Coding Agents** (`AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`, `.opencode/plugins/nomos.ts`, `.cursor/hooks.json`, `.windsurf/hooks.json`, `.github/hooks/nomos.json`, `.agents/hooks.json`) | ✅ Included | ✅ Included + 70/30 Cognitive Complexity Router (`nomos code route`) |
-| **42-Gate Polyglot Verification, PR Receipts & Diff Mutation Proofs** (`nomos verify`, `--pr`, `--mutate-diff`, `action.yml`, 7 Laws + DoD) | ✅ Included | ✅ Included + PR Mutation Proof Deck & Custom Enterprise Gates |
-| **Pre-Tool Security & Anti-Snooping Airlock** (`CapabilityFlowGraph` IFC, Credential & Verifier Airlock, Command & Zero-Trust MCP Guard) | ✅ Included | ✅ Included + Live 2D Firewall & Air-Gap Radar |
-| **Causal `INT-*`/`SUB-*` DAG, Hermetic Worktrees, `MTPO` Collision Radar & 2PC Sync** (`nomos task`, `nomos physics`, `refs/notes/nomos/releases`) | ✅ Included (Single-Repo Worktrees) | ✅ Included + Live `MTPO` Radar HUD, Multi-Seat CapBAC Leases & Cross-Repo DAGs |
-| **Nomos Mneme Receipt-Gated Episodic Memory & Sanitized Issues** (`nomos mem`, `nomos issue`, local `mneme.db` hybrid vector/lexical recall + automatic 2PC `trap -> fix` pitfall distillation) | ✅ Included (Local Repo `mneme.db`) | ✅ + Sophia Memory Curation, Dream Cycle Synthesis, Mneme Cortex HUD & Squad Mesh |
-| **Sophia & Nomos 4-Pillar Workbench & Sophia Flight Deck** (Principal Architect & Orthogonal Critic over BYOK Cloud APIs or Local `14B-32B` SLMs, Unified Workfront, X-Ray Debt Atlas, PR Proof Deck, `MTPO` Radar, 7x3 Verify Matrix & Security Radar) | Not Included (Lipgloss Terminal HUD Included) | 🔒 Sovereign Edition ([Explore Tour](https://sophialabs.ca/sovereign)) |
-| **Headless Tier 2 Autonomous Worker Fleet & Adversarial Conformance Critic** (`nomos code run \| route \| --burndown`, Dual-Sided `nomos code review`, Intent-to-Code Twin Parity, `$0` Local GPU Burndown) | Not Included | 🔒 Sovereign Edition ([Interactive Demo](https://sophialabs.ca/sovereign#nomos-code)) |
-| **SLSA v1.0 DSSE Provenance, Encrypted Git Squad Sync, Offline Ed25519 Keys & Air-Gapped NixOS Appliances** | Not Included (Git Notes + SARIF Included) | 🔒 Sovereign Pro, Squad & Air-Gap ([Editions](https://sophialabs.ca/editions)) |
+An optional commercial **Sovereign** distribution from SophiaLabs adds multi-seat team coordination, visual workbench tooling, and headless local-GPU worker orchestration ([editions](https://sophialabs.ca/editions) · [overview](https://sophialabs.ca/sovereign)).
 
 ---
 
@@ -295,5 +284,5 @@ Nomos Community Edition is **100% open-source under Apache 2.0** with zero telem
 <div align="center">
   <img src="intent/assets/nomos_hero_emblem.jpg" alt="SophiaLabs // Nomos Unified Emblem" width="56" />
   <br />
-  <sub>Built with deterministic rigour by <a href="https://sophialabs.ca"><b>SophiaLabs</b></a> · Governed by Nomos</sub>
+  <sub>Apache 2.0 Open-Core · Maintained by <a href="https://sophialabs.ca">SophiaLabs</a></sub>
 </div>
