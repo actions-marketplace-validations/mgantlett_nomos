@@ -22,52 +22,45 @@ type: spec
 While [`README.md`](README.md) focuses on the 30-second Day-0 onboarding path (`nomos xray .` -> `nomos init`), this **Page 0 Capabilities & Subsystem Map** serves as the single exhaustive engineering catalog for developers and visiting AI agents. Every single-repository governance capability below ships locally inside the `~20 MB` static Go `nomos` binary (`66` compiled capability descriptors: `8` architectural engines, `16` CLI root commands, `5` ambient lifecycle hook interceptors, `16` embedded Just-In-Time playbooks, and `7` Laws x `3` Defense Rings = `21` Invariant Cells = `42` deterministic quality gate probes).
 
 ```mermaid
-flowchart LR
-    subgraph IntentPlane["1. Intent Plane (Spec SSoT)"]
-        direction TB
+flowchart TB
+    subgraph IntentPlane["1. Intent Plane (Human + Spec SSoT)"]
+        direction LR
         L0["Layer 0: North Star Charter<br/>(intent/intent.md)"]
         L1["Layer 1: Executable Physics<br/>(nomos.yaml · schema · baseline)"]
-        L2["Layer 2: 8 Domain Specs<br/>& 16 JIT Directives<br/>(NCTE-100 · Go Types · TC-*)"]
+        L2["Layer 2: 8 Domain Specs &<br/>16 JIT Directives (NCTE-100 · TC-*)"]
         L0 --> L1 --> L2
     end
 
-    subgraph AgentBoundary["2. Indirect Control Airlock"]
-        direction TB
-        Boot["SessionStart / Handshake / MCP<br/>(nomos handshake · nomos mcp · AGENTS.md)"]
-        Pre["PreToolUse Airlock (~4ms)<br/>(CapBAC Lease · IFC · Egress/MCP Guard)"]
-        Post["PostToolUse Radar (~15-24ms)<br/>(Polyglot AST · HotScope · Loop Pacing)"]
-        Stop["Stop Anti-Phantom Gate<br/>(Blocks unverified 'tests pass' claims)"]
+    subgraph AgentBoundary["2. Indirect Control Airlock (Tier 1 Coding Agents)"]
+        direction LR
+        Boot["SessionStart / MCP<br/>(handshake · mcp · AGENTS.md)"]
+        Pre["PreToolUse Airlock (~4ms)<br/>(CapBAC · IFC · Egress/MCP)"]
+        Post["PostToolUse Radar (~15-24ms)<br/>(Polyglot AST · HotScope · Loops)"]
+        Stop["Stop Anti-Phantom Gate<br/>(Blocks unverified claims)"]
         Boot --> Pre --> Post --> Stop
     end
 
-    subgraph ExecutionCore["3. Execution & Verification Core"]
-        direction TB
-        WT["Workspace Isolation<br/>(feat/* Branch Guard OR worktrees/<br/>+ SafeGitCommand)"]
-        MTPO["Software Physics & MTPO<br/>(FileMass · Viscosity · CCD<br/>· Serializability Seq)"]
-        DoD["42-Gate DoD & Mutation Oracle<br/>(7 Laws x 3 Rings = 21 Cells<br/>--mutate-diff · SARIF · PRProof)"]
+    subgraph ExecutionCore["3. Substrate Execution & Verification Core"]
+        direction LR
+        WT["Workspace Isolation<br/>(feat/* OR worktrees/ · SafeGit)"]
+        MTPO["Software Physics & MTPO<br/>(FileMass · Viscosity · CCD · Seq)"]
+        DoD["42-Gate DoD & Mutation Oracle<br/>(7x3=21 Cells · --mutate-diff · SARIF)"]
         WT --> MTPO --> DoD
     end
 
-    subgraph Persistence["4. Persistence & Learning Loop"]
-        direction TB
-        Ledger["SQLite Living Ledger<br/>(TaskRecord FSM · Causal DAG · $ref)"]
+    subgraph Persistence["4. Transactional Persistence & Learning Loop"]
+        direction LR
+        Ledger["SQLite Living Ledger<br/>(TaskRecord FSM · DAG · $ref)"]
         Notes["2PC Git Notes Receipts<br/>(refs/notes/nomos/releases · SHA-256)"]
-        Mneme["Nomos Mneme (mneme.db)<br/>(64-dim Vectors · Pitfall/Pattern<br/>· Axiom Consolidation)"]
-        Session["Session & Sentinel PRM<br/>(7-Stage Trajectory · SentinelScorecard<br/>· RLVR/DPO/SFT JSONL)"]
+        Mneme["Nomos Mneme (mneme.db)<br/>(64-dim Vectors · Pitfalls · Axioms)"]
+        Session["Session & Sentinel PRM<br/>(7-Stage · Scorecard · RLVR/DPO)"]
+        Ledger --> Notes --> Mneme --> Session
     end
 
-    L1 --> Pre
-    L2 --> Boot
-    L2 --> DoD
-    Stop --> WT
-    Ledger <--> WT
-    DoD -->|"Pass 42/42"| Notes
-    DoD -->|"Fail -> GateTrap"| Mneme
-    Notes -->|"Receipt Mint"| Mneme
-    Mneme -->|"Scoped Recall"| Boot
-    Mneme -->|"Sensitize 65%"| Post
-    Notes --> Session
-    Mneme --> Session
+    IntentPlane -->|"Physics · Specs · TC-* Obligations"| AgentBoundary
+    AgentBoundary -->|"CapBAC-Leased Edits & Diffs"| ExecutionCore
+    ExecutionCore -->|"Pass 42/42 -> Notes · Fail -> GateTrap"| Persistence
+    Persistence -->|"Scoped Recall & Sensitize 65%"| AgentBoundary
 ```
 
 ---
