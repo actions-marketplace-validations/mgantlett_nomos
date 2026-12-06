@@ -22,34 +22,38 @@ type: spec
 While [`README.md`](README.md) focuses on the 30-second Day-0 onboarding path (`nomos xray .` -> `nomos init`), this **Page 0 Capabilities & Subsystem Map** serves as the single exhaustive engineering catalog for developers and visiting AI agents. Every single-repository governance capability below ships locally inside the `~20 MB` static Go `nomos` binary (`66` compiled capability descriptors: `8` architectural engines, `16` CLI root commands, `5` ambient lifecycle hook interceptors, `16` embedded Just-In-Time playbooks, and `7` Laws x `3` Defense Rings = `21` Invariant Cells = `42` deterministic quality gate probes).
 
 ```mermaid
-flowchart TD
-    subgraph IntentPlane["Intent Plane (Human + Spec SSoT)"]
+flowchart LR
+    subgraph IntentPlane["1. Intent Plane (Spec SSoT)"]
+        direction TB
         L0["Layer 0: North Star Charter<br/>(intent/intent.md)"]
-        L1["Layer 1: Executable Physics<br/>(nomos.yaml + nomos.schema.json + nomos.baseline.json)"]
-        L2["Layer 2: 8 Domain Specs & 16 JIT Directives<br/>(NCTE-100 + Go Types + TC-* Vectors)"]
+        L1["Layer 1: Executable Physics<br/>(nomos.yaml · schema · baseline)"]
+        L2["Layer 2: 8 Domain Specs<br/>& 16 JIT Directives<br/>(NCTE-100 · Go Types · TC-*)"]
         L0 --> L1 --> L2
     end
 
-    subgraph AgentBoundary["Indirect Control Airlock (Tier 1 Coding Agents)"]
+    subgraph AgentBoundary["2. Indirect Control Airlock"]
+        direction TB
         Boot["SessionStart / Handshake / MCP<br/>(nomos handshake · nomos mcp · AGENTS.md)"]
-        Pre["PreToolUse Airlock (~4ms)<br/>(CapBAC Lease · CapabilityFlowGraph IFC · Egress/Cred/MCP Guard)"]
-        Post["PostToolUse Radar (~15-24ms)<br/>(Pure-Go Polyglot AST · HotScopeReflex · Loop & Budget Pacing)"]
+        Pre["PreToolUse Airlock (~4ms)<br/>(CapBAC Lease · IFC · Egress/MCP Guard)"]
+        Post["PostToolUse Radar (~15-24ms)<br/>(Polyglot AST · HotScope · Loop Pacing)"]
         Stop["Stop Anti-Phantom Gate<br/>(Blocks unverified 'tests pass' claims)"]
         Boot --> Pre --> Post --> Stop
     end
 
-    subgraph ExecutionCore["Substrate Execution & Verification Core"]
-        WT["Workspace Isolation<br/>(Branch Guard feat/* OR Hermetic worktrees/ + SafeGitCommand)"]
-        MTPO["Software Physics & MTPO<br/>(FileMass · Viscosity · Export/Import CCD · Serializability Seq)"]
-        DoD["42-Gate DoD Pipeline & Mutation Oracle<br/>(7 Laws x 3 Rings = 21 Cells · --mutate-diff · SARIF · PRProof)"]
+    subgraph ExecutionCore["3. Execution & Verification Core"]
+        direction TB
+        WT["Workspace Isolation<br/>(feat/* Branch Guard OR worktrees/<br/>+ SafeGitCommand)"]
+        MTPO["Software Physics & MTPO<br/>(FileMass · Viscosity · CCD<br/>· Serializability Seq)"]
+        DoD["42-Gate DoD & Mutation Oracle<br/>(7 Laws x 3 Rings = 21 Cells<br/>--mutate-diff · SARIF · PRProof)"]
         WT --> MTPO --> DoD
     end
 
-    subgraph Persistence["Transactional Persistence & Learning Loop"]
-        Ledger["SQLite Living Ledger<br/>(TaskRecord FSM · Causal DAG · $ref Batch)"]
-        Notes["2PC Git Notes Receipts<br/>(refs/notes/nomos/releases · SHA-256 + SpecDigests)"]
-        Mneme["Nomos Mneme (mneme.db)<br/>(64-dim Subword Vectors · Pitfall/Pattern Distillation · Axiom Consolidation)"]
-        Session["Session & Sentinel PRM<br/>(7-Stage Trajectory · SentinelScorecard · RLVR/DPO/SFT JSONL Export)"]
+    subgraph Persistence["4. Persistence & Learning Loop"]
+        direction TB
+        Ledger["SQLite Living Ledger<br/>(TaskRecord FSM · Causal DAG · $ref)"]
+        Notes["2PC Git Notes Receipts<br/>(refs/notes/nomos/releases · SHA-256)"]
+        Mneme["Nomos Mneme (mneme.db)<br/>(64-dim Vectors · Pitfall/Pattern<br/>· Axiom Consolidation)"]
+        Session["Session & Sentinel PRM<br/>(7-Stage Trajectory · SentinelScorecard<br/>· RLVR/DPO/SFT JSONL)"]
     end
 
     L1 --> Pre
@@ -58,10 +62,10 @@ flowchart TD
     Stop --> WT
     Ledger <--> WT
     DoD -->|"Pass 42/42"| Notes
-    DoD -->|"Fail -> GateTrapEntry"| Mneme
-    Notes -->|"Receipt-Gated Mint"| Mneme
-    Mneme -->|"Scoped Recall & HotScopeReflex"| Boot
-    Mneme -->|"Sensitize 80% -> 65%"| Post
+    DoD -->|"Fail -> GateTrap"| Mneme
+    Notes -->|"Receipt Mint"| Mneme
+    Mneme -->|"Scoped Recall"| Boot
+    Mneme -->|"Sensitize 65%"| Post
     Notes --> Session
     Mneme --> Session
 ```
