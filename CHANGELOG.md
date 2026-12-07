@@ -7,7 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ---
 
 ## [v4.43.0] - 2026-12-07
-
 > Add Brazilian Portuguese (pt-br) open-core localization; Fix polyast TS/Svelte wrapped header statement bleed, non-Go range verify skip, and EDIT verify receipt caching; Switch Page 0 Mermaid topology to 4-row flowchart TB with subgraph-level links; Open-core i18n substrate, locale config, I18nParity check, and Polish (pl) Day-0 localization (Apache 2.0)
 
 ### Agent Upgrade & New Surfaces
@@ -26,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Surface net-new cross-file `phantom_wire_key` collisions introduced by new Go JSON tags in diff scope (`SUB-4219`)**: Surface cross-file `phantom_wire_key` collisions from new Go JSON tags and isolate NOMOS_PLUGINS_ROOT in doc parity test.
 
 ### Release & Packaging (`README.md`, `nomos.yaml`, `nomos cli`)
+- **Decompose resolveLocalBinary in packaging/vscode/lib/binary.js below max cyclomatic complexity (`SUB-4299`)**: Decompose resolveLocalBinary into focused helpers so full-repo release verification passes 42/42.
 - **Add accountability-over-turn-1-speed trade-off note to README (`SUB-4294`)**: Add accountability-over-turn-1-speed trade-off callout under 3-Step Tonight Ramp in README.
 - **Lead agent setup with zero-pipe launchers and document PM-fleet local verifier mode (`SUB-4285`)**: Prioritize zero-pipe agent launchers in README, `SKILL.md`, and llms.txt SSoT and document silent-verifier mode for external PM/worktree fleets.
 - **Tighten open-core README for austere developer-first posture (`SUB-4281`)**.
