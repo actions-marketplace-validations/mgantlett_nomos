@@ -298,3 +298,22 @@ func TestVerifyReceiptCache_PreservesReceiptAcrossIdenticalTreeRewrite(t *testin
 		t.Fatal("expected invalidated receipt file to be removed from cache")
 	}
 }
+
+// TestVerifyReceiptCache_PersistsAndReusesAcrossEditToCommit verifies that a passing
+// EDIT-phase working-tree verification receipt is reused by pre-commit and invalidated on 1-byte drift.
+// @verifies TC-SYNC-020
+func TestVerifyReceiptCache_PersistsAndReusesAcrossEditToCommit(t *testing.T) {
+	repoDir, wtDir := initDedupTestRepoAndWorktree(t, "SUB-107")
+	src := "package deduptest\n\n// Quad multiplies v by four.\nfunc Quad(v int) int { return v * 4 }\n"
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src)
+
+	syncVerifyCommandReceipt(repoDir, wtDir, "SUB-107", "", false, true, syntheticPassingPipelineReport())
+	if loadValidWorkingTreeVerifyReceipt(repoDir, wtDir, "SUB-107", true, time.Now()) == nil {
+		t.Fatal("expected passing receipt persisted from EDIT verify to be reusable on immediate commit")
+	}
+
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src+"\n// byte drift\n")
+	if loadValidWorkingTreeVerifyReceipt(repoDir, wtDir, "SUB-107", true, time.Now()) != nil {
+		t.Fatal("expected 1-byte drift after EDIT verify to invalidate cached working-tree receipt")
+	}
+}

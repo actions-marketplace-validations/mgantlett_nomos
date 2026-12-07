@@ -174,9 +174,7 @@ func runVerificationWithPR(out io.Writer, spec verifyRunSpec, prFlags verifyPRFl
 	}
 	report, err := verify.NewPipeline(verify.DefaultBaselineGates()).Execute(ctx)
 	inspectcmd.RecordVerificationAnomalies(repoRoot, activeTask, "verify", report, err)
-	if !strings.EqualFold(ctx.Phase, "EDIT") || report == nil || !report.Passed {
-		syncVerifyCommandReceipt(repoRoot, targetDir, activeTask, spec.commitRange, baseline, spec.strict, report)
-	}
+	syncVerifyCommandReceipt(repoRoot, targetDir, activeTask, spec.commitRange, baseline, spec.strict, report)
 	if err != nil {
 		return err
 	}

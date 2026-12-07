@@ -62,6 +62,9 @@ func collectWrappedHeaderSpan(cleanLines []string, startIdx, maxJoin int) (strin
 		}
 		b.WriteString(cleanLines[i])
 		parenBalance += strings.Count(cleanLines[i], "(") - strings.Count(cleanLines[i], ")")
+		if parenBalance <= 0 && strings.HasSuffix(strings.TrimSpace(cleanLines[i]), ";") {
+			return cleanLines[startIdx], startIdx
+		}
 		if parenBalance <= 0 && hasHeaderTerminator(cleanLines[i], i+1, limit, cleanLines) {
 			return b.String(), i
 		}

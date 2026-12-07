@@ -111,7 +111,14 @@ func ResolveGoTestPackages(ctx *vscope.VerifyContext, root, targetDir string) []
 }
 
 func shouldSkipGoSuiteForNonGoDiff(ctx *vscope.VerifyContext, root string) bool {
-	if ctx == nil || ctx.AllFiles || ctx.IsBaseline || os.Getenv(envForceFullGoTest) == "1" || !vscope.IsWorktreeContext(ctx, root) {
+	if ctx == nil || ctx.AllFiles || ctx.IsBaseline || os.Getenv(envForceFullGoTest) == "1" {
+		return false
+	}
+	if vscope.HasCommitRangeScope(ctx) {
+		files := resolveToolchainScopeFiles(ctx, root)
+		return !hasGoOrContractImpact(files)
+	}
+	if !vscope.IsWorktreeContext(ctx, root) {
 		return false
 	}
 	files := resolveToolchainScopeFiles(ctx, root)

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -96,5 +98,49 @@ func TestResolveGoMerkleCacheDir_EditTiering(t *testing.T) {
 	}
 	if CanUseToolchainReceiptCache(&vscope.VerifyContext{Phase: "EDIT"}) {
 		t.Fatal("expected EDIT phase to bypass disk full toolchain receipt cache")
+	}
+}
+
+func TestShouldSkipGoSuiteForNonGoRangePush(t *testing.T) {
+	t.Setenv(envForceFullGoTest, "")
+	repoDir := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		out, err := workspace.RunSafeGit(repoDir, args...)
+		if err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-b", constants.ValMain)
+	runGit("config", "user.email", "test@nomos.local")
+	runGit("config", "user.name", "Nomos Test")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "--no-verify", "-m", "chore: base")
+	baseSHA := runGit("rev-parse", "HEAD")
+
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Updated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "--no-verify", "-m", "docs: update readme")
+	docSHA := runGit("rev-parse", "HEAD")
+
+	if !shouldSkipGoSuiteForNonGoDiff(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: repoDir, CommitRange: baseSHA + ".." + docSHA}, repoDir) {
+		t.Fatal("expected non-Go pre-push commit range to skip full Go test suite")
+	}
+
+	if err := os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "main.go")
+	runGit("commit", "--no-verify", "-m", "fix: add main")
+	goSHA := runGit("rev-parse", "HEAD")
+
+	if shouldSkipGoSuiteForNonGoDiff(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: repoDir, CommitRange: docSHA + ".." + goSHA}, repoDir) {
+		t.Fatal("expected Go pre-push commit range to run Go test suite")
 	}
 }

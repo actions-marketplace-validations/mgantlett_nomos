@@ -84,3 +84,39 @@ export function stripTitleNoise(rawTitle: string, denom: number): string {
 		}
 	})
 }
+
+func TestTSAndSvelteWrappedStatementsDoNotBleedIntoDocstrings(t *testing.T) {
+	ctx := context.Background()
+	engine, err := GetDefaultEngine()
+	if err != nil {
+		t.Fatalf("GetDefaultEngine: %v", err)
+	}
+
+	tsSrc := `const VALID = new Set<string>([
+	'a',
+	'b',
+]);
+
+/** Resolves a canonical value. */
+export function resolveValue(v: string): string {
+	return v;
+}
+`
+	tsRep, tsErr := engine.ParseAndEvaluate(ctx, "showcase.ts", []byte(tsSrc))
+	if tsErr != nil || len(tsRep.Functions) != 1 || !tsRep.Functions[0].Documented || tsRep.Functions[0].Line != 7 {
+		t.Fatalf("expected documented resolveValue at line 7, got err=%v rep=%+v", tsErr, tsRep)
+	}
+
+	svelteSrc := `<script lang="ts">
+	hydrateState();
+	// Increments revision on update.
+	const onUpdated = () => {
+		return 1;
+	};
+</script>
+`
+	svRep, svErr := engine.ParseAndEvaluate(ctx, "Layout.svelte", []byte(svelteSrc))
+	if svErr != nil || len(svRep.Functions) != 1 || !svRep.Functions[0].Documented || svRep.Functions[0].Line != 4 {
+		t.Fatalf("expected documented onUpdated at line 4, got err=%v rep=%+v", svErr, svRep)
+	}
+}
