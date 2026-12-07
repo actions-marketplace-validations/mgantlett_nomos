@@ -396,7 +396,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 `CheckPolyglotUncheckedErrors`, `CheckCoverageExclusionDirectives`, and `CheckManifestImportFallbacks` enforce polyglot exception hygiene and block coverage pragmas or manifest `ImportError` fallbacks. `DetectPolyglotDesignSlop` rejects dead or single-caller one-line wrappers, caps nesting at `5`, and enforces cognitive complexity (`10` Python/Ruby, `15` brace languages). `ScanCorpusBoundaryWireDrift` rejects untyped DTO domain maps (`untyped_boundary_read`) and consumer `snake_case` reads missing declared wire keys (`phantom_wire_key`).
 
 ### 4.6 Embedded Template Target-Language AST Gates (`#PolyglotASTEngine`)
-`polyast.ResolveEmbeddedTemplateLanguage` and `polyast.StripGoTemplatePlaceholders` scan `.ts.tmpl`, `.tsx.tmpl`, `.js.tmpl`, `.mjs.tmpl`, `.py.tmpl`, and `.sh.tmpl` scaffold templates under target-language rules. Placeholder stripping preserves exact line counts so `MaxFileLOC`, `: any` escape checks, and unchecked-error scans enforce parity before scaffolding.
+`polyast.ResolveEmbeddedTemplateLanguage` and `polyast.StripGoTemplatePlaceholders` scan `.ts.tmpl`, `.tsx.tmpl`, `.js.tmpl`, `.mjs.tmpl`, `.py.tmpl`, and `.sh.tmpl` scaffold templates under target-language rules. Placeholder stripping preserves exact line counts so `MaxFileLOC`, `: any` escape checks, and unchecked-error scans enforce parity before scaffolding. Embedded `.tmpl` scaffolds also register as standalone topology entrypoints so host scans report zero false-positive dust.
 
 ---
 
