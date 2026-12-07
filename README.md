@@ -31,6 +31,8 @@ Git             -> main stays read-only & verified; shortcuts fail closed before
 | **2. Solo Tonight Guard** | `30s` · `feat/*` ratchet | `nomos init` *(or `--local`)* | Locks existing debt in `nomos.baseline.json` so zero legacy files fail, while blocking test edits, hollow stubs, stripped `WORKAROUND` labels, and secret leaks |
 | **3. Team & Fleet Scale** | Optional when needed | `nomos init --ci` / `--worktrees` | Adds PR diff-mutation proofs, OASIS SARIF, and isolated multi-agent Git worktrees once parallel sessions or team reviews require them |
 
+> **Accountability Over Turn-1 Speed:** Nomos is built for accountability and compounding structure, not faster turn-1 code dumps. Expect a small amount of upfront gate friction on Run 1 in exchange for clean codebases that stay fast instead of rotting into rewrites on Runs 3 through 100.
+
 ### Two Ways to Set Up in 30 Seconds (Or Scan in Browser First)
 
 > **Zero-Install Browser Scan (5s):** Paste any public GitHub repo at [**sophialabs.ca/xray**](https://sophialabs.ca/xray), or replace `github.com` with `sophialabs.ca` in your URL bar (e.g. `https://sophialabs.ca/go-chi/chi`). Inspect its 11-language `AI Hangover Score` (`0-100`) and grab a pre-computed `nomos.baseline.json` plus a 4-line GitHub Action PR gate before installing anything locally.
