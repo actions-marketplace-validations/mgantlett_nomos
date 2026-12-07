@@ -228,6 +228,8 @@ func isIgnoredLiteral(val string) bool {
 		"strings": true, "status": true, "error": true, "nomos": true,
 		"message": true, "id": true, "data": true,
 		"type": true, "name": true, "json": true, "ok": true, "text": true,
+		"string": true, "number": true, "object": true, "boolean": true,
+		"undefined": true, "function": true,
 	}
 	return common[val]
 }

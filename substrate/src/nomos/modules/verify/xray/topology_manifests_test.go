@@ -37,3 +37,28 @@ func TestTopologyManifests_LibraryExportsAndScriptsZeroFalsePositives(t *testing
 			rep.UnreachedFiles, rep.HangoverScore, rep.Topology.Dust)
 	}
 }
+
+func TestTopologyManifests_EmbeddedScaffoldTemplatesAreEntrypoints(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scaffold-repo")
+	write := func(rel, body string) {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/scaffold\n\ngo 1.26\n")
+	write("main.go", "package main\n\n// main starts the CLI.\nfunc main() { println(\"ok\") }\n")
+	write("templates/hooks/nomos.ts.tmpl", "/** OpenCode hook template. */\nexport function plugin(): number { return 1; }\n")
+
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.UnreachedFiles != 0 || rep.HangoverScore != 0 {
+		t.Fatalf("expected embedded .tmpl scaffold to be treated as standalone entrypoint with 0 dust and 0 score, got unreached=%d score=%d dust=%+v",
+			rep.UnreachedFiles, rep.HangoverScore, rep.Topology.Dust)
+	}
+}

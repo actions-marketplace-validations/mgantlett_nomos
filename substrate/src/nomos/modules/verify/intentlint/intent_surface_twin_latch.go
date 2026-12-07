@@ -138,7 +138,7 @@ func resolveUntwinnedSubPreflight(cleanDir, taskKey string) (string, string, boo
 		return "", "", false
 	}
 	cleanKey := ResolveSubTaskKeyForPreflight(cleanDir, taskKey)
-	if !strings.HasPrefix(cleanKey, "SUB-") {
+	if !strings.HasPrefix(cleanKey, subTaskKeyPrefix) {
 		return "", "", false
 	}
 	mode := loadEffectiveWorktreeTwinMode(cleanDir)

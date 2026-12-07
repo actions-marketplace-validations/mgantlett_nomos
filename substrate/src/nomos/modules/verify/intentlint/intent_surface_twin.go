@@ -233,7 +233,7 @@ func ValidateWorktreeIntentTwin(worktreeDir, commitMsg, mode string) string {
 		return ""
 	}
 	subjectKey, commitType, twinKeys := extractSubCommitTwinContext(commitMsg)
-	if !strings.HasPrefix(subjectKey, "SUB-") {
+	if !strings.HasPrefix(subjectKey, subTaskKeyPrefix) {
 		return ""
 	}
 	if len(twinKeys) == 0 {
@@ -310,7 +310,7 @@ func ValidateCommitIntentTwinMode(commitMsg, mode string) string {
 		return ""
 	}
 	subjectKey, commitType, twinKeys := extractSubCommitTwinContext(commitMsg)
-	if !strings.HasPrefix(subjectKey, "SUB-") || (normMode == config.IntentTwinModeFeat && commitType != "feat") {
+	if !strings.HasPrefix(subjectKey, subTaskKeyPrefix) || (normMode == config.IntentTwinModeFeat && commitType != "feat") {
 		return ""
 	}
 	if len(twinKeys) == 0 {

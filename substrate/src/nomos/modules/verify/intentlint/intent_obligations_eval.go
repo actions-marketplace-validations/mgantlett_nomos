@@ -176,7 +176,7 @@ func checkStaleSpecObligations(gateName string, ctx *vscope.VerifyContext, root 
 
 func collectInFlightSubSpecDigests(ctx *vscope.VerifyContext, root string, intentRoots []string) map[string]bool {
 	subKey, wt := resolveContractScanScope(ctx, root)
-	if !strings.HasPrefix(subKey, "SUB-") {
+	if !strings.HasPrefix(subKey, subTaskKeyPrefix) {
 		return nil
 	}
 	trunkRoot := resolvePrimaryObligationRoot(wt, root)
@@ -281,7 +281,7 @@ func EvaluatePlaneViolationsWithRoots(taskKey string, modifiedFiles []string, in
 		substrateRoots = []string{"substrate"}
 	}
 	var violations []string
-	isSub := strings.HasPrefix(taskKey, "SUB-")
+	isSub := strings.HasPrefix(taskKey, subTaskKeyPrefix)
 	isInt := strings.HasPrefix(taskKey, "INT-")
 	for _, f := range modifiedFiles {
 		clean := strings.Trim(strings.ReplaceAll(f, "\\", "/"), "/")

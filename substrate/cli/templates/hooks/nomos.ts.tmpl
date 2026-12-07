@@ -77,13 +77,18 @@ function runNomosHook(subcmd: string, payload: Record<string, unknown>): Record<
   }
 }
 
+/** Returns true when val is a string primitive. */
+function isStr(val: unknown): val is string {
+  return typeof val === "string";
+}
+
 /** Extracts systemMessage, additionalContext, or ephemeralMessage from a Nomos hook JSON payload. */
 function extractAdvisoryText(parsed: Record<string, unknown> | null): string {
   if (!parsed) {
     return "";
   }
   const spec = parsed.hookSpecificOutput as Record<string, unknown> | undefined;
-  if (spec && typeof spec.additionalContext === "string") {
+  if (spec && isStr(spec.additionalContext)) {
     return spec.additionalContext.trim();
   }
   const steps = parsed.injectSteps as Array<Record<string, unknown>> | undefined;
@@ -91,10 +96,10 @@ function extractAdvisoryText(parsed: Record<string, unknown> | null): string {
     return "";
   }
   const sys = steps[0].systemMessage as Record<string, unknown> | undefined;
-  if (sys && typeof sys.systemMessage === "string") {
+  if (sys && isStr(sys.systemMessage)) {
     return sys.systemMessage.trim();
   }
-  return typeof steps[0].ephemeralMessage === "string" ? steps[0].ephemeralMessage.trim() : "";
+  return isStr(steps[0].ephemeralMessage) ? steps[0].ephemeralMessage.trim() : "";
 }
 
 /** Queries Nomos SessionStart orientation text for a given workspace directory and session ID. */
@@ -149,7 +154,7 @@ function enforcePreToolDecision(
     tool_input: args,
   });
   if (parsed && parsed.decision === "deny") {
-    const reason = typeof parsed.reason === "string" && parsed.reason !== ""
+    const reason = isStr(parsed.reason) && parsed.reason !== ""
       ? parsed.reason
       : "Blocked by Nomos pre-tool governance.";
     throw new Error(reason);
@@ -191,7 +196,7 @@ function evaluateOpenCodeAfter(
     tool_response: output?.output || "",
   });
   const advisory = [orientation, extractAdvisoryText(parsed)].filter(Boolean).join("\n\n");
-  if (advisory && output && typeof output.output === "string") {
+  if (advisory && output && isStr(output.output)) {
     output.output = `${output.output}\n\n${advisory}`;
   }
 }
@@ -200,7 +205,7 @@ function evaluateOpenCodeAfter(
 function resolveStopBlockReason(cwd: string, sessionID: string): string {
   const parsed = runNomosHook("stop", { hook_event_name: "Stop", session_id: sessionID, cwd });
   if (parsed && (parsed.decision === "block" || parsed.decision === "deny")) {
-    return typeof parsed.reason === "string" && parsed.reason !== ""
+    return isStr(parsed.reason) && parsed.reason !== ""
       ? parsed.reason
       : "Blocked by Nomos stop verification.";
   }
@@ -213,7 +218,7 @@ function evaluateOpenCodeEvent(cwd: string, payload?: OpenCodeEventEnvelope): vo
     return;
   }
   const props = payload.event.properties;
-  const sid = props && typeof props.sessionID === "string" ? props.sessionID : "";
+  const sid = props && isStr(props.sessionID) ? props.sessionID : "";
   const reason = resolveStopBlockReason(cwd, sid);
   if (reason) {
     throw new Error(reason);
@@ -226,14 +231,14 @@ function extractV2ToolResponseText(result?: OpenCodeV2ToolResult): string {
     return "";
   }
   let text = "";
-  if (typeof result.content === "string") {
+  if (isStr(result.content)) {
     text = result.content;
   } else if (Array.isArray(result.content)) {
     text = result.content
-      .map((part) => (part && typeof part.text === "string" ? part.text : ""))
+      .map((part) => (part && isStr(part.text) ? part.text : ""))
       .filter(Boolean)
       .join("\n");
-  } else if (typeof result.output === "string") {
+  } else if (isStr(result.output)) {
     text = result.output;
   }
   const outObj = result.output as Record<string, unknown> | undefined;
@@ -253,9 +258,9 @@ function appendV2ResultAdvisory(ev: OpenCodeV2AfterEvent, advisory: string): voi
   }
   if (Array.isArray(ev.result.content)) {
     ev.result = { ...ev.result, content: [...ev.result.content, { type: "text", text: `\n\n${advisory}` }] };
-  } else if (typeof ev.result.content === "string") {
+  } else if (isStr(ev.result.content)) {
     ev.result = { ...ev.result, content: `${ev.result.content}\n\n${advisory}` };
-  } else if (typeof ev.result.output === "string") {
+  } else if (isStr(ev.result.output)) {
     ev.result = { ...ev.result, output: `${ev.result.output}\n\n${advisory}` };
   }
 }
