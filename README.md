@@ -38,7 +38,7 @@ Git             -> main stays read-only & verified; shortcuts fail closed before
 **Path A - Paste 1 Prompt Into Your Coding Agent (Zero Manual Setup):**
 
 ```text
-Install Nomos (curl -fsSL https://sophialabs.ca/install | bash) and run `nomos xray .` to summarise our Day-0 AI Hangover Score and top 3 hotspots. Then run `nomos init` so Branch Guard, brownfield baseline ratcheting, and agent hooks run underneath future feature branches (use `nomos init --local` to keep git status clean; do not enable `--worktrees`).
+Run `npx --yes @mgantlett/nomos xray .` (or `uvx nomos-cli xray .` / `brew install --cask mgantlett/tap/nomos`) to summarise our Day-0 AI Hangover Score and top 3 hotspots. Then run `nomos init` so Branch Guard, brownfield baseline ratcheting, and agent hooks run underneath future feature branches (use `nomos init --local` for a zero-git-status stealth trial or if we already run our own PM agent / custom worktree orchestrator; never enable `--worktrees` on Day 0).
 ```
 
 **Path B - Run 3 Commands in Your Terminal:**
@@ -86,6 +86,7 @@ Every single-repository governance capability ships locally in the open-source `
 ### 3. Optional Scale-Up When You Outgrow Single Branches (`--ci`, `--worktrees`)
 - **Zero-Trust CI Diff-Mutation Proofs (`nomos init --ci`, `nomos verify --pr --mutate-diff`):** Mutates newly added conditionals/returns across Go, TS/JS, and Python so tautological tests fail closed on PRs, emits OASIS SARIF 2.1.0 for GitHub Code Scanning, and posts PR receipts via `action.yml`.
 - **Parallel Multi-Agent Worktrees (`nomos init --worktrees`):** Upgrade on demand when running multiple concurrent agents to enforce disposable `git worktree` sandboxes, live exported-symbol collision radar (`MTPO`), and causal spec-before-code (`INT`/`SUB`) separation (see Architecture Blueprint below).
+  - *Already running your own PM agent, inbox queue, or custom git worktree orchestrator?* Keep Nomos in silent-verifier mode (`nomos init --local` or `nomos init` without `--worktrees`) so Nomos gates commits without colliding with your outer worktree scheduler.
 
 ---
 

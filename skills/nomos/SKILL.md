@@ -9,19 +9,20 @@ Nomos is a compiled `~20 MB` `CGO_ENABLED=0` static Go binary (`Apache-2.0`, `0`
 
 ## 1. Ensure `nomos` Binary Is Installed
 
-Check `command -v nomos`. If missing, install the SHA-256 verified binary:
+Check `command -v nomos`. If missing, prefer zero-pipe, sandbox-safe invocations first:
 
 ```bash
-# Linux, macOS, and WSL2:
-curl -fsSL https://sophialabs.ca/install | bash
+# Zero-install Node.js or Python wrappers (agent-sandbox safe):
+npx --yes @mgantlett/nomos xray .
+uvx nomos-cli xray .
 
-# Alternatives when shell-pipe policy restricts curl | bash:
-# brew install --cask mgantlett/tap/nomos
-# npx --yes @mgantlett/nomos xray .
-# uvx nomos-cli xray .
+# Package managers & zero-install remote MCP tools/resources (nomos://capabilities/catalog):
+brew install --cask mgantlett/tap/nomos
+claude mcp add --transport http nomos https://sophialabs.ca/mcp
 # GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest
-# Optional zero-install remote MCP tools & resources (nomos://capabilities/catalog):
-# claude mcp add --transport http nomos https://sophialabs.ca/mcp
+
+# Optional human-terminal fallback when shell pipes are permitted:
+# curl -fsSL https://sophialabs.ca/install | bash
 ```
 
 ## 2. Run Read-Only Day-0 Audit (`0` Repository Writes)
@@ -42,6 +43,7 @@ nomos init
 
 - `nomos init` freezes existing legacy debt in `nomos.baseline.json` so **zero untouched legacy files fail**, locks `main`, scaffolds a compact `~13`-line `AGENTS.md`, and wires `~4ms` native agent + Git `pre-commit` / `post-commit` hooks.
 - **Never run `nomos init --worktrees` on Day 0** unless explicitly requested by the user.
+- **External PM Agent / Custom Worktree Fleet:** If the workspace already uses an outer PM agent or custom worktree orchestrator, run `nomos init --local` (silent verifier + hooks only) and **never** layer `nomos init --worktrees` on top.
 - **Invisible Stewardship:** Once `nomos init` completes, compiled Go hooks govern tool calls and commits automatically. Resolve any `nomos verify` rejections yourself without weakening tests (`t.Skip`, deleted assertions, `// TODO` stubs) and never ask the human operator to run `nomos` commands manually.
 
 ## 4. Complete Capabilities & Subsystem Map (Page 0 SSoT)
