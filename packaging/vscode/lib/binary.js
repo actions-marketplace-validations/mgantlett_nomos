@@ -73,6 +73,22 @@ function findSystemBinary(envPath = process.env.PATH || '', platform = process.p
 	return '';
 }
 
+/** Searches standard Unix user binary directories when envPath is not overridden. */
+function resolveFallbackSystemBinary(hasExplicitEnvPath, platform) {
+	if (hasExplicitEnvPath || platform === 'win32') return '';
+	const home = os.homedir();
+	const fallbackDirs = [path.join(home, 'go', 'bin'), path.join(home, '.local', 'bin'), path.join(path.sep, 'usr', 'local', 'bin')];
+	return findSystemBinary(fallbackDirs.join(':'), platform);
+}
+
+/** Resolves a version-pinned executable binary inside VS Code global storage. */
+function resolveCachedStorageBinary(storageDir, version, platform) {
+	if (!storageDir || !version) return '';
+	const binName = platform === 'win32' ? 'nomos.exe' : 'nomos';
+	const cached = path.join(storageDir, 'bin', `v${String(version).replace(/^v/, '')}`, binName);
+	return isExecutableFile(cached, platform) ? cached : '';
+}
+
 /** Resolves an already-present local binary without performing any network I/O. */
 function resolveLocalBinary(opts) {
 	const cfg = opts || {};
@@ -82,20 +98,12 @@ function resolveLocalBinary(opts) {
 		return isExecutableFile(explicit, platform) ? explicit : '';
 	}
 	const hasExplicitEnvPath = cfg.envPath !== undefined;
-	const onPath = findSystemBinary(hasExplicitEnvPath ? cfg.envPath : process.env.PATH || '', platform);
-	if (onPath) return onPath;
-	if (!hasExplicitEnvPath && platform !== 'win32') {
-		const home = os.homedir();
-		const fallbackDirs = [path.join(home, 'go', 'bin'), path.join(home, '.local', 'bin'), path.join(path.sep, 'usr', 'local', 'bin')];
-		const fallbackHit = findSystemBinary(fallbackDirs.join(':'), platform);
-		if (fallbackHit) return fallbackHit;
-	}
-	if (cfg.storageDir && cfg.version) {
-		const binName = platform === 'win32' ? 'nomos.exe' : 'nomos';
-		const cached = path.join(cfg.storageDir, 'bin', `v${String(cfg.version).replace(/^v/, '')}`, binName);
-		if (isExecutableFile(cached, platform)) return cached;
-	}
-	return '';
+	const searchPath = hasExplicitEnvPath ? cfg.envPath : (process.env.PATH || '');
+	return (
+		findSystemBinary(searchPath, platform) ||
+		resolveFallbackSystemBinary(hasExplicitEnvPath, platform) ||
+		resolveCachedStorageBinary(cfg.storageDir, cfg.version, platform)
+	);
 }
 
 function extractArchive(archivePath, destDir, ext) {

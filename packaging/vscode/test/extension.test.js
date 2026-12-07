@@ -340,3 +340,7 @@ test('activate registers all 6 Nomos commands, MCP provider, status bar, and sav
 		fs.rmSync(fakeBinDir, { recursive: true, force: true });
 	}
 });
+
+test('resolveLocalBinary returns empty string cleanly for empty envPath and storageDir', () => {
+	assert.equal(resolveLocalBinary({ envPath: '', storageDir: '', version: '4.43.0', platform: 'linux' }), '');
+});
