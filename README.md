@@ -3,11 +3,11 @@
 **Agents guess; Git cannot. An Apache 2.0 static Go binary beneath any coding agent (0 LLM tokens, zero cloud account).**
 
 [![CI](https://github.com/mgantlett/nomos/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/mgantlett/nomos/actions/workflows/ci.yaml)
-[![Release](https://img.shields.io/badge/Release-v4.43.0-0284C7)](https://github.com/mgantlett/nomos/releases/latest)
-[![License](https://img.shields.io/badge/License-Apache_2.0-0284C7)](LICENSE)
-[![Docs](https://img.shields.io/badge/Docs-sophialabs.ca-0284C7)](https://sophialabs.ca/docs/introduction)
+[![Release](.github/badges/release.svg)](https://github.com/mgantlett/nomos/releases/latest)
+[![License](.github/badges/license.svg)](LICENSE)
+[![Docs](.github/badges/docs.svg)](https://sophialabs.ca/docs/introduction)
 [![Nomos X-Ray](https://sophialabs.ca/api/xray/badge/mgantlett/nomos.svg)](https://sophialabs.ca/mgantlett/nomos)
-[![Telemetry](https://img.shields.io/badge/Telemetry-Live-0284C7)](https://sophialabs.ca/system/analytics)
+[![Telemetry](.github/badges/telemetry.svg)](https://sophialabs.ca/system/analytics)
 
 **Nomos** is a single `~20 MB` static Go binary (`Apache 2.0`, `0` LLM tokens, zero cloud account) between your coding agent (**Claude Code**, **Cursor**, **OpenCode**, **Codex**, **Gemini CLI**, **Antigravity**, **Windsurf**, **VS Code / Copilot**, plus Git-hook enforcement for **Aider** and any CLI agent) and Git. Start tonight in 30 seconds without learning a framework: lock Day-0 legacy debt in place, block test-weakening, hollow stubs, and stripped `WORKAROUND` warnings in `24ms`, and scale up to CI mutation proofs or parallel Git worktrees only when your blast radius grows:
 
