@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.43.0] - 2026-12-07
+
+> Add Brazilian Portuguese (pt-br) open-core localization; Fix polyast TS/Svelte wrapped header statement bleed, non-Go range verify skip, and EDIT verify receipt caching; Switch Page 0 Mermaid topology to 4-row flowchart TB with subgraph-level links; Open-core i18n substrate, locale config, I18nParity check, and Polish (pl) Day-0 localization (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`, `nomos cli`, `nomos.yaml`.
+
+### Intent & Specifications
+- **Switch Page 0 Mermaid topology to 4-row flowchart TB with subgraph-level links (`INT-2510`)**.
+- **Redesign Page 0 Mermaid topology into aligned 4-column flowchart LR (`INT-2508`)**.
+- **Define open-core multi-language i18n contract and Polish technical glossary (`INT-2482`)**: Define open-core locale contract and Polish technical glossary SSoT.
+
+### Verification & Quality Gates (`nomos verify`, `nomos cli`)
+- **Fix polyast TS/Svelte wrapped header statement bleed, non-Go range verify skip, and EDIT verify receipt caching (`SUB-4295`)**: Fix polyast TS/Svelte statement bleed into JSDoc headers, skip Go suite on non-Go/attested --range pushes, and persist passing EDIT-phase verify receipts.
+- **Add `single_line_boolean_golf` anti-Goodhart delta check (`INT-2495`, `SUB-4261`)**.
+- **Surface net-new cross-file `phantom_wire_key` collisions introduced by new Go JSON tags in diff scope (`SUB-4219`)**: Surface cross-file `phantom_wire_key` collisions from new Go JSON tags and isolate NOMOS_PLUGINS_ROOT in doc parity test.
+
+### Release & Packaging (`README.md`, `nomos.yaml`, `nomos cli`)
+- **Add accountability-over-turn-1-speed trade-off note to README (`SUB-4294`)**: Add accountability-over-turn-1-speed trade-off callout under 3-Step Tonight Ramp in README.
+- **Lead agent setup with zero-pipe launchers and document PM-fleet local verifier mode (`SUB-4285`)**: Prioritize zero-pipe agent launchers in README, `SKILL.md`, and llms.txt SSoT and document silent-verifier mode for external PM/worktree fleets.
+- **Tighten open-core README for austere developer-first posture (`SUB-4281`)**.
+- **Add Brazilian Portuguese (pt-br) open-core localization (`INT-2488`, `SUB-4240`)**: `Intent/i18n/glossary.pt-br.yaml` defines cleanroom Brazilian Portuguese glossary and plural rules.
+- **Implement open-core i18n substrate, locale config, I18nParity check, and Polish (pl) Day-0 localization (`INT-2483`, `SUB-4222`)**: Implement open-core multi-language core/i18n, locale schema parity, ContractParityGate i18n check, Day-0 Polish CLI, and `README.pl.md`.
+
+---
+
 ## [v4.42.0] - 2026-12-03
 
 > Zero-SaaS Git-Ref Distributed Task Claims, Cross-Harness HandoffCapsule & Lease Takeover, and Ambient Peer-Claim Radar; CoordinationConfig SSoT & SafeGitCommandContext; Universal 8-Agent Hook Session Ledger & Subagent Rollup; Managed Launcher /dl Distribution Routing (Apache 2.0)
