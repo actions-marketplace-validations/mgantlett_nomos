@@ -3,7 +3,7 @@
 **Agents guess; Git cannot. An Apache 2.0 static Go binary beneath any coding agent (0 LLM tokens, zero cloud account).**
 
 [![CI](https://github.com/mgantlett/nomos/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/mgantlett/nomos/actions/workflows/ci.yaml)
-[![Release](https://img.shields.io/github/v/release/mgantlett/nomos?label=Release&color=0284C7)](https://github.com/mgantlett/nomos/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v4.43.0-0284C7)](https://github.com/mgantlett/nomos/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache_2.0-0284C7)](LICENSE)
 [![Docs](https://img.shields.io/badge/Docs-sophialabs.ca-0284C7)](https://sophialabs.ca/docs/introduction)
 [![Nomos X-Ray](https://sophialabs.ca/api/xray/badge/mgantlett/nomos.svg)](https://sophialabs.ca/mgantlett/nomos)
