@@ -19,7 +19,7 @@ type: spec
 
 Gen 2 Nomos quality gates relied on stateless line-scanning regex heuristics for complexity, docstring density, and forbidden literal audits. Line regexes broke on polyglot workspaces and produced false positives inside comments and multiline strings. Gen 3 replaced line regexes with CGo Tree-sitter bindings, which broke static cross-compilation and required host C toolchains.
 
-In strict compliance with **Law 2 (The Non-Verbal Proof Law)**, this specification formalizes the **Pure-Go Polyglot AST Gate and X-Ray Engine** (`polyast` and `xray`). The engine executes `go/ast` for Go alongside pure-Go comment- and string-stripping structural parsers across TypeScript, Svelte, Python, Ruby, Rust, C/C++, Java, Kotlin, and C#. All parsers compile with `CGO_ENABLED=0` and require zero WebAssembly or C runtimes. The engine also validates HTML, CSS, YAML, and Markdown files.
+In strict compliance with **Law 2 (The Non-Verbal Proof Law)**, this specification formalizes the **Pure-Go Polyglot AST Gate and X-Ray Engine** (`polyast` and `xray`). The engine executes `go/ast` for Go alongside pure-Go comment- and string-stripping parsers across TypeScript, JavaScript, Svelte, Python, Ruby, and Rust. It also covers C/C++, Java, Kotlin, C#, and PHP (12 code families). All parsers compile with `CGO_ENABLED=0` and require zero WebAssembly or C runtimes. The engine also validates HTML, CSS, YAML, and Markdown files.
 
 The engine binds directly to `polyast.PolyglotASTEngine` and `polyast.GateEvaluationReport` (`substrate/src/nomos/modules/verify/polyast/types.go`). It evaluates extracted AST metrics against `config.ThresholdsConfig` (`nomos.yaml` and `nomos.schema.json`) across all 42 DoD gates.
 
@@ -55,7 +55,7 @@ graph TD
 `polyast` avoids CGo grammars and WebAssembly runtimes entirely. It strips comments, docstrings, raw strings, and character literals in one pass before tracking declaration scopes:
 
 1. **Go (`go/ast` & Brace Scanner):** Parses full compiler AST nodes alongside brace-delimited `func` declarations, doc comments, and control-flow branches (`if`, `for`, `case`, `&&`, `||`).
-2. **Brace Languages (`typescript`, `svelte`, `rust`, `c`, `cpp`, `java`, `kotlin`, `csharp`):** Validates balanced `{}`/`()`/`[]` delimiters over cleaned source and extracts Svelte `<script>` blocks. It attaches doc comments and counts branches (`if`, `for`, `foreach`, `while`, `catch`, `case`, `?`, `&&`, `||`, `??`).
+2. **Brace Languages (`typescript`, `javascript`, `svelte`, `rust`, `c`, `cpp`, `java`, `kotlin`, `csharp`, `php`):** Validates balanced `{}`/`()`/`[]` delimiters over cleaned source. It extracts Svelte `<script>` blocks, JS member/prototype functions, and PHP functions/methods. It attaches doc comments and counts control branches (`if`, `elseif`, `for`, `foreach`, `while`, `catch`, `case`, `?`, `&&`, `||`, `??`).
 3. **Indentation & Block-Keyword Languages (`python`, `ruby`):** Tracks `def` indentation depth in Python with decorator climbing. It also tracks `def` and `do`..`end` nesting in Ruby alongside decision branches.
 
 ### 3.2 Concrete Mathematical Predicates
@@ -172,13 +172,13 @@ The Pure-Go Polyglot AST Engine directly underpins nine automated sensor probes 
 
 1. **`Cell 2.1 (anti_shim)`**: Detects empty AST blocks, stub bodies, constant-return shims, coverage pragmas, and ceremonial magic-byte slices (`CheckCeremonialMagicByteShims`).
 2. **`Cell 2.1 (docstrings)`**: Evaluates docstring adjacency across exported functions.
-3. **`Cell 1.1 (complexity)`**: Computes $M(F)$ across 11 languages and rejects mid-switch `default:` clauses. Emits `file:start-end` extraction targets on complexity, LOC, or arity breaches.
+3. **`Cell 1.1 (complexity)`**: Computes $M(F)$ across 12 languages and rejects mid-switch `default:` clauses. Emits `file:start-end` extraction targets on complexity, LOC, or arity breaches.
 4. **`Cell 1.1 (max_file_loc)`**: Enforces file line limits and `max_package_files` (`40`). Under `ratchet_mode: upstream`, relaxes baseline file LOC/CDS ceilings while blocking collateral function moves and mismatched copyright emails. The gate also blocks net-new micro-files in high-fanout packages whenever receptive sibling files exist. `ScanPackageCohesionViolations` rejects duplicate cross-package `// Package ...` docstrings and zero-edge command spillover files across multi-file Go packages.
 5. **`Cell 1.1 (cognitive_debt)`**: Enforces $CDS \le 45$ on strict files, preserves baselines across `git diff --find-renames=50%` moves, and emits `PrescribeRatchetedCDSRecipe` under `ratchet_mode: standard`. Diff-scoped clone evaluation indexes live corpus AST skeletons to detect net-new cross-package clones. `ScanCorePrimitiveShadowing` rejects non-`core` Go functions outside pure-leaf packages that re-implement byte-level POSIX shell quote and separator loops instead of calling `core/capbac`.
 6. **`Cell 5.1 (magic_strings)`**: Scans string literal AST nodes across Go, TypeScript, and Svelte for unconfigured localhost ports or URLs.
 7. **`FastFileRadar (CWE-22)`**: Flags unconfined dynamic subpath reads under `base_dir`/`baseDir`, ignores constant literal subpaths, and emits language-specific 1-turn confinement recipes.
 8. **`Cell 2.2 (go_toolchain)` (`corpus_command`)**: Executes declarative reference-corpus regression checks with `NOMOS_BASELINE_REF` and fails closed on non-zero exit status.
-9. **`Cell 5.1 (magic_string_duplication)`**: Rejects intra-package string repeats and cross-file Composite-Set Jaccard clusters ($|A \cap B| \ge 4$, $J \ge 0.50$, $\ge 3$ production files). `ScanTaxonomyJaccardClusters` extracts composite literals, multi-value `case` arms, and `||` equality chains over `vscope.MemoizedCorpusSourceMap` while honoring brownfield ratchets. `workspace.IsIgnoredScanDir` and `workspace.LanguageByExt` serve as the canonical directory-ignore and 11-language extension SSoT.
+9. **`Cell 5.1 (magic_string_duplication)`**: Rejects intra-package string repeats and cross-file Composite-Set Jaccard clusters ($|A \cap B| \ge 4$, $J \ge 0.50$, $\ge 3$ production files). `ScanTaxonomyJaccardClusters` extracts composite literals, multi-value `case` arms, and `||` equality chains over `vscope.MemoizedCorpusSourceMap` while honoring brownfield ratchets. `workspace.IsIgnoredScanDir` and `workspace.LanguageByExt` serve as the canonical directory-ignore and 12-language extension SSoT.
 
 **Canonical Diff-Scope Singularity (`vscope.ResolveDiffScope`)**: All corpus-wide sensors resolve diff targets through `vscope.ResolveDiffScope` (`ResolveEffectiveVerifyScope == VerifyScopeDiff`), returning zero violations when `diffScoped && len(scope) == 0`.
 
@@ -332,6 +332,11 @@ type XrayReport struct {
 	FilesScanned           int                     `json:"files_scanned"`
 	TotalLOC               int                     `json:"total_loc"`
 	Languages              map[string]int          `json:"languages"`
+	UnscannedCodeFiles     int                     `json:"unscanned_code_files,omitempty"`
+	UnscannedCodeLOC       int                     `json:"unscanned_code_loc,omitempty"`
+	UnscannedLanguages     map[string]int          `json:"unscanned_languages,omitempty"`
+	CoveragePct            int                     `json:"coverage_pct"`
+	CoverageState          string                  `json:"coverage_state,omitempty"`
 	HangoverScore          int                     `json:"hangover_score"`
 	Grade                  string                  `json:"grade"`
 	MaxFileLOCThreshold    int                     `json:"max_file_loc_threshold,omitempty"`
@@ -392,7 +397,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 
 `ScanNeverCoverage` audits governance prose for prohibitive rules (`never`, `must not`, `do not`, `forbidden`) and matches each rule against active sensors. `ScanInstructionDrift` scans root and nested `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.cursor/rules/*.mdc`, and `.claude/commands/*.md` files for dead paths, missing script targets, and dead `file#Symbol` anchors (`<= 6` `HangoverScore` points). `ScanDependencyLeverage` parses direct dependencies from `go.mod`, `package.json`, and `Cargo.toml` manifests and measures non-test source import fan-in without penalizing clean single-package adapters in `HangoverScore`. `ScanRepository` also counts untracked `HACK`, `WORKAROUND`, `FIXME`, and `XXX` comments lacking issue or ADR identifiers (`<= 4` `HangoverScore` points).
 
-`ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool and reduces results in sorted path order. It discovers executable, route, manifest, suite, and library entrypoints before traversing polyglot imports to populate `XrayTopologyGraph`. `ArchitectureBoundariesGate` invokes `EvaluateUnreachedFilesGate` during `nomos verify` and rejects net-new unreached files exceeding baseline bounds.
+`ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool in sorted path order and skips vendored UI/locale bundles. It tallies unimplemented code extensions into `UnscannedCodeFiles`, `UnscannedCodeLOC`, `CoveragePct`, and `CoverageState`. When `CoveragePct < 50%`, it sets `Grade = "N/A"` and `HangoverScore = 0`. It discovers executable, route, manifest (`composer.json` PSR-4/files), classic browser script, suite, and library roots without letting `*.config.*` files hijack web roots. `ArchitectureBoundariesGate` and `EvaluateUnreachedFilesGate` enforce unified 1:1 reachability parity across `nomos verify` and `nomos xray`.
 
 `DetectPolyglotCWESinks` also flags net-new `CWE-295` disabled TLS verification, `CWE-78` dynamic shell interpolation, and `CWE-522` direct host credential-store file reads. `ScanRatchetedCWELeaks` ratchets all five CWE classes against baseline snapshots so legacy brownfield files pass while rejecting net-new sinks. `ScanRepository` joins topology BFS `depthMap` and `parentMap` paths onto `XrayHotspot` (`EntrypointHops`, `EntrypointPath`) and aggregates production-reachable sinks in `XrayReport.ReachableSinks`. `hotspotRankWeight` and `FormatHotspotTriggerSummary` surface reachable security sinks above unreached helpers across CLI, Markdown, SARIF, `ui://nomos/xray`, and VS Code.
 
@@ -460,6 +465,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-MUT-02` | `go` | Modified Go function tested with boundary assertions | `prproof.EvaluateDiffMutations` flips AST operators | `KillScorePct == 100` | `PASS` | Boundary tests kill every diff AST mutant |
 | `TC-TS-33` | `polyglot` | Net-new `CWE-295` disabled TLS, `CWE-78` shell interpolation, `CWE-522` cred read | Classifies AST and comment-stripped CWE sinks | Rejects net-new sinks; safe argv passes | `FAIL` | `SecurityGate` and `FastFileRadar` block agent shortcut sinks |
 | `TC-XRAY-10` | `polyglot` | Entrypoint-reachable CWE sink vs unreached orphan sink in `ScanRepository` | Populates `EntrypointHops`, `EntrypointPath`, and `ReachableSinks` | Reachable sink ranks above unreached sink | `PASS` | `nomos xray` and `nomos_xray` MCP rank reachable sinks |
+| `TC-POLY-007` | `php` / `javascript` | PHP PSR-4, legacy JS methods, vendored jQuery UI, and Elixir repo | PHP AST/topology, nested JS spans, vendored skip, coverage guard | PHP scanned 1:1; Elixir `CoveragePct < 50` emits `Grade = "N/A"` | `PASS` | 12-language `verify` <-> `xray` parity and coverage guard |
 
 ---
 
