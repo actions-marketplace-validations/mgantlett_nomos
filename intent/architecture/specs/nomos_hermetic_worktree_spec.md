@@ -373,7 +373,7 @@ During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` direc
 | `TC-CMT-012` | Pre-latch `PostToolUse` Contract Radar preview | `edit_file` adds export in untwinned `SUB-*` worktree | `"Emits non-latching Contract Radar warning with --twin-of command without arming latch."` | PASS |
 | `TC-LOOP-01` | Worktree-aware loop circuit-breaker digest | Subdirectory `cwd` runs `cd worktrees/... && go test` across edits | `"Resolves worktree root and resets no-edit runner count when worktree files change."` | PASS |
 | `TC-WT-007` | Ghost worktree detection & empty pruning | Empty vs non-empty `worktrees/*` directory lacking `.git` link during `nomos handshake` | `"Auto-prunes empty/hidden-only ghost dirs cleanly and warns without deleting non-empty dirs."` | PASS |
-| `TC-WT-008` | Hostile-repo `SafeGitCommand` callback and pointer defense | Repo-local `fsmonitor`, `[include]` filter, `GIT_*` env, or `.git` symlink | `"Neutralizes repo-local drivers and rejects escaping .git pointers."` | PASS |
+| `TC-WT-008` | Hostile-repo `SafeGitCommand` callback and pointer defense | Repo-local `fsmonitor`, `[include]` filter, `RUNNER_TEMP` credential include, `GIT_*` env, or `.git` symlink | `"Neutralizes repo-local and RUNNER_TEMP drivers while rejecting other escaping includes and .git pointers."` | PASS |
 | `TC-WT-009` | `PreToolUse` `.git` config and hook tamper defense | Agent mutates `.git/config` or runs `git -c core.hooksPath=/dev/null commit` | `"Denies .git mutations and shell hook or driver overrides."` | PASS |
 
 ---
