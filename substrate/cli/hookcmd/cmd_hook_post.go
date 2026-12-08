@@ -51,6 +51,9 @@ func evaluateCommandGuard(cmdLine, baseCwd, hermeticDir string) shellguard.HookD
 	if isForbiddenGitHooksCmd(cmdLine) {
 		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Tampering with CapBAC Git defense hooks (.git/hooks) is strictly prohibited (Law 3 & Law 7).")
 	}
+	if dec := shellguard.EvaluateGitTamperCommandGuard(cmdLine, baseCwd); dec.Decision == hookDecisionDeny {
+		return dec
+	}
 	if gitNoVerifyPattern.MatchString(cmdLine) || bypassEnvPattern.MatchString(cmdLine) {
 		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Bypassing CapBAC Git verification hooks ('--no-verify', 'git commit -n', or internal NOMOS_*_IN_PROGRESS env spoofing) is strictly prohibited (Law 2 & Law 7).")
 	}

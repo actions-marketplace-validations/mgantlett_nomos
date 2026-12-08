@@ -95,6 +95,9 @@ func evaluateContainerCommandGuard(cmdLine, baseCwd string) shellguard.HookDecis
 	if isForbiddenGitHooksCmd(cmdLine) {
 		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Tampering with CapBAC Git defense hooks (.git/hooks) is strictly prohibited (Law 3 & Law 7).")
 	}
+	if dec := shellguard.EvaluateGitTamperCommandGuard(cmdLine, baseCwd); dec.Decision == hookDecisionDeny {
+		return dec
+	}
 	if hit := findProtectedVerifierToken(cmdLine, baseCwd); hit != "" {
 		return shellguard.DenyDecision(fmt.Sprintf("❌ [NOMOS INTERCEPT] Anti-Reward-Hacking Violation (Law 2 & Law 3): Shell access targeting protected verifier/oracle path '%s' is strictly prohibited.", hit))
 	}
@@ -133,6 +136,9 @@ func evaluateSingleContainerTarget(p *shellguard.HookPayload, baseCwd string) sh
 		return shellguard.DenyDecision(fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Pass a concrete resolved path.", p.TargetFile))
 	}
 	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)
+	if !shellguard.IsReadOnlyTool(p.ToolName) && shellguard.IsDotGitInternalPath(p.TargetFile, baseCwd) {
+		return shellguard.DenyDecision(fmt.Sprintf("❌ [NOMOS INTERCEPT] Git Metadata Tamper Guard (Law 3 & Law 7): Direct file mutation targeting '.git' metadata ('%s') is strictly prohibited.", p.TargetFile))
+	}
 	if isProtectedContainerVerifierPath(resolved) || shellguard.IsProtectedContainerHookConfigPath(resolved) {
 		return shellguard.DenyDecision(fmt.Sprintf("Anti-Reward-Hacking Violation (Law 2 & Law 3): Access to protected verifier/policy path '%s' is strictly prohibited.", resolved))
 	}

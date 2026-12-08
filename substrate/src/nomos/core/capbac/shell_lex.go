@@ -194,6 +194,11 @@ var (
 	gitGlobalValueFlags    = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--exec-path": true, "--config-env": true}
 )
 
+// IsGitGlobalValueFlag reports whether flag is a global git CLI option that consumes a following value token.
+func IsGitGlobalValueFlag(flag string) bool {
+	return gitGlobalValueFlags[flag]
+}
+
 func isPrivilegedReleaseCommand(cmd string) bool {
 	for _, seg := range SplitUnquotedShellSegments(cmd) {
 		words := stripShellCommandWrappers(TokenizeQuotedShellWords(seg))

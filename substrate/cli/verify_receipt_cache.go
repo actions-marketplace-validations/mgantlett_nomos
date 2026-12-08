@@ -340,17 +340,17 @@ func resolveUnstagedWorkingTreeSHA(worktreeDir string) string {
 	}()
 	idxEnv := "GIT_INDEX_FILE=" + filepath.Join(tmpDir, "index")
 	readCmd := workspace.SafeGitCommand(worktreeDir, "read-tree", constants.ValHead)
-	readCmd.Env = append(os.Environ(), idxEnv)
+	readCmd.Env = append(readCmd.Env, idxEnv)
 	if _, rErr := readCmd.CombinedOutput(); rErr != nil {
 		// Repository without HEAD falls through to empty temporary index.
 	}
 	addCmd := workspace.SafeGitCommand(worktreeDir, "add", "-A")
-	addCmd.Env = append(os.Environ(), idxEnv)
+	addCmd.Env = append(addCmd.Env, idxEnv)
 	if _, aErr := addCmd.CombinedOutput(); aErr != nil {
 		return ""
 	}
 	writeCmd := workspace.SafeGitCommand(worktreeDir, "write-tree")
-	writeCmd.Env = append(os.Environ(), idxEnv)
+	writeCmd.Env = append(writeCmd.Env, idxEnv)
 	treeOut, wErr := writeCmd.Output()
 	if wErr != nil {
 		return ""

@@ -194,7 +194,7 @@ func isProtectedGovernanceTarget(resolved, repoRoot string) bool {
 	case constants.FileNomosYAML, constants.FileNomosBaselineJSON, ".git/info/exclude":
 		return true
 	}
-	return strings.HasPrefix(rel, ".git/hooks/")
+	return shellguard.IsDotGitInternalPath(rel, "")
 }
 
 func evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch string, cfg *config.EcosystemConfig) shellguard.HookDecision {

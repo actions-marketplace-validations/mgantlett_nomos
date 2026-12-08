@@ -182,6 +182,9 @@ func evaluateFileMutationGuard(p *shellguard.HookPayload, hermeticDir string) sh
 		return shellguard.DenyDecision(fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Pass a canonical resolved path.", p.TargetFile))
 	}
 	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
+	if shellguard.IsDotGitInternalPath(p.TargetFile, baseCwd) {
+		return shellguard.DenyDecision(fmt.Sprintf("❌ [NOMOS INTERCEPT] Git Metadata Tamper Guard (Law 3 & Law 7): Direct file mutation targeting '.git' metadata ('%s') is strictly prohibited.", p.TargetFile))
+	}
 	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)
 	if isSystemRootPath(resolved) {
 		return shellguard.DenyDecision(fmt.Sprintf("Hermetic Boundary Violation (Law 3): System path mutation '%s' is strictly prohibited.", resolved))
