@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.44.0] - 2026-12-08
+
+> 12-language PHP parity, JS AST spans, unified reachability, and X-Ray coverage guard; SafeGitCommand and PreToolUse git boundaries; Guard container-sandbox PreToolUse against prompt-argv self-SIGKILL; Add ratcheted CWE backdoor sinks and entrypoint reachability (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`, `workspace`, `nomos cli`.
+
+### Verification & Quality Gates (`nomos verify`)
+- **12-language PHP parity, JS AST spans, unified reachability, and X-Ray coverage guard (`INT-2527`, `SUB-4329`)**: 42/42 nomos verify gates pass and PHP+JS Roundcube-shaped + Elixir unsupported-primary parity tests pass.
+- **Honor governance excludes for CWE sink checks in SecretGate (`SUB-4322`)**: Skip ScanRatchetedCWELeaks on governance.quality_gates.exclude paths and compiled static bundles in SecretGate while preserving full-tree credential token scanning.
+- **Add ratcheted CWE backdoor sinks and entrypoint reachability (`INT-2522`, `SUB-4317`)**: DetectPolyglotCWESinks and ScanRatchetedCWELeaks flag net-new CWE-295 disabled TLS, CWE-78 dynamic shell interpolation, and CWE-522 direct host credential-store reads across Go, Python, JS/TS, and Rust with 0 false positives on Nomos itself.
+
+### Configuration & Workspace (`workspace`)
+- **Allow actions/checkout v6 /github/runner_temp credential include (`SUB-4323`)**: Permit actions/checkout@v6 Linux container mount alias /github/runner_temp/git-credentials-*.config when RUNNER_TEMP is active while keeping external git config includes fail-closed.
+- **Validate bare git repos via structure and core.bare config (`SUB-4321`)**: Allow SafeGitCommand bare-repo queries on non-*.git directories initialized via git init --bare when objects/pack, refs/heads, refs/tags, and core.bare=true are verified without core.worktree, while rejecting planted worktree traps.
+- **Allow runner temp git credentials include and align xray UI (`INT-2523`, `SUB-4319`)**: Permit actions/checkout RUNNER_TEMP git-credentials-*.config includes while keeping external include confinement fail-closed, and surface Xray entrypoint-to-sink reachability across TUI, MCP App, SARIF, and VS Code.
+- **Harden SafeGitCommand and PreToolUse git boundaries (`INT-2521`, `SUB-4316`)**: SafeGitCommand pins core.fsmonitor=false and diff.external=, pins core.hooksPath=/dev/null on non-lifecycle subcommands, neutralizes repo-local filter.*/diff.*/sshCommand/gitProxy/credential.helper across confined [include] files up to depth 4, and appends --no-ext-diff --no-textconv on diff/diff-tree/log/show.
+
+### Release & Packaging (`nomos cli`, `README.md`)
+- **Guard container-sandbox PreToolUse against prompt-argv self-SIGKILL (`INT-2526`, `SUB-4326`)**.
+- **Clear magic-string clusters and embedded .tmpl dust false positive (`INT-2520`, `SUB-4313`)**: Extract subTaskKeyPrefix in intentlint, add isStr type guard in `nomos.ts.tmpl`, ignore JS typeof primitives in magic-string scan, and treat embedded .tmpl scaffolds as standalone entrypoints.
+- **Replace Shields.io pills with repo-local SVG badges (`SUB-4311`)**: Replace all 4 Shields.io pills in `README.md` with repo-local .github/badges/*.svg files to eliminate GitHub Camo and Shields.io outages.
+
+---
+
 ## [v4.43.0] - 2026-12-07
 > Add Brazilian Portuguese (pt-br) open-core localization; Fix polyast TS/Svelte wrapped header statement bleed, non-Go range verify skip, and EDIT verify receipt caching; Switch Page 0 Mermaid topology to 4-row flowchart TB with subgraph-level links; Open-core i18n substrate, locale config, I18nParity check, and Polish (pl) Day-0 localization (Apache 2.0)
 
