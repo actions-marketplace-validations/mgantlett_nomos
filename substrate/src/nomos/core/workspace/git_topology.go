@@ -39,7 +39,7 @@ func validateSafeDotGitTopology(startDir, subcmd string, args []string) (dotGitT
 		}
 		dir = parent
 	}
-	if isCanonicalBareGitRepoDir(absStart) {
+	if isCanonicalBareGitRepoDir(absStart, subcmd) {
 		return dotGitTopology{found: true, repoRoot: absStart, commonGitDir: absStart}, nil
 	}
 	if !isBareBootstrapSubcmd(subcmd, args) && isPlantedBareRepoDir(absStart) {
@@ -48,18 +48,69 @@ func validateSafeDotGitTopology(startDir, subcmd string, args []string) (dotGitT
 	return dotGitTopology{}, nil
 }
 
-// isCanonicalBareGitRepoDir reports whether dir is a legitimate *.git bare repository directory.
-func isCanonicalBareGitRepoDir(dir string) bool {
-	if !strings.HasSuffix(strings.ToLower(filepath.Base(dir)), gitDirName) || !isPlantedBareRepoDir(dir) {
+// isCanonicalBareGitRepoDir reports whether dir is a genuine bare Git repository with core.bare=true and no worktree override.
+func isCanonicalBareGitRepoDir(dir, subcmd string) bool {
+	if isWorktreeOnlyBareTrapSubcmd(subcmd) || !isPlantedBareRepoDir(dir) {
 		return false
 	}
-	for _, sub := range []string{"objects", "refs"} {
+	for _, sub := range []string{filepath.Join("objects", "pack"), filepath.Join("refs", "heads"), filepath.Join("refs", "tags")} {
 		fi, err := os.Lstat(filepath.Join(dir, sub))
 		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 			return false
 		}
 	}
-	return verifyNonEscapingConfigLink(dir) == nil
+	return verifyNonEscapingConfigLink(dir) == nil && hasExplicitBareCoreConfig(dir)
+}
+
+// isWorktreeOnlyBareTrapSubcmd reports whether subcmd requires a working tree and is never valid on a bare repository.
+func isWorktreeOnlyBareTrapSubcmd(subcmd string) bool {
+	switch subcmd {
+	case "status", "checkout", "switch", "restore", "add", "clean", "stash":
+		return true
+	default:
+		return false
+	}
+}
+
+// hasExplicitBareCoreConfig reports whether dir/config declares core.bare=true without any core.worktree override.
+func hasExplicitBareCoreConfig(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, gitConfigFileName))
+	if err != nil || len(raw) > 64*1024 {
+		return false
+	}
+	inCore, sawBareTrue := false, false
+	for _, rawLine := range joinContinuedConfigLines(string(raw)) {
+		line := strings.TrimSpace(stripConfigComment(rawLine))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			sec, sub, ok := parseGitConfigSectionHeader(line)
+			inCore = ok && sec == "core" && sub == ""
+			continue
+		}
+		if inCore && !applyCoreBareConfigEntry(line, &sawBareTrue) {
+			return false
+		}
+	}
+	return sawBareTrue
+}
+
+// applyCoreBareConfigEntry updates sawBareTrue for [core] entries and returns false if core.worktree is present.
+func applyCoreBareConfigEntry(line string, sawBareTrue *bool) bool {
+	k, v, ok := strings.Cut(line, "=")
+	if !ok {
+		return true
+	}
+	normKey := strings.ToLower(strings.TrimSpace(k))
+	normVal := strings.ToLower(unquoteGitConfigValue(strings.TrimSpace(v)))
+	if normKey == "worktree" {
+		return false
+	}
+	if normKey == "bare" {
+		*sawBareTrue = normVal == "true"
+	}
+	return true
 }
 
 // isPlantedBareRepoDir reports whether dir holds root HEAD and config files without a .git directory.

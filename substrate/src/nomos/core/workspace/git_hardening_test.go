@@ -262,3 +262,21 @@ func TestSafeGitAllowsRunnerTempCredentialIncludeAndBlocksOtherEscapes(t *testin
 		t.Fatalf("expected arbitrary external include to fail closed with escapes repository root, got %v", gErr)
 	}
 }
+
+// @verifies TC-WT-008
+func TestSafeGitAllowsNonDotGitBareRepoAndRejectsWorktreeTrap(t *testing.T) {
+	bareDir := t.TempDir()
+	if out, err := RunSafeGit(bareDir, "init", "--bare"); err != nil {
+		t.Fatalf("git init --bare failed: %v (%s)", err, string(out))
+	}
+	if out, err := RunSafeGit(bareDir, "tag", "-l"); err != nil {
+		t.Fatalf("expected git tag -l on non-*.git bare repo to pass, got %v (%s)", err, string(out))
+	}
+	if _, err := RunSafeGit(bareDir, "status"); err == nil || !strings.Contains(err.Error(), "planted bare repository") {
+		t.Fatalf("expected worktree-only status on bare dir to fail closed, got %v", err)
+	}
+	appendFileText(t, filepath.Join(bareDir, "config"), "\n[core]\n\tworktree = ..\n")
+	if _, err := RunSafeGit(bareDir, "tag", "-l"); err == nil || !strings.Contains(err.Error(), "planted bare repository") {
+		t.Fatalf("expected bare repo with core.worktree override to fail closed, got %v", err)
+	}
+}
