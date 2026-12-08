@@ -10,9 +10,9 @@ provides=('nomos')
 conflicts=('nomos')
 options=('!strip' '!debug')
 source_x86_64=("nomos-${pkgver}-x86_64.tar.gz::https://github.com/mgantlett/nomos/releases/download/v${pkgver}/nomos_Linux_x86_64.tar.gz")
-sha256sums_x86_64=('d40c85c4397aea91e2874c1a4fe74e22fc7101d4f44d3d737292d6c96c2c4519')
+sha256sums_x86_64=('36613ef71fb36b2409c0845c4d80551c2f3b4be6ee55154e40c44fd9e9d51812')
 source_aarch64=("nomos-${pkgver}-aarch64.tar.gz::https://github.com/mgantlett/nomos/releases/download/v${pkgver}/nomos_Linux_arm64.tar.gz")
-sha256sums_aarch64=('49707fc2e0d57062e7e76845ae95ed756da4393a01247e3003ed4f51c179e479')
+sha256sums_aarch64=('5197e007a712f836e7601ab55be7b11b54d35ae5dcb6a77a3ccaaf428c25f355')
 
 package() {
   install -Dm755 "${srcdir}/nomos" "${pkgdir}/usr/bin/nomos"
