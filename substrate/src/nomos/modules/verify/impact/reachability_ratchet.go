@@ -65,6 +65,9 @@ func collectEntrypointEcosystems(root string, tracked []string) map[string]bool 
 }
 
 func isExplicitAppEntrypoint(relSlash, fullPath string) bool {
+	if workspace.IsJSConfigFilePath(relSlash) {
+		return false
+	}
 	return hasExemptSegment(relSlash) || hasExemptStemOrConvention(relSlash) || isGoMainSourceFile(relSlash, fullPath)
 }
 

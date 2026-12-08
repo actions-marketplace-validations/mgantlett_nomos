@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	polyglotFencedBlockRe = regexp.MustCompile("(?s)```(ts|typescript|js|javascript|py|python|rs|rust|java|kt|kotlin|cs|csharp)\\s*\\n(.*?)```")
+	polyglotFencedBlockRe = regexp.MustCompile("(?s)```(ts|typescript|js|javascript|py|python|rs|rust|java|kt|kotlin|cs|csharp|php)\\s*\\n(.*?)```")
 	braceTypeBlockRe      = regexp.MustCompile(`(?ms)\b(?:interface|class|struct|record)\s+([A-Z][A-Za-z0-9_]*)[^{]*\{([^}]*)\}`)
 	tsTypeLiteralBlockRe  = regexp.MustCompile(`(?ms)\btype\s+([A-Z][A-Za-z0-9_]*)\s*=\s*\{([^}]*)\}`)
 	zodObjectBlockRe      = regexp.MustCompile(`(?ms)\b(?:const|let|var)\s+([A-Z][A-Za-z0-9_]*)\s*=\s*z\.(?:strictObject|looseObject|object)\s*\(\s*\{([^}]*)\}\s*\)`)
@@ -31,6 +31,7 @@ var (
 	rustEnvVarRe    = regexp.MustCompile(`\benv::var(?:_os)?\s*\(\s*"([A-Z][A-Z0-9_]+)"\s*\)`)
 	jvmCSharpEnvRe  = regexp.MustCompile(`\b(?:System\.getenv|Environment\.GetEnvironmentVariable)\s*\(\s*"([A-Z][A-Z0-9_]+)"\s*\)`)
 	rubyEnvLookupRe = regexp.MustCompile(`\bENV(?:\[\s*|\.fetch\s*\(\s*)['"]([A-Z][A-Z0-9_]+)['"]`)
+	phpEnvLookupRe  = regexp.MustCompile(`(?:\bgetenv\s*\(\s*|\$_(?:ENV|SERVER)\s*\[\s*)['"]([A-Z][A-Z0-9_]+)['"]`)
 )
 
 func verifyPolyglotSpecSignatures(root string, specFiles []string, delta *impact.SiblingDelta) []string {
@@ -367,7 +368,7 @@ func ExtractPolyglotEnvVarsFromFile(path string, envVars map[string]bool) {
 	}
 	src := string(raw)
 	for _, re := range []*regexp.Regexp{
-		jsProcessEnvRe, pyEnvLookupRe, pyEnvironIdxRe, rustEnvVarRe, jvmCSharpEnvRe, rubyEnvLookupRe,
+		jsProcessEnvRe, pyEnvLookupRe, pyEnvironIdxRe, rustEnvVarRe, jvmCSharpEnvRe, rubyEnvLookupRe, phpEnvLookupRe,
 	} {
 		for _, m := range re.FindAllStringSubmatch(src, -1) {
 			if len(m) == 2 {

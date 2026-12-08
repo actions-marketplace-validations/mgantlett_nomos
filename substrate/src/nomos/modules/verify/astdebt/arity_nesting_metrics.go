@@ -305,7 +305,7 @@ func selectParamHeaderRegex(ext string) *regexp.Regexp {
 		return re
 	}
 	switch ext {
-	case ExtC, ExtH, ExtCPP, ExtCC, ExtCXX, ExtHPP, ExtJava, ExtKT, ExtKTS, ExtCS:
+	case ExtC, ExtH, ExtCPP, ExtCC, ExtCXX, ExtHPP, ExtJava, ExtKT, ExtKTS, ExtCS, ExtPHP, ExtPHTML:
 		return cLikeMethodStartRe
 	default:
 		return nil

@@ -49,14 +49,15 @@ func IsNativeTestFile(path string) bool {
 	return strings.HasSuffix(path, "_test.rs") || strings.HasSuffix(path, "_test.c") || strings.HasSuffix(path, "_test.cpp") ||
 		strings.HasSuffix(path, "Test.java") || strings.HasSuffix(path, "Tests.java") ||
 		strings.HasSuffix(path, "Test.kt") || strings.HasSuffix(path, "Tests.kt") ||
-		strings.HasSuffix(path, "Test.cs") || strings.HasSuffix(path, "Tests.cs")
+		strings.HasSuffix(path, "Test.cs") || strings.HasSuffix(path, "Tests.cs") ||
+		strings.HasSuffix(path, "Test.php") || strings.HasSuffix(path, "Tests.php")
 }
 
 // IsSupportedPolyglotSourceFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
 func IsSupportedPolyglotSourceFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
-	case astdebt.ExtGo, astdebt.ExtTS, astdebt.ExtTSX, astdebt.ExtJS, astdebt.ExtJSX, astdebt.ExtMJS, astdebt.ExtCJS, astdebt.ExtSvelte, astdebt.ExtRS, astdebt.ExtPy, astdebt.ExtRB, astdebt.ExtRake, astdebt.ExtC, astdebt.ExtCPP, astdebt.ExtCC, astdebt.ExtCXX, astdebt.ExtH, astdebt.ExtHPP, astdebt.ExtJava, astdebt.ExtKT, astdebt.ExtKTS, astdebt.ExtCS:
+	case astdebt.ExtGo, astdebt.ExtTS, astdebt.ExtTSX, astdebt.ExtJS, astdebt.ExtJSX, astdebt.ExtMJS, astdebt.ExtCJS, astdebt.ExtSvelte, astdebt.ExtRS, astdebt.ExtPy, astdebt.ExtRB, astdebt.ExtRake, astdebt.ExtC, astdebt.ExtCPP, astdebt.ExtCC, astdebt.ExtCXX, astdebt.ExtH, astdebt.ExtHPP, astdebt.ExtJava, astdebt.ExtKT, astdebt.ExtKTS, astdebt.ExtCS, astdebt.ExtPHP, astdebt.ExtPHTML:
 		return true
 	default:
 		_, _, isTmpl := polyast.ResolveEmbeddedTemplateLanguage(path)

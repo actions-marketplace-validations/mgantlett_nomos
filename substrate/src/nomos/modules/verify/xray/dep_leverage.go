@@ -48,7 +48,7 @@ func ScanDependencyLeverage(rootDir string, repoFiles []string) *XrayDependencyL
 }
 
 func collectNonTestPathsForLeverage(absRoot string) []string {
-	cands, err := collectRepositoryCandidates(absRoot)
+	cands, err := collectRepositoryCandidates(absRoot, nil)
 	if err != nil {
 		return nil
 	}

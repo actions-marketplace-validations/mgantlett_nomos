@@ -18,6 +18,7 @@ var (
 	rustExportSymbolRe = regexp.MustCompile(`(?m)^\s*pub(?:\([^)]+\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|trait|type)\s+([A-Za-z_][A-Za-z0-9_]*)`)
 	pyExportSymbolRe   = regexp.MustCompile(`(?m)^(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)`)
 	rbExportSymbolRe   = regexp.MustCompile(`(?m)^\s*(?:def|class|module)\s+([A-Za-z_][A-Za-z0-9_!?=]*)`)
+	phpExportSymbolRe  = regexp.MustCompile(`(?m)^\s*(?:(?:public|static|abstract|final|readonly)\s+)*(?:class|interface|trait|enum|function)\s+&?\s*([A-Za-z_][A-Za-z0-9_]*)`)
 	identWordRe        = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 )
 
@@ -97,7 +98,7 @@ func extractRegexExportedSymbols(lang string, content []byte) []string {
 	var re *regexp.Regexp
 	cleaned := string(content)
 	switch lang {
-	case "typescript", "svelte":
+	case "typescript", "javascript", "svelte":
 		cleaned = StripCLikeLiterals(cleaned, true)
 		re = tsExportSymbolRe
 	case "rust":
@@ -109,6 +110,9 @@ func extractRegexExportedSymbols(lang string, content []byte) []string {
 	case "ruby":
 		cleaned = stripRubyLiterals(cleaned)
 		re = rbExportSymbolRe
+	case "php":
+		cleaned = stripPHPSource(cleaned)
+		re = phpExportSymbolRe
 	default:
 		return []string{}
 	}

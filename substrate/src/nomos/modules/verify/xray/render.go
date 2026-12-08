@@ -15,7 +15,15 @@ func FormatTerminal(rep *XrayReport) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("🔬 Nomos Brownfield X-Ray · %s (%dms)\n", rep.ProjectName, rep.DurationMillis))
 	sb.WriteString(strings.Repeat("─", 76) + "\n")
-	sb.WriteString(fmt.Sprintf("  AI Hangover Score : %d/100 (Grade %s)\n", rep.HangoverScore, rep.Grade))
+	if rep.Grade == "N/A" {
+		sb.WriteString(fmt.Sprintf("  AI Hangover Score : N/A (Ungraded - %d%% verified language coverage)\n", rep.CoveragePct))
+	} else {
+		sb.WriteString(fmt.Sprintf("  AI Hangover Score : %d/100 (Grade %s)\n", rep.HangoverScore, rep.Grade))
+	}
+	if rep.UnscannedCodeFiles > 0 {
+		sb.WriteString(fmt.Sprintf("  Language Coverage : %d%% (%d unscanned file(s) · %d LOC · %s)\n",
+			rep.CoveragePct, rep.UnscannedCodeFiles, rep.UnscannedCodeLOC, FormatLanguageBreakdown(rep.UnscannedLanguages)))
+	}
 	if rep.DiffBaseRef != "" {
 		sb.WriteString(fmt.Sprintf("  Diff Scope        : vs %s (%d changed source file(s))\n", rep.DiffBaseRef, rep.DiffFiles))
 	}
@@ -157,6 +165,11 @@ func appendMarkdownHeaderSummary(sb *strings.Builder, rep *XrayReport) {
 	if rep.DiffBaseRef != "" {
 		sb.WriteString(fmt.Sprintf("**Diff Scope:** `%s...HEAD` (`%d` changed source files) · **Hangover Score:** `%d/100` (Grade **%s**) · **Scanned:** `%d` files (`%d` LOC) in `%dms`\n\n",
 			rep.DiffBaseRef, rep.DiffFiles, rep.HangoverScore, rep.Grade, rep.FilesScanned, rep.TotalLOC, rep.DurationMillis))
+		return
+	}
+	if rep.Grade == "N/A" {
+		sb.WriteString(fmt.Sprintf("**Hangover Score:** `N/A` (Ungraded - `%d%%` language coverage; unscanned: `%s`) · **Scanned:** `%d` files (`%d` LOC) in `%dms`\n\n",
+			rep.CoveragePct, FormatLanguageBreakdown(rep.UnscannedLanguages), rep.FilesScanned, rep.TotalLOC, rep.DurationMillis))
 		return
 	}
 	sb.WriteString(fmt.Sprintf("**Hangover Score:** `%d/100` (Grade **%s**) · **Scanned:** `%d` files (`%d` LOC) in `%dms`\n\n",

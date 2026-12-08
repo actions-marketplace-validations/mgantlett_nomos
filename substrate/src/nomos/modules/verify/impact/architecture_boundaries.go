@@ -26,6 +26,8 @@ var (
 	jvmDotImportRe   = regexp.MustCompile(`(?m)^\s*(?:import|using)\s+(?:static\s+)?([A-Za-z0-9_.]+)`)
 	rubyRequireRe    = regexp.MustCompile(`(?m)^\s*require(?:_relative)?\s+['"]([^'"]+)['"]`)
 	cIncludeImportRe = regexp.MustCompile(`(?m)^\s*#\s*include\s+[<"]([^>"]+)[>"]`)
+	phpUseImportRe   = regexp.MustCompile(`(?m)^\s*use\s+(?:function\s+|const\s+)?([A-Za-z0-9_\\]+)`)
+	phpReqImportRe   = regexp.MustCompile(`\b(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?['"]([^'"]+)['"]`)
 )
 
 // EvaluateArchitectureBoundaries checks Go AST and polyglot import statements against
@@ -238,6 +240,8 @@ func extractLexicalImportsByExt(ext, src string) []string {
 		return collectRegexCaptures(src, jvmDotImportRe)
 	case "ruby":
 		return collectRegexCaptures(src, rubyRequireRe)
+	case "php":
+		return collectRegexCaptures(src, phpUseImportRe, phpReqImportRe)
 	default:
 		return nil
 	}

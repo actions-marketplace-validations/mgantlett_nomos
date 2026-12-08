@@ -27,6 +27,7 @@ const (
 	LanguageJava       SupportedLanguage = "java"
 	LanguageKotlin     SupportedLanguage = "kotlin"
 	LanguageCSharp     SupportedLanguage = "csharp"
+	LanguagePHP        SupportedLanguage = "php"
 	LanguageHTML       SupportedLanguage = "html"
 	LanguageCSS        SupportedLanguage = "css"
 )
@@ -47,6 +48,7 @@ var AllSupportedLanguages = []SupportedLanguage{
 	LanguageJava,
 	LanguageKotlin,
 	LanguageCSharp,
+	LanguagePHP,
 	LanguageHTML,
 	LanguageCSS,
 }

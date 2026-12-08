@@ -39,8 +39,34 @@ type scannedFileOutcome struct {
 	hotspot      *XrayHotspot
 }
 
-func collectRepositoryCandidates(absRoot string) ([]scanCandidate, error) {
-	if cands, ok := tryCollectGitCandidates(absRoot); ok {
+type unscannedCoverageTally struct {
+	files int
+	loc   int
+	langs map[string]int
+}
+
+func (u *unscannedCoverageTally) recordFile(lang, absPath string) {
+	if lang == "" {
+		return
+	}
+	fi, err := os.Lstat(absPath)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxScannableFileBytes {
+		return
+	}
+	data, rErr := os.ReadFile(absPath)
+	if rErr != nil {
+		return
+	}
+	u.files++
+	u.loc += countLines(data)
+	if u.langs == nil {
+		u.langs = make(map[string]int)
+	}
+	u.langs[lang]++
+}
+
+func collectRepositoryCandidates(absRoot string, tally *unscannedCoverageTally) ([]scanCandidate, error) {
+	if cands, ok := tryCollectGitCandidates(absRoot, tally); ok {
 		return cands, nil
 	}
 	var out []scanCandidate
@@ -54,7 +80,7 @@ func collectRepositoryCandidates(absRoot string) ([]scanCandidate, error) {
 			}
 			return nil
 		}
-		if cand, ok := buildWalkCandidate(absRoot, path, d); ok {
+		if cand, ok := buildWalkCandidate(absRoot, path, d, tally); ok {
 			out = append(out, cand)
 		}
 		return nil
@@ -66,12 +92,8 @@ func collectRepositoryCandidates(absRoot string) ([]scanCandidate, error) {
 	return out, nil
 }
 
-func buildWalkCandidate(absRoot, path string, d fs.DirEntry) (scanCandidate, bool) {
-	if isBundledArtifactFileName(d.Name()) {
-		return scanCandidate{}, false
-	}
-	lang := polyast.DetectLanguage(d.Name())
-	if !workspace.IsCodeLanguage(lang) || !isReadableRegularFile(d) {
+func buildWalkCandidate(absRoot, path string, d fs.DirEntry, tally *unscannedCoverageTally) (scanCandidate, bool) {
+	if isBundledArtifactFileName(d.Name()) || !isReadableRegularFile(d) {
 		return scanCandidate{}, false
 	}
 	rel, err := filepath.Rel(absRoot, path)
@@ -79,13 +101,20 @@ func buildWalkCandidate(absRoot, path string, d fs.DirEntry) (scanCandidate, boo
 		return scanCandidate{}, false
 	}
 	relSlash := filepath.ToSlash(rel)
-	if isBundledAssetRelPath(relSlash) {
+	if isBundledAssetRelPath(relSlash) || hasVendoredAssetPath(relSlash) {
+		return scanCandidate{}, false
+	}
+	lang := polyast.DetectLanguage(d.Name())
+	if !workspace.IsCodeLanguage(lang) {
+		if tally != nil {
+			tally.recordFile(workspace.UnscannedCodeExtLanguage(d.Name()), path)
+		}
 		return scanCandidate{}, false
 	}
 	return scanCandidate{relSlash: relSlash, lang: lang, absPath: path, prevalidated: true}, true
 }
 
-func tryCollectGitCandidates(absRoot string) ([]scanCandidate, bool) {
+func tryCollectGitCandidates(absRoot string, tally *unscannedCoverageTally) ([]scanCandidate, bool) {
 	wtRoot, err := workspace.FindWorkingTreeRoot(absRoot)
 	if err != nil || wtRoot == "" || isIgnoredSubdirOfRepo(wtRoot, absRoot) {
 		return nil, false
@@ -97,7 +126,7 @@ func tryCollectGitCandidates(absRoot string) ([]scanCandidate, bool) {
 		return nil, false
 	}
 	paths := parseUniqueGitPaths(out)
-	return buildFilteredCandidates(absRoot, paths), true
+	return buildFilteredCandidatesWithCoverage(absRoot, paths, tally), true
 }
 
 func evaluateCandidatesParallel(candidates []scanCandidate, thresholds polyast.EngineThresholds) []scannedFileOutcome {
@@ -134,7 +163,7 @@ func evaluateSingleCandidate(cand scanCandidate, thresholds polyast.EngineThresh
 		return scannedFileOutcome{}
 	}
 	loc := countLines(data)
-	if isMinifiedSourceChunk(cand.lang, loc, len(data)) || hasGeneratedFileHeader(data) {
+	if isMinifiedSourceChunk(cand.lang, loc, len(data)) || hasGeneratedFileHeader(data) || hasVendoredAssetHeader(data) {
 		return scannedFileOutcome{}
 	}
 	skipped := countSkippedTests(cand.lang, data)

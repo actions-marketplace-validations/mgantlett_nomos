@@ -59,20 +59,28 @@ func collectGitDiffPaths(absRoot, baseRef string) ([]string, error) {
 }
 
 func buildFilteredCandidates(absRoot string, relPaths []string) []scanCandidate {
+	return buildFilteredCandidatesWithCoverage(absRoot, relPaths, nil)
+}
+
+func buildFilteredCandidatesWithCoverage(absRoot string, relPaths []string, tally *unscannedCoverageTally) []scanCandidate {
 	cands := make([]scanCandidate, 0, len(relPaths))
 	for _, relSlash := range relPaths {
 		base := filepath.Base(relSlash)
-		if hasSkippedDirSegment(relSlash) || isBundledArtifactFileName(base) || isBundledAssetRelPath(relSlash) {
+		if hasSkippedDirSegment(relSlash) || isBundledArtifactFileName(base) || isBundledAssetRelPath(relSlash) || hasVendoredAssetPath(relSlash) {
 			continue
 		}
+		absPath := filepath.Join(absRoot, filepath.FromSlash(relSlash))
 		lang := polyast.DetectLanguage(base)
 		if !workspace.IsCodeLanguage(lang) {
+			if tally != nil {
+				tally.recordFile(workspace.UnscannedCodeExtLanguage(base), absPath)
+			}
 			continue
 		}
 		cands = append(cands, scanCandidate{
 			relSlash: relSlash,
 			lang:     lang,
-			absPath:  filepath.Join(absRoot, filepath.FromSlash(relSlash)),
+			absPath:  absPath,
 		})
 	}
 	return cands
@@ -84,7 +92,7 @@ func FormatBadgeMarkdown(rep *XrayReport) string {
 		return ""
 	}
 	grade := normalizedGrade(rep.Grade)
-	value := fmt.Sprintf("%d/100 (%s)", rep.HangoverScore, grade)
+	value := formatBadgeValue(rep, grade)
 	encoded := url.PathEscape(strings.ReplaceAll(value, "-", "--"))
 	color := strings.TrimPrefix(badgeColorForGrade(grade), "#")
 	return fmt.Sprintf("[![Nomos X-Ray](https://img.shields.io/badge/Nomos_X--Ray-%s-%s?style=flat-square)](%s)", encoded, color, xrayPortalURL)
@@ -97,7 +105,7 @@ func FormatBadgeSVG(rep *XrayReport) string {
 	}
 	grade := normalizedGrade(rep.Grade)
 	label := "Nomos X-Ray"
-	value := fmt.Sprintf("%d/100 (%s)", rep.HangoverScore, grade)
+	value := formatBadgeValue(rep, grade)
 	color := badgeColorForGrade(grade)
 	leftW := 92
 	rightW := len(value)*7 + 16
@@ -129,8 +137,17 @@ func normalizedGrade(grade string) string {
 	return g
 }
 
+func formatBadgeValue(rep *XrayReport, grade string) string {
+	if grade == "N/A" {
+		return "Ungraded (Partial)"
+	}
+	return fmt.Sprintf("%d/100 (%s)", rep.HangoverScore, grade)
+}
+
 func badgeColorForGrade(grade string) string {
 	switch {
+	case grade == "N/A":
+		return "#64748b"
 	case strings.HasPrefix(grade, "A"):
 		return "#10b981"
 	case strings.HasPrefix(grade, "B"):

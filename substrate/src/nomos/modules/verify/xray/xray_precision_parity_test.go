@@ -140,3 +140,41 @@ func TestXrayVerifyStaticParity_BaselineLocksAndDiffDetectsRegression(t *testing
 			diffRep.MonolithFiles, diffRep.EmptyStubs, diffRep.Hotspots)
 	}
 }
+
+// TestXrayPHPAndUnsupportedPrimaryCoverageGuard verifies TC-POLY-007.
+// @verifies TC-POLY-007
+func TestXrayPHPAndUnsupportedPrimaryCoverageGuard(t *testing.T) {
+	phpRoot := filepath.Join(t.TempDir(), "php-parity")
+	writePrecisionFile(t, phpRoot, "index.php", "<?php\nfunction boot(int $x): int {\n  return $x + 1;\n}\n")
+	if _, err := workspace.RunSafeGit(phpRoot, "init"); err != nil {
+		t.Fatalf("git init: %v", err)
+	}
+	_, _ = workspace.RunSafeGit(phpRoot, "config", "user.email", "test@example.com")
+	_, _ = workspace.RunSafeGit(phpRoot, "config", "user.name", "Test")
+	_, _ = workspace.RunSafeGit(phpRoot, "add", ".")
+	_, _ = workspace.RunSafeGit(phpRoot, "commit", "-m", "init php")
+
+	writePrecisionFile(t, phpRoot, "vuln.php", "<?php\nfunction runCmd(string $cmd): void {\n  shell_exec($cmd);\n}\n")
+	diffRep, err := xray.ScanRepository(phpRoot, xray.XrayScanOptions{DiffBaseRef: "HEAD"})
+	if err != nil {
+		t.Fatalf("php diff scan failed: %v", err)
+	}
+	if diffRep.SecuritySinks < 1 || diffRep.Languages["php"] != 1 {
+		t.Fatalf("expected PHP diff scan to catch CWE-78 sink in vuln.php, got sinks=%d langs=%+v", diffRep.SecuritySinks, diffRep.Languages)
+	}
+
+	exRoot := filepath.Join(t.TempDir(), "elixir-primary")
+	writePrecisionFile(t, exRoot, "lib/app.ex", strings.Repeat("defmodule App do\n  def ok, do: :ok\nend\n", 40))
+	writePrecisionFile(t, exRoot, "assets/hook.js", "export function ping() { return 1; }\n")
+	exRep, err := xray.ScanRepository(exRoot, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("elixir scan failed: %v", err)
+	}
+	if exRep.CoverageState != "unsupported_primary" || exRep.CoveragePct >= 50 || exRep.Grade != "N/A" || exRep.HangoverScore != 0 {
+		t.Fatalf("expected unsupported_primary Grade=N/A score=0, got state=%q pct=%d grade=%q score=%d unscanned=%+v",
+			exRep.CoverageState, exRep.CoveragePct, exRep.Grade, exRep.HangoverScore, exRep.UnscannedLanguages)
+	}
+	if exRep.UnscannedLanguages["elixir"] != 1 {
+		t.Fatalf("expected unscanned elixir:1, got %+v", exRep.UnscannedLanguages)
+	}
+}

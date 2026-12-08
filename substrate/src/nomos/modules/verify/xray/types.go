@@ -151,6 +151,11 @@ type XrayReport struct {
 	FilesScanned           int                     `json:"files_scanned"`
 	TotalLOC               int                     `json:"total_loc"`
 	Languages              map[string]int          `json:"languages"`
+	UnscannedCodeFiles     int                     `json:"unscanned_code_files,omitempty"`
+	UnscannedCodeLOC       int                     `json:"unscanned_code_loc,omitempty"`
+	UnscannedLanguages     map[string]int          `json:"unscanned_languages,omitempty"`
+	CoveragePct            int                     `json:"coverage_pct"`
+	CoverageState          string                  `json:"coverage_state,omitempty"`
 	HangoverScore          int                     `json:"hangover_score"`
 	Grade                  string                  `json:"grade"`
 	MaxFileLOCThreshold    int                     `json:"max_file_loc_threshold,omitempty"`

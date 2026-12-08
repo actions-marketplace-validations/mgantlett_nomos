@@ -20,6 +20,12 @@ var auxiliaryTestFileSuffixes = []string{
 	"tester.cs",
 }
 
+var vendoredThirdPartyDirs = map[string]bool{
+	"jqueryui": true, "jquery-ui": true, "tinymce": true, "ckeditor": true,
+	"codemirror": true, "select2": true, "yui": true, "fckeditor": true,
+	"ace-builds": true, "monaco-editor": true, "fullcalendar": true,
+}
+
 var auxiliaryTestDirs = map[string]bool{
 	"test": true, "e2e": true, "e2e-tests": true, "component-tests": true, "test-browser": true,
 	"fixtures": true, "__fixtures__": true, "__mocks__": true,
@@ -110,4 +116,31 @@ func isXrayAuxiliaryTestFile(relSlash string) bool {
 		}
 	}
 	return lowerBase == "test.c" || lowerBase == "test.cpp"
+}
+
+func hasVendoredAssetPath(relSlash string) bool {
+	lower := strings.ToLower(relSlash)
+	if strings.Contains(lower, "/i18n/datepicker-") || strings.Contains(lower, "/locales/datepicker-") {
+		return true
+	}
+	for _, seg := range strings.Split(lower, "/") {
+		if vendoredThirdPartyDirs[seg] {
+			return true
+		}
+	}
+	return false
+}
+
+func hasVendoredAssetHeader(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	head := data
+	if len(head) > 1536 {
+		head = head[:1536]
+	}
+	lower := strings.ToLower(string(head))
+	return strings.Contains(lower, "/*! jquery") ||
+		strings.Contains(lower, "jquery ui - v") ||
+		strings.Contains(lower, "dual licensed under the mit or gpl")
 }

@@ -33,6 +33,36 @@ func maskNestedLines(lines []string, outerStart, outerEnd int, spans []funcSpan)
 	return out
 }
 
+func effectiveFuncLOC(outer funcSpan, spans []funcSpan) int {
+	total := outer.endIdx - outer.startIdx + 1
+	if total <= 1 {
+		return total
+	}
+	covered := make([]bool, total)
+	nested := 0
+	for _, sp := range spans {
+		if sp.startIdx <= outer.startIdx || sp.startIdx > outer.endIdx {
+			continue
+		}
+		end := sp.endIdx
+		if end > outer.endIdx {
+			end = outer.endIdx
+		}
+		for idx := sp.startIdx; idx <= end; idx++ {
+			off := idx - outer.startIdx
+			if !covered[off] {
+				covered[off] = true
+				nested++
+			}
+		}
+	}
+	eff := total - nested
+	if eff < 1 {
+		return 1
+	}
+	return eff
+}
+
 func collapseHeaderLines(cleanLines []string, startIdx int) (string, int) {
 	if startIdx < 0 || startIdx >= len(cleanLines) {
 		return "", startIdx

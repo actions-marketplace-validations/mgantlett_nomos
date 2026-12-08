@@ -232,12 +232,8 @@ func isHullSourceExt(ext string) bool {
 	if ext == ".tsx" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs" || ext == ".pyi" {
 		return false
 	}
-	switch workspace.LanguageByExt(ext) {
-	case "python", "typescript", "rust":
-		return true
-	default:
-		return false
-	}
+	lang := workspace.LanguageByExt(ext)
+	return lang != "go" && workspace.IsCorePolyglotLanguage(lang)
 }
 
 func formatModuleSymbols(root, slashRel string) string {

@@ -51,7 +51,9 @@ var canonicalIntermediateDirs = map[string]bool{
 
 const (
 	langTypeScript = "typescript"
+	langJavaScript = "javascript"
 	langCPP        = "cpp"
+	langPHP        = "php"
 )
 
 var extToLanguage = map[string]string{
@@ -60,10 +62,10 @@ var extToLanguage = map[string]string{
 	".tsx":    langTypeScript,
 	".mts":    langTypeScript,
 	".cts":    langTypeScript,
-	".js":     langTypeScript,
-	".jsx":    langTypeScript,
-	".mjs":    langTypeScript,
-	".cjs":    langTypeScript,
+	".js":     langJavaScript,
+	".jsx":    langJavaScript,
+	".mjs":    langJavaScript,
+	".cjs":    langJavaScript,
 	".svelte": "svelte",
 	".py":     "python",
 	".pyi":    "python",
@@ -81,6 +83,8 @@ var extToLanguage = map[string]string{
 	".kt":     "kotlin",
 	".kts":    "kotlin",
 	".cs":     "csharp",
+	".php":    langPHP,
+	".phtml":  langPHP,
 	".md":     "markdown",
 	".mdx":    "markdown",
 	".yaml":   "yaml",
@@ -92,9 +96,18 @@ var extToLanguage = map[string]string{
 }
 
 var codeLanguageSet = map[string]bool{
-	"go": true, langTypeScript: true, "svelte": true, "python": true,
+	"go": true, langTypeScript: true, langJavaScript: true, "svelte": true, "python": true,
 	"ruby": true, "rust": true, "c": true, langCPP: true,
-	"java": true, "kotlin": true, "csharp": true,
+	"java": true, "kotlin": true, "csharp": true, langPHP: true,
+}
+
+var unscannedCodeExtMap = map[string]string{
+	".swift": "swift", ".zig": "zig", ".scala": "scala", ".sc": "scala",
+	".ex": "elixir", ".exs": "elixir", ".dart": "dart", ".lua": "lua",
+	".hs": "haskell", ".clj": "clojure", ".cljs": "clojure", ".erl": "erlang",
+	".pl": "perl", ".pm": "perl", ".r": "r", ".jl": "julia",
+	".sol": "solidity", ".vue": "vue", ".sh": "shell", ".bash": "shell",
+	".groovy": "groovy", ".ml": "ocaml", ".fs": "fsharp", ".nim": "nim",
 }
 
 var testDirNames = map[string]bool{
@@ -110,7 +123,7 @@ var testFileSuffixes = []string{
 	".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx",
 	".test.js", ".spec.js", ".test.jsx", ".spec.jsx",
 	".test.mjs", ".spec.mjs", ".test.cjs", ".spec.cjs",
-	"test.java", "tests.java", "test.kt", "test.cs", "tests.cs",
+	"test.java", "tests.java", "test.kt", "test.cs", "tests.cs", "test.php", "tests.php",
 }
 
 var jsConfigSuffixes = []string{
@@ -154,14 +167,19 @@ func IsCodeLanguage(lang string) bool {
 	return codeLanguageSet[strings.ToLower(strings.TrimSpace(lang))]
 }
 
-// IsCorePolyglotLanguage reports whether lang is one of the 4 core multi-runtime AST languages (go, typescript, python, rust).
+// IsCorePolyglotLanguage reports whether lang is one of the core multi-runtime AST languages (go, typescript/javascript, python, rust).
 func IsCorePolyglotLanguage(lang string) bool {
 	switch strings.ToLower(strings.TrimSpace(lang)) {
-	case "go", "typescript", "python", "rust":
+	case "go", "typescript", "javascript", "python", "rust":
 		return true
 	default:
 		return false
 	}
+}
+
+// UnscannedCodeExtLanguage resolves a recognized but unimplemented programming language name for coverage accounting.
+func UnscannedCodeExtLanguage(pathOrExt string) string {
+	return unscannedCodeExtMap[normalizeExt(pathOrExt)]
 }
 
 // IsCodeSourceExt reports whether pathOrExt resolves to one of the 11 code languages (excluding .d.ts declarations).
@@ -174,7 +192,8 @@ func IsCodeSourceExt(pathOrExt string) bool {
 
 // IsJSFamilyExt reports whether pathOrExt has a TypeScript or JavaScript source extension.
 func IsJSFamilyExt(pathOrExt string) bool {
-	return LanguageByExt(pathOrExt) == "typescript"
+	lang := LanguageByExt(pathOrExt)
+	return lang == langTypeScript || lang == langJavaScript
 }
 
 // IsTypeScriptOnlyExt reports whether pathOrExt has a TypeScript (.ts/.tsx/.mts/.cts) extension rather than JavaScript.
@@ -196,8 +215,8 @@ func CImplementationExts() []string {
 func RelativeImportProbeSuffixes() []string {
 	return []string{
 		"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte",
-		".py", ".rs", ".rb", ".go", ".h", ".hpp", ".c", ".cpp", ".cc",
-		"/index.ts", "/index.tsx", "/index.js", "/index.mjs", "/mod.ts",
+		".py", ".rs", ".rb", ".go", ".php", ".h", ".hpp", ".c", ".cpp", ".cc",
+		"/index.ts", "/index.tsx", "/index.js", "/index.mjs", "/index.php", "/mod.ts",
 		"/__init__.py", "/mod.rs", "/lib.rs",
 	}
 }
@@ -205,7 +224,7 @@ func RelativeImportProbeSuffixes() []string {
 // IsWebScriptOrSvelteExt reports whether pathOrExt is a JS/TS or Svelte component file.
 func IsWebScriptOrSvelteExt(pathOrExt string) bool {
 	lang := LanguageByExt(pathOrExt)
-	return lang == "typescript" || lang == "svelte"
+	return lang == langTypeScript || lang == langJavaScript || lang == "svelte"
 }
 
 // IsCFamilyExt reports whether pathOrExt has a C or C++ header or implementation extension.

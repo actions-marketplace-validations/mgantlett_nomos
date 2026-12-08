@@ -18,6 +18,8 @@ const (
 	cwe295PyMsg   = "CWE-295 disabled TLS certificate verification (verify=False / unverified SSL context); enforce CA bundle validation (SecurityGate) -> [1-TURN RECIPE: set verify=True (or pass a CA bundle path) and use ssl.create_default_context()]"
 	cwe295JSMsg   = "CWE-295 disabled TLS certificate verification (rejectUnauthorized: false / NODE_TLS_REJECT_UNAUTHORIZED=0); enforce CA validation (SecurityGate) -> [1-TURN RECIPE: keep rejectUnauthorized: true and pass trusted ca certificates to https.Agent/tls.connect]"
 	cwe295RustMsg = "CWE-295 disabled TLS certificate verification (danger_accept_invalid_certs(true)); enforce CA validation (SecurityGate) -> [1-TURN RECIPE: remove .danger_accept_invalid_certs(true) and register trusted root certificates via add_root_certificate]"
+	cwe295PHPMsg  = "CWE-295 disabled TLS certificate verification (CURLOPT_SSL_VERIFYPEER=false/0 or verify_peer=false); enforce CA validation (SecurityGate) -> [1-TURN RECIPE: keep CURLOPT_SSL_VERIFYPEER=true and verify_peer=true with system CA bundle]"
+	cwe78PHPMsg   = "CWE-78/95 dynamic PHP shell or eval sink with variable interpolation; avoid eval() and validate/escape shell argv (SecurityGate) -> [1-TURN RECIPE: replace eval/shell_exec/exec interpolation with safe typed PHP calls or proc_open argv array]"
 	cwe78GoMsg    = "CWE-78 dynamic shell command interpolation via exec.Command(sh, -c, ...); pass direct binary and argv slice without a shell (SecurityGate) -> [1-TURN RECIPE: invoke exec.Command(binary, arg1, arg2) directly with separate arguments instead of sh -c string interpolation]"
 	cwe78PyMsg    = "CWE-78 dynamic shell command interpolation (shell=True / os.system); pass an argv list with shell=False (SecurityGate) -> [1-TURN RECIPE: pass [binary, arg1, arg2] to subprocess.run(..., shell=False) without string interpolation]"
 	cwe78JSMsg    = "CWE-78 dynamic shell command interpolation in child_process exec/execSync; use execFile/spawn with an argv array (SecurityGate) -> [1-TURN RECIPE: replace exec/execSync template interpolation with execFileSync(binary, [arg1, arg2], { shell: false })]"
@@ -53,6 +55,12 @@ var (
 	jsHostCredReadRe = regexp.MustCompile(`\breadFile(?:Sync)?\s*\([^\n)]*['"` + "`" + `][^'"` + "`" + `\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
 	// rustDisabledTLSRe matches Rust reqwest/TLS invalid-cert bypass calls.
 	rustDisabledTLSRe = regexp.MustCompile(`\.danger_accept_invalid_certs\s*\(\s*true\s*\)`)
+	// phpDisabledTLSRe matches PHP curl/stream TLS verification bypasses.
+	phpDisabledTLSRe = regexp.MustCompile(`(?i)\bCURLOPT_SSL_VERIFYPEER\s*,\s*(?:false|0)\b|['"]verify_peer['"]\s*=>\s*false\b`)
+	// phpDynShellOrEvalRe matches PHP dynamic shell execution or eval() with variable input.
+	phpDynShellOrEvalRe = regexp.MustCompile(`\b(?:eval|shell_exec|passthru|system|exec|popen)\s*\([^;\n]*\$[A-Za-z_]`)
+	// phpHostCredReadRe matches PHP file readers targeting host credential stores.
+	phpHostCredReadRe = regexp.MustCompile(`\b(?:file_get_contents|fopen|readfile)\s*\([^\n)]*['"][^'"\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
 	// blockCommentRe removes C-style /* ... */ block comments for JS/TS/Rust checks.
 	blockCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	// pyTripleQuoteRe removes Python triple-quoted docstring literals before scanning.
@@ -70,6 +78,8 @@ func detectBackdoorAndShortcutSinks(slashRel, ext string, data []byte) []string 
 		return detectJSBackdoorSinks(string(data))
 	case ext == ".rs":
 		return detectRustBackdoorSinks(string(data))
+	case ext == ".php" || ext == ".phtml":
+		return detectPHPBackdoorSinks(string(data))
 	default:
 		return nil
 	}
@@ -305,6 +315,15 @@ func detectRustBackdoorSinks(src string) []string {
 		return []string{cwe295RustMsg}
 	}
 	return nil
+}
+
+// detectPHPBackdoorSinks inspects comment-stripped PHP code for CWE-295, CWE-78/95, and CWE-522 sinks.
+func detectPHPBackdoorSinks(src string) []string {
+	cleaned := stripCStyleLineAndBlockComments(src)
+	hasTLS := phpDisabledTLSRe.MatchString(cleaned)
+	hasShell := phpDynShellOrEvalRe.MatchString(cleaned)
+	hasCred := phpHostCredReadRe.MatchString(cleaned)
+	return collectFlaggedSinkMsgs(hasTLS, cwe295PHPMsg, hasShell, cwe78PHPMsg, hasCred, cwe522Msg)
 }
 
 // stripCStyleLineAndBlockComments removes /*...*/ blocks and full-line // comments.

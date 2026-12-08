@@ -12,6 +12,7 @@ import (
 var langScannerMap = map[string]func(string, []byte) ([]FunctionMetric, error){
 	"go":         scanGo,
 	"typescript": func(fp string, c []byte) ([]FunctionMetric, error) { return scanTypeScript(fp, c, 0) },
+	"javascript": func(fp string, c []byte) ([]FunctionMetric, error) { return scanTypeScript(fp, c, 0) },
 	"svelte":     scanSvelte,
 	"python":     scanPython,
 	"ruby":       scanRuby,
@@ -21,6 +22,7 @@ var langScannerMap = map[string]func(string, []byte) ([]FunctionMetric, error){
 	"java":       scanJava,
 	"kotlin":     scanKotlin,
 	"csharp":     scanCSharp,
+	"php":        scanPHP,
 }
 
 // ExtractFunctions parses source code according to language semantics and extracts function metrics.
@@ -112,8 +114,9 @@ func evaluateGoFunc(fn *ast.FuncDecl, fset *token.FileSet, filePath string) Func
 }
 
 var (
-	tsFuncRegex  = regexp.MustCompile(`(?m)(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|static|readonly|override|async|get|set)\s+)*(?:function\s*\*?\s*(\w+)?|(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[a-zA-Z0-9_$]+)\s*(?::[^=]+)?=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*:\s*[^={]+=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={]+\s*)?\{)`)
-	svelteScript = regexp.MustCompile(`(?s)<script(?:\s+lang=["'](ts|js)["'])?\s*>(.*?)</script>`)
+	tsFuncRegex       = regexp.MustCompile(`(?m)(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|static|readonly|override|async|get|set)\s+)*(?:function\s*\*?\s*(\w+)?|(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[a-zA-Z0-9_$]+)\s*(?::[^=]+)?=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*:\s*[^={]+=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={]+\s*)?\{)`)
+	tsMemberFuncRegex = regexp.MustCompile(`(?m)^\s*(?:(?:[A-Za-z_$][A-Za-z0-9_$]*\.)+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*(?:[A-Za-z_$][A-Za-z0-9_$]*)?\s*\([^)]*\)\s*\{|(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>\s*\{)|([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*(?:async\s*)?function\s*\*?\s*(?:[A-Za-z_$][A-Za-z0-9_$]*)?\s*\([^)]*\)\s*\{)`)
+	svelteScript      = regexp.MustCompile(`(?s)<script(?:\s+lang=["'](ts|js)["'])?\s*>(.*?)</script>`)
 )
 
 func scanTypeScript(filePath string, content []byte, lineOffset int) ([]FunctionMetric, error) {
@@ -131,7 +134,7 @@ func scanTypeScript(filePath string, content []byte, lineOffset int) ([]Function
 		masked := maskNestedLines(cleanLines, sp.startIdx, sp.endIdx, spans)
 		origBody := lines[sp.startIdx : sp.endIdx+1]
 		header := strings.Join(cleanLines[sp.startIdx:sp.headerEnd+1], " ")
-		loc := sp.endIdx - sp.startIdx + 1
+		loc := effectiveFuncLOC(sp, spans)
 		deep := computePolyglotDeepMetrics(langTypeScript, sp.name, header, masked, loc)
 		metrics = append(metrics, FunctionMetric{
 			File:           filePath,
@@ -159,11 +162,7 @@ func collectTSFuncSpans(cleanLines []string) ([]funcSpan, error) {
 			continue
 		}
 		header, headerEnd := collapseHeaderLines(cleanLines, i)
-		match := tsFuncRegex.FindStringSubmatch(header)
-		if len(match) == 0 {
-			continue
-		}
-		name := resolveTSFuncName(match)
+		name := matchTSFuncHeaderName(header)
 		if name == "" {
 			continue
 		}
@@ -179,6 +178,18 @@ func collectTSFuncSpans(cleanLines []string) ([]funcSpan, error) {
 
 var tsControlKeywords = map[string]bool{
 	"if": true, "for": true, "while": true, "switch": true, "catch": true, "with": true, "else": true,
+}
+
+func matchTSFuncHeaderName(header string) string {
+	if mm := tsMemberFuncRegex.FindStringSubmatch(header); len(mm) > 0 {
+		if name := resolveTSFuncName(mm); name != "" {
+			return name
+		}
+	}
+	if match := tsFuncRegex.FindStringSubmatch(header); len(match) > 0 {
+		return resolveTSFuncName(match)
+	}
+	return ""
 }
 
 func resolveTSFuncName(match []string) string {
@@ -232,13 +243,7 @@ func checkTSDoc(lines []string, startIdx int) bool {
 }
 
 func calculateTSComplexity(bodyLines []string) int {
-	comp := 1
-	body := strings.Join(bodyLines, "\n")
-	tokens := []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "catch (", "catch(", "&&", "||", "??", " ? "}
-	for _, tok := range tokens {
-		comp += strings.Count(body, tok)
-	}
-	return comp
+	return calculateBranchCount(bodyLines, sharedCBranchTokens)
 }
 
 func scanSvelte(filePath string, content []byte) ([]FunctionMetric, error) {

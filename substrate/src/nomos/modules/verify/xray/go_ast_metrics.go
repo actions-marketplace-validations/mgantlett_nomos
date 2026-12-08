@@ -27,7 +27,7 @@ func countExplicitPolyglotStubs(lang string, data []byte) int {
 		return len(explicitPyStubRe.FindAll(data, -1))
 	case "rust":
 		return len(explicitRustStubRe.FindAll(data, -1))
-	case "typescript", "svelte":
+	case "typescript", "javascript", "svelte":
 		return len(explicitTSStubRe.FindAll(data, -1))
 	case "csharp":
 		return len(explicitCSharpStubRe.FindAll(data, -1))
@@ -105,6 +105,9 @@ func buildThreeStepRamp(rep *XrayReport) []string {
 		return nil
 	}
 	step1 := fmt.Sprintf("1. Read-Only X-Ray (Done): %d/100 Grade %s across %d files (0 repo writes)", rep.HangoverScore, rep.Grade, rep.FilesScanned)
+	if rep.Grade == "N/A" {
+		step1 = fmt.Sprintf("1. Read-Only X-Ray (Done): Ungraded (%d%% language coverage across %d supported files; 0 repo writes)", rep.CoveragePct, rep.FilesScanned)
+	}
 	if rep.Initialized {
 		return []string{
 			step1,

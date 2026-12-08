@@ -22,7 +22,8 @@ var (
 		"manage.py": true, "wsgi.py": true, "asgi.py": true, "setup.py": true,
 	}
 	rustEntryBases = map[string]bool{"main.rs": true, "lib.rs": true, "build.rs": true}
-	webHookBases   = map[string]bool{"service-worker.ts": true, "service-worker.js": true, "middleware.ts": true}
+	webHookBases     = map[string]bool{"service-worker.ts": true, "service-worker.js": true, "middleware.ts": true}
+	jsModuleSyntaxRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\b|\b(?:module\.exports|exports\.[A-Za-z_$]|require\s*\(|define\s*\()`)
 )
 
 func buildTopologyGraphState(in topologyBuildInput) *topologyGraphState {
@@ -30,7 +31,7 @@ func buildTopologyGraphState(in topologyBuildInput) *topologyGraphState {
 	adj := buildPolyglotAdjacency(in, files, idx)
 	inDeg, outDeg := computeGraphDegrees(files, adj)
 	manifestEntries := discoverManifestEntrypoints(in.absRoot, idx.fileSet)
-	prodRoots := discoverProductionRoots(in, files, idx.dirToFiles, inDeg, manifestEntries)
+	prodRoots := discoverProductionRoots(in, files, idx, inDeg, manifestEntries)
 	auxReach := computeTestSuiteReachability(in, idx, adj)
 
 	return &topologyGraphState{
@@ -90,7 +91,7 @@ func computeGraphDegrees(files []string, adj map[string][]string) (map[string]in
 func discoverProductionRoots(
 	in topologyBuildInput,
 	files []string,
-	dirToFiles map[string][]string,
+	idx *topologyIndexMaps,
 	inDeg map[string]int,
 	manifestRoots map[string]bool,
 ) []string {
@@ -102,14 +103,18 @@ func discoverProductionRoots(
 		lang := languageForTopologyFile(f, in.hotspotsByFile)
 		eco := moduleEcosystemForLanguage(lang)
 		filesByEco[eco] = append(filesByEco[eco], f)
-		if manifestRoots[f] || isExplicitLanguageEntrypoint(f, lang, in.nonTestSources[f]) {
+		if isToolingConfigRoot(f) {
+			rootSet[f] = true
+			continue
+		}
+		if manifestRoots[f] || isExplicitLanguageEntrypoint(f, lang, in.nonTestSources[f], idx.poly) {
 			explicitByEco[eco] = append(explicitByEco[eco], f)
 			rootSet[f] = true
 		}
 	}
 	for eco, ecoFiles := range filesByEco {
 		if len(explicitByEco[eco]) > 0 {
-			addRootGoExports(eco, dirToFiles, rootSet)
+			addRootGoExports(eco, idx.dirToFiles, rootSet)
 			continue
 		}
 		for _, f := range selectPureLibraryRoots(eco, ecoFiles, inDeg) {
@@ -124,9 +129,14 @@ func discoverProductionRoots(
 	return roots
 }
 
+func isToolingConfigRoot(relSlash string) bool {
+	base := strings.ToLower(path.Base(relSlash))
+	return workspace.IsJSConfigFilePath(relSlash) || strings.HasPrefix(base, ".eslintrc.") || strings.Contains(base, ".config.")
+}
+
 func moduleEcosystemForLanguage(lang string) string {
 	switch lang {
-	case "typescript", "svelte":
+	case "typescript", "javascript", "svelte":
 		return "web"
 	case "c", "cpp":
 		return "c_cpp"
@@ -207,8 +217,8 @@ func containsInternalSegment(relSlash string) bool {
 	return false
 }
 
-func isExplicitLanguageEntrypoint(relSlash, lang string, src []byte) bool {
-	if hasEntrypointDirOrWebConvention(relSlash) || isPolyglotFrameworkOrLibraryEntrypoint(relSlash, lang, src) {
+func isExplicitLanguageEntrypoint(relSlash, lang string, src []byte, pidx *polyglotTopologyIndex) bool {
+	if hasEntrypointDirOrWebConvention(relSlash) || isPolyglotFrameworkOrLibraryEntrypoint(relSlash, lang, src, pidx) {
 		return true
 	}
 	return matchesLanguageEntrypointRule(relSlash, lang, src)
@@ -237,8 +247,11 @@ func matchesLanguageEntrypointRule(relSlash, lang string, src []byte) bool {
 	switch lang {
 	case "go":
 		return goPackageMainRe.Match(src)
-	case "typescript", "svelte":
-		return strings.Count(relSlash, "/") <= 1 && jsEntryStems[stem]
+	case "typescript", "javascript", "svelte":
+		if strings.Count(relSlash, "/") <= 1 && jsEntryStems[stem] {
+			return true
+		}
+		return lang == "javascript" && !jsModuleSyntaxRe.Match(src)
 	case "python":
 		return pyEntryBases[lowerBase] || (lowerBase == "__init__.py" && strings.Count(relSlash, "/") <= 2)
 	case "rust":

@@ -10,8 +10,15 @@ var (
 	cFuncRegex      = regexp.MustCompile(`(?m)^\s*(?:[a-zA-Z_][a-zA-Z0-9_*\s]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{`)
 	kotlinFuncRegex = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open)\s+)*fun\s+(?:<[^>]+>\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
 	javaMethodRegex = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|default)\s+)+(?:<[^>]+>\s*)?[a-zA-Z_][a-zA-Z0-9_<>,\[\]\s?]*\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*(?:throws\s+[a-zA-Z0-9_.,\s]+)?\{`)
-	csharpMethodRe  = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|new)\s+)+(?:[a-zA-Z_][a-zA-Z0-9_.<>,\[\]?]*(?:\s*<[^>{}]+>)?\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]+>)?\s*\([^)]*\)(?:\s+where\s+[^{]+)?\s*\{`)
+	csharpMethodRe       = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|new)\s+)+(?:[a-zA-Z_][a-zA-Z0-9_.<>,\[\]?]*(?:\s*<[^>{}]+>)?\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]+>)?\s*\([^)]*\)(?:\s+where\s+[^{]+)?\s*\{`)
+	sharedCBranchTokens  = []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "catch (", "catch(", "&&", "||", "??", " ? "}
 )
+
+func extendBranchTokens(extra ...string) []string {
+	out := make([]string, 0, len(sharedCBranchTokens)+len(extra))
+	out = append(out, sharedCBranchTokens...)
+	return append(out, extra...)
+}
 
 type braceScanSpec struct {
 	langName    string

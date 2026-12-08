@@ -55,7 +55,7 @@ func CheckPolyglotUncheckedErrors(ext, relPath string, content []byte) []string 
 	switch ext {
 	case ExtPy:
 		return scanPythonExcepts(relPath, text)
-	case ExtJava, ExtKT, ExtKTS, ExtCS, ExtCPP, ExtCC, ExtCXX, ExtHPP:
+	case ExtJava, ExtKT, ExtKTS, ExtCS, ExtCPP, ExtCC, ExtCXX, ExtHPP, ExtPHP, ExtPHTML:
 		return scanBraceSilentCatches(relPath, text, false)
 	case ExtRS:
 		return scanRustErrorDiscards(relPath, text)

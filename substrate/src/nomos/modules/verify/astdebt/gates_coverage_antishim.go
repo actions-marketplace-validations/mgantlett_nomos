@@ -44,7 +44,7 @@ func CheckCoverageExclusionDirectives(relPath string, content []byte) []string {
 		return scanCommentSliceDirectives(relPath, polyast.ExtractHashComments(string(content)), hashCovExclusionRe)
 	case ExtRS:
 		return scanRustCoverageExclusions(relPath, string(content))
-	case ExtJS, ExtJSX, ExtTS, ExtTSX, ExtMJS, ExtCJS, ExtJava, ExtKT, ExtKTS, ExtCS, ExtCPP, ExtCC, ExtCXX, ExtC, ExtH, ExtHPP:
+	case ExtJS, ExtJSX, ExtTS, ExtTSX, ExtMJS, ExtCJS, ExtJava, ExtKT, ExtKTS, ExtCS, ExtCPP, ExtCC, ExtCXX, ExtC, ExtH, ExtHPP, ExtPHP, ExtPHTML:
 		return scanCommentSliceDirectives(relPath, polyast.ExtractSlashComments(string(content)), braceCovExclusionRe)
 	default:
 		return nil
@@ -270,7 +270,7 @@ func isNonProdMagicByteTarget(relPath string) bool {
 		return true
 	}
 	switch filepath.Ext(base) {
-	case ExtGo, ExtPy, ExtRB, ExtRS, ExtJS, ExtJSX, ExtTS, ExtTSX, ExtMJS, ExtCJS, ExtJava, ExtKT, ExtCS, ExtC, ExtCPP:
+	case ExtGo, ExtPy, ExtRB, ExtRS, ExtJS, ExtJSX, ExtTS, ExtTSX, ExtMJS, ExtCJS, ExtJava, ExtKT, ExtCS, ExtC, ExtCPP, ExtPHP, ExtPHTML:
 		return false
 	default:
 		return true

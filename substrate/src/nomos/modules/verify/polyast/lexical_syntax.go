@@ -17,6 +17,7 @@ var (
 	rsSkipRe      = regexp.MustCompile(`#\s*\[\s*ignore\b`)
 	jvmSkipRe     = regexp.MustCompile(`@(?:Disabled|Ignore)\b`)
 	csharpSkipRe  = regexp.MustCompile(`\[\s*(?:Fact|Theory)\s*\([^]]*\bSkip\s*=|\[\s*Ignore\b`)
+	phpSkipRe     = regexp.MustCompile(`->\s*(?:markTestSkipped|markTestIncomplete)\s*\(`)
 )
 
 // ValidateBraceSyntax verifies balanced braces, parentheses, and brackets outside comments and string literals.
@@ -352,7 +353,7 @@ func DetectSkippedTests(lang string, content []byte) []string {
 
 func skipRegexForLang(lang string) *regexp.Regexp {
 	switch lang {
-	case "typescript", "svelte":
+	case "typescript", "javascript", "svelte":
 		return tsSkipRe
 	case "python":
 		return pySkipRe
@@ -364,6 +365,8 @@ func skipRegexForLang(lang string) *regexp.Regexp {
 		return jvmSkipRe
 	case "csharp":
 		return csharpSkipRe
+	case "php":
+		return phpSkipRe
 	default:
 		return nil
 	}

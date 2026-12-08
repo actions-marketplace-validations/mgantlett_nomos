@@ -218,8 +218,8 @@ func validateStructuredFileInMemory(resolved string) string {
 		return validateJSONFileInMemory(resolved, ext)
 	}
 	if !workspace.IsTypeDeclarationFile(resolved) {
-		switch workspace.LanguageByExt(resolved) {
-		case "python", "typescript", "rust":
+		lang := workspace.LanguageByExt(resolved)
+		if lang != "go" && workspace.IsCorePolyglotLanguage(lang) {
 			return validatePolyglotSyntaxInMemory(resolved, ext)
 		}
 	}

@@ -12,8 +12,10 @@ const (
 	langJava       = "java"
 	langCSharp     = "csharp"
 	langTypeScript = "typescript"
+	langJavaScript = "javascript"
 	langRust       = "rust"
 	langPython     = "python"
+	langPHP        = "php"
 )
 
 // PolyglotASTEngine executes pure-Go polyglot lexical and structural AST analysis (#PolyglotASTEngine).
@@ -139,10 +141,12 @@ var extToLangMap = map[string]string{
 	".go":     "go",
 	".ts":     langTypeScript,
 	".tsx":    langTypeScript,
-	".js":     langTypeScript,
-	".jsx":    langTypeScript,
-	".mjs":    langTypeScript,
-	".cjs":    langTypeScript,
+	".mts":    langTypeScript,
+	".cts":    langTypeScript,
+	".js":     langJavaScript,
+	".jsx":    langJavaScript,
+	".mjs":    langJavaScript,
+	".cjs":    langJavaScript,
 	".svelte": "svelte",
 	".py":     langPython,
 	".rb":     "ruby",
@@ -158,6 +162,8 @@ var extToLangMap = map[string]string{
 	".kt":     "kotlin",
 	".kts":    "kotlin",
 	".cs":     langCSharp,
+	".php":    langPHP,
+	".phtml":  langPHP,
 	".html":   "html",
 	".htm":    "html",
 	".css":    "css",

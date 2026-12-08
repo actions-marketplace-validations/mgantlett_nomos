@@ -26,6 +26,7 @@ type polyglotTopologyIndex struct {
 	rubyLibRoots []string
 	jvmPkgFiles  map[string][]string
 	csNsFiles    map[string][]string
+	php          *phpTopologyIndex
 	hasRailsApp  bool
 }
 
@@ -33,6 +34,7 @@ func buildPolyglotTopologyIndex(in topologyBuildInput, files []string) *polyglot
 	pidx := &polyglotTopologyIndex{
 		jvmPkgFiles: make(map[string][]string),
 		csNsFiles:   make(map[string][]string),
+		php:         buildPHPTopologyIndex(in.absRoot, in, files),
 	}
 	libSeen := make(map[string]bool)
 	for _, f := range files {
@@ -67,6 +69,9 @@ func recordRubyMetadata(rel string, libSeen map[string]bool, pidx *polyglotTopol
 }
 
 func appendLanguageExtraImports(rel string, imports []string, src []byte) []string {
+	if workspace.IsJSConfigFilePath(rel) {
+		return appendBundlerConfigImports(imports, src)
+	}
 	switch strings.ToLower(path.Ext(rel)) {
 	case ".rs":
 		return appendRustModImports(rel, imports, src)
@@ -74,6 +79,8 @@ func appendLanguageExtraImports(rel string, imports []string, src []byte) []stri
 		return appendPythonRelFromListImports(imports, src)
 	case ".rb":
 		return appendRubyAutoloadImports(imports, src)
+	case ".php", ".phtml":
+		return appendPHPExtraImports(imports, src)
 	default:
 		return imports
 	}
@@ -208,6 +215,9 @@ func resolvePolyglotImportTargets(relFile, rawImp string, idx *topologyIndexMaps
 	if strings.HasSuffix(relFile, ".rb") && idx.poly != nil {
 		return matchPathCandidates(resolveRubyImportCandidates(relFile, rawImp, idx.poly.rubyLibRoots), idx.fileSet), true
 	}
+	if strings.HasSuffix(relFile, ".php") || strings.HasSuffix(relFile, ".phtml") {
+		return resolvePHPImportTargets(relFile, rawImp, idx), true
+	}
 	if isManagedDotLanguage(relFile) {
 		if managedOut := resolveJVMOrCSharpImports(relFile, rawImp, idx); len(managedOut) > 0 {
 			return managedOut, true
@@ -286,11 +296,13 @@ func linkCHeaderToSameDirUnits(files []string, adj map[string][]string) {
 	}
 }
 
-func isPolyglotFrameworkOrLibraryEntrypoint(relSlash, lang string, src []byte) bool {
+func isPolyglotFrameworkOrLibraryEntrypoint(relSlash, lang string, src []byte, pidx *polyglotTopologyIndex) bool {
 	lower := strings.ToLower(relSlash)
 	switch lang {
 	case "ruby":
 		return isRubyEntrypoint(lower)
+	case "php":
+		return isPHPEntrypoint(relSlash, pidx)
 	case "java", "kotlin":
 		return springAnnotRe.Match(src)
 	case "c", "cpp":

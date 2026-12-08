@@ -39,6 +39,8 @@ const (
 	ExtKT        = ".kt"
 	ExtKTS       = ".kts"
 	ExtCS        = ".cs"
+	ExtPHP       = ".php"
+	ExtPHTML     = ".phtml"
 	DirTest      = "test"
 	DirTests     = "tests"
 	DirSpec      = "spec"

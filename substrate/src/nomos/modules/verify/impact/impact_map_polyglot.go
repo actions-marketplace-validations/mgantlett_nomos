@@ -152,6 +152,13 @@ func nativePairedTestCandidates(rel, dir, stem, ext string) []string {
 		return jvmPairedTestCandidates(rel, dir, stem, "kotlin", astdebt.ExtKT, []string{"Test", "Tests", "Spec"})
 	case astdebt.ExtCS:
 		return []string{filepath.Join(dir, stem+"Tests.cs"), filepath.Join(dir, stem+"Test.cs")}
+	case astdebt.ExtPHP, astdebt.ExtPHTML:
+		return []string{
+			filepath.Join(dir, stem+"Test.php"),
+			filepath.Join(dir, stem+"Tests.php"),
+			filepath.Join(astdebt.DirTests, stem+"Test.php"),
+			filepath.Join(astdebt.DirTests, dir, stem+"Test.php"),
+		}
 	case astdebt.ExtC, astdebt.ExtH, astdebt.ExtCPP, astdebt.ExtCC, astdebt.ExtCXX, astdebt.ExtHPP:
 		return cFamilyPairedTestCandidates(dir, stem)
 	default:
@@ -276,6 +283,8 @@ func nestedLanguageTestNames(stem, ext string) map[string]bool {
 		return map[string]bool{stem + "Test.java": true, stem + "Tests.java": true}
 	case astdebt.ExtKT, astdebt.ExtKTS:
 		return map[string]bool{stem + "Test.kt": true, stem + "Tests.kt": true, stem + "Spec.kt": true}
+	case astdebt.ExtPHP, astdebt.ExtPHTML:
+		return map[string]bool{stem + "Test.php": true, stem + "Tests.php": true}
 	default:
 		return nil
 	}

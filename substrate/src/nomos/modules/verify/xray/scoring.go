@@ -206,6 +206,32 @@ func boundedWorkaroundPenalty(count int) int {
 	return pts
 }
 
+func applyCoverageGuard(rep *XrayReport) {
+	if rep == nil {
+		return
+	}
+	totalCodeLOC := rep.TotalLOC + rep.UnscannedCodeLOC
+	if totalCodeLOC == 0 {
+		if rep.FilesScanned == 0 && rep.UnscannedCodeFiles > 0 {
+			rep.CoveragePct = 0
+			rep.CoverageState = "unsupported_primary"
+			return
+		}
+		rep.CoveragePct = 100
+		rep.CoverageState = "full"
+		return
+	}
+	rep.CoveragePct = int(float64(rep.TotalLOC)*100.0/float64(totalCodeLOC) + 0.5)
+	switch {
+	case (rep.FilesScanned == 0 && rep.UnscannedCodeFiles > 0) || rep.CoveragePct < 50:
+		rep.CoverageState = "unsupported_primary"
+	case rep.CoveragePct < 95:
+		rep.CoverageState = "partial"
+	default:
+		rep.CoverageState = "full"
+	}
+}
+
 func computeHangoverGrade(score int) string {
 	switch {
 	case score <= 10:

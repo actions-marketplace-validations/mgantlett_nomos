@@ -52,7 +52,19 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 	scoreVal := fmt.Sprintf("%s %s",
 		UiBoldValueStyle.Render(fmt.Sprintf("%d/100", rep.HangoverScore)),
 		RenderXrayGradeBadge(rep.Grade))
+	if rep.Grade == "N/A" {
+		scoreVal = fmt.Sprintf("%s %s",
+			UiBoldValueStyle.Render(fmt.Sprintf("N/A (%d%% coverage)", rep.CoveragePct)),
+			RenderXrayGradeBadge(rep.Grade))
+	}
 	sb.WriteString(KvLine("AI Hangover Score", 18, scoreVal) + "\n")
+	if rep.UnscannedCodeFiles > 0 {
+		covVal := fmt.Sprintf("%s (%d unscanned file(s) · %d LOC · %s)",
+			UiBoldValueStyle.Render(fmt.Sprintf("%d%%", rep.CoveragePct)),
+			rep.UnscannedCodeFiles, rep.UnscannedCodeLOC,
+			UiMutedStyle.Render(xray.FormatLanguageBreakdown(rep.UnscannedLanguages)))
+		sb.WriteString(KvLine("Language Coverage", 18, covVal) + "\n")
+	}
 	if rep.DiffBaseRef != "" {
 		diffVal := fmt.Sprintf("vs %s (%d changed source file(s))",
 			UiBoldValueStyle.Render(rep.DiffBaseRef), rep.DiffFiles)

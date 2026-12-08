@@ -85,11 +85,15 @@ func ScanRepository(targetDir string, opts XrayScanOptions) (*XrayReport, error)
 		acc.report.DiffBaseRef = diffRef
 		acc.report.DiffFiles = diffCount
 	} else {
+		var tally unscannedCoverageTally
 		var cErr error
-		candidates, cErr = collectRepositoryCandidates(absRoot)
+		candidates, cErr = collectRepositoryCandidates(absRoot, &tally)
 		if cErr != nil {
 			return nil, cErr
 		}
+		acc.report.UnscannedCodeFiles = tally.files
+		acc.report.UnscannedCodeLOC = tally.loc
+		acc.report.UnscannedLanguages = tally.langs
 	}
 	outcomes := evaluateCandidatesParallel(candidates, acc.thresholds)
 	reduceScannedFiles(outcomes, acc)
@@ -189,7 +193,7 @@ func isBundledArtifactFileName(name string) bool {
 }
 
 func isMinifiedSourceChunk(lang string, loc, byteLen int) bool {
-	if lang != "typescript" || byteLen < 2048 {
+	if (lang != "typescript" && lang != "javascript") || byteLen < 2048 {
 		return false
 	}
 	lines := loc
@@ -312,8 +316,14 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 			}
 		}
 	}
-	acc.report.HangoverScore = computeHangoverScore(acc.report)
-	acc.report.Grade = computeHangoverGrade(acc.report.HangoverScore)
+	applyCoverageGuard(acc.report)
+	if acc.report.CoverageState == "unsupported_primary" {
+		acc.report.HangoverScore = 0
+		acc.report.Grade = "N/A"
+	} else {
+		acc.report.HangoverScore = computeHangoverScore(acc.report)
+		acc.report.Grade = computeHangoverGrade(acc.report.HangoverScore)
+	}
 	if len(acc.allFuncs) > 0 {
 		acc.report.ComplexitySummary = buildComplexitySummaryRows(acc.allFuncs)
 	}

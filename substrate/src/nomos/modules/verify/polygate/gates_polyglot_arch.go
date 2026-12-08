@@ -24,12 +24,14 @@ var (
 	jvmImportSpecRe        = regexp.MustCompile(`^\s*import\s+(?:static\s+)?([A-Za-z0-9_.*]+)`)
 	csUsingSpecRe          = regexp.MustCompile(`^\s*using\s+(?:static\s+)?([A-Za-z0-9_.]+)\s*;`)
 	cIncludeSpecRe         = regexp.MustCompile(`^\s*#\s*include\s*[<"]([^>"]+)[>"]`)
+	phpImportSpecRe        = regexp.MustCompile(`(?:^\s*use\s+([A-Za-z0-9_\\]+)|\b(?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+)['"])`)
 	singleImportRegexByExt = map[string]*regexp.Regexp{
 		astdebt.ExtRB: rbRequireSpecRe, astdebt.ExtRake: rbRequireSpecRe,
 		astdebt.ExtRS: rustUseSpecRe, astdebt.ExtCS: csUsingSpecRe,
 		astdebt.ExtJava: jvmImportSpecRe, astdebt.ExtKT: jvmImportSpecRe, astdebt.ExtKTS: jvmImportSpecRe,
 		astdebt.ExtC: cIncludeSpecRe, astdebt.ExtH: cIncludeSpecRe, astdebt.ExtCPP: cIncludeSpecRe,
 		astdebt.ExtCC: cIncludeSpecRe, astdebt.ExtCXX: cIncludeSpecRe, astdebt.ExtHPP: cIncludeSpecRe,
+		astdebt.ExtPHP: phpImportSpecRe, astdebt.ExtPHTML: phpImportSpecRe,
 	}
 	orphanExtraIgnoredStems = map[string]bool{
 		"build": true, "__main__": true, "conftest": true, "manage": true,
@@ -44,7 +46,7 @@ var (
 	}
 	orphanEligibleExts = map[string]bool{
 		astdebt.ExtPy: true, astdebt.ExtTS: true, astdebt.ExtJS: true,
-		astdebt.ExtMJS: true, astdebt.ExtRB: true, astdebt.ExtRS: true,
+		astdebt.ExtMJS: true, astdebt.ExtRB: true, astdebt.ExtRS: true, astdebt.ExtPHP: true,
 	}
 )
 
