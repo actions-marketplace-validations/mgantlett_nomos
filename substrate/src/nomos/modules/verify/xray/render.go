@@ -26,8 +26,8 @@ func FormatTerminal(rep *XrayReport) string {
 	sb.WriteString(fmt.Sprintf("  Signature & Reuse : %d high-arity func(s) · %d deep-nesting func(s) · %d magic-string cluster(s)\n",
 		rep.HighArityFuncs, rep.DeepNestingFuncs, rep.MagicStringGroups))
 	appendTerminalComplexitySummary(&sb, rep)
-	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d untracked workaround(s) · %d secret/path leak(s) · %d CWE sink(s)\n",
-		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.UntrackedWorkarounds, rep.SecretPathLeaks, rep.SecuritySinks))
+	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d untracked workaround(s) · %d secret/path leak(s) · %s\n",
+		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.UntrackedWorkarounds, rep.SecretPathLeaks, formatTerminalSinkSummary(rep)))
 	sb.WriteString(fmt.Sprintf("  Clean Boundaries  : %d zero-violation architecture boundary rule(s) ready\n", rep.InferredBoundaries))
 	sb.WriteString(fmt.Sprintf("  Topology Spine    : %d step(s) · %d reachable · %d unreached dust file(s)\n",
 		rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles))
@@ -101,6 +101,30 @@ func appendTerminalNeverCoverage(sb *strings.Builder, cov *XrayNeverCoverage) {
 	}
 }
 
+// formatTerminalSinkSummary formats total CWE sinks with production-reachable sink count when non-zero.
+func formatTerminalSinkSummary(rep *XrayReport) string {
+	if rep != nil && rep.ReachableSinks > 0 {
+		return fmt.Sprintf("%d CWE sink(s) (%d reachable)", rep.SecuritySinks, rep.ReachableSinks)
+	}
+	return fmt.Sprintf("%d CWE sink(s)", rep.SecuritySinks)
+}
+
+// formatHotspotTriggerSummary joins hotspot trigger reasons with entrypoint reachability metadata for security sinks.
+func formatHotspotTriggerSummary(h XrayHotspot) string {
+	reasons := append([]string(nil), h.Reasons...)
+	if h.SecuritySinks > 0 {
+		if h.EntrypointHops != nil {
+			reasons = append(reasons, fmt.Sprintf("entrypoint_hops=%d via %s", *h.EntrypointHops, h.EntrypointPath))
+		} else {
+			reasons = append(reasons, "unreached_sink")
+		}
+	}
+	if len(reasons) == 0 {
+		return fmt.Sprintf("cds=%d", h.CDS)
+	}
+	return strings.Join(reasons, ", ")
+}
+
 func appendTerminalHotspots(sb *strings.Builder, hotspots []XrayHotspot) {
 	if len(hotspots) == 0 {
 		sb.WriteString("  Top Hotspots      : none (all scanned files within strict thresholds)\n")
@@ -108,12 +132,8 @@ func appendTerminalHotspots(sb *strings.Builder, hotspots []XrayHotspot) {
 	}
 	sb.WriteString("  Top Hotspots:\n")
 	for i, h := range hotspots {
-		reasonSummary := strings.Join(h.Reasons, ", ")
-		if reasonSummary == "" {
-			reasonSummary = fmt.Sprintf("cds=%d", h.CDS)
-		}
 		sb.WriteString(fmt.Sprintf("    %2d. %-42s [%s · %d LOC · CDS %d · V(G) %d] (%s)\n",
-			i+1, h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, reasonSummary))
+			i+1, h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, formatHotspotTriggerSummary(h)))
 	}
 }
 
@@ -160,7 +180,7 @@ func appendMarkdownSignalTable(sb *strings.Builder, rep *XrayReport) {
 		{"Swallowed / Unchecked Errors", rep.UncheckedErrors},
 		{"Untracked Workaround Comments (`HACK`/`FIXME`)", rep.UntrackedWorkarounds},
 		{"Secret / Host-Path Leaks", rep.SecretPathLeaks},
-		{"Security Sinks (`CWE-89` / `CWE-22`)", rep.SecuritySinks},
+		{"Security Sinks (`CWE-89`/`22`/`78`/`295`/`522`)", rep.SecuritySinks},
 		{"Untyped DTO Boundary Escapes", rep.UntypedBoundaryReads},
 		{"Phantom Wire Keys", rep.PhantomWireKeys},
 		{"Dependency Spine Depth", rep.SpineDepth},
@@ -169,6 +189,9 @@ func appendMarkdownSignalTable(sb *strings.Builder, rep *XrayReport) {
 		{"Inferred Clean Architecture Rules", rep.InferredBoundaries},
 	} {
 		sb.WriteString(fmt.Sprintf("| %s | `%d` |\n", row.label, row.val))
+	}
+	if rep.SecuritySinks > 0 {
+		sb.WriteString(fmt.Sprintf("| Entrypoint-Reachable Security Sinks | `%d` |\n", rep.ReachableSinks))
 	}
 	if rep.InstructionDrift != nil && rep.InstructionDrift.FilesChecked > 0 {
 		sb.WriteString(fmt.Sprintf("| Stale Agent Instruction / Skill Refs | `%d` (`%d` docs scanned) |\n",
@@ -200,7 +223,7 @@ func appendMarkdownHotspots(sb *strings.Builder, hotspots []XrayHotspot) {
 	sb.WriteString("| :--- | :--- | ---: | ---: | ---: | :--- |\n")
 	for _, h := range hotspots {
 		sb.WriteString(fmt.Sprintf("| `%s` | `%s` | `%d` | `%d` | `%d` | `%s` |\n",
-			h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, strings.Join(h.Reasons, ", ")))
+			h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, formatHotspotTriggerSummary(h)))
 	}
 	sb.WriteString("\n")
 }

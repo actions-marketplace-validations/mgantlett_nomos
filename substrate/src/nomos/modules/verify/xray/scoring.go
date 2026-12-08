@@ -55,7 +55,7 @@ func buildHotspotCandidate(fm fileEvalMetrics, th polyast.EngineThresholds) *Xra
 		MaxComplexity: fm.maxComp, MaxFuncLOC: fm.maxFnLOC,
 		MaxParams: fm.maxParams, MaxNesting: fm.maxNesting,
 		Stubs: fm.stubs, UncheckedErrors: fm.unchecked, SecretLeaks: fm.secretLeak,
-		UntrackedWorkarounds: fm.workarounds,
+		UntrackedWorkarounds: fm.workarounds, SecuritySinks: fm.sinks,
 		Reasons:              reasons,
 	}
 }
@@ -221,10 +221,23 @@ func computeHangoverGrade(score int) string {
 	}
 }
 
+// hotspotRankWeight computes deterministic hotspot priority, elevating production-reachable security sinks.
 func hotspotRankWeight(h *XrayHotspot) int {
 	return h.CDS*3 + h.MaxComplexity*4 + h.Clones*25 + h.Stubs*20 +
-		h.UncheckedErrors*15 + h.SecretLeaks*30 + h.UntypedBoundaryReads*15 +
-		h.PhantomWireKeys*25 + h.UntrackedWorkarounds*12 + h.LOC/10
+		h.UncheckedErrors*15 + h.SecretLeaks*30 + h.SecuritySinks*35 +
+		h.UntypedBoundaryReads*15 + h.PhantomWireKeys*25 +
+		h.UntrackedWorkarounds*12 + h.LOC/10 + hotspotReachBonus(h)
+}
+
+// hotspotReachBonus boosts hotspots and security sinks reachable from production entrypoints.
+func hotspotReachBonus(h *XrayHotspot) int {
+	if h == nil || h.EntrypointHops == nil {
+		return 0
+	}
+	if h.SecuritySinks > 0 {
+		return 20
+	}
+	return 5
 }
 
 func selectTopHotspots(byFile map[string]*XrayHotspot, limit int) []XrayHotspot {

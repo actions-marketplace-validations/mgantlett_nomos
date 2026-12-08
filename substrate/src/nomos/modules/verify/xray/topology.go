@@ -81,6 +81,7 @@ func applyTopologyMetrics(absRoot string, acc *scanAccumulator) {
 	}
 	st := buildTopologyGraphState(in)
 	depthMap, parentMap := traverseProductionReachability(st)
+	annotateHotspotReachability(acc, depthMap, parentMap)
 	spine := extractCriticalSpine(st, depthMap)
 	spineSet := buildFileLookupSet(spine)
 	branches, dust, reachableCount, unreachedCount := classifyBranchesAndDust(in, st, depthMap, parentMap, spineSet)
@@ -131,6 +132,47 @@ func traverseProductionReachability(st *topologyGraphState) (map[string]int, map
 		}
 	}
 	return depthMap, parentMap
+}
+
+// annotateHotspotReachability joins BFS entrypoint hop counts and import chains onto hotspots and totals reachable sinks.
+func annotateHotspotReachability(acc *scanAccumulator, depthMap map[string]int, parentMap map[string]string) {
+	if acc == nil || len(depthMap) == 0 {
+		return
+	}
+	for file, hs := range acc.hotspotsByFile {
+		if hs == nil {
+			continue
+		}
+		d, ok := depthMap[file]
+		if !ok {
+			continue
+		}
+		hops := d
+		hs.EntrypointHops = &hops
+		if hs.SecuritySinks > 0 {
+			acc.report.ReachableSinks += hs.SecuritySinks
+		}
+		if len(hs.Reasons) > 0 || hs.SecuritySinks > 0 {
+			hs.EntrypointPath = buildCompactEntrypointChain(file, parentMap)
+		}
+	}
+}
+
+// buildCompactEntrypointChain reconstructs the shortest entrypoint-to-file import chain capped to four segments.
+func buildCompactEntrypointChain(file string, parentMap map[string]string) string {
+	var rev []string
+	seen := make(map[string]bool)
+	for cur := file; cur != "" && !seen[cur]; cur = parentMap[cur] {
+		seen[cur] = true
+		rev = append(rev, cur)
+	}
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	if len(rev) > 4 {
+		return rev[0] + " -> ... -> " + rev[len(rev)-2] + " -> " + rev[len(rev)-1]
+	}
+	return strings.Join(rev, " -> ")
 }
 
 func extractCriticalSpine(st *topologyGraphState, depthMap map[string]int) []XrayTopologyNode {

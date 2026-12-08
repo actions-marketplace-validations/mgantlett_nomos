@@ -75,8 +75,12 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 		if rErr != nil {
 			continue
 		}
+		relPath := polygate.RelativeOrFullPath(root, path)
 		if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
-			leaks = append(leaks, fmt.Sprintf("%s (%s)", polygate.RelativeOrFullPath(root, path), label))
+			leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, label))
+		}
+		for _, cwe := range sensorsummary.ScanRatchetedCWELeaks(ctx, root, path, relPath, data) {
+			leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, cwe))
 		}
 	}
 	return leaks, nil

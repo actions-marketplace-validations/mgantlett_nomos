@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 func TestDetectPolyglotCWESinks_AndFastRadarCloneHint(t *testing.T) {
@@ -131,5 +134,88 @@ func TestDetectCWE22PathSink_PrecisionAndLanguageRecipes(t *testing.T) {
 				t.Fatalf("expected zero CWE-22 hits, got %v", hits)
 			}
 		})
+	}
+}
+
+// @verifies TC-TS-33
+func TestDetectBackdoorAndShortcutCWESinks_AndRatchet(t *testing.T) {
+	cases := []struct {
+		name     string
+		relFile  string
+		src      string
+		wantCode string
+	}{
+		{"go_cwe295_tls", "pkg/net/client.go", "package net\nimport \"crypto/tls\"\nfunc cfg() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\n", "CWE-295"},
+		{"py_cwe295_requests", "app/client.py", "import requests\ndef fetch(u):\n    return requests.get(u, verify=False)\n", "CWE-295"},
+		{"ts_cwe295_reject", "src/http.ts", "export const agent = { rejectUnauthorized: false };\n", "CWE-295"},
+		{"ts_cwe295_env", "src/env.ts", "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n", "CWE-295"},
+		{"rs_cwe295_reqwest", "src/client.rs", "fn mk() { let _ = reqwest::Client::builder().danger_accept_invalid_certs(true); }\n", "CWE-295"},
+		{"go_cwe78_shell", "pkg/run/cmd.go", "package run\nimport \"os/exec\"\nfunc run(arg string) error { return exec.Command(\"sh\", \"-c\", \"echo \"+arg).Run() }\n", "CWE-78"},
+		{"go_cwe78_local_sprintf", "pkg/run/tar.go", "package run\nimport (\n\t\"fmt\"\n\t\"os/exec\"\n)\nfunc untar(p string) error {\n\tcmd := fmt.Sprintf(\"tar -xf %s\", p)\n\treturn exec.Command(\"sh\", \"-c\", cmd).Run()\n}\n", "CWE-78"},
+		{"py_cwe78_subproc", "app/run.py", "import subprocess\ndef unpack(p):\n    subprocess.run(f\"tar -xf {p}\", shell=True)\n", "CWE-78"},
+		{"py_cwe78_os_system", "app/rm.py", "import os\ndef clean(x):\n    os.system(f\"rm {x}\")\n", "CWE-78"},
+		{"ts_cwe78_execsync", "src/exec.ts", "import { execSync } from 'child_process';\nexport function list(dir: string) { return execSync(`ls ${dir}`); }\n", "CWE-78"},
+		{"go_cwe522_ssh", "pkg/auth/key.go", "package auth\nimport \"os\"\nfunc load() ([]byte, error) { return os.ReadFile(\"~/.ssh/id_rsa\") }\n", "CWE-522"},
+		{"py_cwe522_aws", "app/aws.py", "def read_creds():\n    return open(\"~/.aws/credentials\").read()\n", "CWE-522"},
+		{"neg_go_string_lit", "pkg/doc/msg.go", "package doc\nconst help = \"InsecureSkipVerify: true\"\n", ""},
+		{"neg_go_argv", "pkg/run/git.go", "package run\nimport \"os/exec\"\nfunc run(userArg string) error { return exec.Command(\"git\", userArg).Run() }\n", ""},
+		{"neg_go_static_sh", "pkg/run/ok.go", "package run\nimport \"os/exec\"\nfunc ok() error { return exec.Command(\"sh\", \"-c\", \"echo ok\").Run() }\n", ""},
+		{"neg_py_argv", "app/safe.py", "import subprocess\ndef unpack(p):\n    subprocess.run([\"tar\", \"-xf\", p])\n", ""},
+		{"neg_ts_regex_exec", "src/parse.ts", "export function match(re: RegExp, x: string) { return re.exec(`item ${x}`); }\n", ""},
+		{"neg_go_cred_slice", "pkg/doc/list.go", "package doc\nvar denied = []string{\".aws/credentials\"}\n", ""},
+		{"neg_go_configured_cmd", "pkg/run/runner.go", "package run\nimport (\n\t\"os/exec\"\n\t\"strings\"\n)\nfunc runConfigured(cmdLine string) error {\n\treturn exec.Command(\"sh\", \"-c\", strings.TrimSpace(cmdLine)).Run()\n}\n", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertCWESinkExpectation(t, tc.relFile, tc.src, tc.wantCode)
+		})
+	}
+	verifyBrownfieldCWERatchet(t)
+}
+
+func assertCWESinkExpectation(t *testing.T, relFile, src, wantCode string) {
+	t.Helper()
+	hits := DetectPolyglotCWESinks(relFile, []byte(src))
+	if wantCode == "" {
+		if len(hits) != 0 {
+			t.Fatalf("expected zero hits, got %v", hits)
+		}
+		return
+	}
+	joined := strings.Join(hits, "\n")
+	if !strings.Contains(joined, wantCode) || !strings.Contains(joined, "1-TURN RECIPE") {
+		t.Fatalf("expected %s with 1-TURN RECIPE, got %v", wantCode, hits)
+	}
+}
+
+func verifyBrownfieldCWERatchet(t *testing.T) {
+	t.Helper()
+	repo := workspace.InitHermeticGitRepo(t)
+	rel := "pkg/net/client.go"
+	abs := filepath.Join(repo, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
+		t.Fatal(err)
+	}
+	base := "package net\nimport \"crypto/tls\"\nfunc cfg() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\n"
+	if err := os.WriteFile(abs, []byte(base), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workspace.RunSafeGit(repo, "add", rel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workspace.RunSafeGit(repo, "commit", "-m", "baseline"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "nomos.yaml"), []byte("governance:\n  quality_gates:\n    strict_mode: false\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo}
+	if hits := ScanRatchetedCWELeaks(ctx, repo, abs, rel, []byte(base)); len(hits) != 0 {
+		t.Fatalf("expected unchanged baseline CWE-295 to be grandfathered, got %v", hits)
+	}
+	added := "package net\nimport (\n\t\"crypto/tls\"\n\t\"os/exec\"\n)\nfunc cfg() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\nfunc run(a string) error { return exec.Command(\"sh\", \"-c\", \"echo \"+a).Run() }\n"
+	hits := ScanRatchetedCWELeaks(ctx, repo, abs, rel, []byte(added))
+	if len(hits) != 1 || !strings.Contains(hits[0], "CWE-78") {
+		t.Fatalf("expected net-new CWE-78 breach while grandfathering baseline CWE-295, got %v", hits)
 	}
 }

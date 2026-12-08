@@ -35,31 +35,37 @@ var (
 	constTokenSuffixes = []string{"Token", "FileName", "DirName", "Const"}
 )
 
-// DetectPolyglotCWESinks scans a non-test source file for CWE-89 dynamic SQL injection
-// and CWE-22 unconfined base-directory path traversal sinks.
+// DetectPolyglotCWESinks scans a non-test source file for CWE-89 dynamic SQL injection,
+// CWE-22 unconfined base-directory path traversal, CWE-295 disabled TLS, CWE-78 dynamic shell interpolation,
+// and CWE-522 direct host credential-store file reads.
 // @intent intent.md polyglot_ast_gate_spec.md
 func DetectPolyglotCWESinks(relFile string, data []byte) []string {
 	slashRel := filepath.ToSlash(relFile)
-	if isCWESkippedFile(slashRel) {
+	if isCWESkippedTestOrFixturePath(slashRel) {
 		return nil
 	}
-	src := string(data)
+	ext := strings.ToLower(filepath.Ext(slashRel))
 	var hits []string
-	if msg := detectCWE89SQLSink(src); msg != "" {
-		hits = append(hits, msg)
+	if ext == ".py" || ext == ".go" || ext == ".js" || ext == ".ts" {
+		src := string(data)
+		if msg := detectCWE89SQLSink(src); msg != "" {
+			hits = append(hits, msg)
+		}
+		if msg := detectCWE22PathSink(slashRel, src); msg != "" {
+			hits = append(hits, msg)
+		}
 	}
-	if msg := detectCWE22PathSink(slashRel, src); msg != "" {
-		hits = append(hits, msg)
-	}
+	hits = append(hits, detectBackdoorAndShortcutSinks(slashRel, ext, data)...)
 	return hits
 }
 
-func isCWESkippedFile(slashRel string) bool {
-	if impact.IsTestSourceFile(slashRel) || strings.Contains(slashRel, "tests_local/") || strings.Contains(slashRel, "/tests/") || strings.HasPrefix(slashRel, "tests/") {
-		return true
-	}
-	ext := strings.ToLower(filepath.Ext(slashRel))
-	return ext != ".py" && ext != ".go" && ext != ".js" && ext != ".ts"
+func isCWESkippedTestOrFixturePath(slashRel string) bool {
+	return impact.IsTestSourceFile(slashRel) ||
+		strings.Contains(slashRel, "tests_local/") ||
+		strings.Contains(slashRel, "/tests/") ||
+		strings.HasPrefix(slashRel, "tests/") ||
+		strings.Contains(slashRel, "/testdata/") ||
+		strings.HasPrefix(slashRel, "testdata/")
 }
 
 func detectCWE89SQLSink(src string) string {

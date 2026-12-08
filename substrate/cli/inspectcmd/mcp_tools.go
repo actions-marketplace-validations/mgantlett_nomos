@@ -162,7 +162,7 @@ func buildXrayToolDescriptor(dirProp map[string]any) MCPToolDescriptor {
 	td := newReadOnlyTool(
 		"nomos_xray",
 		"Run Zero-Write Polyglot AST Repository X-Ray",
-		"Run a zero-write polyglot static AST structural X-Ray across a local repository directory to measure AI Hangover Score, cyclomatic/cognitive debt, and top hotspot files. "+
+		"Run a zero-write polyglot static AST structural X-Ray across a local repository directory to measure AI Hangover Score, cyclomatic/cognitive debt, entrypoint-to-sink reachability (`reachable_sinks`, `entrypoint_hops`, `entrypoint_path`), and top hotspot files. "+
 			"Use when auditing overall codebase health, complexity hotspots, or brownfield baseline posture. Do NOT use when computing only the diff-scoped blast radius of modified files (use nomos_verify_impact instead) or looking up a single gate definition (use nomos_capabilities instead).",
 		map[string]any{"dir": dirProp, "top": boundedLimitSchema("Number of highest-debt hotspot files to return.", 10, 50)}, nil,
 		objectSchema(map[string]any{
