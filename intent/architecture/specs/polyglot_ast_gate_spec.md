@@ -214,6 +214,9 @@ type XrayHotspot struct {
 	UntypedBoundaryReads int      `json:"untyped_boundary_reads,omitempty"`
 	PhantomWireKeys      int      `json:"phantom_wire_keys,omitempty"`
 	UntrackedWorkarounds int      `json:"untracked_workarounds,omitempty"`
+	SecuritySinks        int      `json:"security_sinks,omitempty"`
+	EntrypointHops       *int     `json:"entrypoint_hops,omitempty"`
+	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
 }
 
@@ -345,6 +348,7 @@ type XrayReport struct {
 	SecretPathLeaks        int                     `json:"secret_path_leaks"`
 	MagicStringGroups      int                     `json:"magic_string_groups"`
 	SecuritySinks          int                     `json:"security_sinks"`
+	ReachableSinks         int                     `json:"reachable_sinks,omitempty"`
 	UntypedBoundaryReads   int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`
@@ -389,6 +393,8 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 `ScanNeverCoverage` audits governance prose for prohibitive rules (`never`, `must not`, `do not`, `forbidden`) and matches each rule against active sensors. `ScanInstructionDrift` scans root and nested `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.cursor/rules/*.mdc`, and `.claude/commands/*.md` files for dead paths, missing script targets, and dead `file#Symbol` anchors (`<= 6` `HangoverScore` points). `ScanDependencyLeverage` parses direct dependencies from `go.mod`, `package.json`, and `Cargo.toml` manifests and measures non-test source import fan-in without penalizing clean single-package adapters in `HangoverScore`. `ScanRepository` also counts untracked `HACK`, `WORKAROUND`, `FIXME`, and `XXX` comments lacking issue or ADR identifiers (`<= 4` `HangoverScore` points).
 
 `ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool and reduces results in sorted path order. It discovers executable, route, manifest, suite, and library entrypoints before traversing polyglot imports to populate `XrayTopologyGraph`. `ArchitectureBoundariesGate` invokes `EvaluateUnreachedFilesGate` during `nomos verify` and rejects net-new unreached files exceeding baseline bounds.
+
+`DetectPolyglotCWESinks` also flags net-new `CWE-295` disabled TLS verification, `CWE-78` dynamic shell interpolation, and `CWE-522` direct host credential-store file reads. `ScanRatchetedCWELeaks` ratchets all five CWE classes against baseline snapshots so legacy brownfield files pass while rejecting net-new sinks. `ScanRepository` joins topology BFS `depthMap` and `parentMap` paths onto `XrayHotspot` (`EntrypointHops`, `EntrypointPath`) and aggregates production-reachable sinks in `XrayReport.ReachableSinks`. `hotspotRankWeight` prioritizes entrypoint-reachable security sinks above unreached helpers across CLI, Markdown, SARIF, and `nomos_xray` MCP outputs.
 
 ### 4.5 Diff Micro-Mutation, Design-Slop, & Wire-Drift Sensors
 `prproof.EvaluateDiffMutations` (`nomos verify --mutate-diff`) applies AST operator inversions in shadow directories across Go, TypeScript/JS, and Python and fails closed when behavioral mutants survive. `EvaluateContainerPreToolHook` blocks reads targeting `/tests`, `/solution`, `/logs/verifier`, `/verifier`, `/grading`, `/eval`, `/harness`, `/oracle`, and `/proc/1/environ`.
@@ -452,6 +458,8 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-XRAY-08` | `polyglot` | Repository with `go.mod` / `package.json` direct dependencies across unused, 1-package, and multi-package callers | `ScanDependencyLeverage` computes `XrayDependencyLeverage` | `ZeroImportDeps`, `SingleSiteDeps`, and `HangoverScore == 0` on clean adapters | `PASS` | Dependency fan-in telemetry emitted without penalizing 1-package adapters |
 | `TC-XRAY-09` | `polyglot` | Sequential `if` chains and unexported forwarding wrappers across 11 languages | `nomos xray --functions` computes `NPath`, `Cognitive`, `Exits`, `TrivialWrapper` | Compact `<4 KB` table + JSON; opt-in thresholds enforce `exit 1` | `PASS` | Agent-first mid-turn function table and anti-hill-climbing parity |
 | `TC-MUT-02` | `go` | Modified Go function tested with boundary assertions | `prproof.EvaluateDiffMutations` flips AST operators | `KillScorePct == 100` | `PASS` | Boundary tests kill every diff AST mutant |
+| `TC-TS-33` | `polyglot` | Net-new `CWE-295` disabled TLS, `CWE-78` shell interpolation, `CWE-522` cred read | Classifies AST and comment-stripped CWE sinks | Rejects net-new sinks; safe argv passes | `FAIL` | `SecurityGate` and `FastFileRadar` block agent shortcut sinks |
+| `TC-XRAY-10` | `polyglot` | Entrypoint-reachable CWE sink vs unreached orphan sink in `ScanRepository` | Populates `EntrypointHops`, `EntrypointPath`, and `ReachableSinks` | Reachable sink ranks above unreached sink | `PASS` | `nomos xray` and `nomos_xray` MCP rank reachable sinks |
 
 ---
 
