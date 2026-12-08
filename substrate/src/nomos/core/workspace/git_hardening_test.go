@@ -239,12 +239,14 @@ func TestSafeGitAllowsRunnerTempCredentialIncludeAndBlocksOtherEscapes(t *testin
 	if err := os.WriteFile(credCfg, []byte(credBody), 0600); err != nil {
 		t.Fatalf("write runner credential include: %v", err)
 	}
-	withCred := string(baseCfg) + "\n[include]\n\tpath = " + filepath.ToSlash(credCfg) + "\n"
+	withCred := string(baseCfg) +
+		"\n[include]\n\tpath = " + filepath.ToSlash(credCfg) +
+		"\n[includeIf \"gitdir:/github/workspace/.git\"]\n\tpath = /github/runner_temp/git-credentials-304092a6-fbd5-4c81.config\n"
 	if err := os.WriteFile(cfgPath, []byte(withCred), 0644); err != nil {
 		t.Fatalf("update git config: %v", err)
 	}
 	if out, gErr := RunSafeGit(repoDir, "status"); gErr != nil {
-		t.Fatalf("expected RUNNER_TEMP git-credentials-*.config include to pass, got %v (%s)", gErr, string(out))
+		t.Fatalf("expected RUNNER_TEMP and /github/runner_temp git-credentials-*.config includes to pass, got %v (%s)", gErr, string(out))
 	}
 	envJoined := strings.Join(SafeGitCommand(repoDir, "status").Env, "\n")
 	if !strings.Contains(envJoined, "core.fsmonitor") {
@@ -254,12 +256,14 @@ func TestSafeGitAllowsRunnerTempCredentialIncludeAndBlocksOtherEscapes(t *testin
 	if err := os.WriteFile(otherEsc, []byte("[user]\n\tname = x\n"), 0600); err != nil {
 		t.Fatalf("write arbitrary escape config: %v", err)
 	}
-	withOther := string(baseCfg) + "\n[include]\n\tpath = " + filepath.ToSlash(otherEsc) + "\n"
-	if err := os.WriteFile(cfgPath, []byte(withOther), 0644); err != nil {
-		t.Fatalf("update git config with arbitrary include: %v", err)
-	}
-	if _, gErr := RunSafeGit(repoDir, "status"); gErr == nil || !strings.Contains(gErr.Error(), "escapes repository root") {
-		t.Fatalf("expected arbitrary external include to fail closed with escapes repository root, got %v", gErr)
+	for _, badPath := range []string{filepath.ToSlash(otherEsc), "/github/runner_temp/arbitrary-escape.config"} {
+		withOther := string(baseCfg) + "\n[include]\n\tpath = " + badPath + "\n"
+		if err := os.WriteFile(cfgPath, []byte(withOther), 0644); err != nil {
+			t.Fatalf("update git config with arbitrary include: %v", err)
+		}
+		if _, gErr := RunSafeGit(repoDir, "status"); gErr == nil || !strings.Contains(gErr.Error(), "escapes repository root") {
+			t.Fatalf("expected arbitrary external include %q to fail closed with escapes repository root, got %v", badPath, gErr)
+		}
 	}
 }
 

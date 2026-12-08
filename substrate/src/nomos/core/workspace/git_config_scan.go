@@ -232,18 +232,19 @@ func (c *repoConfigPinCollector) followConfinedInclude(parentCfg, rawTarget stri
 	return c.parseFile(resolved, nextDepth)
 }
 
-// isTrustedCIRunnerCredentialInclude reports whether canonTarget is an ephemeral actions/checkout credential config inside RUNNER_TEMP.
+// isTrustedCIRunnerCredentialInclude reports whether canonTarget is an ephemeral actions/checkout credential config inside RUNNER_TEMP or /github/runner_temp.
 func isTrustedCIRunnerCredentialInclude(canonTarget string) bool {
 	runnerTemp := strings.TrimSpace(os.Getenv("RUNNER_TEMP"))
 	if runnerTemp == "" {
 		return false
 	}
-	canonTemp := strings.TrimRight(canonicalPathOrClean(runnerTemp), "/")
-	if canonTemp == "" || path.Dir(canonTarget) != canonTemp {
+	base := path.Base(canonTarget)
+	if !strings.HasPrefix(base, "git-credentials-") || !strings.HasSuffix(base, ".config") {
 		return false
 	}
-	base := path.Base(canonTarget)
-	return strings.HasPrefix(base, "git-credentials-") && strings.HasSuffix(base, ".config")
+	dir := path.Dir(canonTarget)
+	canonTemp := strings.TrimRight(canonicalPathOrClean(runnerTemp), "/")
+	return (canonTemp != "" && dir == canonTemp) || dir == "/github/runner_temp"
 }
 
 // joinContinuedConfigLines merges backslash-continued lines in git INI configuration files.
