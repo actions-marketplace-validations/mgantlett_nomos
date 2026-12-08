@@ -67,6 +67,8 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 	if err != nil {
 		return leaks, err
 	}
+	absRoot, _ := filepath.Abs(root)
+	excludes := vscope.ResolveScopeExcludes(ctx, absRoot, absRoot)
 	for _, path := range files {
 		if sensorsummary.IsIgnoredSecretFile(path) || (impact.IsProhibitedEnvFileName(filepath.Base(path)) && impact.IsGitIgnoredPath(root, path)) {
 			continue
@@ -79,11 +81,22 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 		if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
 			leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, label))
 		}
-		for _, cwe := range sensorsummary.ScanRatchetedCWELeaks(ctx, root, path, relPath, data) {
-			leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, cwe))
+		if !shouldSkipCWESinkCheck(filepath.Join(absRoot, relPath), relPath, excludes) {
+			for _, cwe := range sensorsummary.ScanRatchetedCWELeaks(ctx, root, path, relPath, data) {
+				leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, cwe))
+			}
 		}
 	}
 	return leaks, nil
+}
+
+// shouldSkipCWESinkCheck skips CWE code-sink checks on governance excludes, vendor/build dirs, and compiled web bundles.
+func shouldSkipCWESinkCheck(absPath, relPath string, excludes []string) bool {
+	slash := filepath.ToSlash(relPath)
+	if vscope.IsExcludedPolyglotDir(slash) || workspace.IsExcluded(absPath, false, filepath.Base(absPath), excludes) {
+		return true
+	}
+	return strings.HasSuffix(slash, ".min.js") || strings.Contains(slash, "/_app/immutable/") || strings.Contains(slash, "/sovereign-sandbox/assets/")
 }
 
 func scanSecretsScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
