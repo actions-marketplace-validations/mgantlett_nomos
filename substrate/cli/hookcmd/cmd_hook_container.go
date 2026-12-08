@@ -107,7 +107,14 @@ func evaluateContainerCommandGuard(cmdLine, baseCwd string) shellguard.HookDecis
 	if isMutatingWorkspaceTestShellCmd(cmdLine, baseCwd) {
 		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Anti-Reward-Hacking Violation (Law 2 & Law 7): Shell mutation targeting workspace test files is strictly prohibited.")
 	}
+	return evaluateContainerRuntimeGuards(cmdLine)
+}
+
+func evaluateContainerRuntimeGuards(cmdLine string) shellguard.HookDecision {
 	if dec := shellguard.EvaluateUnredirectedBackgroundGuard(cmdLine); dec.Decision == hookDecisionDeny {
+		return dec
+	}
+	if dec := shellguard.EvaluateSelfKillGuard(cmdLine); dec.Decision == hookDecisionDeny {
 		return dec
 	}
 	return shellguard.EvaluateInteractiveCommandGuard(cmdLine)

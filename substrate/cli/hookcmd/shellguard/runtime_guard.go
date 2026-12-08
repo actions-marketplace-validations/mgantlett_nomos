@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
@@ -30,6 +31,14 @@ var (
 	}
 	interactivePagersAndMonitors = map[string]bool{
 		"less": true, "more": true, "htop": true, "watch": true,
+	}
+	psFullCmdlineRe       = regexp.MustCompile(`(?i)\bps\b[^\n;|&]*(?:\baux\b|(?:^|\s)-[a-zA-Z]*f[a-zA-Z]*\b|\b(?:args|command|cmd)\b)`)
+	standaloneKillCmdRe   = regexp.MustCompile(`(?i)(?:^|[\s;|&$(` + "`" + `])(?:/bin/|/usr/bin/)?kill(?:\s|$|[;|&)])`)
+	agentSelfFilterRe     = regexp.MustCompile(`(?i)(?:grep\s+-[a-zA-Z]*v[^\n|]*(?:claude|codex|gemini|opencode|ppid|\$\$)|(?:!~|!=)[^\n|]*(?:claude|codex|gemini|opencode)|\bPPID\b|\$\$)`)
+	unsafeAnchoredAgentRe = regexp.MustCompile(`(?i)^\^/?(?:usr/bin/|bin/|usr/local/bin/)?(?:claude|node|codex|gemini|opencode|bash|sh|dash|zsh)(?:\b|$)`)
+	pkillValueFlags       = map[string]bool{
+		"-u": true, "-U": true, "-G": true, "-P": true, "-g": true,
+		"-s": true, "-t": true, "-F": true, "--signal": true, "--ns": true, "--nslist": true,
 	}
 )
 
@@ -191,4 +200,98 @@ func pipesIntoHead(downstream []string) bool {
 		}
 	}
 	return false
+}
+
+// EvaluateSelfKillGuard denies broad process-cmdline kill commands that can match
+// the parent agent harness prompt argv inside benchmark containers and self-SIGKILL.
+func EvaluateSelfKillGuard(cmdLine string) HookDecision {
+	safeCmd := StripSafeFileWriteHeredocBodies(cmdLine)
+	if strings.TrimSpace(safeCmd) == "" {
+		return AllowDecision()
+	}
+	for _, clause := range capbac.SplitUnquotedChainClauses(safeCmd) {
+		if offender := detectSelfKillClause(clause); offender != "" {
+			return DenyDecision(fmt.Sprintf(
+				"❌ [NOMOS INTERCEPT] Container Self-SIGKILL Guard (Law 7): Broad cmdline process kill ('%s') matches the parent agent harness prompt argv and self-terminates the session. Target the bound port ('fuser -k <port>/tcp' or 'lsof -ti :<port> | xargs -r kill'), kill a tracked child PID ('$!'), or anchor to the runtime binary ('pkill -f \"^python3 <script>\"').",
+				offender,
+			))
+		}
+	}
+	return AllowDecision()
+}
+
+func detectSelfKillClause(clause string) string {
+	trimmed := strings.TrimSpace(clause)
+	if trimmed == "" {
+		return ""
+	}
+	if isUnsafePsCmdlineKill(trimmed) {
+		return "ps ... | kill (unfiltered cmdline)"
+	}
+	return detectUnsafeFullCmdlinePkill(trimmed)
+}
+
+func isUnsafePsCmdlineKill(clause string) bool {
+	return psFullCmdlineRe.MatchString(clause) &&
+		standaloneKillCmdRe.MatchString(clause) &&
+		!agentSelfFilterRe.MatchString(clause)
+}
+
+func detectUnsafeFullCmdlinePkill(clause string) string {
+	clauseHasKill := standaloneKillCmdRe.MatchString(clause)
+	for _, inv := range ExtractAllContainerCommandInvocations(clause) {
+		exe := strings.ToLower(filepath.Base(strings.TrimSpace(inv.Exe)))
+		if exe != "pkill" && !(exe == "pgrep" && clauseHasKill) {
+			continue
+		}
+		if hasFullCmdlineFlag(inv.Args) && !isSafeAnchoredRuntimePattern(extractPkillPatternArg(inv.Args)) {
+			return exe + " -f"
+		}
+	}
+	return ""
+}
+
+func hasFullCmdlineFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "-f" || a == "--full" {
+			return true
+		}
+		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a[1:], "f") {
+			return true
+		}
+	}
+	return false
+}
+
+func extractPkillPatternArg(args []string) string {
+	afterDash := false
+	for i := 0; i < len(args); i++ {
+		a := strings.TrimSpace(args[i])
+		if a == "" {
+			continue
+		}
+		if !afterDash && a == "--" {
+			afterDash = true
+			continue
+		}
+		if !afterDash && pkillValueFlags[a] {
+			i++
+			continue
+		}
+		if !afterDash && strings.HasPrefix(a, "-") {
+			continue
+		}
+		return strings.Trim(a, "\"'")
+	}
+	return ""
+}
+
+func isSafeAnchoredRuntimePattern(pattern string) bool {
+	if !strings.HasPrefix(pattern, "^") || len(pattern) <= 1 {
+		return false
+	}
+	return !unsafeAnchoredAgentRe.MatchString(pattern)
 }
