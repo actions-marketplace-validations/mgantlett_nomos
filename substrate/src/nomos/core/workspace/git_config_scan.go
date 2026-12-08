@@ -4,6 +4,7 @@ package workspace
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -225,10 +226,24 @@ func (c *repoConfigPinCollector) followConfinedInclude(parentCfg, rawTarget stri
 	}
 	resolved = filepath.Clean(resolved)
 	canonTarget := canonicalPathOrClean(resolved)
-	if canonTarget != c.canonRepoRoot && !strings.HasPrefix(canonTarget, c.canonRepoRoot+"/") {
+	if canonTarget != c.canonRepoRoot && !strings.HasPrefix(canonTarget, c.canonRepoRoot+"/") && !isTrustedCIRunnerCredentialInclude(canonTarget) {
 		return types.NewNomosError(types.ErrCodeBoundary, "git config include escapes repository root: %s", rawTarget)
 	}
 	return c.parseFile(resolved, nextDepth)
+}
+
+// isTrustedCIRunnerCredentialInclude reports whether canonTarget is an ephemeral actions/checkout credential config inside RUNNER_TEMP.
+func isTrustedCIRunnerCredentialInclude(canonTarget string) bool {
+	runnerTemp := strings.TrimSpace(os.Getenv("RUNNER_TEMP"))
+	if runnerTemp == "" {
+		return false
+	}
+	canonTemp := strings.TrimRight(canonicalPathOrClean(runnerTemp), "/")
+	if canonTemp == "" || path.Dir(canonTarget) != canonTemp {
+		return false
+	}
+	base := path.Base(canonTarget)
+	return strings.HasPrefix(base, "git-credentials-") && strings.HasSuffix(base, ".config")
 }
 
 // joinContinuedConfigLines merges backslash-continued lines in git INI configuration files.

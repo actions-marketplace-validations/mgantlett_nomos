@@ -44,13 +44,20 @@ func TestMCP_AgentSkillAndFullscreenXrayApp(t *testing.T) {
 		t.Fatalf("expected MCP Apps postMessage initialization handshake in ui://nomos/xray")
 	}
 
+	hops := 2
 	escaped := buildXrayMCPAppDocument(&xray.XrayReport{
 		ProjectName: `<script>alert(1)</script>`,
 		Grade:       "B",
-		Hotspots:    []xray.XrayHotspot{{File: `a"<b>.go`, LOC: 420, CDS: 55, Reasons: []string{"<monolith>"}}},
+		Hotspots: []xray.XrayHotspot{
+			{File: `a"<b>.go`, LOC: 420, CDS: 55, Reasons: []string{"<monolith>"}},
+			{File: "pkg/sink.go", LOC: 40, CDS: 8, SecuritySinks: 1, EntrypointHops: &hops, EntrypointPath: "cmd/main.go -> pkg/sink.go", Reasons: []string{"cwe_sinks=1"}},
+		},
 	})
 	if strings.Contains(escaped, "<script>alert(1)</script>") || !strings.Contains(escaped, "&lt;script&gt;") {
 		t.Fatalf("expected HTML escaping of project name and hotspot fields in MCP App document")
+	}
+	if !strings.Contains(escaped, "entrypoint_hops=2 via cmd/main.go -&gt; pkg/sink.go") {
+		t.Fatalf("expected escaped entrypoint reachability metadata in MCP App document, got:\n%s", escaped)
 	}
 }
 

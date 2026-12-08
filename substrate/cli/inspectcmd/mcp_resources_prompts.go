@@ -263,7 +263,7 @@ func buildXrayMCPAppDocument(rep *xray.XrayReport) string {
 	if len(rep.Hotspots) > 0 {
 		var b strings.Builder
 		for _, h := range rep.Hotspots {
-			reasons := nonEmptyOr(html.EscapeString(strings.Join(h.Reasons, "; ")), "structural debt")
+			reasons := formatMCPAppHotspotReasons(h)
 			b.WriteString(fmt.Sprintf("<tr><td>%s</td><td>%d</td><td>%d</td><td>%s</td></tr>",
 				html.EscapeString(h.File), h.LOC, h.CDS, reasons))
 		}
@@ -272,4 +272,12 @@ func buildXrayMCPAppDocument(rep *xray.XrayReport) string {
 	return fmt.Sprintf(xrayMCPAppTemplate,
 		html.EscapeString(rep.ProjectName), html.EscapeString(rep.Grade), rep.HangoverScore,
 		rep.HangoverScore, rep.FilesScanned, rep.TotalLOC, rep.DurationMillis, rows)
+}
+
+// formatMCPAppHotspotReasons formats HTML-escaped hotspot trigger and reachability metadata for ui://nomos/xray.
+func formatMCPAppHotspotReasons(h xray.XrayHotspot) string {
+	if len(h.Reasons) == 0 && h.SecuritySinks == 0 {
+		return "structural debt"
+	}
+	return html.EscapeString(xray.FormatHotspotTriggerSummary(h))
 }

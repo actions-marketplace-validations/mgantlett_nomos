@@ -64,6 +64,35 @@ func TestFromXrayReport_ValidSarifLog(t *testing.T) {
 	}
 }
 
+func TestFromXrayReport_ReachableSecuritySinkSarif(t *testing.T) {
+	hops := 2
+	rep := &xray.XrayReport{
+		ProjectName:    "demo-repo",
+		SecuritySinks:  1,
+		ReachableSinks: 1,
+		Hotspots: []xray.XrayHotspot{
+			{
+				File:           "pkg/db/query.go",
+				Language:       "go",
+				LOC:            45,
+				MaxComplexity:  4,
+				SecuritySinks:  1,
+				EntrypointHops: &hops,
+				EntrypointPath: "cmd/api/main.go -> pkg/db/query.go",
+				Reasons:        []string{"cwe_sinks=1"},
+			},
+		},
+	}
+	log := SarifFromXrayReport(rep, "4.21.1")
+	if len(log.Runs) != 1 || len(log.Runs[0].Results) != 1 {
+		t.Fatalf("expected 1 SARIF result, got %+v", log)
+	}
+	sinkRes := log.Runs[0].Results[0]
+	if sinkRes.Level != "error" || !strings.Contains(sinkRes.Message.Text, "entrypoint_hops=2 via cmd/api/main.go -> pkg/db/query.go") {
+		t.Fatalf("expected reachable CWE sink SARIF error with entrypoint chain, got %+v", sinkRes)
+	}
+}
+
 func TestFromVerifyReport_MapsGateFailureLocations(t *testing.T) {
 	// @verifies TC-SARIF-01
 	rep := &verify.PipelineReport{

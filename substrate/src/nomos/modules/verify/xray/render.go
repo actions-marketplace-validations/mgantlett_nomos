@@ -109,8 +109,8 @@ func formatTerminalSinkSummary(rep *XrayReport) string {
 	return fmt.Sprintf("%d CWE sink(s)", rep.SecuritySinks)
 }
 
-// formatHotspotTriggerSummary joins hotspot trigger reasons with entrypoint reachability metadata for security sinks.
-func formatHotspotTriggerSummary(h XrayHotspot) string {
+// FormatHotspotTriggerSummary joins hotspot trigger reasons with entrypoint reachability metadata for security sinks.
+func FormatHotspotTriggerSummary(h XrayHotspot) string {
 	reasons := append([]string(nil), h.Reasons...)
 	if h.SecuritySinks > 0 {
 		if h.EntrypointHops != nil {
@@ -133,7 +133,7 @@ func appendTerminalHotspots(sb *strings.Builder, hotspots []XrayHotspot) {
 	sb.WriteString("  Top Hotspots:\n")
 	for i, h := range hotspots {
 		sb.WriteString(fmt.Sprintf("    %2d. %-42s [%s · %d LOC · CDS %d · V(G) %d] (%s)\n",
-			i+1, h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, formatHotspotTriggerSummary(h)))
+			i+1, h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, FormatHotspotTriggerSummary(h)))
 	}
 }
 
@@ -223,7 +223,7 @@ func appendMarkdownHotspots(sb *strings.Builder, hotspots []XrayHotspot) {
 	sb.WriteString("| :--- | :--- | ---: | ---: | ---: | :--- |\n")
 	for _, h := range hotspots {
 		sb.WriteString(fmt.Sprintf("| `%s` | `%s` | `%d` | `%d` | `%d` | `%s` |\n",
-			h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, formatHotspotTriggerSummary(h)))
+			h.File, h.Language, h.LOC, h.CDS, h.MaxComplexity, FormatHotspotTriggerSummary(h)))
 	}
 	sb.WriteString("\n")
 }

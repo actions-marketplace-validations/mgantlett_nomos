@@ -15,6 +15,7 @@ const {
 } = require('../lib/binary');
 const {
 	formatStatusBarText,
+	formatXrayHotspotTriggers,
 	parseFastFileRadarOutput,
 	parseSarifDiagnostics,
 	parseXrayReport,
@@ -114,11 +115,20 @@ test('parseSarifDiagnostics and parseXrayReport normalize structured CLI payload
 		total_loc: 14500,
 		duration_ms: 210,
 		initialized: false,
-		hotspots: [{ file: 'src/big.ts', loc: 480, cds: 52, reasons: ['monolith >400 LOC'] }]
+		security_sinks: 2,
+		reachable_sinks: 1,
+		hotspots: [
+			{ file: 'src/big.ts', loc: 480, cds: 52, reasons: ['monolith >400 LOC'] },
+			{ file: 'src/auth.ts', loc: 30, cds: 8, security_sinks: 1, entrypoint_hops: 2, entrypoint_path: 'src/index.ts -> src/auth.ts', reasons: ['cwe_sinks=1'] }
+		]
 	}));
 	assert.equal(report.grade, 'B');
 	assert.equal(report.hangoverScore, 18);
-	assert.equal(report.hotspots.length, 1);
+	assert.equal(report.securitySinks, 2);
+	assert.equal(report.reachableSinks, 1);
+	assert.equal(report.hotspots.length, 2);
+	assert.equal(report.hotspots[1].entrypointHops, 2);
+	assert.match(formatXrayHotspotTriggers(report.hotspots[1]), /entrypoint_hops=2 via src\/index\.ts -> src\/auth\.ts/);
 	assert.equal(formatStatusBarText(report), '$(shield) Nomos X-Ray: B (18)');
 	assert.equal(formatStatusBarText(null), '$(shield) Nomos: Run X-Ray');
 });

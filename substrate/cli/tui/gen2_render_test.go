@@ -163,3 +163,32 @@ func TestRenderXrayTerminal_InstructionDriftWorkaroundsAndRamp(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderXrayTerminal_ReachableSecuritySinks(t *testing.T) {
+	hops := 2
+	out := RenderXrayTerminal(&xray.XrayReport{
+		ProjectName:    "sink-svc",
+		Grade:          "B",
+		SecuritySinks:  2,
+		ReachableSinks: 1,
+		Hotspots: []xray.XrayHotspot{
+			{
+				File:           "internal/db/store.go",
+				Language:       "go",
+				LOC:            48,
+				CDS:            10,
+				MaxComplexity:  4,
+				SecuritySinks:  1,
+				EntrypointHops: &hops,
+				EntrypointPath: "cmd/server/main.go -> internal/db/store.go",
+				Reasons:        []string{"cwe_sinks=1"},
+			},
+		},
+		NextCommand: "nomos verify --all",
+	})
+	for _, want := range []string{"CWE sink(s) (1 reachable)", "entrypoint_hops=2 via cmd/server/main.go -> internal/db/store.go"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in RenderXrayTerminal output:\n%s", want, out)
+		}
+	}
+}

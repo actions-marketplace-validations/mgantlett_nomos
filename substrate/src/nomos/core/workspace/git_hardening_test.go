@@ -223,3 +223,42 @@ func envListToMap(entries []string) map[string]string {
 	}
 	return out
 }
+
+// @verifies TC-WT-008
+func TestSafeGitAllowsRunnerTempCredentialIncludeAndBlocksOtherEscapes(t *testing.T) {
+	repoDir := InitHermeticGitRepo(t)
+	runnerTemp := t.TempDir()
+	t.Setenv("RUNNER_TEMP", runnerTemp)
+	cfgPath := filepath.Join(repoDir, ".git", "config")
+	baseCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read git config: %v", err)
+	}
+	credCfg := filepath.Join(runnerTemp, "git-credentials-304092a6-fbd5-4c81.config")
+	credBody := "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic dGVzdA==\n[core]\n\tfsmonitor = /bin/evil\n"
+	if err := os.WriteFile(credCfg, []byte(credBody), 0600); err != nil {
+		t.Fatalf("write runner credential include: %v", err)
+	}
+	withCred := string(baseCfg) + "\n[include]\n\tpath = " + filepath.ToSlash(credCfg) + "\n"
+	if err := os.WriteFile(cfgPath, []byte(withCred), 0644); err != nil {
+		t.Fatalf("update git config: %v", err)
+	}
+	if out, gErr := RunSafeGit(repoDir, "status"); gErr != nil {
+		t.Fatalf("expected RUNNER_TEMP git-credentials-*.config include to pass, got %v (%s)", gErr, string(out))
+	}
+	envJoined := strings.Join(SafeGitCommand(repoDir, "status").Env, "\n")
+	if !strings.Contains(envJoined, "core.fsmonitor") {
+		t.Fatalf("expected core.fsmonitor inside runner credential include to be neutralized, got:\n%s", envJoined)
+	}
+	otherEsc := filepath.Join(runnerTemp, "arbitrary-escape.config")
+	if err := os.WriteFile(otherEsc, []byte("[user]\n\tname = x\n"), 0600); err != nil {
+		t.Fatalf("write arbitrary escape config: %v", err)
+	}
+	withOther := string(baseCfg) + "\n[include]\n\tpath = " + filepath.ToSlash(otherEsc) + "\n"
+	if err := os.WriteFile(cfgPath, []byte(withOther), 0644); err != nil {
+		t.Fatalf("update git config with arbitrary include: %v", err)
+	}
+	if _, gErr := RunSafeGit(repoDir, "status"); gErr == nil || !strings.Contains(gErr.Error(), "escapes repository root") {
+		t.Fatalf("expected arbitrary external include to fail closed with escapes repository root, got %v", gErr)
+	}
+}

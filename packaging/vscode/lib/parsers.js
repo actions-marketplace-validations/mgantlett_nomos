@@ -81,8 +81,24 @@ function normalizeXrayHotspot(h) {
 		file: String(h?.file || ''),
 		loc: Number(h?.loc || 0),
 		cds: Number(h?.cds || 0),
+		securitySinks: Number(h?.security_sinks || 0),
+		entrypointHops: typeof h?.entrypoint_hops === 'number' ? h.entrypoint_hops : null,
+		entrypointPath: String(h?.entrypoint_path || ''),
 		reasons: Array.isArray(h?.reasons) ? h.reasons.map(String) : []
 	};
+}
+
+/** Formats hotspot reasons with entrypoint reachability metadata for security sinks. */
+function formatXrayHotspotTriggers(h) {
+	const parts = Array.isArray(h?.reasons) ? [...h.reasons] : [];
+	if (Number(h?.securitySinks || 0) > 0) {
+		if (typeof h?.entrypointHops === 'number') {
+			parts.push(h.entrypointPath ? `entrypoint_hops=${h.entrypointHops} via ${h.entrypointPath}` : `entrypoint_hops=${h.entrypointHops}`);
+		} else {
+			parts.push('unreached_sink');
+		}
+	}
+	return parts.join('; ') || 'structural debt';
 }
 
 /** Parses `nomos xray . --json` output into a normalized summary + hotspot list. */
@@ -97,6 +113,8 @@ function parseXrayReport(rawJson) {
 		totalLoc: Number(doc?.total_loc || 0),
 		durationMs: Number(doc?.duration_ms || 0),
 		initialized: Boolean(doc?.initialized),
+		securitySinks: Number(doc?.security_sinks || 0),
+		reachableSinks: Number(doc?.reachable_sinks || 0),
 		hotspots: rawHotspots.map(normalizeXrayHotspot)
 	};
 }
@@ -109,6 +127,7 @@ function formatStatusBarText(report) {
 
 module.exports = {
 	formatStatusBarText,
+	formatXrayHotspotTriggers,
 	parseFastFileRadarOutput,
 	parseSarifDiagnostics,
 	parseXrayReport,

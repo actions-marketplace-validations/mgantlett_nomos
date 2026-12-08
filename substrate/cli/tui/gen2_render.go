@@ -79,15 +79,24 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		styleNonZeroCount(rep.MagicStringGroups, UiWarnStyle))
 	sb.WriteString(KvLine("Signature & Reuse", 18, sigReuse) + "\n")
 
-	antiCheat := fmt.Sprintf("%s empty/TODO stub(s) · %s skipped test(s) · %s swallowed error(s) · %s untracked workaround(s) · %s secret/path leak(s) · %s CWE sink(s)",
+	antiCheat := fmt.Sprintf("%s empty/TODO stub(s) · %s skipped test(s) · %s swallowed error(s) · %s untracked workaround(s) · %s secret/path leak(s) · %s",
 		styleNonZeroCount(rep.EmptyStubs, UiWarnStyle),
 		styleNonZeroCount(rep.SkippedTests, UiWarnStyle),
 		styleNonZeroCount(rep.UncheckedErrors, UiWarnStyle),
 		styleNonZeroCount(rep.UntrackedWorkarounds, UiWarnStyle),
 		styleNonZeroCount(rep.SecretPathLeaks, UiDangerStyle),
-		styleNonZeroCount(rep.SecuritySinks, UiDangerStyle))
+		formatStyledSinkSummary(rep))
 	sb.WriteString(KvLine("Anti-Cheat Signals", 18, antiCheat) + "\n")
 	appendXrayGovernanceLines(sb, rep)
+}
+
+// formatStyledSinkSummary renders the CWE sink count with reachable sink count when non-zero.
+func formatStyledSinkSummary(rep *xray.XrayReport) string {
+	sinks := styleNonZeroCount(rep.SecuritySinks, UiDangerStyle)
+	if rep.ReachableSinks > 0 {
+		return fmt.Sprintf("%s CWE sink(s) (%d reachable)", sinks, rep.ReachableSinks)
+	}
+	return fmt.Sprintf("%s CWE sink(s)", sinks)
 }
 
 func appendXrayGovernanceLines(sb *strings.Builder, rep *xray.XrayReport) {
@@ -181,10 +190,7 @@ func appendLipglossHotspots(sb *strings.Builder, hotspots []xray.XrayHotspot) {
 	}
 	sb.WriteString("  " + UiHeaderStyle.Render("Top Hotspots:") + "\n")
 	for i, h := range hotspots {
-		reasons := strings.Join(h.Reasons, ", ")
-		if reasons == "" {
-			reasons = fmt.Sprintf("cds=%d", h.CDS)
-		}
+		reasons := xray.FormatHotspotTriggerSummary(h)
 		rank := UiMutedStyle.Render(fmt.Sprintf("%2d.", i+1))
 		fileCol := PadStyled(h.File, 42, UiCommandStyle)
 		meta := fmt.Sprintf("[%s · %d LOC · CDS %s · V(G) %d]",

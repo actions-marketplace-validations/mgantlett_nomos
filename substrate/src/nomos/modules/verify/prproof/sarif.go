@@ -112,11 +112,11 @@ func SarifFromXrayReport(rep *xray.XrayReport, version string) *SarifLog {
 	results := []SarifResult{}
 	if rep != nil {
 		for _, hs := range rep.Hotspots {
-			if len(hs.Reasons) == 0 {
+			if len(hs.Reasons) == 0 && hs.SecuritySinks == 0 {
 				continue
 			}
 			level := xrayHotspotSarifLevel(hs)
-			msg := fmt.Sprintf("%s (%s, %d LOC, max V(G)=%d): %s", hs.File, hs.Language, hs.LOC, hs.MaxComplexity, strings.Join(hs.Reasons, ", "))
+			msg := fmt.Sprintf("%s (%s, %d LOC, max V(G)=%d): %s", hs.File, hs.Language, hs.LOC, hs.MaxComplexity, xray.FormatHotspotTriggerSummary(hs))
 			results = append(results, SarifResult{
 				RuleID:    "NOMOS-XRAY-HOTSPOT",
 				Level:     level,

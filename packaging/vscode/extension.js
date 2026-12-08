@@ -13,6 +13,7 @@ const pkg = require('./package.json');
 const { downloadVerifiedBinary, resolveLocalBinary } = require('./lib/binary');
 const {
 	formatStatusBarText,
+	formatXrayHotspotTriggers,
 	parseFastFileRadarOutput,
 	parseSarifDiagnostics,
 	parseXrayReport
@@ -127,15 +128,16 @@ async function executeXrayCommand(context, ui) {
 	ui.statusBar.tooltip = `Nomos X-Ray: Grade ${report.grade} (${report.hangoverScore}/100) · ${report.filesScanned} files (${report.totalLoc} LOC) in ${report.durationMs}ms`;
 	ui.output.clear();
 	ui.output.appendLine(`Nomos Codebase X-Ray · Grade ${report.grade} (AI Hangover Score: ${report.hangoverScore}/100)`);
-	ui.output.appendLine(`Scanned ${report.filesScanned} files (${report.totalLoc} LOC) in ${report.durationMs}ms · initialized=${report.initialized}`);
+	const sinkSuffix = report.securitySinks > 0 ? ` · CWE sinks=${report.securitySinks} (${report.reachableSinks} reachable)` : '';
+	ui.output.appendLine(`Scanned ${report.filesScanned} files (${report.totalLoc} LOC) in ${report.durationMs}ms · initialized=${report.initialized}${sinkSuffix}`);
 	ui.diagnostics.clear();
 	const hotspotDiags = report.hotspots.map((h) => ({
 		file: h.file,
 		line: 1,
 		col: 1,
-		severity: h.cds > 45 ? 'warning' : 'info',
+		severity: h.securitySinks > 0 || h.cds > 45 ? 'warning' : 'info',
 		ruleId: 'nomos-xray',
-		message: `X-Ray hotspot (${h.loc} LOC, CDS ${h.cds}): ${h.reasons.join('; ') || 'structural debt'}`
+		message: `X-Ray hotspot (${h.loc} LOC, CDS ${h.cds}): ${formatXrayHotspotTriggers(h)}`
 	}));
 	publishDiagnostics(ui.diagnostics, root, hotspotDiags);
 	ui.output.show(true);
