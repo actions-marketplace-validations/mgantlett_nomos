@@ -300,6 +300,8 @@ When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-st
 
 During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` directories lacking a `.git` link. Empty or hidden-only ghost directories auto-prune via `PrunedGhostWorktrees`. Non-empty directories emit `GhostWorktrees` warnings without deleting files.
 
+`SanitizedGitEnv` strips ambient `GIT_*` variables except `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `GIT_SSL_CAINFO`, and `GIT_SSL_CAPATH`, while pinning `GIT_TERMINAL_PROMPT=0`. `SafeGitCommand` preserves `GIT_SSH_COMMAND` and `GIT_ASKPASS` exclusively on `fetch` and `push` subcommands. `SafeGitCommand` pins `core.fsmonitor=false` and `diff.external=` universally and pins `core.hooksPath=/dev/null` on all non-lifecycle subcommands. An in-process parser neutralizes repo-local `filter.*`, `diff.*`, `core.sshCommand`, `core.gitProxy`, and `credential.helper` keys across confined `[include]` files up to depth `4`. `SafeGitCommand` and `FindRepoRoot` reject `.git` symlinks, planted bare-repo configs, UNC paths, and `gitdir:` pointers outside canonical `worktrees/*` or `modules/*` layouts. `nomos hook pre-tool` denies `.git/` mutations, `git -c` execution overrides, `git config` execution writes, and inline `GIT_CONFIG_*` or `GIT_DIR` overrides.
+
 ---
 
 ## 6. Table-Driven Verification Vectors
@@ -371,6 +373,8 @@ During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` direc
 | `TC-CMT-012` | Pre-latch `PostToolUse` Contract Radar preview | `edit_file` adds export in untwinned `SUB-*` worktree | `"Emits non-latching Contract Radar warning with --twin-of command without arming latch."` | PASS |
 | `TC-LOOP-01` | Worktree-aware loop circuit-breaker digest | Subdirectory `cwd` runs `cd worktrees/... && go test` across edits | `"Resolves worktree root and resets no-edit runner count when worktree files change."` | PASS |
 | `TC-WT-007` | Ghost worktree detection & empty pruning | Empty vs non-empty `worktrees/*` directory lacking `.git` link during `nomos handshake` | `"Auto-prunes empty/hidden-only ghost dirs cleanly and warns without deleting non-empty dirs."` | PASS |
+| `TC-WT-008` | Hostile-repo `SafeGitCommand` callback and pointer defense | Repo-local `fsmonitor`, `[include]` filter, `GIT_*` env, or `.git` symlink | `"Neutralizes repo-local drivers and rejects escaping .git pointers."` | PASS |
+| `TC-WT-009` | `PreToolUse` `.git` config and hook tamper defense | Agent mutates `.git/config` or runs `git -c core.hooksPath=/dev/null commit` | `"Denies .git mutations and shell hook or driver overrides."` | PASS |
 
 ---
 
