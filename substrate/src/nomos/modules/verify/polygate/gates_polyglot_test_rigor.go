@@ -39,7 +39,7 @@ var (
 	}
 )
 
-// IsPolyglotTargetFile reports whether path is a non-test supported source file across all 11 languages.
+// IsPolyglotTargetFile reports whether path is a non-test supported source file across all 12 languages.
 func IsPolyglotTargetFile(path string) bool {
 	if !vscope.IsSupportedPolyglotSourceFile(path) || vscope.IsExcludedPolyglotDir(filepath.ToSlash(path)) {
 		return false

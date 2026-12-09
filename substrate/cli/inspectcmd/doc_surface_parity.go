@@ -91,7 +91,7 @@ func renderLLMsCapabilitiesAndCLI(probes int) string {
 `+"```bash"+`
 # Zero-install (agent-safe): npx --yes @mgantlett/nomos xray .  |  uvx nomos-cli xray .
 brew install --cask mgantlett/tap/nomos   # Or: curl -fsSL https://sophialabs.ca/install | bash
-nomos xray .              # 5-second read-only AI Hangover Score & structural hotspot audit across 11 languages
+nomos xray .              # 5-second read-only AI Hangover Score & structural hotspot audit across 12 languages
 nomos init                # Default: Branch Guard + brownfield nomos.baseline.json ratchet + auto-detected agent hooks
 nomos init --local        # Optional: zero-footprint stealth trial tracked only in .git/info/exclude
 nomos init --ci           # Optional: scaffolds offline GitHub Actions (SARIF 2.1.0) & GitLab CI verification workflows
@@ -101,7 +101,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 ## Core Capabilities (100%% Local Static Go Binary)
 
 - **Default Invisible Branch Guard (`+"`isolation_mode: \"branch\"`"+`):** Blocks direct commits on `+"`main`"+` and config tampering while plain `+"`git commit`"+` on `+"`feat/*`"+` branches runs %[1]d deterministic gates and distills lessons automatically.
-- **%[1]d Deterministic Anti-Reward-Hacking Quality Gates (`+"`nomos verify`"+`):** Evaluates %[1]d compiled pure-Go deterministic gates (15 AST, 13 structural/Git, 9 runtime/toolchain, 5 security) across 11 languages (Go, TypeScript/Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#) in ~460ms (~24ms single-file) with zero LLM judge tokens.
+- **%[1]d Deterministic Anti-Reward-Hacking Quality Gates (`+"`nomos verify`"+`):** Evaluates %[1]d compiled pure-Go deterministic gates (15 AST, 13 structural/Git, 9 runtime/toolchain, 5 security) across 12 languages (Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, PHP) in ~460ms (~24ms single-file) with zero LLM judge tokens.
 - **~4ms Pre-Tool Security Airlock & Loop Breaker (`+"`nomos hook`"+`):** Blocks credential reads (`+"`~/.ssh`"+`, `+"`~/.aws`"+`, `+"`~/.kube`"+`), cloud metadata SSRF, unverified "tests pass" claims, and 3-strike tool loops.
 - **Diff-Scoped Mutation Proofs (`+"`nomos verify --pr --mutate-diff`"+`):** Mutates newly added conditionals and return values across Go, TypeScript/JS, and Python to reject tautological unit tests before merge.
 - **Receipt-Gated Episodic Memory (`+"`nomos mem`"+` / `+"`nomos mcp`"+`):** Persists verified `+"`pitfall`"+` and `+"`pattern`"+` lessons in pure-Go SQLite WAL (`+"`mneme.db`"+`) with `+"`<50ms`"+` recall and read-only JSON-RPC 2.0 MCP exposure.

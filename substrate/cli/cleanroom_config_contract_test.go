@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"gopkg.in/yaml.v3"
@@ -146,5 +148,82 @@ func verifyLiveConfigGateKnobs(t *testing.T) {
 	litGate := &verify.ForbiddenLiteralsGate{}
 	if res, _ := litGate.Evaluate(ctx); !res.Passed {
 		t.Fatalf("CDV-CFG-03: expected forbidden_literals=[] to disable literal scanning")
+	}
+}
+
+func TestOpenCoreDocLanguageAndEngineParity(t *testing.T) {
+	familyCount, hasPHP := countCorePolyglotDisplayFamilies()
+	if !hasPHP || familyCount != 12 {
+		t.Fatalf("expected 12 core polyglot language families including PHP, got %d (hasPHP=%v)", familyCount, hasPHP)
+	}
+	repoRoot := filepath.Join("..", "..")
+	staleLangRe := regexp.MustCompile(`(?i)\b11[- ]languages?\b`)
+	docPaths := []string{
+		"README.md",
+		"CAPABILITIES.md",
+		"llms.txt",
+		"CITATION.cff",
+		"context7.json",
+		filepath.Join("skills", "nomos", "SKILL.md"),
+		filepath.Join(".claude-plugin", "plugin.json"),
+		filepath.Join(".claude-plugin", "marketplace.json"),
+		filepath.Join("packaging", "vscode", "README.md"),
+	}
+	specFiles, err := filepath.Glob(filepath.Join(repoRoot, "intent", "architecture", "specs", "*.md"))
+	if err != nil {
+		t.Fatalf("glob specs: %v", err)
+	}
+	for _, sf := range specFiles {
+		rel, rErr := filepath.Rel(repoRoot, sf)
+		if rErr != nil {
+			t.Fatalf("rel spec path: %v", rErr)
+		}
+		docPaths = append(docPaths, rel)
+	}
+	for _, rel := range docPaths {
+		assertDocMatchesPolyglotParity(t, repoRoot, rel, staleLangRe)
+	}
+}
+
+func countCorePolyglotDisplayFamilies() (int, bool) {
+	families := make(map[string]bool)
+	hasPHP := false
+	for _, lang := range types.AllSupportedLanguages {
+		key := string(lang)
+		if !workspace.IsCodeLanguage(key) {
+			continue
+		}
+		if lang == types.LanguagePHP {
+			hasPHP = true
+		}
+		if lang == types.LanguageJavaScript {
+			key = string(types.LanguageTypeScript)
+		}
+		families[key] = true
+	}
+	return len(families), hasPHP
+}
+
+func assertDocMatchesPolyglotParity(t *testing.T, repoRoot, rel string, staleLangRe *regexp.Regexp) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot, rel))
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+	body := string(raw)
+	if match := staleLangRe.FindString(body); match != "" {
+		t.Fatalf("%s drifted with stale language count %q; expected 12-language parity", rel, match)
+	}
+	if rel == "CAPABILITIES.md" || rel == "llms.txt" {
+		if !strings.Contains(body, "PHP") {
+			t.Fatalf("%s must enumerate PHP alongside the 12 verified languages", rel)
+		}
+	}
+	slashRel := filepath.ToSlash(rel)
+	if slashRel == "intent/architecture/specs/nomos_intent_traceability_spec.md" ||
+		slashRel == "intent/architecture/specs/software_physics_engine_spec.md" {
+		if strings.Contains(strings.ToLower(body), "tree-sitter") {
+			t.Fatalf("%s still references retired Tree-sitter parser instead of pure-Go polyast", rel)
+		}
 	}
 }

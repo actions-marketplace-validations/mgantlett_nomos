@@ -28,7 +28,7 @@ and installs Git pre-commit/commit-msg/post-commit/pre-push defense hooks.`
   nomos init --agents claude,cursor
   nomos init --worktrees --strict`
 
-	HelpXrayLong = `Execute a zero-init, read-only structural debt and AI-hangover scan across 11 languages.
+	HelpXrayLong = `Execute a zero-init, read-only structural debt and AI-hangover scan across 12 languages.
 Evaluates Type-2 structural clones, >400 LOC monoliths, oversized/complex functions, empty stubs,
 skipped tests, and CWE sinks in under 2 seconds without writing files or touching SQLite.`
 	HelpXrayExample = `  nomos xray

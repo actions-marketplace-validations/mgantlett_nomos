@@ -135,6 +135,7 @@ func EvaluateTaskWriteBoundaries(wtRoot, taskKey, relPath string, rec *TaskRecor
 var testSuiteSuffixes = []string{
 	"_test.go", "_test.py", "_spec.rb", "_test.rs",
 	"test.java", "test.kt", "tests.cs", "_test.cpp",
+	"test.php", "_test.php",
 }
 
 // IsTestSuiteRelPath reports whether relPath is a recognized polyglot unit or integration verification file.

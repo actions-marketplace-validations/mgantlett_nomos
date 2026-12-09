@@ -45,7 +45,7 @@ type XrayFunctionsReport struct {
 	Passed            bool                     `json:"passed"`
 }
 
-// ScanFunctions scans one or more file or directory targets using the shared 11-language polyast SSoT.
+// ScanFunctions scans one or more file or directory targets using the shared 12-language polyast SSoT.
 func ScanFunctions(targets []string, opts FunctionScanOptions) (*XrayFunctionsReport, error) {
 	if opts.Top <= 0 {
 		opts.Top = defaultTopFunctions

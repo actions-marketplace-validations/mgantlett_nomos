@@ -149,3 +149,20 @@ func runScopeGit(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
 	}
 }
+
+func TestIsTestSuiteRelPath_PHPUnit(t *testing.T) {
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{path: "src/MailerTest.php", want: true},
+		{path: "src/mailer_test.php", want: true},
+		{path: "tests/Unit/ImapTest.php", want: true},
+		{path: "src/Mailer.php", want: false},
+	}
+	for _, tc := range cases {
+		if got := IsTestSuiteRelPath(tc.path); got != tc.want {
+			t.Fatalf("IsTestSuiteRelPath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+}

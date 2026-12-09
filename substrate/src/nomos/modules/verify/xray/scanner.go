@@ -62,7 +62,7 @@ type fileEvalMetrics struct {
 	funcs        []polyast.FunctionMetric
 }
 
-// ScanRepository executes a read-only 11-language structural scan of targetDir without writing files or touching SQLite (@intent polyglot_ast_gate_spec.md #XrayReport).
+// ScanRepository executes a read-only 12-language structural scan of targetDir without writing files or touching SQLite (@intent polyglot_ast_gate_spec.md #XrayReport).
 func ScanRepository(targetDir string, opts XrayScanOptions) (*XrayReport, error) {
 	start := time.Now()
 	absRoot, err := resolveValidScanDir(targetDir)

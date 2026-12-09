@@ -1,4 +1,4 @@
-// Package polyast provides pure-Go polyglot AST verification and Cognitive Debt Scoring across 11 languages.
+// Package polyast provides pure-Go polyglot AST verification and Cognitive Debt Scoring across 12 languages.
 // @intent polyglot_ast_gate_spec.md
 package polyast
 

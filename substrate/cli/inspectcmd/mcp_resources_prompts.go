@@ -233,7 +233,7 @@ func handlePromptGet(req MCPRequest) MCPResponse {
 	})
 }
 
-const fallbackAgentSkillMarkdown = "---\nname: nomos\ndescription: Thin binary bootstrapper for Nomos (zero-token AST and Git guardrails across 11 languages).\n---\n\n# Nomos Thin Binary Bootstrapper\n\n" +
+const fallbackAgentSkillMarkdown = "---\nname: nomos\ndescription: Thin binary bootstrapper for Nomos (zero-token AST and Git guardrails across 12 languages).\n---\n\n# Nomos Thin Binary Bootstrapper\n\n" +
 	"1. Verify `nomos` is on PATH (or run via `npx --yes @mgantlett/nomos`).\n" +
 	"2. Run zero-write audit: `nomos xray .` (or read MCP App `ui://nomos/xray`).\n" +
 	"3. Enable Branch Guard: `nomos init` (or `nomos init --local --agents vscode` for stealth VS Code hooks).\n" +
