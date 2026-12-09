@@ -23,7 +23,7 @@ Universal AST gates prove local code hygiene and worktree isolation. However, un
 3. Functions can satisfy complexity ceilings while violating package dependency boundaries (for example, `domain/` importing `infra/`).
 
 This specification upgrades Law 4 and Law 7 to enforce deterministic **Architectural Obligation Proofs**:
-- **Executable `TC-*` Binding & Signature Parity (`SUB-2002` & `SUB-2007`):** Binds `TC-*` vectors to 11-language verification suites (`@verifies TC-*`) and matches fenced Go and polyglot contracts against source types.
+- **Executable `TC-*` Binding & Signature Parity (`SUB-2002` & `SUB-2007`):** Binds `TC-*` vectors to 12-language verification suites (`@verifies TC-*`) and matches fenced Go and polyglot contracts against source types.
 - **Trunk Spec SHA-256 Receipt Stamping (`SUB-2003` & `SUB-2007`):** Stamps referenced `@intent` specification SHA-256 digests across configured `intent_source_roots` into `ReleaseNotePayload.SpecDigests`.
 - **Declarative Architecture Boundaries (`SUB-2004`):** Enforces directional package import rules (`governance.quality_gates.architecture_boundaries`) across Go AST and polyglot files in under `5ms`.
 
@@ -33,7 +33,7 @@ This specification upgrades Law 4 and Law 7 to enforce deterministic **Architect
 
 | Law # | Law Name | Architectural Enforcement |
 | :---: | :--- | :--- |
-| **Law 1** | **Dual-Core Inversion** | Compiled Go AST and Tree-sitter analyzers verify obligations independently. |
+| **Law 1** | **Dual-Core Inversion** | Compiled Go AST and polyast analyzers verify obligations independently. |
 | **Law 2** | **Non-Verbal Proof** | `IntentTraceabilityGate` requires executable `TC-*` bindings and struct field parity. |
 | **Law 4** | **Single Source of Truth** | Specification contracts, `nomos.schema.json`, and Go AST structs maintain structural parity. |
 | **Law 5** | **Zero-Hardcoded-Path** | Obligation and boundary globs resolve dynamically from repository root. |
@@ -64,7 +64,7 @@ Exported symbols across Go and polyglot source roots (`// @intent` or `# @intent
 
 ### 3.2 `@verifies` Executable Obligation Annotations
 
-Verification suites across all 11 languages (`*_test.go`, `*.test.*`, `*.spec.*`, `test_*.*`, `*_spec.rb`, `*Test.java`, `*Test.kt`, `*Tests.cs`, `*_test.cpp`) bind directly to `TC-[A-Z0-9-]+` vectors using:
+Verification suites across all 12 languages (`*_test.go`, `*.test.*`, `*.spec.*`, `test_*.*`, `*_spec.rb`, `*Test.java`, `*Test.kt`, `*Tests.cs`, `*_test.cpp`, `*Test.php`, `*_test.php`) bind to `TC-[A-Z0-9-]+` vectors via:
 1. Explicit comment annotations (`// @verifies TC-OBL-001` or `# @verifies TC-OBL-001`), or
 2. Subtest or table-vector literals containing the canonical identifier (`"TC-OBL-001"` or `TestTC_OBL_001`).
 
@@ -412,7 +412,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Extracts fenced `go`, `ts`/`typescript`, `python`, `rust`, `java`/`kotlin`, and `csharp` contract blocks from target specifications.
    - Verifies declared fields on structs, interfaces, classes, and records exist on matching source declarations during `SUB-*` verification (`INT-*` tasks declare new fields freely).
 3. **Executable `TC-*` Vector Binding (`contracts.verify_obligations: true`):**
-   - Extracts `TC-[A-Z0-9]+-[0-9]+` identifiers from Markdown tables in target specifications and scans 11-language verification suites during `SUB-*` and baseline verification.
+   - Extracts `TC-[A-Z0-9]+-[0-9]+` identifiers from Markdown tables in target specifications and scans 12-language verification suites during `SUB-*` and baseline verification.
    - Missing bindings reject execution with a HATEOAS remedy naming the unbound `TC-*` identifier and specification file.
 4. **Spec SHA-256 Stamping & Taint Detection (`ReleaseNotePayload.SpecDigests`):**
    - During `nomos task sync` for `SUB-*` tasks, Nomos hashes `@intent`-referenced specifications across `intent_source_roots` into `refs/notes/nomos/releases`.

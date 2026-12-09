@@ -68,7 +68,7 @@ $$M(f) = \alpha \cdot \text{LOC}(f) + \beta \cdot v(G)_f + \gamma \cdot |\text{A
 Where:
 - $\text{LOC}(f) \in \mathbb{N}_0$: Physical non-blank lines of code.
 - $v(G)_f \in \mathbb{N}_1$: Total McCabe Cyclomatic Complexity of all functions in $f$.
-- $|\text{AST}_f| \in \mathbb{N}_0$: Total node cardinality in the Tree-sitter abstract syntax tree.
+- $|\text{AST}_f| \in \mathbb{N}_0$: Total node cardinality in the language abstract syntax tree.
 - $\text{FanIn}(f), \text{FanOut}(f) \in \mathbb{N}_0$: Number of external callers and external module dependencies.
 - Standard default weighting coefficients: $\alpha = 0.1, \beta = 2.0, \gamma = 0.05, \delta = 1.5$.
 

@@ -4,7 +4,7 @@ Zero-token, Apache-2.0 Go execution substrate between any coding agent (Claude C
 
 ## What It Does
 
-- **Zero-Write Codebase X-Ray (`Nomos: Run Codebase X-Ray`):** Scans 11 languages in under 2 seconds without creating files or touching Git, computes your `AI Hangover Score (0-100)`, and surfaces ranked structural hotspots directly in the status bar and Problems panel.
+- **Zero-Write Codebase X-Ray (`Nomos: Run Codebase X-Ray`):** Scans 12 languages in under 2 seconds without creating files or touching Git, computes your `AI Hangover Score (0-100)`, and surfaces ranked structural hotspots directly in the status bar and Problems panel.
 - **Sub-15ms On-Save AST Radar:** Evaluates modified files on save via `nomos verify --fast-file` (when `nomos` is installed locally) to catch skipped tests, hollow stubs, swallowed errors, complexity spikes, and secret path leaks before commit.
 - **42 Polyglot Quality Gates (`Nomos: Verify Workspace`):** Streams OASIS SARIF 2.1.0 findings from `nomos verify --sarif` into the Problems panel.
 - **Stealth Day-0 Branch Guard (`Nomos: Initialize Branch Guard (Stealth --local)`):** Locks `main`, freezes existing legacy debt in `nomos.baseline.json`, and installs Git + agent hooks without adding tracked files to `git status`.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Nomos Open-Core",
-  "description": "Apache 2.0 Go execution substrate beneath AI coding agents (0 LLM tokens): read-only 11-language AST X-Ray, ~4ms security hooks, 42 polyglot Definition of Done gates, brownfield debt ratchets, and optional Git worktree isolation.",
+  "description": "Apache 2.0 Go execution substrate beneath AI coding agents (0 LLM tokens): read-only 12-language AST X-Ray, ~4ms security hooks, 42 polyglot Definition of Done gates, brownfield debt ratchets, and optional Git worktree isolation.",
   "excludeFolders": [
     "substrate",
     "worktrees",

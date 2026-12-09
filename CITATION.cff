@@ -12,7 +12,7 @@ doi: "10.5281/zenodo.24240539"
 abstract: >-
   Nomos is an open-source static Go execution substrate that governs autonomous AI coding agents
   between local workspaces and production Git branches via read-only main locks, hermetic Git
-  worktrees, 42 deterministic quality gates across 11 languages, diff-scoped mutation testing,
+  worktrees, 42 deterministic quality gates across 12 languages, diff-scoped mutation testing,
   CapBAC capability leases, Two-Phase Commit Git Notes provenance, and pure-Go SQLite episodic memory.
 keywords:
   - ai-coding-agents

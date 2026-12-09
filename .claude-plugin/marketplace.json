@@ -11,7 +11,7 @@
     {
       "name": "nomos",
       "source": "./",
-      "description": "Zero-token 11-language AST & Git guardrails, 5s brownfield X-Ray, and ~4ms PreToolUse security airlock."
+      "description": "Zero-token 12-language AST & Git guardrails, 5s brownfield X-Ray, and ~4ms PreToolUse security airlock."
     }
   ]
 }

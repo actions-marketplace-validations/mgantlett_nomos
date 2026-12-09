@@ -1,6 +1,6 @@
 ---
 name: nomos
-description: Thin binary bootstrapper for Nomos (zero-token AST & Git guardrails across 11 languages). Use when asked to audit AI technical debt, prevent test deletion or reward-hacking (t.Skip, hollow stubs, swallowed errors), lock main, baseline a legacy brownfield repo, or set up deterministic PreToolUse and pre-commit guardrails.
+description: Thin binary bootstrapper for Nomos (zero-token AST & Git guardrails across 12 languages). Use when asked to audit AI technical debt, prevent test deletion or reward-hacking (t.Skip, hollow stubs, swallowed errors), lock main, baseline a legacy brownfield repo, or set up deterministic PreToolUse and pre-commit guardrails.
 ---
 
 # Nomos Thin Binary Bootstrapper (Zero Prompt-Pack Rules)
