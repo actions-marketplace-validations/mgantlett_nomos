@@ -349,7 +349,7 @@ var CanonicalGateOrder = []string{
 	"complexity", "broken_wire", "secret", "cwe_sinks", "max_file_loc", "package_mass",
 	"cognitive_debt", "structural_clones", "design_slop", "loop_amplification", "ecosystem_drift", "boundary", "ip_leak",
 	"magic_strings", "magic_string_duplication", "config_immutability", "threshold_integrity",
-	"intent_traceability", "intent_parity", "review_receipt", "gate_integrity_proof", "unchecked_errors",
+	"intent_traceability", "intent_parity", "review_receipt", "gate_integrity_proof", "unchecked_errors", "flow_causality", "error_conservation",
 	"dead_code", "intent_steelman", "state_entropy", "contract_parity", "ui_anti_mask", "infra_ingress",
 	"capbac_lease", "release_receipt", "topology_parity", "zero_alias",
 	"zero_filesystem_alias", "plane_separation", "uasset_dependency", "visual_regression",

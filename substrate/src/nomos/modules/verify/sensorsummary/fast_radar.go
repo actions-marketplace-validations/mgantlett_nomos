@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/physast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
@@ -99,9 +101,12 @@ func evaluateFastPhysicsBreaches(ctx *vscope.VerifyContext, wtRoot, absPath, rel
 	if vscope.IsBrownfieldRatchetActive(ctx) {
 		base, hasBase = polygate.LoadBaselineFileBytes(ctx, wtRoot, absPath)
 	}
-	for _, b := range polyast.ScanSingleFilePhysicsBreaches(relFile, data, base, hasBase) {
-		res.Breaches = append(res.Breaches, b)
+	var rules []config.ArchitectureBoundaryRule
+	if cfg := vscope.ResolveVerifyConfig(ctx); cfg != nil {
+		rules = cfg.Governance.QualityGates.ArchitectureBoundaries
 	}
+	res.Breaches = append(res.Breaches, polyast.ScanSingleFilePhysicsBreaches(relFile, data, base, hasBase)...)
+	res.Breaches = append(res.Breaches, physast.ScanSingleFileWave2ABreaches(relFile, data, base, hasBase, rules)...)
 }
 
 func resolveAbsRadarPath(filePath string) string {

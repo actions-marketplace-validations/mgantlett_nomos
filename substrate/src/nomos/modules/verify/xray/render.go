@@ -36,6 +36,10 @@ func FormatTerminal(rep *XrayReport) string {
 	appendTerminalComplexitySummary(&sb, rep)
 	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d untracked workaround(s) · %d secret/path leak(s) · %s\n",
 		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.UntrackedWorkarounds, rep.SecretPathLeaks, formatTerminalSinkSummary(rep)))
+	if rep.LoopAmplifications+rep.StateEntropyTypes+rep.FlowCausalityIssues+rep.ErrorConservationIssues > 0 {
+		sb.WriteString(fmt.Sprintf("  Physics Signals   : %d loop amplification(s) · %d state-entropy type(s) · %d flow/lock hazard(s) · %d error/bulkhead leak(s)\n",
+			rep.LoopAmplifications, rep.StateEntropyTypes, rep.FlowCausalityIssues, rep.ErrorConservationIssues))
+	}
 	sb.WriteString(fmt.Sprintf("  Clean Boundaries  : %d zero-violation architecture boundary rule(s) ready\n", rep.InferredBoundaries))
 	sb.WriteString(fmt.Sprintf("  Topology Spine    : %d step(s) · %d reachable · %d unreached dust file(s)\n",
 		rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles))

@@ -76,9 +76,9 @@ func ScanCorpusStateEntropy(sources map[string][]byte) []StateEntropyFinding {
 		return nil
 	}
 	var findings []StateEntropyFinding
-	for _, rel := range sortedSourceKeys(sources) {
+	for _, rel := range SortedSourceKeys(sources) {
 		lang := DetectLanguage(rel)
-		if isPhysicsTestFile(rel) || !isCodeFamilyLanguage(lang) {
+		if IsPhysicsTestFile(rel) || !IsCodeFamilyLanguage(lang) {
 			continue
 		}
 		for _, rec := range extractFileRecords(rel, lang, sources[rel]) {
@@ -163,7 +163,7 @@ func extractFileRecords(rel, lang string, content []byte) []recordSchema {
 	if lang == "go" {
 		return extractGoStructRecords(rel, content)
 	}
-	cleaned := stripSourceForPhysics(lang, string(content))
+	cleaned := StripSourceForPhysics(lang, string(content))
 	if lang == langPython {
 		return extractPythonClassRecords(rel, cleaned)
 	}

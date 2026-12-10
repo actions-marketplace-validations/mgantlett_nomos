@@ -350,3 +350,20 @@ func TestScanRepository_Wave1BPhysicsFindings(t *testing.T) {
 		t.Fatalf("expected hotspot physics counts populated, got %+v", rep.Hotspots)
 	}
 }
+
+func TestScanRepository_Wave2APhysicsFindings(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "client.py"), []byte("def fetch_it(url):\n    try:\n        return requests.get(url)\n    except OSError as err:\n        raise RuntimeError('lost')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.FlowCausalityIssues < 1 || rep.ErrorConservationIssues < 1 {
+		t.Fatalf("expected FlowCausalityIssues>=1 and ErrorConservationIssues>=1, got flow=%d err=%d", rep.FlowCausalityIssues, rep.ErrorConservationIssues)
+	}
+	if term := xray.FormatTerminal(rep); !strings.Contains(term, "Physics Signals") {
+		t.Fatalf("expected Physics Signals line in terminal xray output, got:\n%s", term)
+	}
+}

@@ -285,7 +285,7 @@ func law7Cells() []InvariantCellSpec {
 			ID: "cell_7_2", Name: "Unchecked Error Hygiene Invariant", Law: 7, Ring: RingDynamic,
 			Domain: "Safety & Budgets", Phase: "REVIEW", Enabled: true,
 			Remedy:   "explicitly handle and propagate all returned errors fail-closed (Law 7)",
-			ProbeIDs: []string{"unchecked_errors"},
+			ProbeIDs: []string{"unchecked_errors", "flow_causality", "error_conservation"},
 		},
 		{
 			ID: "cell_7_3", Name: "Threshold Integrity Invariant", Law: 7, Ring: RingCryptographic,

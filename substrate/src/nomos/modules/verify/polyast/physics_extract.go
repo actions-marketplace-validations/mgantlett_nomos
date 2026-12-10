@@ -22,7 +22,8 @@ var (
 	cStyleLangs     = map[string]bool{langPHP: true, langJava: true, langCSharp: true, "c": true, "cpp": true}
 )
 
-func stripSourceForPhysics(lang, src string) string {
+// StripSourceForPhysics strips language comments and string literals while preserving exact line numbers.
+func StripSourceForPhysics(lang, src string) string {
 	if lang == "svelte" {
 		return maskSvelteToScriptOnly(src)
 	}
@@ -80,12 +81,14 @@ func copyQuotedNewlines(src string, start int, quote byte, out *strings.Builder)
 	return end
 }
 
-func isCodeFamilyLanguage(lang string) bool {
+// IsCodeFamilyLanguage reports whether lang belongs to the 12 supported polyglot code families.
+func IsCodeFamilyLanguage(lang string) bool {
 	_, ok := langScannerMap[lang]
 	return ok
 }
 
-func isPhysicsTestFile(rel string) bool {
+// IsPhysicsTestFile reports whether a repository-relative path is a test or fixture suite.
+func IsPhysicsTestFile(rel string) bool {
 	slash := strings.ToLower(filepath.ToSlash(rel))
 	base := filepath.Base(slash)
 	if strings.Contains(slash, "/tests/") || strings.Contains(slash, "/__tests__/") || strings.Contains(slash, "/testdata/") {
@@ -99,7 +102,8 @@ func isPhysicsTestFile(rel string) bool {
 	return strings.HasPrefix(base, "test_")
 }
 
-func sortedSourceKeys(sources map[string][]byte) []string {
+// SortedSourceKeys returns deterministically sorted file keys from a source corpus map.
+func SortedSourceKeys(sources map[string][]byte) []string {
 	keys := make([]string, 0, len(sources))
 	for k := range sources {
 		keys = append(keys, k)
@@ -129,15 +133,17 @@ func splitQualifiedCallee(callee string) (string, string) {
 	return "", callee
 }
 
-func dirOfSlashPath(rel string) string {
+// DirOfSlashPath returns the parent directory prefix of a forward-slash relative path.
+func DirOfSlashPath(rel string) string {
 	if idx := strings.LastIndexByte(rel, '/'); idx >= 0 {
 		return rel[:idx]
 	}
 	return ""
 }
 
-func baseDirName(rel string) string {
-	dir := dirOfSlashPath(rel)
+// BaseDirName returns the immediate directory name of a forward-slash relative path.
+func BaseDirName(rel string) string {
+	dir := DirOfSlashPath(rel)
 	if idx := strings.LastIndexByte(dir, '/'); idx >= 0 {
 		return dir[idx+1:]
 	}

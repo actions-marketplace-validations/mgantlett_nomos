@@ -76,9 +76,9 @@ func ScanCorpusLoopAmplifications(sources map[string][]byte) []LoopAmplification
 	}
 	var allFuncs []*funcLoopInfo
 	byName := make(map[string][]*funcLoopInfo)
-	for _, rel := range sortedSourceKeys(sources) {
+	for _, rel := range SortedSourceKeys(sources) {
 		lang := DetectLanguage(rel)
-		if isPhysicsTestFile(rel) || !isCodeFamilyLanguage(lang) {
+		if IsPhysicsTestFile(rel) || !IsCodeFamilyLanguage(lang) {
 			continue
 		}
 		for _, info := range extractFileLoopInfos(rel, lang, sources[rel]) {
@@ -181,7 +181,7 @@ func matchCalleeCandidates(caller *funcLoopInfo, callee string, byName map[strin
 	if len(cands) == 0 {
 		return nil
 	}
-	callerDir := dirOfSlashPath(caller.file)
+	callerDir := DirOfSlashPath(caller.file)
 	var sameFile, sameDir, pkgMatch []*funcLoopInfo
 	for _, c := range cands {
 		if c.lang != caller.lang {
@@ -189,9 +189,9 @@ func matchCalleeCandidates(caller *funcLoopInfo, callee string, byName map[strin
 		}
 		if c.file == caller.file {
 			sameFile = append(sameFile, c)
-		} else if dirOfSlashPath(c.file) == callerDir {
+		} else if DirOfSlashPath(c.file) == callerDir {
 			sameDir = append(sameDir, c)
-		} else if qualifier != "" && strings.EqualFold(baseDirName(c.file), qualifier) {
+		} else if qualifier != "" && strings.EqualFold(BaseDirName(c.file), qualifier) {
 			pkgMatch = append(pkgMatch, c)
 		}
 	}
@@ -209,7 +209,7 @@ func extractFileLoopInfos(rel, lang string, content []byte) []*funcLoopInfo {
 	if err != nil || len(funcs) == 0 {
 		return nil
 	}
-	lines := strings.Split(stripSourceForPhysics(lang, string(content)), "\n")
+	lines := strings.Split(StripSourceForPhysics(lang, string(content)), "\n")
 	var infos []*funcLoopInfo
 	for _, fn := range funcs {
 		if fn.Line < 1 || fn.LOC < 1 || fn.Line > len(lines) {

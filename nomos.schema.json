@@ -175,6 +175,10 @@
                       "type": "string"
                     }
                   },
+                  "bulkhead": {
+                    "description": "Enforce fault-bulkhead process-exit and panic isolation across matching auxiliary leaf boundaries.",
+                    "type": "boolean"
+                  },
                   "forbid_imports": {
                     "description": "Import path patterns disallowed from matching source files.",
                     "type": "array",

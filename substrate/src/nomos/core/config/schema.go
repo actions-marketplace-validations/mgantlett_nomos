@@ -84,6 +84,7 @@ var configFieldDescriptions = map[string]string{
 	"from":                         "Workspace-relative source file glob governed by this boundary rule.",
 	"forbid_imports":               "Import path patterns disallowed from matching source files.",
 	"allow_only":                   "Exclusive allowlist of permitted import path patterns for matching source files.",
+	"bulkhead":                     "Enforce fault-bulkhead process-exit and panic isolation across matching auxiliary leaf boundaries.",
 	"contracts":                    "Contract schema parity, UI membrane, and ingress boundaries.",
 	"spec_roots":                   "Intent specification directories audited for contract grounding.",
 	"schema_files":                 "Generated JSON Schema artifacts verified for Go SSoT byte parity.",

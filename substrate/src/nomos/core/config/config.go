@@ -130,6 +130,7 @@ type ArchitectureBoundaryRule struct {
 	From          string   `yaml:"from" json:"from"`
 	ForbidImports []string `yaml:"forbid_imports,omitempty" json:"forbid_imports,omitempty"`
 	AllowOnly     []string `yaml:"allow_only,omitempty" json:"allow_only,omitempty"`
+	Bulkhead      bool     `yaml:"bulkhead,omitempty" json:"bulkhead,omitempty"`
 }
 
 // BenchmarkRatchetConfig defines opt-in runtime benchmark regression enforcement (#BenchmarkRatchetConfig).

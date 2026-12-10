@@ -297,7 +297,7 @@ func serializeBoundaryRule(r config.ArchitectureBoundaryRule) string {
 	allow := append([]string(nil), r.AllowOnly...)
 	sort.Strings(forbid)
 	sort.Strings(allow)
-	return fmt.Sprintf("%s|%s|%s", strings.TrimSpace(r.From), strings.Join(forbid, ","), strings.Join(allow, ","))
+	return fmt.Sprintf("%s|%s|%s|%t", strings.TrimSpace(r.From), strings.Join(forbid, ","), strings.Join(allow, ","), r.Bulkhead)
 }
 
 type numericThresholdBound struct {

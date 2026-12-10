@@ -60,8 +60,8 @@ On successful two-phase release sync (`nomos task sync`), the substrate attaches
   "task_key": "SUB-740",
   "commit_sha": "a1b2c3d4e5f67890123456789abcdef012345678",
   "walkthrough_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "gates_passed": 48,
-  "gates_total": 48,
+  "gates_passed": 50,
+  "gates_total": 50,
   "gate_results": {
     "ast_build_veracity": true,
     "cognitive_budget": true,

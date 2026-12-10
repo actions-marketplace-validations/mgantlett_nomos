@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/physast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
@@ -132,7 +135,11 @@ func applyBoundaryDriftFindings(findings []sensorsummary.BoundaryDriftFinding, r
 	}
 }
 
-func applyWave1BPhysicsFindings(sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+func applyPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+	var rules []config.ArchitectureBoundaryRule
+	if cfg, err := config.LoadConfig(filepath.Join(absRoot, constants.FileNomosYAML)); err == nil && cfg != nil {
+		rules = cfg.Governance.QualityGates.ArchitectureBoundaries
+	}
 	for _, f := range polyast.ScanCorpusLoopAmplifications(sources) {
 		rep.LoopAmplifications++
 		if hs := hotspots[f.File]; hs != nil {
@@ -145,9 +152,23 @@ func applyWave1BPhysicsFindings(sources map[string][]byte, rep *XrayReport, hots
 			hs.StateEntropyTypes++
 		}
 	}
+	for _, f := range physast.ScanCorpusFlowCausality(sources) {
+		rep.FlowCausalityIssues++
+		if hs := hotspots[f.File]; hs != nil {
+			hs.FlowCausalityIssues++
+		}
+	}
+	for _, e := range physast.ScanCorpusErrorConservation(sources, rules) {
+		rep.ErrorConservationIssues++
+		if hs := hotspots[e.File]; hs != nil {
+			hs.ErrorConservationIssues++
+		}
+	}
 	for _, hs := range hotspots {
 		hs.Reasons = appendCountReason(hs.Reasons, "loop_amplification", hs.LoopAmplifications)
 		hs.Reasons = appendCountReason(hs.Reasons, "state_entropy", hs.StateEntropyTypes)
+		hs.Reasons = appendCountReason(hs.Reasons, "flow_causality", hs.FlowCausalityIssues)
+		hs.Reasons = appendCountReason(hs.Reasons, "error_conservation", hs.ErrorConservationIssues)
 	}
 }
 
@@ -178,8 +199,8 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.SecretPathLeaks*12 +
 		boundedMagicStringFaults(rep.MagicStringGroups, rep.FilesScanned) +
 		rep.SecuritySinks*14 +
-		rep.LoopAmplifications*5 +
-		rep.StateEntropyTypes*5 +
+		rep.LoopAmplifications*5 + rep.StateEntropyTypes*5 +
+		rep.FlowCausalityIssues*6 + rep.ErrorConservationIssues*5 +
 		rep.UntypedBoundaryReads*6 +
 		rep.PhantomWireKeys*8 +
 		rep.UnreachedFiles*5

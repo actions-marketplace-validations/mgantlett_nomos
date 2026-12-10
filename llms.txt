@@ -1,6 +1,6 @@
 # Nomos Open-Core
 
-> Agents guess; Git cannot. Apache 2.0 Go execution substrate beneath any coding agent (0 LLM tokens) - initialized once so ~4ms security hooks, 48 deterministic quality gates, and brownfield debt ratchets run invisibly underneath normal feature-branch workflows.
+> Agents guess; Git cannot. Apache 2.0 Go execution substrate beneath any coding agent (0 LLM tokens) - initialized once so ~4ms security hooks, 50 deterministic quality gates, and brownfield debt ratchets run invisibly underneath normal feature-branch workflows.
 
 - **License:** Apache-2.0
 - **Repository:** https://github.com/mgantlett/nomos
@@ -21,7 +21,7 @@ Human Developer -> Same plain-English prompts, same IDE, normal feat/* PRs (0 ne
   |
 Coding Agent    -> Claude Code, Cursor, OpenCode, Codex, Gemini CLI, Antigravity, Windsurf, Aider
   |
-Nomos Substrate -> Invisible ~4ms pre-tool airlock + 48 deterministic pre-commit gates + Day-0 debt ratchet
+Nomos Substrate -> Invisible ~4ms pre-tool airlock + 50 deterministic pre-commit gates + Day-0 debt ratchet
   |
 Git Repository  -> main stays read-only & verified; broken shortcuts fail closed before commit
 ```
@@ -49,8 +49,8 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 
 ## Core Capabilities (100% Local Static Go Binary)
 
-- **Default Invisible Branch Guard (`isolation_mode: "branch"`):** Blocks direct commits on `main` and config tampering while plain `git commit` on `feat/*` branches runs 48 deterministic gates and distills lessons automatically.
-- **48 Deterministic Anti-Reward-Hacking Quality Gates (`nomos verify`):** Evaluates 48 compiled pure-Go deterministic gates (20 AST, 13 structural/Git, 9 runtime/toolchain, 6 security) across 12 languages (Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, PHP) in ~460ms (~24ms single-file) with zero LLM judge tokens.
+- **Default Invisible Branch Guard (`isolation_mode: "branch"`):** Blocks direct commits on `main` and config tampering while plain `git commit` on `feat/*` branches runs 50 deterministic gates and distills lessons automatically.
+- **50 Deterministic Anti-Reward-Hacking Quality Gates (`nomos verify`):** Evaluates 50 compiled pure-Go deterministic gates (22 AST, 13 structural/Git, 9 runtime/toolchain, 6 security) across 12 languages (Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, PHP) in ~460ms (~24ms single-file) with zero LLM judge tokens.
 - **~4ms Pre-Tool Security Airlock & Loop Breaker (`nomos hook`):** Blocks credential reads (`~/.ssh`, `~/.aws`, `~/.kube`), cloud metadata SSRF, unverified "tests pass" claims, and 3-strike tool loops.
 - **Diff-Scoped Mutation Proofs (`nomos verify --pr --mutate-diff`):** Mutates newly added conditionals and return values across Go, TypeScript/JS, and Python to reject tautological unit tests before merge.
 - **Receipt-Gated Episodic Memory (`nomos mem` / `nomos mcp`):** Persists verified `pitfall` and `pattern` lessons in pure-Go SQLite WAL (`mneme.db`) with `<50ms` recall and read-only JSON-RPC 2.0 MCP exposure.
@@ -62,7 +62,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
   - `nomos xray [path] [--markdown] [--sarif]` - Read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
   - `nomos init [--local] [--ci] [--worktrees]` - Scaffolds Branch Guard (`nomos.yaml`), brownfield `nomos.baseline.json`, stealth `.git/info/exclude` trials, CI workflows, and agent hooks.
 - **Agent-Driven Verification & Memory (Run Automatically by Hooks / Agents):**
-  - `nomos verify [--pr --mutate-diff] [--sarif] [--impact]` - Evaluates all 48 Definition of Done gates, optional diff mutation proofs, SARIF 2.1.0, and 1-hop AST blast radius.
+  - `nomos verify [--pr --mutate-diff] [--sarif] [--impact]` - Evaluates all 50 Definition of Done gates, optional diff mutation proofs, SARIF 2.1.0, and 1-hop AST blast radius.
   - `nomos mem recall "<query>" [-A]` - Searches local or cross-repository verified episodic lessons.
   - `nomos status` - Displays active governance mode, branch/worktree state, and baseline posture.
   - `nomos --help-agent` - Reveals internal agent lifecycle RPCs (`handshake`, `hook`, `capabilities`, `directive`, `physics`, `session`, `mcp`).

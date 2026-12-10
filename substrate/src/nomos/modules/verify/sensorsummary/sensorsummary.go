@@ -37,7 +37,7 @@ var canonicalProbeSensors = map[string]string{
 	"anti_shim": "ast", "docstrings": "ast", "complexity": "ast", "max_file_loc": "ast",
 	"package_mass": "ast", "cognitive_debt": "ast", "structural_clones": "ast",
 	"design_slop": "ast", "loop_amplification": "ast", "state_entropy": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
-	"unchecked_errors": "ast", "dead_code": "ast", "contract_parity": "ast",
+	"unchecked_errors": "ast", "flow_causality": "ast", "error_conservation": "ast", "dead_code": "ast", "contract_parity": "ast",
 	"ui_anti_mask": "ast", "zero_alias": "ast", "intent_traceability": "ast",
 	"intent_steelman": "ast", "gate_integrity_proof": "ast",
 	"go_toolchain": "test_coverage", "coverage": "test_coverage",
@@ -89,14 +89,7 @@ func isNotApplicableGateMessage(lowMsg string) bool {
 	if strings.Contains(lowMsg, "not applicable") {
 		return true
 	}
-	for _, phrase := range []string{
-		"no cli directory detected",
-		"no intent directory detected",
-		"no agents.md located",
-		"no contract schema scope detected",
-		"no .env.example",
-		"no frontend ui components",
-	} {
+	for _, phrase := range []string{"no cli directory detected", "no intent directory detected", "no agents.md located", "no contract schema scope detected", "no .env.example", "no frontend ui components"} {
 		if strings.Contains(lowMsg, phrase) {
 			return true
 		}
