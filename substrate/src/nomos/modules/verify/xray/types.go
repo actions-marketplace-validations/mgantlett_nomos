@@ -47,6 +47,8 @@ type XrayHotspot struct {
 	StateEntropyTypes       int      `json:"state_entropy_types,omitempty"`
 	FlowCausalityIssues     int      `json:"flow_causality_issues,omitempty"`
 	ErrorConservationIssues int      `json:"error_conservation_issues,omitempty"`
+	InvertedGravityImports  int      `json:"inverted_gravity_imports,omitempty"`
+	TemporalBreakingChanges int      `json:"temporal_breaking_changes,omitempty"`
 	EntrypointHops          *int     `json:"entrypoint_hops,omitempty"`
 	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
@@ -145,6 +147,14 @@ type XrayDependencyLeverage struct {
 	Items           []XrayDepLeverageItem `json:"items,omitempty"`
 }
 
+// XrayDarkMatterPair summarizes an entangled historical co-change file pair lacking an AST import edge (#XrayDarkMatterPair).
+type XrayDarkMatterPair struct {
+	FileA       string `json:"file_a"`
+	FileB       string `json:"file_b"`
+	CoCommits   int    `json:"co_commits"`
+	CouplingPct int    `json:"coupling_pct"`
+}
+
 // XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
 type XrayReport struct {
 	ProjectName            string                  `json:"project_name"`
@@ -181,6 +191,10 @@ type XrayReport struct {
 	StateEntropyTypes       int                     `json:"state_entropy_types,omitempty"`
 	FlowCausalityIssues     int                     `json:"flow_causality_issues,omitempty"`
 	ErrorConservationIssues int                     `json:"error_conservation_issues,omitempty"`
+	InvertedGravityImports  int                     `json:"inverted_gravity_imports,omitempty"`
+	TemporalBreakingChanges int                     `json:"temporal_breaking_changes,omitempty"`
+	TemporalBaseRef         string                  `json:"temporal_base_ref,omitempty"`
+	DarkMatterPairs         []XrayDarkMatterPair    `json:"dark_matter_pairs,omitempty"`
 	UntypedBoundaryReads    int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`

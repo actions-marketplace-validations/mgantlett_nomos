@@ -25,6 +25,7 @@ type mnemeHandshakeContext struct {
 // recallMnemeHandshakeContext recalls repository-scoped axioms, pitfalls, patterns, and graduation candidates.
 func recallMnemeHandshakeContext(primaryRoot, activeTask string, modifiedFiles []string) mnemeHandshakeContext {
 	var ctx mnemeHandshakeContext
+	mem.PruneRepoStalePathMemories(primaryRoot)
 	taskTitle, scopeHints := resolveActiveTaskContext(activeTask)
 	if strings.TrimSpace(activeTask) == "" || len(modifiedFiles) == 0 {
 		ctx.axioms = mem.RecallRepoAxiomsReadOnly(primaryRoot, taskTitle, scopeHints, 2)

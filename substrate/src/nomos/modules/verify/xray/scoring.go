@@ -170,6 +170,33 @@ func applyPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayRe
 		hs.Reasons = appendCountReason(hs.Reasons, "flow_causality", hs.FlowCausalityIssues)
 		hs.Reasons = appendCountReason(hs.Reasons, "error_conservation", hs.ErrorConservationIssues)
 	}
+	applyWave2BPhysicsFindings(absRoot, sources, rep, hotspots)
+}
+
+func applyWave2BPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+	for _, sg := range physast.ScanCorpusStabilityGradient(sources) {
+		rep.InvertedGravityImports++
+		if hs := hotspots[sg.File]; hs != nil {
+			hs.InvertedGravityImports++
+		}
+	}
+	for _, dm := range physast.ScanDarkMatterCoChanges(absRoot, sources) {
+		rep.DarkMatterPairs = append(rep.DarkMatterPairs, XrayDarkMatterPair{
+			FileA: dm.FileA, FileB: dm.FileB, CoCommits: dm.CoCommits, CouplingPct: dm.CouplingPct,
+		})
+	}
+	tempHits, baseRef := physast.ScanTemporalCompatibility(absRoot, rep.DiffBaseRef, false)
+	rep.TemporalBaseRef = baseRef
+	for _, tf := range tempHits {
+		rep.TemporalBreakingChanges++
+		if hs := hotspots[tf.File]; hs != nil {
+			hs.TemporalBreakingChanges++
+		}
+	}
+	for _, hs := range hotspots {
+		hs.Reasons = appendCountReason(hs.Reasons, "inverted_gravity", hs.InvertedGravityImports)
+		hs.Reasons = appendCountReason(hs.Reasons, "temporal_breaking", hs.TemporalBreakingChanges)
+	}
 }
 
 func boundedMagicStringFaults(groups, filesScanned int) int {
@@ -201,6 +228,7 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.SecuritySinks*14 +
 		rep.LoopAmplifications*5 + rep.StateEntropyTypes*5 +
 		rep.FlowCausalityIssues*6 + rep.ErrorConservationIssues*5 +
+		rep.InvertedGravityImports*6 + rep.TemporalBreakingChanges*7 + len(rep.DarkMatterPairs)*3 +
 		rep.UntypedBoundaryReads*6 +
 		rep.PhantomWireKeys*8 +
 		rep.UnreachedFiles*5

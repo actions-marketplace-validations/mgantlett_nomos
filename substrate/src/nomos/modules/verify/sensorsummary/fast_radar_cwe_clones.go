@@ -12,6 +12,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/physast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -61,12 +62,11 @@ func DetectPolyglotCWESinks(relFile string, data []byte) []string {
 }
 
 func isCWESkippedTestOrFixturePath(slashRel string) bool {
-	return impact.IsTestSourceFile(slashRel) ||
-		strings.Contains(slashRel, "tests_local/") ||
-		strings.Contains(slashRel, "/tests/") ||
-		strings.HasPrefix(slashRel, "tests/") ||
-		strings.Contains(slashRel, "/testdata/") ||
-		strings.HasPrefix(slashRel, "testdata/")
+	if impact.IsTestSourceFile(slashRel) || strings.Contains(slashRel, "tests_local/") {
+		return true
+	}
+	padded := "/" + slashRel
+	return strings.Contains(padded, "/tests/") || strings.Contains(padded, "/testdata/")
 }
 
 func detectCWE89SQLSink(src string) string {
@@ -271,6 +271,9 @@ func ComputeFirstEditCoChangeHint(wtRoot, relFile string) string {
 			parts = append(parts, slashRel+" -> package interface/type peers: "+strings.Join(sibs, ", "))
 		}
 	}
+	if dm := physast.LookupFileDarkMatterPeers(wtRoot, slashRel); len(dm) > 0 {
+		parts = append(parts, slashRel+" -> dark-matter co-change peers: "+strings.Join(dm, ", "))
+	}
 	return strings.Join(parts, " | ")
 }
 
@@ -303,14 +306,12 @@ func hasGoInterfaceOrMethodReceiver(node *ast.File) bool {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil {
 			return true
 		}
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok {
-			continue
-		}
-		for _, spec := range gen.Specs {
-			if ts, isType := spec.(*ast.TypeSpec); isType {
-				if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
-					return true
+		if gen, ok := decl.(*ast.GenDecl); ok {
+			for _, spec := range gen.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
+						return true
+					}
 				}
 			}
 		}
@@ -348,7 +349,6 @@ func IsIgnoredSecretFile(path string) bool {
 	switch filepath.Ext(path) {
 	case ".sum", ".db", ".test", ".o", ".a", ".so", ".dylib", ".dll", ".pyc", ".wasm":
 		return true
-	default:
-		return false
 	}
+	return false
 }

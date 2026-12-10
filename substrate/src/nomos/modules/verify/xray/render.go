@@ -36,10 +36,7 @@ func FormatTerminal(rep *XrayReport) string {
 	appendTerminalComplexitySummary(&sb, rep)
 	sb.WriteString(fmt.Sprintf("  Anti-Cheat Signals: %d empty/TODO stub(s) · %d skipped test(s) · %d swallowed error(s) · %d untracked workaround(s) · %d secret/path leak(s) · %s\n",
 		rep.EmptyStubs, rep.SkippedTests, rep.UncheckedErrors, rep.UntrackedWorkarounds, rep.SecretPathLeaks, formatTerminalSinkSummary(rep)))
-	if rep.LoopAmplifications+rep.StateEntropyTypes+rep.FlowCausalityIssues+rep.ErrorConservationIssues > 0 {
-		sb.WriteString(fmt.Sprintf("  Physics Signals   : %d loop amplification(s) · %d state-entropy type(s) · %d flow/lock hazard(s) · %d error/bulkhead leak(s)\n",
-			rep.LoopAmplifications, rep.StateEntropyTypes, rep.FlowCausalityIssues, rep.ErrorConservationIssues))
-	}
+	appendTerminalPhysicsSignals(&sb, rep)
 	sb.WriteString(fmt.Sprintf("  Clean Boundaries  : %d zero-violation architecture boundary rule(s) ready\n", rep.InferredBoundaries))
 	sb.WriteString(fmt.Sprintf("  Topology Spine    : %d step(s) · %d reachable · %d unreached dust file(s)\n",
 		rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles))
@@ -66,6 +63,25 @@ func appendTerminalComplexitySummary(sb *strings.Builder, rep *XrayReport) {
 	}
 	if len(parts) > 0 {
 		sb.WriteString(fmt.Sprintf("  Function Profile  : %s\n", strings.Join(parts, " · ")))
+	}
+}
+
+func appendTerminalPhysicsSignals(sb *strings.Builder, rep *XrayReport) {
+	total := rep.LoopAmplifications + rep.StateEntropyTypes + rep.FlowCausalityIssues +
+		rep.ErrorConservationIssues + rep.InvertedGravityImports + rep.TemporalBreakingChanges + len(rep.DarkMatterPairs)
+	if total == 0 {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  Physics Signals   : %d loop amp · %d state soup · %d flow/mutex · %d err/bulkhead · %d inverted gravity · %d dark-matter · %d breaking\n",
+		rep.LoopAmplifications, rep.StateEntropyTypes, rep.FlowCausalityIssues, rep.ErrorConservationIssues,
+		rep.InvertedGravityImports, len(rep.DarkMatterPairs), rep.TemporalBreakingChanges))
+	if rep.TemporalBreakingChanges > 0 && rep.TemporalBaseRef != "" {
+		sb.WriteString(fmt.Sprintf("    temporal drift  : %d breaking contract change(s) since %s\n", rep.TemporalBreakingChanges, rep.TemporalBaseRef))
+	}
+	for i := 0; i < len(rep.DarkMatterPairs) && i < 3; i++ {
+		dm := rep.DarkMatterPairs[i]
+		sb.WriteString(fmt.Sprintf("    dark matter     : %s <-> %s (%d co-commits · %d%% coupling · 0 AST edges)\n",
+			dm.FileA, dm.FileB, dm.CoCommits, dm.CouplingPct))
 	}
 }
 

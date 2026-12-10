@@ -2,13 +2,15 @@ package mem
 
 import (
 	"database/sql"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 )
 
 const (
@@ -23,12 +25,14 @@ const (
 type MaintainOptions struct {
 	InactiveRetentionDays int
 	MinVacuumBytes        int64
+	RepoRoot              string
 }
 
 // MaintainReport summarizes rows compacted and checkpointed during Mneme maintenance.
 type MaintainReport struct {
 	DuplicatesSuperseded int  `json:"duplicates_superseded"`
 	InactivePurged       int  `json:"inactive_purged"`
+	StaleAxiomsPruned    int  `json:"stale_axioms_pruned,omitempty"`
 	Vacuumed             bool `json:"vacuumed"`
 	WALCheckpointed      bool `json:"wal_checkpointed"`
 }
@@ -103,6 +107,9 @@ func (s *Store) Maintain(opts MaintainOptions) (*MaintainReport, error) {
 	rep := &MaintainReport{}
 	rep.DuplicatesSuperseded = s.deduplicateActiveClonesLocked(all)
 	rep.InactivePurged = s.purgeExpiredInactiveLocked(all, retentionDays)
+	if strings.TrimSpace(opts.RepoRoot) != "" {
+		rep.StaleAxiomsPruned = s.pruneStalePathMemoriesLocked(all, opts.RepoRoot)
+	}
 	minVac := opts.MinVacuumBytes
 	if minVac <= 0 {
 		minVac = defaultMinMemVacuumBytes
@@ -137,6 +144,61 @@ func (s *Store) deduplicateActiveClonesLocked(all []*Memory) int {
 		}
 	}
 	return superseded
+}
+
+// PruneStalePathMemories tombstones active repo memories whose cited repo-anchored paths are all absent on disk (@intent mneme_memory_spec.md #MaintainReport).
+func (s *Store) PruneStalePathMemories(repoRoot string) (int, error) {
+	if !isAuthoritativeRepoRoot(repoRoot) {
+		return 0, nil
+	}
+	all, err := s.ListAll()
+	if err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pruneStalePathMemoriesLocked(all, repoRoot), nil
+}
+
+// PruneRepoStalePathMemories opens the default Mneme store and prunes dead-path memories for repoRoot.
+func PruneRepoStalePathMemories(repoRoot string) int {
+	if !isAuthoritativeRepoRoot(repoRoot) {
+		return 0
+	}
+	store, err := NewStore(config.ResolveMnemeDBPath())
+	if err != nil {
+		return 0
+	}
+	defer func() {
+		if cErr := store.Close(); cErr != nil {
+			// closed
+		}
+	}()
+	pruned, pErr := store.PruneStalePathMemories(repoRoot)
+	if pErr != nil {
+		return 0
+	}
+	return pruned
+}
+
+func (s *Store) pruneStalePathMemoriesLocked(all []*Memory, repoRoot string) int {
+	if !isAuthoritativeRepoRoot(repoRoot) || s.db == nil {
+		return 0
+	}
+	cleanRoot := filepath.Clean(repoRoot)
+	pruned := 0
+	for _, rec := range all {
+		if rec == nil || (rec.Status != StatusActive && rec.Status != "") || !memoryMatchesRepoRoot(rec, cleanRoot) {
+			continue
+		}
+		absent, existing := classifyCitedRepoPaths(cleanRoot, rec.Content)
+		if len(absent) > 0 && len(existing) == 0 {
+			if _, err := s.db.Exec(`UPDATE memories SET status = ? WHERE id = ?`, string(StatusTombstoned), rec.ID); err == nil {
+				pruned++
+			}
+		}
+	}
+	return pruned
 }
 
 func (s *Store) markCloneSupersededLocked(dupID, canonicalID int) bool {

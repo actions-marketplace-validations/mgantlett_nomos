@@ -3,8 +3,9 @@ package physast
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // TestScanCorpusFlowCausality_All12Languages verifies unbounded I/O, transitive lock hazards, AB/BA lock cycles, and unguarded spawns across 12 languages (@verifies TC-PHYS-03).
@@ -161,22 +162,30 @@ func TestScanCorpusFlowCausality_NomosSelfCorpus(t *testing.T) {
 
 func loadNomosSelfGoSources(t *testing.T) map[string][]byte {
 	t.Helper()
-	subRoot := filepath.Join("..", "..", "..", "..", "..")
+	repoRoot := filepath.Join("..", "..", "..", "..", "..", "..")
 	sources := make(map[string][]byte)
-	err := filepath.Walk(subRoot, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() {
+	err := filepath.Walk(repoRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || info == nil {
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if info.IsDir() {
+			base := info.Name()
+			if base == ".git" || base == "worktrees" || base == "node_modules" || base == "testdata" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
-		rel, rErr := filepath.Rel(subRoot, path)
+		rel, rErr := filepath.Rel(repoRoot, path)
 		if rErr != nil {
+			return nil
+		}
+		slash := filepath.ToSlash(rel)
+		if polyast.IsPhysicsTestFile(slash) || !polyast.IsCodeFamilyLanguage(polyast.DetectLanguage(slash)) {
 			return nil
 		}
 		raw, rdErr := os.ReadFile(path)
 		if rdErr == nil {
-			sources[filepath.ToSlash(rel)] = raw
+			sources[slash] = raw
 		}
 		return nil
 	})

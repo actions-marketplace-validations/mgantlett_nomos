@@ -94,6 +94,11 @@ func extractLockAcquireName(lang, trimmed string) string {
 		}
 		return ""
 	}
+	if lang == "rust" {
+		if m := rustRWLockWriteRe.FindStringSubmatch(trimmed); len(m) == 2 {
+			return normalizeLockName(m[1])
+		}
+	}
 	return firstNonEmptyCapture(polyLockAcquireRe.FindStringSubmatch(trimmed))
 }
 

@@ -21,6 +21,8 @@ func init() {
 	RegisterGate("state_entropy", func() vscope.Gate { return &dynphys.StateEntropyGate{} })
 	RegisterGate("flow_causality", func() vscope.Gate { return &dynphys.FlowCausalityGate{} })
 	RegisterGate("error_conservation", func() vscope.Gate { return &dynphys.ErrorConservationGate{} })
+	RegisterGate("stability_gradient", func() vscope.Gate { return &dynphys.StabilityGradientGate{} })
+	RegisterGate("temporal_compat", func() vscope.Gate { return &dynphys.TemporalCompatGate{} })
 }
 
 // CWESinksGate detects unsafe polyglot CWE code sinks (Cell 7.1, Law 7).

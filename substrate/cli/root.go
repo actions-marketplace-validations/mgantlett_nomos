@@ -308,7 +308,7 @@ func runAutomaticSubstrateMaintenance(repoRoot string, force bool) {
 			cleanRoot := filepath.Clean(repoRoot)
 			mem.SweepRepoPitfallHygiene(store, cleanRoot, filepath.Base(cleanRoot), time.Now().UTC())
 		}
-		if _, mErr := store.Maintain(mem.MaintainOptions{}); mErr != nil {
+		if _, mErr := store.Maintain(mem.MaintainOptions{RepoRoot: repoRoot}); mErr != nil {
 			// best-effort Mneme compaction
 		}
 		if cErr := store.Close(); cErr != nil {

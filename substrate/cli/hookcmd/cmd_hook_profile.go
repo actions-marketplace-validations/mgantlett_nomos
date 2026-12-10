@@ -3,11 +3,15 @@ package hookcmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
 const (
+	bedrockFanInThreshold    = 5
 	defaultBudgetWarnPct     = 75
 	defaultBudgetCritPct     = 90
 	defaultLoopStrikes       = 3
@@ -243,4 +247,49 @@ func formatHostHealthAdvisory(faultKey, standardMsg, style string) string {
 		}
 		return standardMsg
 	}
+}
+
+func formatBedrockPacingAdvisory(relFile string, fanIn, unverified int, style string) string {
+	if style == advisoryStyleTerse {
+		return fmt.Sprintf("⚖️ [Nomos Bedrock Pacing] %d unverified steps after high-gravity edit (%s, FanIn=%d): run 'nomos verify' now.", unverified, relFile, fanIn)
+	}
+	return fmt.Sprintf("⚖️ [Nomos Bedrock Mass Pacing] %d worktree steps elapsed since mutating high-gravity bedrock file %s (package FanIn=%d): run 'nomos verify' now before cascading further changes across callers.", unverified, relFile, fanIn)
+}
+
+func recordBedrockMutationIfHighFanIn(wsRoot, rel string, tr *HookSessionTrace) {
+	if wsRoot == "" || rel == "" || tr == nil || impact.IsTestSourceFile(rel) {
+		return
+	}
+	fanIn := measureRelFilePackageFanIn(wsRoot, rel)
+	if fanIn < bedrockFanInThreshold {
+		return
+	}
+	tr.LastBedrockFile = rel
+	if fanIn > tr.LastBedrockFanIn {
+		tr.LastBedrockFanIn = fanIn
+	}
+}
+
+func measureRelFilePackageFanIn(wsRoot, rel string) int {
+	slashRel := filepath.ToSlash(rel)
+	pkgDir := filepath.ToSlash(filepath.Dir(slashRel))
+	if strings.HasSuffix(strings.ToLower(slashRel), ".go") {
+		goRev := impact.BuildGoReverseImportIndex(wsRoot)
+		if dirs := impact.LookupGoReverseImporterDirs(wsRoot, pkgDir, goRev); len(dirs) > 0 {
+			return len(dirs)
+		}
+	}
+	impacted := impact.ComputeWorkspaceImpact(wsRoot, []string{slashRel})
+	callerDirs := make(map[string]bool, len(impacted))
+	for _, imp := range impacted {
+		s := filepath.ToSlash(imp)
+		if s == slashRel || impact.IsTestSourceFile(s) {
+			continue
+		}
+		d := filepath.ToSlash(filepath.Dir(s))
+		if d != pkgDir {
+			callerDirs[d] = true
+		}
+	}
+	return len(callerDirs)
 }

@@ -93,8 +93,8 @@ If any operation in Phase 2 encounters a fault, the release engine executes a co
   "released_at": "2026-10-15T00:30:00Z",
   "author": "Nomos Architect <architect@nomos.dev>",
   "walkthrough_path": ".tmp/walkthrough.md",
-  "gates_passed": 50,
-  "gates_total": 50,
+  "gates_passed": 52,
+  "gates_total": 52,
   "gate_results": {
     "ast_build_veracity": true,
     "cognitive_budget": true,

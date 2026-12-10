@@ -10,6 +10,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mtpo"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/physast"
 	"github.com/spf13/cobra"
 	"go/ast"
 	"go/parser"
@@ -130,10 +131,11 @@ func intersectStrings(s1, s2 []string) []string {
 
 // PhysicsReport models active worktree hulls and pairwise collision vectors (#WorktreeHull).
 type PhysicsReport struct {
-	RepoRoot   string             `json:"repo_root"`
-	Hulls      []WorktreeHull     `json:"hulls"`
-	Collisions []*CollisionVector `json:"collisions"`
-	MaxThreat  ThreatLevel        `json:"max_threat"`
+	RepoRoot        string                   `json:"repo_root"`
+	Hulls           []WorktreeHull           `json:"hulls"`
+	Collisions      []*CollisionVector       `json:"collisions"`
+	DarkMatterPairs []physast.DarkMatterPair `json:"dark_matter_pairs,omitempty"`
+	MaxThreat       ThreatLevel              `json:"max_threat"`
 }
 
 // NewPhysicsCmd constructs the canonical 'nomos physics' command.
@@ -217,6 +219,7 @@ func CollectWorkspacePhysics(repoRoot string) *PhysicsReport {
 			}
 		}
 	}
+	rep.DarkMatterPairs = physast.ScanDarkMatterCoChanges(repoRoot, nil)
 	return rep
 }
 
@@ -284,6 +287,13 @@ func ComputeGoFileMass(fullPath, relPath string, exports, imports map[string]boo
 
 func renderPhysicsReport(out io.Writer, rep *PhysicsReport) {
 	fmt.Fprintln(out, tui.RenderBrandTitle("🧭 Nomos Software Physics & Worktree Collision Radar"))
+	if len(rep.DarkMatterPairs) > 0 {
+		fmt.Fprintf(out, "  Dark Matter Pairs : %d entangled co-change pair(s) with 0 AST edges\n", len(rep.DarkMatterPairs))
+		for i := 0; i < len(rep.DarkMatterPairs) && i < 3; i++ {
+			dm := rep.DarkMatterPairs[i]
+			fmt.Fprintf(out, "    • %s <-> %s (%d co-commits · %d%% coupling)\n", dm.FileA, dm.FileB, dm.CoCommits, dm.CouplingPct)
+		}
+	}
 	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 	fmt.Fprintln(out, tui.KvLine("Active Worktrees", 18, tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", len(rep.Hulls)))))
 	fmt.Fprintln(out, tui.KvLine("Collision Threat", 18, tui.StyleSemanticBadge(string(rep.MaxThreat))))
@@ -307,6 +317,13 @@ func renderPhysicsReport(out io.Writer, rep *PhysicsReport) {
 				tui.UiMutedStyle.Render("|"),
 				c.IntersectedFiles,
 				c.IntersectedSymbols)
+		}
+	}
+	if len(rep.DarkMatterPairs) > 0 {
+		fmt.Fprintf(out, "  Dark Matter Pairs : %d entangled co-change pair(s) with 0 AST edges\n", len(rep.DarkMatterPairs))
+		for i := 0; i < len(rep.DarkMatterPairs) && i < 3; i++ {
+			dm := rep.DarkMatterPairs[i]
+			fmt.Fprintf(out, "    • %s <-> %s (%d co-commits · %d%% coupling)\n", dm.FileA, dm.FileB, dm.CoCommits, dm.CouplingPct)
 		}
 	}
 	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))

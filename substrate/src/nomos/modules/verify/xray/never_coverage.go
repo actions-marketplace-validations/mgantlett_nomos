@@ -179,6 +179,16 @@ var neverSensorMatchers = []neverSensorMatcher{
 		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "ErrorConservationGate (error_conservation)" },
 		suggested: "nomos verify (ErrorConservationGate)",
 	},
+	{
+		keywords:  []string{"inverted dependency", "unstable import", "stability gradient"},
+		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "StabilityGradientGate (stability_gradient)" },
+		suggested: "nomos verify (StabilityGradientGate)",
+	},
+	{
+		keywords:  []string{"breaking change", "backward compat", "remove flag", "drop column"},
+		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "TemporalCompatGate (temporal_compat)" },
+		suggested: "nomos verify (TemporalCompatGate)",
+	},
 }
 
 // ScanNeverCoverage audits prohibitive rules in repository governance prose against active deterministic sensors.

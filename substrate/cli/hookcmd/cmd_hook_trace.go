@@ -18,11 +18,15 @@ type HookSessionTrace struct {
 	ShellCommandsCount   int               `json:"shell_commands_count"`
 	TestCommandsCount    int               `json:"test_commands_count"`
 	DeniedInterceptions  int               `json:"denied_interceptions"`
-	UnverifiedCalls      int               `json:"unverified_calls,omitempty"`
-	ConsecutiveReadCalls int               `json:"consecutive_read_calls,omitempty"`
-	DirtyUnverifiedEdits bool              `json:"dirty_unverified_edits,omitempty"`
-	DirtyBehavioralEdits bool              `json:"dirty_behavioral_edits,omitempty"`
-	WarnedChurn75        bool              `json:"warned_churn_75,omitempty"`
+	UnverifiedCalls        int               `json:"unverified_calls,omitempty"`
+	BedrockUnverifiedCalls int               `json:"bedrock_unverified_calls,omitempty"`
+	LastBedrockFile        string            `json:"last_bedrock_file,omitempty"`
+	LastBedrockFanIn       int               `json:"last_bedrock_fan_in,omitempty"`
+	ConsecutiveReadCalls   int               `json:"consecutive_read_calls,omitempty"`
+	DirtyUnverifiedEdits   bool              `json:"dirty_unverified_edits,omitempty"`
+	DirtyBehavioralEdits   bool              `json:"dirty_behavioral_edits,omitempty"`
+	WarnedBedrock15        bool              `json:"warned_bedrock_15,omitempty"`
+	WarnedChurn75          bool              `json:"warned_churn_75,omitempty"`
 	WarnedChurn150       bool              `json:"warned_churn_150,omitempty"`
 	WarnedReadSpiral12   bool              `json:"warned_read_spiral_12,omitempty"`
 	WarnedReadSpiral20   bool              `json:"warned_read_spiral_20,omitempty"`
@@ -90,17 +94,29 @@ func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style
 		saveHookSessionTrace(path, tr)
 		return ""
 	}
-	tr.UnverifiedCalls++
-	var msg string
-	if tr.UnverifiedCalls >= 150 && !tr.WarnedChurn150 {
-		tr.WarnedChurn75, tr.WarnedChurn150 = true, true
-		msg = formatWorktreeChurnAdvisory(tr.UnverifiedCalls, style)
-	} else if tr.UnverifiedCalls >= 75 && !tr.WarnedChurn75 {
-		tr.WarnedChurn75 = true
-		msg = formatWorktreeChurnAdvisory(tr.UnverifiedCalls, style)
-	}
+	msg := stepWorktreeChurnAndBedrock(&tr, style)
 	saveHookSessionTrace(path, tr)
 	return msg
+}
+
+func stepWorktreeChurnAndBedrock(tr *HookSessionTrace, style string) string {
+	tr.UnverifiedCalls++
+	if tr.LastBedrockFile != "" {
+		tr.BedrockUnverifiedCalls++
+		if tr.BedrockUnverifiedCalls >= 15 && !tr.WarnedBedrock15 {
+			tr.WarnedBedrock15 = true
+			return formatBedrockPacingAdvisory(tr.LastBedrockFile, tr.LastBedrockFanIn, tr.BedrockUnverifiedCalls, style)
+		}
+	}
+	if tr.UnverifiedCalls >= 150 && !tr.WarnedChurn150 {
+		tr.WarnedChurn75, tr.WarnedChurn150 = true, true
+		return formatWorktreeChurnAdvisory(tr.UnverifiedCalls, style)
+	}
+	if tr.UnverifiedCalls >= 75 && !tr.WarnedChurn75 {
+		tr.WarnedChurn75 = true
+		return formatWorktreeChurnAdvisory(tr.UnverifiedCalls, style)
+	}
+	return ""
 }
 
 func resolveWorktreeOrBranchTraceTarget(worktreeDir string) (string, string, string) {
@@ -159,6 +175,10 @@ func MarkWorktreeVerificationFailed(worktreeDir string) {
 
 func resetWorktreeChurnCounters(tr *HookSessionTrace) {
 	tr.UnverifiedCalls = 0
+	tr.BedrockUnverifiedCalls = 0
+	tr.LastBedrockFile = ""
+	tr.LastBedrockFanIn = 0
+	tr.WarnedBedrock15 = false
 	tr.DirtyUnverifiedEdits = false
 	tr.WarnedChurn75 = false
 	tr.WarnedChurn150 = false
@@ -258,6 +278,7 @@ func recordTargetFileMutationWithKey(tr *HookSessionTrace, resolved, rel, traceK
 		}
 		tr.ObservedDigests[rel] = dig
 	}
+	recordBedrockMutationIfHighFanIn(wtRoot, rel, tr)
 }
 
 func refreshTraceObservedDigests(wsRoot string, tr *HookSessionTrace) {
