@@ -223,6 +223,7 @@ func extractFileLoopInfos(rel, lang string, content []byte) []*funcLoopInfo {
 
 func analyzeFunctionLoopBody(rel, lang, name string, startLine int, bodyLines []string) *funcLoopInfo {
 	info := &funcLoopInfo{file: rel, lang: lang, name: name, startLine: startLine}
+	stringVars := extractStringLikeVars(bodyLines)
 	sinkSet, calleeSet := make(map[string]bool), make(map[string]bool)
 	var loopStack []int
 	braceDepth := 0
@@ -236,7 +237,7 @@ func analyzeFunctionLoopBody(rel, lang, name string, startLine int, bodyLines []
 		appendUniqueStrings(&info.callees, calleeSet, calls)
 		loopStack, braceDepth = stepLoopScope(lang, rawLine, trimmed, loopStack, braceDepth)
 		if len(loopStack) > 0 || funcLoopCallRe.MatchString(trimmed) {
-			recordLoopLineFindings(info, startLine+idx, trimmed, calls, len(loopStack))
+			recordLoopLineFindings(info, startLine+idx, trimmed, calls, len(loopStack), stringVars)
 		}
 	}
 	return info
@@ -251,14 +252,14 @@ func appendUniqueStrings(dst *[]string, seen map[string]bool, items []string) {
 	}
 }
 
-func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, calls []string, loopDepth int) {
+func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, calls []string, loopDepth int, stringVars map[string]bool) {
 	for _, sink := range detectDirectLoopSinks(trimmed) {
 		info.directHits = append(info.directHits, LoopAmplificationFinding{
 			File: info.file, Line: lineNo, Function: info.name,
 			Kind: sink, Detail: "direct " + sink + " inside loop scope",
 		})
 	}
-	if isQuadraticLinearLine(trimmed, loopDepth) {
+	if isQuadraticLinearLine(trimmed, loopDepth, stringVars) {
 		info.directHits = append(info.directHits, LoopAmplificationFinding{
 			File: info.file, Line: lineNo, Function: info.name,
 			Kind: "quadratic_nested_scan", Detail: "linear collection lookup inside loop scope (O(N^2))",
@@ -269,8 +270,8 @@ func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, call
 	}
 }
 
-func isQuadraticLinearLine(trimmed string, loopDepth int) bool {
-	if stringContainsRe.MatchString(trimmed) {
+func isQuadraticLinearLine(trimmed string, loopDepth int, stringVars map[string]bool) bool {
+	if stringContainsRe.MatchString(trimmed) || isStringOrBufferLinearLine(trimmed, stringVars) {
 		return false
 	}
 	if funcLoopCallRe.MatchString(trimmed) && linearLookupRe.MatchString(trimmed) {

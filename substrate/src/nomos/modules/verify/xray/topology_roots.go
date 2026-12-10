@@ -236,6 +236,9 @@ func hasEntrypointDirOrWebConvention(relSlash string) bool {
 	if strings.HasSuffix(lowerBase, ".gradle.kts") || strings.HasSuffix(lowerBase, ".tmpl") || webHookBases[lowerBase] {
 		return true
 	}
+	if (lowerBase == "hooks.ts" || lowerBase == "hooks.js") && path.Base(path.Dir(relSlash)) == "src" {
+		return true
+	}
 	return strings.HasPrefix(lowerBase, "hooks.server.") || strings.HasPrefix(lowerBase, "hooks.client.")
 }
 

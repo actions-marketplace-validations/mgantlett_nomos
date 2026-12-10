@@ -56,3 +56,70 @@ func StripGoTemplatePlaceholders(content []byte, virtualExt string) []byte {
 		return []byte("0")
 	})
 }
+
+var (
+	tsTypedStringVarRe    = regexp.MustCompile(`\b([A-Za-z_$][A-Za-z0-9_$]*)\??\s*:\s*(?:string|String|str|&str|Buffer|Uint8Array|bytes)(?:\s*(?:[;,)=\n]|$))`)
+	goTypedStringVarRe    = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\s+(?:string|\[\]byte)(?:\s*(?:[;,)=\n]|$))`)
+	cStyleStringVarRe     = regexp.MustCompile(`\b(?:string|String|std::string)\s+([A-Za-z_][A-Za-z0-9_]*)\b`)
+	jsStringInitVarRe     = regexp.MustCompile(`\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:String\s*\(|Buffer\.from\s*\(|['"\x60]|[^;\n]*\.(?:toLowerCase|toUpperCase|trim|trimStart|trimEnd|toString|replace|replaceAll|slice|substring|substr|subarray|join|normalize)\s*\()`)
+	jsSplitLoopVarRe      = regexp.MustCompile(`\bfor\s*\(\s*(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+of\s+[^)\n]*\.split\s*\(`)
+	linearCallWithRecvRe  = regexp.MustCompile(`([A-Za-z0-9_$]+|\))\s*\.\s*(includes|indexOf|contains|Contains)\s*\(\s*([^,)]*)`)
+	nonStringLinearCallRe = regexp.MustCompile(`\.find\s*\(|\bin_array\s*\(|\bslices\.(?:Contains|Index)\s*\(|\.include\?\s*\(`)
+	chainedStringRecvRe   = regexp.MustCompile(`(?:\.(?:toLowerCase|toUpperCase|trim|trimStart|trimEnd|toString|replace|replaceAll|slice|substring|substr|subarray|join|normalize)\s*\([^)]*\)|String\s*\([^)]*\))\s*\.\s*(?:includes|indexOf|contains|Contains)\s*\(`)
+)
+
+func extractStringLikeVars(bodyLines []string) map[string]bool {
+	vars := make(map[string]bool)
+	for _, raw := range bodyLines {
+		for _, re := range []*regexp.Regexp{
+			tsTypedStringVarRe, goTypedStringVarRe, cStyleStringVarRe,
+			jsStringInitVarRe, jsSplitLoopVarRe,
+		} {
+			for _, m := range re.FindAllStringSubmatch(raw, -1) {
+				if len(m) > 1 && m[1] != "" {
+					vars[m[1]] = true
+				}
+			}
+		}
+	}
+	return vars
+}
+
+func isStringOrBufferLinearLine(trimmed string, stringVars map[string]bool) bool {
+	if nonStringLinearCallRe.MatchString(trimmed) {
+		return false
+	}
+	matches := linearCallWithRecvRe.FindAllStringSubmatch(trimmed, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	chained := chainedStringRecvRe.MatchString(trimmed)
+	for _, m := range matches {
+		recv, method, firstArg := m[1], m[2], strings.TrimSpace(m[3])
+		if !isSingleStringOrBufferCall(recv, method, firstArg, chained, stringVars) {
+			return false
+		}
+	}
+	return true
+}
+
+func isSingleStringOrBufferCall(recv, method, firstArg string, chained bool, stringVars map[string]bool) bool {
+	if firstArg != "" && (firstArg[0] == '\'' || firstArg[0] == '"' || firstArg[0] == '`') {
+		return true
+	}
+	if recv == ")" && chained {
+		return true
+	}
+	if stringVars[recv] {
+		return true
+	}
+	if method == "indexOf" && firstArg == "0" && isBufferLikeName(recv) {
+		return true
+	}
+	return false
+}
+
+func isBufferLikeName(name string) bool {
+	lo := strings.ToLower(name)
+	return strings.Contains(lo, "buf") || lo == "data" || lo == "chunk" || lo == "bytes" || lo == "raw"
+}

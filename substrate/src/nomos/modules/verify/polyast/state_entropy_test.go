@@ -120,6 +120,13 @@ func TestScanCorpusStateEntropy_All12Languages(t *testing.T) {
 			},
 			wantHit: false,
 		},
+		{
+			name: "clean_orthogonal_user_toggle_flags",
+			sources: map[string][]byte{
+				"prefs.ts": []byte("export interface SessionCueToggleFlags {\n  waitingOnOperator: boolean;\n  hitlAndGateBlocked: boolean;\n  backgroundTasksDone: boolean;\n}\n"),
+			},
+			wantHit: false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

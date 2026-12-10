@@ -106,6 +106,13 @@ func TestScanCorpusLoopAmplifications_All12Languages(t *testing.T) {
 			},
 			wantHit: false,
 		},
+		{
+			name: "clean_js_ts_string_and_buffer_scans",
+			sources: map[string][]byte{
+				"parse.ts": []byte("export function parse(lowerPath: string, keywords: string[], raw: string, pngBuf: Buffer): boolean {\n  for (const kw of keywords) {\n    if (lowerPath.includes(kw)) return true;\n  }\n  for (const line of raw.split('\\n')) {\n    if (line.indexOf(':') > 0) return true;\n  }\n  let offset = 8;\n  while (offset < pngBuf.length) {\n    const data = pngBuf.subarray(offset, offset + 4);\n    if (data.indexOf(0) > 0) return true;\n    offset += 4;\n  }\n  return false;\n}\n"),
+			},
+			wantHit: false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

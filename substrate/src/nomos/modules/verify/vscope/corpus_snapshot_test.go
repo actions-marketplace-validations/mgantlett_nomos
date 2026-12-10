@@ -11,6 +11,12 @@ func TestMemoizedCorpusSourceMapCachesNonTestSources(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "pkg", "testdata"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "static", "sandbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nomos.yaml"), []byte("project: demo\ngovernance:\n  quality_gates:\n    exclude:\n      - \"static/sandbox\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "pkg", "svc.go"), []byte("package pkg\nfunc Run() int { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -18,6 +24,9 @@ func TestMemoizedCorpusSourceMapCachesNonTestSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "pkg", "testdata", "sample.go"), []byte("package pkg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "static", "sandbox", "bundle.js"), []byte("function a(){}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

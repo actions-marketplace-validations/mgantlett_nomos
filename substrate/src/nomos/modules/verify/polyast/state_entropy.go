@@ -317,7 +317,14 @@ func classifyLifecyclePole(toks []string, joined string) string {
 	if pole, ok := lifecyclePoleTokens[trimmed]; ok {
 		return pole
 	}
-	for _, t := range toks {
+	nonPrefix := toks
+	if len(nonPrefix) > 0 && (nonPrefix[0] == "is" || nonPrefix[0] == "has") {
+		nonPrefix = nonPrefix[1:]
+	}
+	if len(nonPrefix) > 2 {
+		return ""
+	}
+	for _, t := range nonPrefix {
 		if pole, ok := lifecyclePoleTokens[t]; ok {
 			return pole
 		}

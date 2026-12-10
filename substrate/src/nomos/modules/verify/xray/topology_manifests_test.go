@@ -62,3 +62,31 @@ func TestTopologyManifests_EmbeddedScaffoldTemplatesAreEntrypoints(t *testing.T)
 			rep.UnreachedFiles, rep.HangoverScore, rep.Topology.Dust)
 	}
 }
+
+func TestTopologyManifests_SvelteKitHooksAndViteMultiConfigRoots(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "vite-svelte-repo")
+	write := func(rel, body string) {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("web/package.json", "{\"name\":\"web\"}\n")
+	write("web/vite.product.config.js", "export default { build: { rollupOptions: { input: 'src/product-main.ts' } }, resolve: { alias: { '$stub': 'src/product-stubs/Empty.svelte' } } };\n")
+	write("web/src/hooks.ts", "/** Universal reroute hook. */\nexport function reroute(): string { return '/'; }\n")
+	write("web/src/product-main.ts", "/** Product entrypoint. */\nimport { boot } from './boot';\nexport const ok = boot();\n")
+	write("web/src/boot.ts", "/** Boots app. */\nexport function boot(): number { return 1; }\n")
+	write("web/src/product-stubs/Empty.svelte", "<script lang=\"ts\">export const empty = true;</script>\n")
+
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.UnreachedFiles != 0 {
+		t.Fatalf("expected 0 unreached files for SvelteKit hooks.ts and Vite multi-config roots, got %d dust=%+v",
+			rep.UnreachedFiles, rep.Topology.Dust)
+	}
+}

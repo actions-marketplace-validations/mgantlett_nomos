@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-var scriptPathTokRe = regexp.MustCompile(`([A-Za-z0-9_./-]+\.(?:js|mjs|cjs|ts|tsx|py|rb|go))`)
+var (
+	scriptPathTokRe = regexp.MustCompile(`([A-Za-z0-9_./-]+\.(?:js|mjs|cjs|ts|tsx|svelte|py|rb|go))`)
+	htmlModuleSrcRe = regexp.MustCompile(`(?i)\bsrc\s*=\s*["']([^"']+\.(?:ts|tsx|js|mjs|svelte))["']`)
+)
 
 type jsWorkspacePkg struct {
 	dir       string
@@ -34,8 +37,46 @@ func discoverManifestEntrypoints(absRoot string, fileSet map[string]bool) map[st
 	roots := make(map[string]bool)
 	for _, dir := range collectUniqueAncestorDirs(fileSet) {
 		collectPackageJSONEntrypoints(absRoot, dir, fileSet, roots)
+		collectViteAndHTMLEntrypoints(absRoot, dir, fileSet, roots)
 	}
 	return roots
+}
+
+func collectViteAndHTMLEntrypoints(absRoot, relDir string, fileSet, roots map[string]bool) {
+	dirPath := filepath.Join(absRoot, filepath.FromSlash(relDir))
+	entries, err := os.ReadDir(dirPath)
+	if err != nil {
+		return
+	}
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		lo := strings.ToLower(ent.Name())
+		isViteCfg := strings.HasPrefix(lo, "vite") && strings.Contains(lo, ".config.")
+		isHTML := strings.HasSuffix(lo, ".html")
+		if !isViteCfg && !isHTML {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(dirPath, ent.Name()))
+		if rErr != nil || len(raw) > 256*1024 {
+			continue
+		}
+		scanManifestSourceTokens(relDir, string(raw), isHTML, fileSet, roots)
+	}
+}
+
+func scanManifestSourceTokens(relDir, text string, isHTML bool, fileSet, roots map[string]bool) {
+	re := scriptPathTokRe
+	if isHTML {
+		re = htmlModuleSrcRe
+	}
+	for _, m := range re.FindAllStringSubmatch(text, -1) {
+		if len(m) > 1 {
+			cand := strings.TrimPrefix(strings.TrimSpace(m[1]), "/")
+			resolveManifestCandidate(relDir, cand, fileSet, roots)
+		}
+	}
 }
 
 func indexJSWorkspacePackages(absRoot string, fileSet map[string]bool) map[string]jsWorkspacePkg {

@@ -135,7 +135,7 @@ func rankDarkMatterPairs(fileCounts, pairCounts map[string]int, graph *pkgImport
 			continue
 		}
 		fa, fb := parts[0], parts[1]
-		if hasDirectPkgEdge(graph, fa, fb) {
+		if hasDirectPkgEdge(graph, fa, fb) || hasSharedInternalContractPkg(graph, fa, fb) {
 			continue
 		}
 		denom := min(fileCounts[fa], fileCounts[fb])
@@ -173,6 +173,23 @@ func hasDirectPkgEdge(g *pkgImportGraph, fa, fb string) bool {
 	}
 	if g.outEdges[da][db] != "" || g.outEdges[db][da] != "" {
 		return true
+	}
+	return false
+}
+
+func hasSharedInternalContractPkg(g *pkgImportGraph, fa, fb string) bool {
+	if g == nil {
+		return false
+	}
+	da, db := polyast.DirOfSlashPath(fa), polyast.DirOfSlashPath(fb)
+	outA, outB := g.outEdges[da], g.outEdges[db]
+	if len(outA) == 0 || len(outB) == 0 {
+		return false
+	}
+	for target := range outA {
+		if target != da && target != db && outB[target] != "" {
+			return true
+		}
 	}
 	return false
 }

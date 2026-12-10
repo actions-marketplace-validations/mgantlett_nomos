@@ -57,6 +57,24 @@ func TestStabilityGradientAndDarkMatter(t *testing.T) {
 	if peers := LookupFileDarkMatterPeers(dir, "billing/rate.go"); len(peers) == 0 || peers[0] != "ui/badge.ts" {
 		t.Fatalf("expected LookupFileDarkMatterPeers to return ui/badge.ts, got %+v", peers)
 	}
+
+	// Hexagonal shared-contract star: ui/card.svelte -> shared/contract.ts <- server/handler.ts is NOT Dark Matter.
+	hexDir := initWave2BGitRepo(t)
+	writeRelFile(t, hexDir, "shared/contract.ts", "export interface Score { val: number }\n")
+	for i := 1; i <= 3; i++ {
+		writeRelFile(t, hexDir, "ui/card.ts", "import type { Score } from '../shared/contract';\nexport const v = "+string(rune('0'+i))+";\n")
+		writeRelFile(t, hexDir, "server/handler.ts", "import type { Score } from '../shared/contract';\nexport const h = "+string(rune('0'+i))+";\n")
+		runGitCmd(t, hexDir, "add", ".")
+		runGitCmd(t, hexDir, "commit", "-m", "hex-cochange")
+	}
+	hexSources := map[string][]byte{
+		"shared/contract.ts": []byte("export interface Score { val: number }\n"),
+		"ui/card.ts":         []byte("import type { Score } from '../shared/contract';\nexport const v = 3;\n"),
+		"server/handler.ts":  []byte("import type { Score } from '../shared/contract';\nexport const h = 3;\n"),
+	}
+	if hexPairs := ScanDarkMatterCoChanges(hexDir, hexSources); len(hexPairs) != 0 {
+		t.Fatalf("expected 0 Dark Matter pairs when mediated by shared internal contract, got %+v", hexPairs)
+	}
 }
 
 // TestTemporalCompatibility_BreakingAndAuthorized verifies breaking wire/schema/CLI/SQLite removals vs INT-* and version bump authorization (@verifies TC-PHYS-06).
