@@ -50,7 +50,7 @@ func TestScanRepository_Wave2BPhysicsFindings(t *testing.T) {
 	}
 	term := xray.FormatTerminal(rep)
 	if !strings.Contains(term, "inverted gravity") || !strings.Contains(term, "dark matter") || !strings.Contains(term, "temporal drift") {
-		t.Fatalf("expected Wave 2B Physics Signals in terminal output, got:\n%s", term)
+		t.Fatalf("expected Physics Signals in terminal output, got:\n%s", term)
 	}
 }
 

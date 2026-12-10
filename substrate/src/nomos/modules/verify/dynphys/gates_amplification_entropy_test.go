@@ -91,6 +91,48 @@ func TestUnstuffedEvaluators_CleanPass(t *testing.T) {
 	}
 }
 
+// TestLoopAmplificationGate_CommitRangeStrictDiffRatchet verifies --range on trunk scopes to modified files and ratchets pre-existing findings while --all stays strict.
+func TestLoopAmplificationGate_CommitRangeStrictDiffRatchet(t *testing.T) {
+	dir := t.TempDir()
+	badGo := "package svc\nfunc run(ids []string) {\n\tfor _, id := range ids {\n\t\tloadOne(id)\n\t}\n}\nfunc loadOne(id string) { db.QueryRow(\"SELECT 1\", id) }\n"
+	writeTestFile(t, filepath.Join(dir, "nomos.yaml"), "project: demo\ndefault_branch: main\ngovernance:\n  quality_gates:\n    strict_mode: true\n    verify_scope: diff\n")
+	writeTestFile(t, filepath.Join(dir, "legacy.go"), badGo)
+	writeTestFile(t, filepath.Join(dir, "clean.go"), "package svc\nfunc ok() int { return 1 }\n")
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test User"},
+		{"add", "."},
+		{"commit", "-m", "baseline"},
+	} {
+		if out, err := workspace.SafeGitCommand(dir, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+	// Commit 2 touches only clean.go and adds a harmless helper to legacy.go (zero net-new findings).
+	writeTestFile(t, filepath.Join(dir, "clean.go"), "package svc\nfunc ok() int { return 2 }\n")
+	writeTestFile(t, filepath.Join(dir, "legacy.go"), badGo+"\nfunc safe() int { return 3 }\n")
+	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "second"}} {
+		if out, err := workspace.SafeGitCommand(dir, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+
+	rangeCtx := &vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir, IsBaseline: true, CommitRange: "HEAD~1..HEAD"}
+	scope, scoped := vscope.ResolveDiffScope(rangeCtx, dir, dir)
+	if !scoped || !scope["clean.go"] || !scope["legacy.go"] {
+		t.Fatalf("expected ResolveDiffScope to honor CommitRange on trunk baseline, got scoped=%v scope=%v", scoped, scope)
+	}
+	gate := &LoopAmplificationGate{}
+	if res, err := gate.Evaluate(rangeCtx); err != nil || !res.Passed {
+		t.Fatalf("expected --range diff ratchet to pass with zero net-new physics defects, got res=%+v err=%v", res, err)
+	}
+	// --all in strict_mode still flags pre-existing legacy.go defect.
+	if allRes, err := gate.Evaluate(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir, AllFiles: true}); err != nil || allRes.Passed {
+		t.Fatalf("expected --all in strict_mode to still fail on legacy.go, got res=%+v err=%v", allRes, err)
+	}
+}
+
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

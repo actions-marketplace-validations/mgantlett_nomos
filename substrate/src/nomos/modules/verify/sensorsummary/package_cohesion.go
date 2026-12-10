@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -53,7 +54,7 @@ func ScanPackageCohesionViolations(nonTestSources map[string][]byte) []PackageCo
 // EvaluatePackageCohesionGate runs ScanPackageCohesionViolations over MemoizedCorpusSourceMap under vscope.ResolveDiffScope.
 func EvaluatePackageCohesionGate(ctx *vscope.VerifyContext, repoRoot, targetDir string) ([]string, error) {
 	scope, diffScoped := vscope.ResolveDiffScope(ctx, repoRoot, targetDir)
-	if diffScoped && !vscope.HasScopedExtension(scope, ".go") {
+	if diffScoped && len(scope) == 0 {
 		return nil, nil
 	}
 	sources, err := vscope.MemoizedCorpusSourceMap(ctx, targetDir)
@@ -239,9 +240,7 @@ func findDuplicatePackageDocstrings(byDir map[string][]parsedPkgFile) []PackageC
 		primary := owners[0].dir
 		for _, dup := range owners[1:] {
 			out = append(out, PackageCohesionFinding{
-				File:   dup.file,
-				Line:   dup.line,
-				Kind:   "duplicate_package_docstring",
+				File: dup.file, Line: dup.line, Kind: "duplicate_package_docstring",
 				Detail: fmt.Sprintf("package docstring cloned from %s across %d packages", primary, len(owners)),
 			})
 		}
@@ -262,9 +261,7 @@ func findOrphanSpilloverFiles(byDir map[string][]parsedPkgFile) []PackageCohesio
 			}
 			if dom, mismatch := hasForeignCommandFileDomain(pf.pkgName, path.Base(pf.relSlash)); mismatch {
 				out = append(out, PackageCohesionFinding{
-					File:   pf.relSlash,
-					Line:   1,
-					Kind:   "orphan_package_spillover",
+					File: pf.relSlash, Line: 1, Kind: "orphan_package_spillover",
 					Detail: fmt.Sprintf("0 intra-package AST edges in package %s while carrying foreign %q command domain", pf.pkgName, dom),
 				})
 			}
@@ -296,19 +293,11 @@ func mapsIntersect(a, b map[string]bool) bool {
 }
 
 func hasForeignCommandFileDomain(pkgName, fileBase string) (string, bool) {
-	if !strings.HasPrefix(fileBase, "cmd_") || pkgName == "cli" {
+	if !strings.HasPrefix(fileBase, "cmd_") || pkgName == "cli" || workspace.IsTestFileName(fileBase) {
 		return "", false
 	}
-	rest := strings.TrimPrefix(strings.TrimSuffix(fileBase, ".go"), "cmd_")
-	dom := strings.SplitN(rest, "_", 2)[0]
-	if dom == "" || dom == "help" {
-		return "", false
-	}
-	lowerPkg := strings.ToLower(pkgName)
-	if strings.HasPrefix(lowerPkg, dom) || strings.Contains(lowerPkg, dom) {
-		return "", false
-	}
-	if workspace.IsTestFileName(fileBase) {
+	dom := strings.SplitN(strings.TrimPrefix(strings.TrimSuffix(fileBase, ".go"), "cmd_"), "_", 2)[0]
+	if dom == "" || dom == "help" || strings.Contains(strings.ToLower(pkgName), dom) {
 		return "", false
 	}
 	return "cmd_" + dom, true
@@ -324,28 +313,34 @@ func sortedMapStringKeys[V any](m map[string]V) []string {
 }
 
 var (
-	dumpShardExactBases = map[string]bool{"common.go": true, "helpers.go": true, "utils.go": true, "misc.go": true}
-	dumpShardSuffixes   = []string{"_helpers.go", "_helper.go", "_utils.go", "_util.go", "_common.go", "_misc.go", "_extra.go"}
+	dumpShardExactBases   = map[string]bool{"common.go": true, "helpers.go": true, "utils.go": true, "misc.go": true}
+	dumpShardSuffixes     = []string{"_helpers.go", "_helper.go", "_utils.go", "_util.go", "_common.go", "_misc.go", "_extra.go"}
+	planScaffoldingStemRE = regexp.MustCompile(`(?i)(?:^|[_.-])(?:wave\d+[a-z]?|phase\d+[a-z]?|step\d+[a-z]?|part\d+|shard\d+|chunk\d+|unstuffed)(?:[_.-]|$)|[_.-]ext$`)
+	polyglotCohesionExts  = map[string]bool{".go": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true, ".svelte": true, ".py": true, ".rs": true, ".java": true, ".cs": true, ".rb": true, ".php": true, ".kt": true, ".swift": true, ".c": true, ".cpp": true}
 )
 
-// findDumpShardFilenames flags non-test Go files using generic helper/util/common/misc/extra shard basenames.
 func findDumpShardFilenames(nonTestSources map[string][]byte) []PackageCohesionFinding {
 	var out []PackageCohesionFinding
-	for _, rel := range sortedGoProductionPaths(nonTestSources) {
-		base := strings.ToLower(path.Base(rel))
-		if isDumpShardGoBasename(base) {
-			out = append(out, PackageCohesionFinding{
-				File:   rel,
-				Line:   1,
-				Kind:   "dump_shard_filename",
-				Detail: fmt.Sprintf("dump_shard_filename: %s uses generic dump-drawer shard naming; rename after a cohesive domain noun or fold into an existing file", path.Base(rel)),
-			})
+	for _, rel := range sortedMapStringKeys(nonTestSources) {
+		norm := filepath.ToSlash(rel)
+		base := strings.ToLower(path.Base(norm))
+		ext := strings.ToLower(path.Ext(base))
+		if !polyglotCohesionExts[ext] || strings.Contains(norm, "/testdata/") || isCohesionTestFilename(base) {
+			continue
+		}
+		if ext == ".go" && isDumpShardGoBasename(base) {
+			out = append(out, PackageCohesionFinding{File: rel, Line: 1, Kind: "dump_shard_filename", Detail: fmt.Sprintf("dump_shard_filename: %s uses generic dump-drawer shard naming; rename after a cohesive domain noun or fold into an existing file", path.Base(norm))})
+		} else if planScaffoldingStemRE.MatchString(strings.TrimSuffix(base, ext)) {
+			out = append(out, PackageCohesionFinding{File: rel, Line: 1, Kind: "dump_shard_filename", Detail: fmt.Sprintf("dump_shard_filename: %s uses temporal plan-wave/part/overflow shard naming; rename after a permanent domain concept", path.Base(norm))})
 		}
 	}
 	return out
 }
 
-// isDumpShardGoBasename reports whether lowerBase matches a banned non-test Go dump-shard filename.
+func isCohesionTestFilename(lowerBase string) bool {
+	return workspace.IsTestFileName(lowerBase) || strings.Contains(lowerBase, ".test.") || strings.Contains(lowerBase, ".spec.")
+}
+
 func isDumpShardGoBasename(lowerBase string) bool {
 	if dumpShardExactBases[lowerBase] {
 		return true

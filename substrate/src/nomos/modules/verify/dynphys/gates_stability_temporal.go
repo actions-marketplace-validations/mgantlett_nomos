@@ -34,7 +34,7 @@ func (g *StabilityGradientGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gat
 		return spec.Pass("no target files in scope for stability gradient scan"), nil
 	}
 	findings := filterScopedStabilityFindings(physast.ScanCorpusStabilityGradient(corpus), scopeFiles)
-	if vscope.IsBrownfieldRatchetActive(ctx) && len(findings) > 0 {
+	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
 		findings = filterNetNewStabilityFindings(ctx, root, corpus, findings)
 	}
 	violations := make([]string, 0, len(findings))

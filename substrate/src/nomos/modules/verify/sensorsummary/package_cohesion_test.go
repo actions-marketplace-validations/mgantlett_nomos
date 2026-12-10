@@ -59,3 +59,19 @@ func TestScanPackageCohesionViolationsRejectsDumpShardFilenames(t *testing.T) {
 		}
 	}
 }
+
+func TestScanPackageCohesionViolationsRejectsTemporalPlanScaffoldingFilenames(t *testing.T) {
+	sources := map[string][]byte{
+		"pkg/verify/gates_amplification_entropy.go": []byte("package verify\nfunc Check() bool { return true }\n"),
+		"pkg/cockpit/handlers_wavefront.go":         []byte("package cockpit\nfunc Handle() int { return 1 }\n"),
+		"pkg/state/phase_transition.go":             []byte("package state\nfunc Step() int { return 2 }\n"),
+		"pkg/verify/gates_wave1b.go":                []byte("package verify\nfunc Eval() bool { return true }\n"),
+		"web/src/lib/data/gates-part1.ts":           []byte("export const GATES = [];\n"),
+		"pkg/deck/decisions_producers_ext.go":       []byte("package deck\nfunc Emit() int { return 3 }\n"),
+		"pkg/verify/unstuffed_eval.go":              []byte("package verify\nfunc Run() int { return 4 }\n"),
+	}
+	findings := ScanPackageCohesionViolations(sources)
+	if len(findings) != 4 {
+		t.Fatalf("expected 4 temporal plan-scaffolding findings while domain names pass, got %+v", findings)
+	}
+}

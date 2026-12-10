@@ -34,7 +34,7 @@ func (g *LoopAmplificationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gat
 		return spec.Pass("no target files in scope for loop amplification scan"), nil
 	}
 	findings := filterScopedLoopFindings(polyast.ScanCorpusLoopAmplifications(corpus), scopeFiles)
-	if vscope.IsBrownfieldRatchetActive(ctx) && len(findings) > 0 {
+	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
 		findings = filterNetNewLoopFindings(ctx, root, corpus, findings)
 	}
 	violations := make([]string, 0, len(findings))
@@ -73,7 +73,7 @@ func (g *StateEntropyGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResu
 		return spec.Pass("no target files in scope for state entropy scan"), nil
 	}
 	findings := filterScopedStateFindings(polyast.ScanCorpusStateEntropy(corpus), scopeFiles)
-	if vscope.IsBrownfieldRatchetActive(ctx) && len(findings) > 0 {
+	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
 		findings = filterNetNewStateFindings(ctx, root, findings)
 	}
 	violations := make([]string, 0, len(findings))
@@ -93,6 +93,10 @@ func shouldSkipPhysicsGate(ctx *vscope.VerifyContext) bool {
 		return true
 	}
 	return vscope.IsBrownfieldRatchetActive(ctx) && ctx != nil && (ctx.IsBaseline || ctx.AllFiles)
+}
+
+func shouldRatchetNetNewPhysics(ctx *vscope.VerifyContext, scopeFiles map[string]bool) bool {
+	return vscope.IsBrownfieldRatchetActive(ctx) || len(scopeFiles) > 0
 }
 
 func loadPhysicsCorpusAndScope(ctx *vscope.VerifyContext, root string) (map[string][]byte, map[string]bool, bool, error) {

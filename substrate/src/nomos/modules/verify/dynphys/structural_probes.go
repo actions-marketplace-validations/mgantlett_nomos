@@ -1,4 +1,4 @@
-// Package dynphys implements dynamical software-physics and unstuffed structural DoD quality gates.
+// Package dynphys implements dynamical software-physics and structural DoD quality gates.
 // @intent nomos_intent_traceability_spec.md
 // @intent polyglot_ast_gate_spec.md
 package dynphys

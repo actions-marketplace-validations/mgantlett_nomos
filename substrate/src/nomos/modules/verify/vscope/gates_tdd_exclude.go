@@ -24,7 +24,7 @@ func ResolveEffectiveVerifyScope(ctx *VerifyContext) string {
 // ResolveDiffScope resolves modified relative paths inside targetDir when verify_scope == "diff"
 // on a Git-backed worktree, branch, commit range, or brownfield ratchet (@intent polyglot_ast_gate_spec.md).
 func ResolveDiffScope(ctx *VerifyContext, repoRoot, targetDir string) (map[string]bool, bool) {
-	if ctx == nil || ctx.AllFiles || ctx.IsBaseline || ResolveEffectiveVerifyScope(ctx) != config.VerifyScopeDiff {
+	if !isDiffScopeEligible(ctx) {
 		return nil, false
 	}
 	workDir := resolveScopeWorkDir(ctx, repoRoot, targetDir)
@@ -35,10 +35,22 @@ func ResolveDiffScope(ctx *VerifyContext, repoRoot, targetDir string) (map[strin
 		return nil, false
 	}
 	modified := resolveActiveModifiedList(ctx, workDir)
-	if len(modified) == 0 && !IsWorktreeContext(ctx, workDir) && !IsBrownfieldRatchetActive(ctx) {
-		return nil, false
+	if len(modified) == 0 && !HasCommitRangeScope(ctx) {
+		if !IsWorktreeContext(ctx, workDir) && !IsBrownfieldRatchetActive(ctx) {
+			return nil, false
+		}
 	}
 	return buildRelativeTargetScope(modified, absWork, resolveAbsTargetDir(targetDir, absWork)), true
+}
+
+func isDiffScopeEligible(ctx *VerifyContext) bool {
+	if ctx == nil || ctx.AllFiles {
+		return false
+	}
+	if ctx.IsBaseline && !HasCommitRangeScope(ctx) {
+		return false
+	}
+	return ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff
 }
 
 // HasScopedExtension reports whether at least one relative path in scope carries ext (case-insensitive).

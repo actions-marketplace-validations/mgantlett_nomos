@@ -36,7 +36,7 @@ func (g *FlowCausalityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 		return spec.Pass("no target files in scope for flow causality scan"), nil
 	}
 	findings := filterScopedFlowFindings(physast.ScanCorpusFlowCausality(corpus), scopeFiles)
-	if vscope.IsBrownfieldRatchetActive(ctx) && len(findings) > 0 {
+	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
 		findings = filterNetNewFlowFindings(ctx, root, corpus, findings)
 	}
 	violations := make([]string, 0, len(findings))
@@ -76,7 +76,7 @@ func (g *ErrorConservationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gat
 	}
 	rules := resolveBulkheadRules(ctx)
 	findings := filterScopedErrorFindings(physast.ScanCorpusErrorConservation(corpus, rules), scopeFiles)
-	if vscope.IsBrownfieldRatchetActive(ctx) && len(findings) > 0 {
+	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
 		findings = filterNetNewErrorFindings(ctx, root, findings, rules)
 	}
 	violations := make([]string, 0, len(findings))
