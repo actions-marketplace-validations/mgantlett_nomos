@@ -99,7 +99,7 @@ Two additional pure-Go dynamical probes enforce concurrency safety and fault iso
 ### 3.6 Stability Gradient, Dark Matter Co-Change & Temporal Compatibility Predicates
 Two final open-core probes enforce architectural gravity and temporal wire stability across every supported code family:
 
-1. **`Cell 1.1 (stability_gradient)`:** Computes package coupling and instability $I = \text{FanOut}/(\text{FanIn}+\text{FanOut})$ across intra-repo imports. It rejects inverted gravity when bedrock packages ($\text{FanIn}\ge5$, $I\le0.25$) import volatile leaves ($\text{FanIn}\le1$, $\text{FanOut}\ge4$, $I\ge0.80$). Bounded Git history (`<= 120` commits) also surfaces Dark Matter co-change pairs ($\ge3$ co-commits, $\ge65\%$ coupling, zero AST edges).
+1. **`Cell 1.1 (stability_gradient)`:** Computes package instability $I = \text{FanOut}/(\text{FanIn}+\text{FanOut})$ across intra-repo imports. It rejects bedrock packages ($\text{FanIn}\ge5$, $I\le0.25$) importing volatile leaves ($\text{FanIn}\le1$, $\text{FanOut}\ge4$, $I\ge0.80$). Bounded Git history (`<= 120` commits) surfaces Dark Matter pairs ($\ge3$ co-commits, $\ge65\%$ coupling, lacking direct or shared-contract AST edges). Corpus snapshots honor `quality_gates.exclude`, string/buffer loop receivers, 2-token lifecycle poles, and SvelteKit/Vite manifest roots.
 2. **`Cell 4.2 (temporal_compat)`:** Compares current contracts against the latest local Git release ref or trunk fallback (`main`). It rejects unapproved removals across exported wire DTO fields, `*.schema.json` properties, required constraints, public CLI flags, and SQLite columns. Explicit version bumps or active `INT-*` specification updates authorize breaking evolution cleanly.
 
 ---
