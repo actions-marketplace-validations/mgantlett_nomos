@@ -44,7 +44,7 @@ var (
 	loopSinkRules = []loopSinkRule{
 		{kind: "regex_in_loop", re: regexp.MustCompile(`\b(?:regexp\.(?:Must)?Compile|new\s+RegExp|re\.compile|Regex::new|Pattern\.compile|new\s+Regex|Regexp\.new)\s*\(`)},
 		{kind: "http_in_loop", re: regexp.MustCompile(`\b(?:http\.(?:Get|Post|Head|NewRequest(?:WithContext)?)|axios\.(?:get|post|put|delete)|requests\.(?:get|post|put|delete)|urllib\.request\.urlopen|reqwest::(?:blocking::)?get|curl_exec|Net::HTTP\.get)\s*\(|\bfetch\s*\(`)},
-		{kind: "sql_in_loop", re: regexp.MustCompile(`(?:\.(?:QueryRow(?:Context)?|Query(?:Context)?|findUnique|findFirst|find_by)|cursor\.execute|session\.query|->query)\s*\(`)},
+		{kind: "sql_in_loop", re: regexp.MustCompile(`(?:\.(?:QueryRow(?:Context)?|Query(?:Context)?|findUnique|findFirst|find_by)\s*\(\s*[^)\s]|(?:cursor\.execute|session\.query|->query)\s*\()`)},
 	}
 	loopHeaderBraceRe = regexp.MustCompile(`^\s*(?:for|while|foreach)\b`)
 	loopHeaderPyRe    = regexp.MustCompile(`^\s*(?:async\s+)?(?:for|while)\b`)
@@ -54,7 +54,8 @@ var (
 	stringContainsRe  = regexp.MustCompile(`\b(?:strings|bytes)\.(?:Contains|Index)\s*\(`)
 	callTokenRe       = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 	pyListCompInRe    = regexp.MustCompile(`\[[^\]]*\bfor\s+\w+\s+in\s+\w+[^\]]*\bif\s+\w+\s+in\s+\w+`)
-	fixedLitLoopRe    = regexp.MustCompile(`\brange\s+\[\]|\bin\s+\[|\bof\s+\[`)
+	fixedLitLoopRe      = regexp.MustCompile(`\brange\s+\[\]|\bin\s+\[|\bof\s+\[`)
+	daemonOrRetryLoopRe = regexp.MustCompile(`^\s*for\s*\{\s*$|^\s*while\s*\(\s*(?:true|1)\s*\)|\bfor\s+(?:_\s*,\s*)?\w*\s*:?=\s*range\s+\w*[Tt]icker\b|\bfor\s*\(?\s*(?:(?:let|var)\s+)?(?:attempt|retry|tryIdx)\b|\bwhile\s*\([^)]*(?:deadline|Date\.now\(\)|time\.Now\(\))`)
 )
 
 var nonCalleeKeywords = map[string]bool{
@@ -323,7 +324,7 @@ func stepRubyLoopScope(trimmed string, stack []int) []int {
 func stepBraceLoopScope(trimmed string, stack []int, braceDepth int) ([]int, int) {
 	opens := strings.Count(trimmed, "{")
 	closes := strings.Count(trimmed, "}")
-	if loopHeaderBraceRe.MatchString(trimmed) && opens > 0 && !fixedLitLoopRe.MatchString(trimmed) {
+	if loopHeaderBraceRe.MatchString(trimmed) && opens > 0 && !fixedLitLoopRe.MatchString(trimmed) && !daemonOrRetryLoopRe.MatchString(trimmed) {
 		stack = append(stack, braceDepth+1)
 	}
 	braceDepth = max(0, braceDepth+opens-closes)

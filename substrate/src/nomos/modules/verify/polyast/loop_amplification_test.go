@@ -113,6 +113,13 @@ func TestScanCorpusLoopAmplifications_All12Languages(t *testing.T) {
 			},
 			wantHit: false,
 		},
+		{
+			name: "clean_go_url_query_and_daemon_retry_loops",
+			sources: map[string][]byte{
+				"poller.go": []byte("package poller\nfunc parseURLs(urls []*URL) {\n\tfor _, u := range urls {\n\t\t_ = u.Query().Get(\"src\")\n\t}\n}\nfunc runDaemon(ticker *Ticker) {\n\tfor {\n\t\tselect {\n\t\tcase <-ticker.C:\n\t\t\thttp.Get(\"http://127.0.0.1/health\")\n\t\t}\n\t}\n}\nfunc fetchWithRetry(u string) {\n\tfor attempt := 0; attempt < 3; attempt++ {\n\t\thttp.Get(u)\n\t}\n}\n"),
+			},
+			wantHit: false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
