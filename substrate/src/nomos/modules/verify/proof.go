@@ -257,7 +257,7 @@ func EvaluateMetamorphicSpecificity(scannedFiles []string) (int, int, error) {
 
 func probeUncheckedErrSource(src string) int {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "probe.go", src, 0)
+	file, err := parser.ParseFile(fset, "probe.go", src, parser.ParseComments)
 	if err != nil {
 		return -1
 	}

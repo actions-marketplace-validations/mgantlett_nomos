@@ -329,7 +329,7 @@ func evaluateFastHotScopeProbes(ctx *vscope.VerifyContext, absPath, relFile stri
 
 func scanGoHotScopeProbes(absPath, relFile string, data []byte, res *FastFileRadarResult) {
 	fset := token.NewFileSet()
-	node, err := parser.ParseFile(fset, absPath, data, 0)
+	node, err := parser.ParseFile(fset, absPath, data, parser.ParseComments)
 	if err != nil {
 		return
 	}

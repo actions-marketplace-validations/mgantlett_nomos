@@ -69,3 +69,28 @@ governance:
 		t.Fatalf("expected Never Coverage row in markdown output, got:\n%s", md)
 	}
 }
+
+func TestScanNeverCoverage_WordBoundaryAndEtiquettePrecision(t *testing.T) {
+	repo := t.TempDir()
+	prose := `# Contributor Rules
+- Do not reply to maintainers or reviewers with AI-generated text.
+- A bug fix must come with a failing test that demonstrates the bug on main; if you cannot reproduce it, do not submit a fix.
+- Check whether an issue is already claimed or being worked on, and do not duplicate it.
+- Never add a symlink or duplicate CLI alias wrapper in the repository.
+`
+	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte(prose), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cov := ScanNeverCoverage(repo)
+	if cov == nil || len(cov.UnbackedWishes) != 4 {
+		t.Fatalf("expected 4 unbacked wishes, got %+v", cov)
+	}
+	for _, w := range cov.UnbackedWishes[:3] {
+		if strings.Contains(w.SuggestedSensor, "worktree-boundary-guard") || strings.Contains(w.SuggestedSensor, "ZeroFilesystemAliasGate") {
+			t.Fatalf("unexpected false sensor match for %q: %s", w.Text, w.SuggestedSensor)
+		}
+	}
+	if !strings.Contains(cov.UnbackedWishes[3].SuggestedSensor, "ZeroFilesystemAliasGate") {
+		t.Fatalf("expected symlink rule to map to ZeroFilesystemAliasGate, got %q", cov.UnbackedWishes[3].SuggestedSensor)
+	}
+}

@@ -142,29 +142,36 @@ func selectGoPackageAnchors(dirToFiles map[string][]string, hotspots map[string]
 }
 
 func pickAnchorInDir(list []string, hotspots map[string]*XrayHotspot) string {
-	best, bestLOC := "", -1
+	best, bestScore, docFallback := "", -1, ""
 	for _, f := range list {
 		if !strings.HasSuffix(f, ".go") {
 			continue
 		}
 		base := path.Base(f)
-		if base == "main.go" || base == "doc.go" {
+		if base == "main.go" {
 			return f
 		}
-		loc := hotspotLOC(hotspots[f])
-		if loc > bestLOC {
-			bestLOC = loc
+		if base == "doc.go" {
+			docFallback = f
+			continue
+		}
+		score := hotspotAnchorScore(hotspots[f])
+		if score > bestScore {
+			bestScore = score
 			best = f
 		}
 	}
-	return best
+	if best != "" {
+		return best
+	}
+	return docFallback
 }
 
-func hotspotLOC(hs *XrayHotspot) int {
+func hotspotAnchorScore(hs *XrayHotspot) int {
 	if hs == nil {
 		return 0
 	}
-	return hs.LOC
+	return hs.CDS*4 + hs.LOC
 }
 
 func addSamePackageAndHeaderPeers(rel string, idx *topologyIndexMaps, edgeSet map[string]bool) {

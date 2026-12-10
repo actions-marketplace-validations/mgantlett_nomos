@@ -40,7 +40,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 			violations = append(violations, evaluatePolyglotUncheckedFile(ctx, root, path)...)
 			return nil
 		}
-		fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0)
+		fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, parser.ParseComments)
 		if pErr != nil || node == nil {
 			return nil
 		}
@@ -52,7 +52,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 		sensorsummary.CheckGoUncheckedErrorsInFile(node, fset, rel, &fileViolations)
 		violations = append(violations, polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 			baseFset := token.NewFileSet()
-			baseNode, bErr := parser.ParseFile(baseFset, path, baseBytes, 0)
+			baseNode, bErr := parser.ParseFile(baseFset, path, baseBytes, parser.ParseComments)
 			if bErr != nil {
 				return nil
 			}
@@ -182,7 +182,7 @@ func CountFileUncheckedErrors(relSlash string, data []byte) int {
 	}
 	if strings.HasSuffix(relSlash, astdebt.ExtGo) {
 		fset := token.NewFileSet()
-		node, err := parser.ParseFile(fset, relSlash, data, 0)
+		node, err := parser.ParseFile(fset, relSlash, data, parser.ParseComments)
 		if err != nil || node == nil {
 			return 0
 		}

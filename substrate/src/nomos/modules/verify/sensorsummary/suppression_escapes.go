@@ -21,8 +21,19 @@ var (
 	jsSuppressRe      = regexp.MustCompile(`(?://|/\*)\s*(?:eslint-disable(?:-next-line|-line)?|@ts-ignore|@ts-expect-error)\b`)
 	tsAnyAnnotationRe = regexp.MustCompile(`:\s*any\b`)
 	tsAsAnyRe         = regexp.MustCompile(`\bas\s+any\b`)
-	pySuppressRe      = regexp.MustCompile(`#\s*(?:noqa\b|type:\s*ignore\b|pylint:\s*disable)`)
-	rustAllowAttrRe   = regexp.MustCompile(`^\s*#!?\[allow\(`)
+	pySuppressRe           = regexp.MustCompile(`#\s*(?:noqa\b|type:\s*ignore\b|pylint:\s*disable)`)
+	rustAllowAttrRe        = regexp.MustCompile(`^\s*#!?\[allow\(`)
+	discardJustificationRe = regexp.MustCompile(`(?i)\b(?:ignor(?:e|ing|ed)|best[- ]effort|intentional(?:ly)?|deliberate(?:ly)?|nolint|discard(?:ed|ing)?|non[- ]fatal|ok to fail|safe to)\b`)
+	ignoredErrorSelectors  = map[string]bool{
+		"Close": true, "Write": true, "Flush": true, "Scan": true, "Sscanf": true, "Encode": true, "Decode": true,
+		"Print": true, "Printf": true, "Println": true, "Sprint": true, "Sprintf": true, "Fprint": true, "Fprintf": true, "Fprintln": true,
+		"Rollback": true, "Add": true, "Done": true, "Wait": true, "Seek": true, "Read": true, "WriteString": true,
+	}
+	ignoredErrorPackages = map[string]bool{
+		"fmt": true, "json": true, "yaml": true, "os": true, "io": true, "bufio": true, "strings": true, "bytes": true,
+		"math": true, "rand": true, "log": true, "filepath": true, "strconv": true, "time": true, "regexp": true, "template": true, "http": true,
+	}
+	ignoredErrorBuiltins = map[string]bool{"print": true, "println": true, "close": true, "recover": true, "append": true, "copy": true}
 )
 
 // ScanSuppressionEscapes scans non-test source bytes for linter suppression pragmas and TS type-escape hatches.
@@ -49,8 +60,7 @@ func ScanSuppressionEscapes(relPath string, src []byte) []string {
 }
 
 func isExemptSuppressionFile(relPath string) bool {
-	base := filepath.Base(relPath)
-	if impact.IsVerificationSuiteFile(base) {
+	if impact.IsVerificationSuiteFile(filepath.Base(relPath)) {
 		return true
 	}
 	slash := strings.ToLower(filepath.ToSlash(relPath))
@@ -63,30 +73,21 @@ func isSuppressionTargetExt(ext string) bool {
 }
 
 func detectLineSuppressionEscape(ext, line string) string {
-	if ext == ".go" {
-		return detectGoSuppression(line)
-	}
-	if workspace.IsTypeScriptOnlyExt(ext) || ext == ".svelte" {
-		return detectTSOrJSSuppression(line, true)
-	}
-	if workspace.IsJSFamilyExt(ext) {
-		return detectTSOrJSSuppression(line, false)
-	}
-	switch ext {
-	case ".py":
-		return detectPythonSuppression(line)
-	case ".rs":
-		if rustAllowAttrRe.MatchString(line) {
-			return "rust #[allow(...)]"
+	switch {
+	case ext == ".go":
+		if _, c := splitSlashCodeAndComment(line); c != "" && goNolintRe.MatchString(c) {
+			return "go //nolint"
 		}
-	}
-	return ""
-}
-
-func detectGoSuppression(line string) string {
-	_, comment := splitSlashCodeAndComment(line)
-	if comment != "" && goNolintRe.MatchString(comment) {
-		return "go //nolint"
+	case workspace.IsTypeScriptOnlyExt(ext) || ext == ".svelte":
+		return detectTSOrJSSuppression(line, true)
+	case workspace.IsJSFamilyExt(ext):
+		return detectTSOrJSSuppression(line, false)
+	case ext == ".py":
+		if c := extractHashCommentOutsideStrings(line); c != "" && pySuppressRe.MatchString(c) {
+			return "python lint or type suppression pragma"
+		}
+	case ext == ".rs" && rustAllowAttrRe.MatchString(line):
+		return "rust #[allow(...)]"
 	}
 	return ""
 }
@@ -98,14 +99,6 @@ func detectTSOrJSSuppression(line string, checkAny bool) string {
 	}
 	if checkAny && (tsAsAnyRe.MatchString(codeOnly) || tsAnyAnnotationRe.MatchString(codeOnly)) {
 		return "typescript any type-escape"
-	}
-	return ""
-}
-
-func detectPythonSuppression(line string) string {
-	comment := extractHashCommentOutsideStrings(line)
-	if comment != "" && pySuppressRe.MatchString(comment) {
-		return "python lint or type suppression pragma"
 	}
 	return ""
 }
@@ -159,21 +152,6 @@ func extractHashCommentOutsideStrings(line string) string {
 	return ""
 }
 
-var ignoredErrorSelectors = map[string]bool{
-	"Close": true, "Write": true, "Flush": true, "Scan": true, "Sscanf": true, "Encode": true, "Decode": true,
-	"Print": true, "Printf": true, "Println": true, "Sprint": true, "Sprintf": true, "Fprint": true, "Fprintf": true, "Fprintln": true,
-	"Rollback": true, "Add": true, "Done": true, "Wait": true, "Seek": true, "Read": true, "WriteString": true,
-}
-
-var ignoredErrorPackages = map[string]bool{
-	"fmt": true, "json": true, "yaml": true, "os": true, "io": true, "bufio": true, "strings": true, "bytes": true,
-	"math": true, "rand": true, "log": true, "filepath": true, "strconv": true, "time": true, "regexp": true, "template": true, "http": true,
-}
-
-var ignoredErrorBuiltins = map[string]bool{
-	"print": true, "println": true, "close": true, "recover": true, "append": true, "copy": true,
-}
-
 func isIgnoredErrorCallExpr(call *ast.CallExpr) bool {
 	if call == nil {
 		return false
@@ -192,6 +170,16 @@ func isIgnoredErrorCallExpr(call *ast.CallExpr) bool {
 	return false
 }
 
+func hasDiscardJustificationComment(groups []*ast.CommentGroup, fset *token.FileSet, line int) bool {
+	for _, cg := range groups {
+		endLine := fset.Position(cg.End()).Line
+		if (endLine == line || endLine == line-1) && discardJustificationRe.MatchString(cg.Text()) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckGoUncheckedErrorsInFile records blank-identifier error discards across a parsed Go AST file.
 // @intent polyglot_ast_gate_spec.md #XrayReport
 func CheckGoUncheckedErrorsInFile(file *ast.File, fset *token.FileSet, relPath string, violations *[]string) {
@@ -204,9 +192,13 @@ func CheckGoUncheckedErrorsInFile(file *ast.File, fset *token.FileSet, relPath s
 		if !isIdent || ident.Name != "_" {
 			return true
 		}
+		line := fset.Position(assign.Pos()).Line
+		if hasDiscardJustificationComment(file.Comments, fset, line) {
+			return true
+		}
 		for _, expr := range assign.Rhs {
 			if call, isCall := expr.(*ast.CallExpr); isCall && !isIgnoredErrorCallExpr(call) {
-				*violations = append(*violations, fmt.Sprintf("%s:%d: discarded call result via blank identifier", relPath, fset.Position(assign.Pos()).Line))
+				*violations = append(*violations, fmt.Sprintf("%s:%d: discarded call result via blank identifier", relPath, line))
 				break
 			}
 		}

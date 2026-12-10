@@ -11,6 +11,10 @@ func TestXrayParityHelpers_UncheckedSecretsAndMagicStrings(t *testing.T) {
 	if got := CountFileUncheckedErrors("pkg/demo.go", goDiscard); got != 1 {
 		t.Fatalf("expected 1 Go unchecked error discard, got %d", got)
 	}
+	goJustified := []byte("package demo\nfunc step() error { return nil }\nfunc run() {\n\t// explicitly ignoring errors\n\t_ = step()\n}\n")
+	if got := CountFileUncheckedErrors("pkg/demo.go", goJustified); got != 0 {
+		t.Fatalf("expected 0 Go unchecked errors for justified discard, got %d", got)
+	}
 	tsSwallow := []byte("export function run() {\n  try { work(); } catch (err) {}\n}\n")
 	if got := CountFileUncheckedErrors("src/app.ts", tsSwallow); got != 1 {
 		t.Fatalf("expected 1 TS swallowed catch block, got %d", got)

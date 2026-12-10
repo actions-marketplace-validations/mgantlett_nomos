@@ -34,11 +34,20 @@ type topologyGraphState struct {
 }
 
 type spineWalker struct {
-	adj      map[string][]string
-	depthMap map[string]int
-	memoLen  map[string]int
-	memoNext map[string]string
-	visiting map[string]bool
+	adj        map[string][]string
+	depthMap   map[string]int
+	outDegree  map[string]int
+	hotspots   map[string]*XrayHotspot
+	memoLen    map[string]int
+	memoWeight map[string]int
+	memoNext   map[string]string
+	visiting   map[string]bool
+}
+
+type spineCandidate struct {
+	length int
+	weight int
+	key    string
 }
 
 // EvaluateUnreachedFilesGate scans rootDir and returns violations when unreached files exceed baselineUnreached (@intent polyglot_ast_gate_spec.md #XrayTopologyGraph).
@@ -82,7 +91,7 @@ func applyTopologyMetrics(absRoot string, acc *scanAccumulator) {
 	st := buildTopologyGraphState(in)
 	depthMap, parentMap := traverseProductionReachability(st)
 	annotateHotspotReachability(acc, depthMap, parentMap)
-	spine := extractCriticalSpine(st, depthMap)
+	spine := extractCriticalSpine(in, st, depthMap)
 	spineSet := buildFileLookupSet(spine)
 	branches, dust, reachableCount, unreachedCount := classifyBranchesAndDust(in, st, depthMap, parentMap, spineSet)
 
@@ -175,62 +184,77 @@ func buildCompactEntrypointChain(file string, parentMap map[string]string) strin
 	return strings.Join(rev, " -> ")
 }
 
-func extractCriticalSpine(st *topologyGraphState, depthMap map[string]int) []XrayTopologyNode {
+func extractCriticalSpine(in topologyBuildInput, st *topologyGraphState, depthMap map[string]int) []XrayTopologyNode {
 	if len(depthMap) == 0 {
 		return nil
 	}
 	w := &spineWalker{
-		adj:      st.adj,
-		depthMap: depthMap,
-		memoLen:  make(map[string]int, len(depthMap)),
-		memoNext: make(map[string]string, len(depthMap)),
-		visiting: make(map[string]bool, len(depthMap)),
+		adj:        st.adj,
+		depthMap:   depthMap,
+		outDegree:  st.outDegree,
+		hotspots:   in.hotspotsByFile,
+		memoLen:    make(map[string]int, len(depthMap)),
+		memoWeight: make(map[string]int, len(depthMap)),
+		memoNext:   make(map[string]string, len(depthMap)),
+		visiting:   make(map[string]bool, len(depthMap)),
 	}
-	bestRoot := ""
-	bestTotal := 0
+	var best spineCandidate
 	for _, r := range st.prodRoots {
-		cand := w.walk(r)
-		if isBetterChainCandidate(cand, r, bestTotal, bestRoot) {
-			bestTotal = cand
-			bestRoot = r
+		candLen, candWeight := w.walk(r)
+		cand := spineCandidate{length: candLen, weight: candWeight, key: r}
+		if isBetterChainCandidate(cand, best) {
+			best = cand
 		}
 	}
-	return buildSpineNodesFromRoot(bestRoot, w.memoNext, st)
+	return buildSpineNodesFromRoot(best.key, w.memoNext, in, st)
 }
 
-func (w *spineWalker) walk(u string) int {
+func (w *spineWalker) nodeWeight(file string) int {
+	weight := w.outDegree[file] * 50
+	if hs := w.hotspots[file]; hs != nil {
+		weight += hs.CDS*4 + hs.LOC
+	}
+	return weight
+}
+
+func (w *spineWalker) walk(u string) (int, int) {
 	if val, ok := w.memoLen[u]; ok {
-		return val
+		return val, w.memoWeight[u]
 	}
 	if w.visiting[u] {
-		return 0
+		return 0, 0
 	}
 	w.visiting[u] = true
-	bestLen, bestChild := 1, ""
+	selfWeight := w.nodeWeight(u)
+	best := spineCandidate{length: 1, weight: selfWeight}
 	for _, v := range w.adj[u] {
 		if w.depthMap[v] <= w.depthMap[u] {
 			continue
 		}
-		cand := 1 + w.walk(v)
-		if isBetterChainCandidate(cand, v, bestLen, bestChild) {
-			bestLen = cand
-			bestChild = v
+		childLen, childWeight := w.walk(v)
+		cand := spineCandidate{length: 1 + childLen, weight: selfWeight + childWeight, key: v}
+		if isBetterChainCandidate(cand, best) {
+			best = cand
 		}
 	}
 	w.visiting[u] = false
-	w.memoLen[u] = bestLen
-	w.memoNext[u] = bestChild
-	return bestLen
+	w.memoLen[u] = best.length
+	w.memoWeight[u] = best.weight
+	w.memoNext[u] = best.key
+	return best.length, best.weight
 }
 
-func isBetterChainCandidate(candLen int, candKey string, bestLen int, bestKey string) bool {
-	if candLen != bestLen {
-		return candLen > bestLen
+func isBetterChainCandidate(cand, best spineCandidate) bool {
+	if cand.length != best.length {
+		return cand.length > best.length
 	}
-	return bestKey == "" || candKey < bestKey
+	if cand.weight != best.weight {
+		return cand.weight > best.weight
+	}
+	return best.key == "" || cand.key < best.key
 }
 
-func buildSpineNodesFromRoot(bestRoot string, memoNext map[string]string, st *topologyGraphState) []XrayTopologyNode {
+func buildSpineNodesFromRoot(bestRoot string, memoNext map[string]string, in topologyBuildInput, st *topologyGraphState) []XrayTopologyNode {
 	if bestRoot == "" {
 		return nil
 	}
@@ -239,14 +263,10 @@ func buildSpineNodesFromRoot(bestRoot string, memoNext map[string]string, st *to
 	seen := make(map[string]bool)
 	for depth := 0; cur != "" && !seen[cur]; depth++ {
 		seen[cur] = true
-		out = append(out, XrayTopologyNode{
-			File:       cur,
-			Label:      compactTopologyLabel(cur),
-			Depth:      depth,
-			ParentFile: prev,
-			InDegree:   st.inDegree[cur],
-			OutDegree:  st.outDegree[cur],
-		})
+		node := buildNodeFromHotspot(cur, in.hotspotsByFile[cur], st)
+		node.Depth = depth
+		node.ParentFile = prev
+		out = append(out, node)
 		prev = cur
 		cur = memoNext[cur]
 	}

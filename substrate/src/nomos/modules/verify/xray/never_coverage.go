@@ -48,9 +48,17 @@ type repoSensorPosture struct {
 
 type neverSensorMatcher struct {
 	keywords  []string
+	guard     func(string) bool
 	check     func(repoSensorPosture) (bool, string)
 	suggested string
 }
+
+var (
+	branchExplicitTokens   = []string{"worktree", "commit directly", "push directly", "force push", "protected branch"}
+	branchActionTokens     = []string{"commit", "push", "merge", "branch", "checkout", "direct", "directly", "force", "protect", "protected", "edit", "modify", "write"}
+	trackerEtiquetteTokens = []string{"issue", "issues", "pr", "prs", "pull request", "pull requests", "comment", "comments", "contribution", "contributions"}
+	codeFsContextTokens    = []string{"file", "files", "cli", "path", "paths", "function", "schema"}
+)
 
 var neverSensorMatchers = []neverSensorMatcher{
 	{
@@ -68,6 +76,7 @@ var neverSensorMatchers = []neverSensorMatcher{
 	},
 	{
 		keywords: []string{"main", "trunk", "master", "worktree", "commit directly", "push directly", "force push", "protected branch"},
+		guard:    hasBranchMutationContext,
 		check: func(p repoSensorPosture) (bool, string) {
 			if p.hasAgentHooks || p.hasGitHooks || p.hasBoundaryEnforce {
 				return true, "worktree-boundary-guard / pre-commit hook"
@@ -108,6 +117,7 @@ var neverSensorMatchers = []neverSensorMatcher{
 	},
 	{
 		keywords: []string{"symlink", "alias", "duplicate", "wrapper"},
+		guard:    isFilesystemAliasContext,
 		check: func(p repoSensorPosture) (bool, string) {
 			if p.hasNomosYAML {
 				return true, "ZeroFilesystemAliasGate / ZeroAliasGate"
@@ -289,7 +299,7 @@ func normalizeRuleExcerpt(line string) string {
 func matchRuleToSensor(text string, posture repoSensorPosture) (bool, string, string) {
 	low := strings.ToLower(text)
 	for _, matcher := range neverSensorMatchers {
-		if containsAnyKeyword(low, matcher.keywords) {
+		if containsAnyKeyword(low, matcher.keywords) && (matcher.guard == nil || matcher.guard(low)) {
 			if ok, sensor := matcher.check(posture); ok {
 				return true, sensor, ""
 			}
@@ -299,11 +309,53 @@ func matchRuleToSensor(text string, posture repoSensorPosture) (bool, string, st
 	return false, "", "PreToolUse hook, nomos.yaml boundary rule, or CI path check"
 }
 
+func hasBranchMutationContext(low string) bool {
+	return containsAnyKeyword(low, branchExplicitTokens) || containsAnyKeyword(low, branchActionTokens)
+}
+
+func isFilesystemAliasContext(low string) bool {
+	if containsKeywordToken(low, "symlink") {
+		return true
+	}
+	return !containsAnyKeyword(low, trackerEtiquetteTokens) || containsAnyKeyword(low, codeFsContextTokens)
+}
+
 func containsAnyKeyword(lower string, keywords []string) bool {
 	for _, kw := range keywords {
-		if strings.Contains(lower, kw) {
+		if containsKeywordToken(lower, kw) {
 			return true
 		}
 	}
 	return false
+}
+
+func containsKeywordToken(lower, kw string) bool {
+	if kw == "" {
+		return false
+	}
+	needLeft := isASCIIAlphaNum(kw[0])
+	needRight := isASCIIAlphaNum(kw[len(kw)-1])
+	for start := 0; start <= len(lower)-len(kw); {
+		idx := strings.Index(lower[start:], kw)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(kw)
+		leftOK := !needLeft || pos == 0 || !isASCIIWordChar(lower[pos-1])
+		rightOK := !needRight || end == len(lower) || !isASCIIWordChar(lower[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
+	return false
+}
+
+func isASCIIAlphaNum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+func isASCIIWordChar(b byte) bool {
+	return isASCIIAlphaNum(b) || b == '_'
 }

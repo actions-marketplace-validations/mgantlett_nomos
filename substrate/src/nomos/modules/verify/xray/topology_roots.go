@@ -114,7 +114,7 @@ func discoverProductionRoots(
 	}
 	for eco, ecoFiles := range filesByEco {
 		if len(explicitByEco[eco]) > 0 {
-			addRootGoExports(eco, idx.dirToFiles, rootSet)
+			addRootGoExports(eco, idx, inDeg, rootSet)
 			continue
 		}
 		for _, f := range selectPureLibraryRoots(eco, ecoFiles, inDeg) {
@@ -147,14 +147,12 @@ func moduleEcosystemForLanguage(lang string) string {
 	}
 }
 
-func addRootGoExports(lang string, dirToFiles map[string][]string, rootSet map[string]bool) {
+func addRootGoExports(lang string, idx *topologyIndexMaps, inDeg map[string]int, rootSet map[string]bool) {
 	if lang != "go" {
 		return
 	}
-	for _, f := range dirToFiles["."] {
-		if strings.HasSuffix(f, ".go") {
-			rootSet[f] = true
-		}
+	if anchor := idx.goAnchor["."]; anchor != "" && inDeg[anchor] == 0 {
+		rootSet[anchor] = true
 	}
 }
 
