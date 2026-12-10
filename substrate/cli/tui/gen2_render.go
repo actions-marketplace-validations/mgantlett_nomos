@@ -99,6 +99,7 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		styleNonZeroCount(rep.SecretPathLeaks, UiDangerStyle),
 		formatStyledSinkSummary(rep))
 	sb.WriteString(KvLine("Anti-Cheat Signals", 18, antiCheat) + "\n")
+	appendLipglossPhysicsSignals(sb, rep)
 	appendXrayGovernanceLines(sb, rep)
 }
 
