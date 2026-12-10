@@ -436,7 +436,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Concurrent `SUB-*` worktrees filter disjoint sibling specs and defer pending sibling `INT-*` commit deltas (added or removed `TC-*` vectors, structs, and struct fields).
 8. **CLI Invocation Flags & Complete Probe Registry (`nomos verify` / `nomos proof`):**
    - `nomos verify` and `nomos proof` accept `--base-ref`, `--baseline`, `--fast-file`, `--impact`, `--mutate-diff`, `--pr`, `--pr-output`, `--range`, `--strict`, and `--worktree` flags.
-   - Active probes include `config_immutability`, `cwe_sinks`, `dead_code`, `design_slop`, `ecosystem_drift`, `error_conservation`, `flow_causality`, `gate_integrity_proof`, `infra_ingress`, `ip_leak`, `loop_amplification`, `package_mass`, `review_receipt`, `state_entropy`, `structural_clones`, `threshold_integrity`, `topology_parity`, `uasset_dependency`, `ui_anti_mask`, and `visual_regression`.
+   - Active probes include `config_immutability`, `cwe_sinks`, `dead_code`, `design_slop`, `ecosystem_drift`, `error_conservation`, `flow_causality`, `gate_integrity_proof`, `infra_ingress`, `ip_leak`, `loop_amplification`, and `package_mass`. Additional probes include `review_receipt`, `stability_gradient`, `state_entropy`, `structural_clones`, `temporal_compat`, `threshold_integrity`, `topology_parity`, `uasset_dependency`, `ui_anti_mask`, and `visual_regression`.
    - `AntiShimGate` rejects hollow return stubs with `ERR_TRIVIAL_PASS_SHIM`.
 9. **Zero-Trust PR Proof Receipts & Diff Micro-Mutation Oracle (`TC-PR-01`..`TC-SHIM-02`):**
    - `nomos verify --mutate-diff` mutates single-point Go, TypeScript/JS, and Python AST operators inside ephemeral shadow directories using zero LLM tokens.
@@ -484,7 +484,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Helper extractions adding `assert`, `check`, `verify`, `require`, or `expect` calls and net-new verification suites pass cleanly.
 20. **First-Class 21-Cell Probe Un-Stuffing & Dynamic `RegisteredGateCount()` (`TC-DOD-08`..`TC-DOD-11`):**
    - `CanonicalMatrix` stays fixed at `7 Laws x 3 Defense Rings = 21 Invariant Cells`.
-   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`50` active probes after Wave 2A).
+   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`52` active probes after Wave 2B).
    - `cwe_sinks` (`cell_7_1`) executes separately from `secret` with a dedicated CWE remediation.
    - `package_mass` (`cell_1_1`) owns package LOC, fan-out, surgical diff ratio, and cohesion separately from `max_file_loc`.
    - `structural_clones` and `design_slop` (`cell_1_1`) execute separately from `cognitive_debt`.
@@ -492,6 +492,8 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - `state_entropy` (`cell_4_1`) rejects mutually-exclusive lifecycle boolean clusters and parallel nullable outcome soup without suffix exemptions.
    - `flow_causality` (`cell_7_2`) rejects unbounded external stream reads, missing HTTP timeouts, transitive mutex-order hazards, and unguarded async panics.
    - `error_conservation` (`cell_7_2`) rejects causal error-entropy loss and process-terminating calls inside auxiliary bulkhead leaves.
+   - `stability_gradient` (`cell_1_1`) rejects bedrock-to-volatile package import inversions and surfaces historical Dark Matter co-change entanglement.
+   - `temporal_compat` (`cell_4_2`) rejects unapproved breaking removals across wire DTOs, JSON Schemas, CLI flags, and SQLite tables.
    - `IPLeakGate` (`ip_leak`) aligns its Law 5 display metadata strictly with `cell_5_1`.
 
 ---
@@ -541,6 +543,8 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-DOD-13` | `StateEntropyGate` | Record with lifecycle boolean cluster or nullable outcome soup | `state_entropy` fails closed even under `*Options` naming | Law 4 & Law 7 |
 | `TC-DOD-14` | `FlowCausalityGate` | Unbounded HTTP read, mutex cycle, or unguarded async panic | `flow_causality` fails closed with timeout and mutex remedy | Law 7 & Law 2 |
 | `TC-DOD-15` | `ErrorConservationGate` | Causal error drop or `os.Exit` inside `bulkhead: true` leaf | `error_conservation` fails closed preserving causal context and bulkheads | Law 7 & Law 4 |
+| `TC-DOD-16` | `StabilityGradientGate` | Stable bedrock package imports volatile non-child leaf package | `stability_gradient` fails closed with interface inversion remedy | Law 1 & Law 6 |
+| `TC-DOD-17` | `TemporalCompatGate` | Branch deletes wire tag or CLI flag without `INT-*` | `temporal_compat` fails closed until authorized or preserved | Law 4 & Law 7 |
 | `TC-COV-001` | `CoverageGate` | Statement coverage meets or exceeds `min_test_coverage_pct` | Passes `Cell 2.2 (coverage)` verification | Law 2 |
 | `TC-COV-002` | `CoverageGate` | Statement coverage drops below `55%` statutory floor | Fails closed with test coverage remedy | Law 2 & Law 7 |
 | `TC-COV-003` | `ThresholdIntegrityGate` | Worktree `nomos.yaml` relaxes `max_cyclomatic_complexity > 15` | Rejects threshold relaxation under `strict_mode: true` | Law 7 |

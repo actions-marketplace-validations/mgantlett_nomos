@@ -160,12 +160,14 @@ Trunk branch `main` represents the pristine surface of production reality. The e
 4. **Touchdown & Release Receipt:** Passing all DoD gates triggers atomic 2PC merge to `main` and records a receipt in `refs/notes/nomos/releases`.
 
 ### 3.6 Dynamical Software Physics Probes
-Four open-core dynamical sensors bound asymptotic energy, invalid state volume, concurrency causality, and fault isolation across every supported language:
+Six open-core dynamical sensors bound asymptotic energy, invalid state volume, concurrency causality, fault isolation, architectural gravity, and temporal stability across every supported language:
 
 1. **Loop Amplification (`Cell 1.1`, `loop_amplification`):** Traverses the intra-repo call graph from loop bodies to detect direct or multi-hop I/O amplification and $O(N^2)$ nested scans.
 2. **State-Space Entropy (`Cell 4.1`, `state_entropy`):** Rejects $2^k$ boolean lifecycle clusters and un-discriminated parallel nullable outcome fields structurally without type-name suffix exemptions.
 3. **Flow Causality (`Cell 7.2`, `flow_causality`):** Enforces bounded HTTP/stream capacities and timeouts while banning blocking external I/O under mutexes and AB/BA mutex cycles. It also enforces panic containment on spawned async tasks.
 4. **Error Conservation & Bulkheads (`Cell 7.2`, `error_conservation`):** Preserves causal error context across boundaries and blocks process-terminating calls inside auxiliary bulkhead leaves.
+5. **Stability Gradient & Dark Matter (`Cell 1.1`, `stability_gradient`):** Enforces directional dependency gravity ($\Delta I$) toward stable bedrock and surfaces Git co-change Dark Matter. Single-seat CapBAC hooks tighten unverified edit pacing to 15 steps on high-`FanIn` bedrock files. Lease accounting remains strictly 1:1.
+6. **Temporal Compatibility (`Cell 4.2`, `temporal_compat`):** Enforces $t-1 \to t$ backward compatibility against local release tags or trunk. Covered contracts include wire DTOs, JSON Schemas, CLI flags, and SQLite tables.
 
 ---
 

@@ -133,6 +133,7 @@ type PitfallHygieneReport struct {
 type MaintainReport struct {
 	DuplicatesSuperseded int  `json:"duplicates_superseded"`
 	InactivePurged       int  `json:"inactive_purged"`
+	StaleAxiomsPruned    int  `json:"stale_axioms_pruned,omitempty"`
 	Vacuumed             bool `json:"vacuumed"`
 	WALCheckpointed      bool `json:"wal_checkpointed"`
 }
@@ -253,7 +254,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 - **Repository Axiom Handshake Recall (`RecallRepoAxioms`)**: Handshake and task inception surface up to two active repository-scoped `axiom` records ranked by query similarity and reinforcement. Active task sessions reinforce recalled axioms at most once per `(task_id, memory_id)`.
 - **JIT Post-Edit Pitfall Recall & Trunk Pacing (`nomos hook post-tool`)**: First worktree mutation in `relDir` recalls matching directory pitfalls once via `RecallRepoPitfallsForTask` and records `relDir` in session trace. Trunk sessions (`wtRoot == ""`, `SessionID != ""`) track consecutive exploratory reads per session and emit pacing advisories at configured thresholds.
 - **Lineage & Dead-End Recall Guardrails (`RecallGuardrail`)**: `SearchWithOptions` attaches up to three `RecallGuardrail` warnings onto recalled `decision`, `axiom`, `architecture`, and `pattern` matches. Guardrails surface non-duplicate `SupersededBy` ancestors (`superseded_lineage`) and active same-topic `dead_end` or `pitfall` entries (`topic_dead_end`). `Store.Maintain` preserves non-duplicate `superseded` ancestors linked to active successors beyond the 30-day retention window while purging duplicate clones and `tombstoned` rows.
-- **Read-Time File-Reference Grounding & Drift Guardrails (`stale_reference`, `drifted_reference`)**: When `SearchOptions.RepoRoot` resolves an authoritative repository checkout, `SearchWithOptions` checks cited paths under existing top-level directories. Absent paths attach a `stale_reference` `RecallGuardrail` and demote all-absent records by `0.5x`. Existing files modified in Git after `Memory.CreatedAt` (`> 5m` grace) attach a `drifted_reference` `RecallGuardrail`. `RecallRepoAxioms` annotates axioms whose cited repository paths are all absent without dropping them.
+- **Read-Time File-Reference Grounding & Drift Guardrails (`stale_reference`, `drifted_reference`)**: When `SearchOptions.RepoRoot` resolves an authoritative repository checkout, `SearchWithOptions` checks cited paths under existing top-level directories. Absent paths attach a `stale_reference` `RecallGuardrail` and demote all-absent records by `0.5x`. Existing files modified in Git after `Memory.CreatedAt` (`> 5m` grace) attach a `drifted_reference` `RecallGuardrail`. `RecallRepoAxioms` annotates axioms whose cited repository paths are all absent without dropping them. `Store.PruneStalePathMemories` automatically tombstones active repo memories whose cited paths are all absent during `Maintain`, `nomos handshake`, and `nomos task sync`.
 
 ---
 
@@ -331,6 +332,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 | `TC-MEM-21` | Evolved lineage retention in `Maintain` | `Store.Maintain` evaluates `> 30d` evolved ancestor, clone, and `tombstoned` row | Preserves evolved `SupersededBy` ancestor; purges expired clones and `tombstoned` rows. |
 | `TC-MEM-22` | Stale-reference guardrail & demotion | `SearchWithOptions` and `RecallRepoAxioms` encounter deleted repo-anchored file paths | Attaches `stale_reference`, demotes all-absent record `0.5x`, annotates dead-path axiom. |
 | `TC-MEM-23` | Drifted-reference guardrail & dates | `SearchWithOptions` encounters post-creation modified file; `nomos mem recall` renders | Attaches `drifted_reference` on modified file and renders `YYYY-MM-DD` creation date. |
+| `TC-MEM-24` | Stale-path axiom auto-pruning | `Store.PruneStalePathMemories` and `Maintain` run against deleted cited path | Automatically tombstones dead-path axiom and reports `StaleAxiomsPruned`. |
 | `TC-SHIELD-01` | Repo-scoped shield event recording | `RecordShieldEvent` for `anti_cheat`, `security_airlock`, `trunk_guard`, `verified_commit` | Persists repo-scoped `shield_events` rows with zero overhead on allow paths. |
 | `TC-SHIELD-02` | Shield summary aggregation | `QueryShieldSummary(repoRoot)` | Returns lifetime and 7-day blocks, categories, commits, and lessons. |
 | `TC-SHIELD-03` | Branch catch watermark reset | `QueryBranchShieldCatches` before and after `verified_commit` | Counts branch catches since last commit and resets to `0`. |

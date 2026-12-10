@@ -96,6 +96,12 @@ Two additional pure-Go dynamical probes enforce concurrency safety and fault iso
 1. **`Cell 7.2 (flow_causality)`:** Rejects unbounded HTTP stream reads lacking `LimitReader` or `MaxBytesReader`, missing Python HTTP timeouts, and explicit zero timeouts. It tracks mutex scopes to reject direct or transitive blocking external I/O under mutexes and AB/BA mutex-order cycles. It also rejects unguarded async spawns (`go func` panics without `recover`, C# `async void`, and throwing threads lacking recovery).
 2. **`Cell 7.2 (error_conservation)`:** Rejects causal error-entropy collapse in non-predicate functions returning bare `false` or static errors dropping caught root-cause errors. It enforces Crown-to-Leaf fault bulkheads banning process-terminating calls (`os.Exit`, `log.Fatal`, `panic`, `sys.exit`, `process.exit`) inside auxiliary leaf directories or rules configured with `bulkhead: true`.
 
+### 3.6 Stability Gradient, Dark Matter Co-Change & Temporal Compatibility Predicates
+Two final open-core probes enforce architectural gravity and temporal wire stability across every supported code family:
+
+1. **`Cell 1.1 (stability_gradient)`:** Computes package coupling and instability $I = \text{FanOut}/(\text{FanIn}+\text{FanOut})$ across intra-repo imports. It rejects inverted gravity when bedrock packages ($\text{FanIn}\ge5$, $I\le0.25$) import volatile leaves ($\text{FanIn}\le1$, $\text{FanOut}\ge4$, $I\ge0.80$). Bounded Git history (`<= 120` commits) also surfaces Dark Matter co-change pairs ($\ge3$ co-commits, $\ge65\%$ coupling, zero AST edges).
+2. **`Cell 4.2 (temporal_compat)`:** Compares current contracts against the latest local Git release ref or trunk fallback (`main`). It rejects unapproved removals across exported wire DTO fields, `*.schema.json` properties, required constraints, public CLI flags, and SQLite columns. Explicit version bumps or active `INT-*` specification updates authorize breaking evolution cleanly.
+
 ---
 
 ## 4. Formal Go Contracts & Canonical 7x3 Sensor Bindings
@@ -224,8 +230,38 @@ type ErrorConservationFinding struct {
 	Detail   string `json:"detail"`
 }
 
+// StabilityGradientFinding describes a directional bedrock-to-volatile package import inversion (#StabilityGradientFinding).
+type StabilityGradientFinding struct {
+	File              string  `json:"file"`
+	CallerPkg         string  `json:"caller_pkg"`
+	CalleePkg         string  `json:"callee_pkg"`
+	CallerInstability float64 `json:"caller_instability"`
+	CalleeInstability float64 `json:"callee_instability"`
+	DeltaI            float64 `json:"delta_i"`
+}
+
+// DarkMatterPair describes two frequently co-mutating files with zero direct AST import edge (#DarkMatterPair).
+type DarkMatterPair struct {
+	FileA       string `json:"file_a"`
+	FileB       string `json:"file_b"`
+	CoCommits   int    `json:"co_commits"`
+	CouplingPct int    `json:"coupling_pct"`
+}
+
+// TemporalCompatFinding describes a breaking wire, schema, CLI flag, or SQLite change since baseline ref (#TemporalCompatFinding).
+type TemporalCompatFinding struct {
+	File    string `json:"file"`
+	Surface string `json:"surface"`
+	Symbol  string `json:"symbol"`
+	BaseRef string `json:"base_ref"`
+	Detail  string `json:"detail"`
+}
+
 func ScanCorpusFlowCausality(sources map[string][]byte) []FlowCausalityFinding
 func ScanCorpusErrorConservation(sources map[string][]byte, rules []config.ArchitectureBoundaryRule) []ErrorConservationFinding
+func ScanCorpusStabilityGradient(sources map[string][]byte) []StabilityGradientFinding
+func ScanDarkMatterCoChanges(repoRoot string, sources map[string][]byte) []DarkMatterPair
+func ScanTemporalCompatibility(repoRoot, explicitBaseRef string, allowIntentAuth bool) ([]TemporalCompatFinding, string)
 ```
 
 ### 4.3 Canonical 7x3 Matrix Sensor Bindings
@@ -280,6 +316,8 @@ type XrayHotspot struct {
 	StateEntropyTypes       int      `json:"state_entropy_types,omitempty"`
 	FlowCausalityIssues     int      `json:"flow_causality_issues,omitempty"`
 	ErrorConservationIssues int      `json:"error_conservation_issues,omitempty"`
+	InvertedGravityImports  int      `json:"inverted_gravity_imports,omitempty"`
+	TemporalBreakingChanges int      `json:"temporal_breaking_changes,omitempty"`
 	EntrypointHops          *int     `json:"entrypoint_hops,omitempty"`
 	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
@@ -387,6 +425,14 @@ type ComplexityMetricRow struct {
 	Worst  string  `json:"worst,omitempty"`
 }
 
+// XrayDarkMatterPair summarizes an entangled historical co-change file pair lacking an AST import edge (#XrayDarkMatterPair).
+type XrayDarkMatterPair struct {
+	FileA       string `json:"file_a"`
+	FileB       string `json:"file_b"`
+	CoCommits   int    `json:"co_commits"`
+	CouplingPct int    `json:"coupling_pct"`
+}
+
 // XrayReport summarizes zero-init polyglot structural debt and hangover indicators (#XrayReport).
 type XrayReport struct {
 	ProjectName            string                  `json:"project_name"`
@@ -423,6 +469,10 @@ type XrayReport struct {
 	StateEntropyTypes       int                     `json:"state_entropy_types,omitempty"`
 	FlowCausalityIssues     int                     `json:"flow_causality_issues,omitempty"`
 	ErrorConservationIssues int                     `json:"error_conservation_issues,omitempty"`
+	InvertedGravityImports  int                     `json:"inverted_gravity_imports,omitempty"`
+	TemporalBreakingChanges int                     `json:"temporal_breaking_changes,omitempty"`
+	TemporalBaseRef         string                  `json:"temporal_base_ref,omitempty"`
+	DarkMatterPairs         []XrayDarkMatterPair    `json:"dark_matter_pairs,omitempty"`
 	UntypedBoundaryReads    int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`
@@ -539,6 +589,9 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-PHYS-02` | `polyglot` | Lifecycle boolean cluster or nullable result/error soup named `*Options` | Structural phase-pole and nullable-outcome analysis | Suffix-spoofed soup fails; pure declarative config passes | `FAIL` | `Cell 4.1 (state_entropy)` blocks illegal state explosion |
 | `TC-PHYS-03` | `polyglot` | Unbounded HTTP body read, mutex cycle, or unguarded async panic | Stream caps, mutex graph, and spawn recovery scan | Bounded deadlines pass; mutex cycles and panics fail | `FAIL` | `Cell 7.2 (flow_causality)` blocks flow and mutex hazards |
 | `TC-PHYS-04` | `polyglot` | Error-to-bool collapse, dropped cause, or `bulkhead: true` leaf exit | Causal error tracking and auxiliary bulkhead scan | Wrapped errors pass; dropped causes and exits fail | `FAIL` | `Cell 7.2 (error_conservation)` enforces error and bulkhead invariants |
+| `TC-PHYS-05` | `polyglot` | Stable bedrock package imports volatile leaf; hidden Git co-change | Instability $\Delta I$ graph and Dark Matter mining | Inverted gravity fails; Dark Matter pairs surface | `FAIL` | `Cell 1.1 (stability_gradient)` enforces directional stability gravity |
+| `TC-PHYS-06` | `polyglot` | Wire tag, schema key, CLI flag, or SQLite column removed | Git baseline diff against local tag or `main` | Unapproved drops fail; `INT-*` or version bump passes | `FAIL` | `Cell 4.2 (temporal_compat)` enforces backward wire compatibility |
+| `TC-PHYS-07` | `go` | High-`FanIn` bedrock file mutated across 15 unverified worktree steps | Hook trace tracks bedrock unverified edit steps | Emits bedrock pacing advisory at 15 steps | `PASS` | Single-seat CapBAC bedrock pacing keeps 1:1 steps |
 
 ---
 
@@ -557,5 +610,6 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
 | 12-language loop amplification & state-entropy probes (`LoopAmplificationFinding`, `StateEntropyFinding`) | `substrate/src/nomos/modules/verify/polyast/loop_amplification.go`, `state_entropy.go`, `dynphys/gates_wave1b.go` | `Cell 1.1 (loop_amplification)`, `Cell 4.1 (state_entropy)` |
 | 12-language flow causality & error-conservation bulkhead probes (`FlowCausalityFinding`, `ErrorConservationFinding`) | `substrate/src/nomos/modules/verify/physast/flow_causality.go`, `error_conservation.go`, `dynphys/gates_wave2a.go` | `Cell 7.2 (flow_causality / error_conservation)` |
+| Stability gradient, Dark Matter, & temporal compatibility (`StabilityGradientFinding`, `DarkMatterPair`, `TemporalCompatFinding`) | `substrate/src/nomos/modules/verify/physast/stability_gradient.go`, `dark_matter.go`, `temporal_compat.go`, `dynphys/gates_wave2b.go` | `Cell 1.1 (stability_gradient)`, `Cell 4.2 (temporal_compat)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
