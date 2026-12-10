@@ -484,7 +484,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Helper extractions adding `assert`, `check`, `verify`, `require`, or `expect` calls and net-new verification suites pass cleanly.
 20. **First-Class 21-Cell Probe Un-Stuffing & Dynamic `RegisteredGateCount()` (`TC-DOD-08`..`TC-DOD-11`):**
    - `CanonicalMatrix` stays fixed at `7 Laws x 3 Defense Rings = 21 Invariant Cells`.
-   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`52` active probes after Wave 2B).
+   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`52` active probes).
    - `cwe_sinks` (`cell_7_1`) executes separately from `secret` with a dedicated CWE remediation.
    - `package_mass` (`cell_1_1`) owns package LOC, fan-out, surgical diff ratio, and cohesion separately from `max_file_loc`.
    - `structural_clones` and `design_slop` (`cell_1_1`) execute separately from `cognitive_debt`.
