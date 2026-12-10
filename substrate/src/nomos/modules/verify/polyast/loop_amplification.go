@@ -55,7 +55,7 @@ var (
 	callTokenRe       = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 	pyListCompInRe    = regexp.MustCompile(`\[[^\]]*\bfor\s+\w+\s+in\s+\w+[^\]]*\bif\s+\w+\s+in\s+\w+`)
 	fixedLitLoopRe      = regexp.MustCompile(`\brange\s+\[\]|\bin\s+\[|\bof\s+\[`)
-	daemonOrRetryLoopRe = regexp.MustCompile(`^\s*for\s*\{\s*$|^\s*while\s*\(\s*(?:true|1)\s*\)|\bfor\s+(?:_\s*,\s*)?\w*\s*:?=\s*range\s+\w*[Tt]icker\b|\bfor\s*\(?\s*(?:(?:let|var)\s+)?(?:attempt|retry|tryIdx)\b|\bwhile\s*\([^)]*(?:deadline|Date\.now\(\)|time\.Now\(\))`)
+	daemonOrRetryLoopRe = regexp.MustCompile(`^\s*for\s*\{\s*$|^\s*while\s*\(\s*(?:true|1)\s*\)|\bfor\s+(?:_\s*,\s*)?\w*\s*:?=\s*range\s+\w*[Tt]icker\b|\bfor\s*\(?\s*(?:(?:let|var)\s+)?(?:attempt|retry|tryIdx)\b|\b(?:for|while)\b[^;{]*(?:deadline|Date\.now\(\)|time\.Now\(\))|\bfor\s+(?:[A-Za-z_]\w*\s*,\s*)?turn\s*:?=\s*(?:0|1|range\b)`)
 )
 
 var nonCalleeKeywords = map[string]bool{
@@ -227,6 +227,7 @@ func analyzeFunctionLoopBody(rel, lang, name string, startLine int, bodyLines []
 	stringVars := extractStringLikeVars(bodyLines)
 	sinkSet, calleeSet := make(map[string]bool), make(map[string]bool)
 	var loopStack []int
+	var fanout asyncFanoutState
 	braceDepth := 0
 	for idx, rawLine := range bodyLines {
 		trimmed := strings.TrimSpace(rawLine)
@@ -236,9 +237,11 @@ func analyzeFunctionLoopBody(rel, lang, name string, startLine int, bodyLines []
 		appendUniqueStrings(&info.directSinks, sinkSet, detectDirectLoopSinks(trimmed))
 		calls := extractLineCallees(trimmed, name)
 		appendUniqueStrings(&info.callees, calleeSet, calls)
+		prevBrace := braceDepth
 		loopStack, braceDepth = stepLoopScope(lang, rawLine, trimmed, loopStack, braceDepth)
+		inAsync := fanout.step(lang, trimmed, prevBrace, braceDepth)
 		if len(loopStack) > 0 || funcLoopCallRe.MatchString(trimmed) {
-			recordLoopLineFindings(info, startLine+idx, trimmed, calls, len(loopStack), stringVars)
+			recordLoopLineFindings(info, startLine+idx, trimmed, calls, len(loopStack), stringVars, inAsync)
 		}
 	}
 	return info
@@ -253,8 +256,11 @@ func appendUniqueStrings(dst *[]string, seen map[string]bool, items []string) {
 	}
 }
 
-func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, calls []string, loopDepth int, stringVars map[string]bool) {
+func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, calls []string, loopDepth int, stringVars map[string]bool, inAsync bool) {
 	for _, sink := range detectDirectLoopSinks(trimmed) {
+		if inAsync && (sink == "http_in_loop" || sink == "sql_in_loop") {
+			continue
+		}
 		info.directHits = append(info.directHits, LoopAmplificationFinding{
 			File: info.file, Line: lineNo, Function: info.name,
 			Kind: sink, Detail: "direct " + sink + " inside loop scope",
@@ -266,8 +272,10 @@ func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, call
 			Kind: "quadratic_nested_scan", Detail: "linear collection lookup inside loop scope (O(N^2))",
 		})
 	}
-	for _, c := range calls {
-		info.loopCalls = append(info.loopCalls, loopCallSite{line: lineNo, callee: c})
+	if !inAsync {
+		for _, c := range calls {
+			info.loopCalls = append(info.loopCalls, loopCallSite{line: lineNo, callee: c})
+		}
 	}
 }
 

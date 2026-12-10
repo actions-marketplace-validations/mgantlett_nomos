@@ -120,6 +120,27 @@ func TestScanCorpusLoopAmplifications_All12Languages(t *testing.T) {
 			},
 			wantHit: false,
 		},
+		{
+			name: "clean_go_async_fanout_deadline_turns_and_cidr",
+			sources: map[string][]byte{
+				"fanout.go": []byte("package fanout\nfunc probeAll(urls []string, nets []*net.IPNet, rawIP string, turns []string, deadline time.Time) bool {\n\tfor _, u := range urls {\n\t\tgo func(target string) {\n\t\t\tfetchOne(target)\n\t\t}(u)\n\t\tgo fetchOne(u)\n\t}\n\tfor time.Now().Before(deadline) {\n\t\thttp.Get(\"http://127.0.0.1/health\")\n\t}\n\tfor _, turn := range turns {\n\t\tfetchOne(turn)\n\t}\n\tip := net.ParseIP(rawIP)\n\tfor _, n := range nets {\n\t\tif n.Contains(ip) {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\nfunc fetchOne(u string) { http.Get(u) }\n"),
+			},
+			wantHit: false,
+		},
+		{
+			name: "clean_ts_promise_all_fanout",
+			sources: map[string][]byte{
+				"fanout.ts": []byte("export async function fetchAll(urls: string[]): Promise<Response[]> {\n  return Promise.all(\n    urls.map(async (u) => {\n      return fetch(u);\n    })\n  );\n}\nexport async function raceAll(urls: string[]): Promise<Response> {\n  return Promise.any(urls.map((u) => fetch(u)));\n}\n"),
+			},
+			wantHit: false,
+		},
+		{
+			name: "ts_promise_all_still_flags_quadratic_lookup",
+			sources: map[string][]byte{
+				"quad.ts": []byte("export async function bad(xs: string[], ys: string[]): Promise<boolean[]> {\n  return Promise.all(xs.map((x) => ys.includes(x)));\n}\n"),
+			},
+			wantKind: "quadratic_nested_scan", wantHit: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
