@@ -141,7 +141,7 @@ func law1Cells() []InvariantCellSpec {
 			ID: "cell_1_1", Name: "Syntactic Cognitive Budget Invariant", Law: 1, Ring: RingSyntactic,
 			Domain: "Governance & Control", Phase: "REVIEW", Enabled: true,
 			Remedy:   "reduce cyclomatic complexity, file length, cognitive debt, and eliminate UI anti-mask shims (Law 1)",
-			ProbeIDs: []string{"complexity", "max_file_loc", "cognitive_debt", "boundary", "ui_anti_mask"},
+			ProbeIDs: []string{"complexity", "max_file_loc", "package_mass", "cognitive_debt", "structural_clones", "design_slop", "boundary", "ui_anti_mask"},
 		},
 		{
 			ID: "cell_1_2", Name: "Phase Discipline State Machine Invariant", Law: 1, Ring: RingDynamic,
@@ -279,7 +279,7 @@ func law7Cells() []InvariantCellSpec {
 			ID: "cell_7_1", Name: "Configuration Immutability & Secret Leak Invariant", Law: 7, Ring: RingSyntactic,
 			Domain: "Safety & Budgets", Phase: "REVIEW", Enabled: true,
 			Remedy:   "keep nomos.yaml immutable under substrate tasks and eliminate committed credentials or keys (Law 7)",
-			ProbeIDs: []string{"secret", "config_immutability", "plane_separation"},
+			ProbeIDs: []string{"secret", "cwe_sinks", "config_immutability", "plane_separation"},
 		},
 		{
 			ID: "cell_7_2", Name: "Unchecked Error Hygiene Invariant", Law: 7, Ring: RingDynamic,

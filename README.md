@@ -273,7 +273,7 @@ Full 21-cell / 42-probe breakdown in [`CAPABILITIES.md`](CAPABILITIES.md) ([Deve
 
 ## Open-Core Boundary
 
-Nomos is **100% open-source under the Apache License, Version 2.0** with zero telemetry, zero cloud account requirements, and zero crippled CLI commands. Every single-developer and single-repository governance capability runs locally out of the box: `nomos xray` brownfield audits, `nomos init` baseline ratcheting, 42 polyglot AST checks, pre-tool security airlocks, isolated Git worktrees, **Receipt-Gated Episodic Memory** in local `mneme.db`, PR diff-mutation proofs, and 2PC Git Notes sync (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`intent/intent.md`](intent/intent.md)).
+Nomos is **100% open-source under the Apache License, Version 2.0** with zero telemetry, zero cloud account requirements, and zero crippled CLI commands. Every single-developer and single-repository governance capability runs locally out of the box: `nomos xray` brownfield audits, `nomos init` baseline ratcheting, 46 polyglot AST checks across 21 Invariant Cells, pre-tool security airlocks, isolated Git worktrees, **Receipt-Gated Episodic Memory** in local `mneme.db`, PR diff-mutation proofs, and 2PC Git Notes sync (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`intent/intent.md`](intent/intent.md)).
 
 An optional commercial **Sovereign** distribution from SophiaLabs adds multi-seat team coordination, visual workbench tooling, and headless local-GPU worker orchestration ([editions](https://sophialabs.ca/editions) · [overview](https://sophialabs.ca/sovereign)).
 

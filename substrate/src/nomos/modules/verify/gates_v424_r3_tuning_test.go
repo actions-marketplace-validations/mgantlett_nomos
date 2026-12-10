@@ -98,9 +98,9 @@ func TestR3Tuning_NonWorktreeBrownfieldAndStrictVerifyParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := &vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir, Phase: "EDIT"}
-	cdsRes, err := (&CognitiveDebtGate{}).Evaluate(ctx)
+	cdsRes, err := (&DesignSlopGate{}).Evaluate(ctx)
 	if err != nil || cdsRes.Passed || !strings.Contains(cdsRes.Message, "app.py") || strings.Contains(cdsRes.Message, "legacy.py") {
-		t.Fatalf("expected non-worktree brownfield CognitiveDebtGate to fail on app.py and skip untouched legacy.py, got err=%v res=%+v", err, cdsRes)
+		t.Fatalf("expected non-worktree brownfield DesignSlopGate to fail on app.py and skip untouched legacy.py, got err=%v res=%+v", err, cdsRes)
 	}
 
 	nestedApp := "def deep(xs):\n  for a in xs:\n    if a:\n      for b in a:\n        if b:\n          for c in b:\n            if c:\n              return c\n  return None\n"

@@ -26,7 +26,8 @@ func TestGateRegistry(t *testing.T) {
 
 func TestDefaultBaselineGates(t *testing.T) {
 	gates := DefaultBaselineGates()
-	if len(gates) != 42 {
-		t.Fatalf("expected 42 baseline gates to be returned, got %d", len(gates))
+	want := RegisteredGateCount()
+	if len(gates) != want || want != 46 {
+		t.Fatalf("expected %d (46) baseline gates to be returned, got %d", want, len(gates))
 	}
 }

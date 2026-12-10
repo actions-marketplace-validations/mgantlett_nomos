@@ -80,11 +80,12 @@ func TestPipeline_Execute_Failure(t *testing.T) {
 	}
 }
 
-// TestPipeline_EnrichesAll42RegisteredGatesToCells verifies 42/42 ProbeID, Law, and Ring cell symmetry when gates omit ProbeID on pass.
+// TestPipeline_EnrichesAll42RegisteredGatesToCells verifies ProbeID, Law, and Ring cell symmetry across all registered gates when gates omit ProbeID on pass.
 func TestPipeline_EnrichesAll42RegisteredGatesToCells(t *testing.T) {
+	wantCount := RegisteredGateCount()
 	baseGates := DefaultBaselineGates()
-	if len(baseGates) != 42 {
-		t.Fatalf("expected 42 registered baseline gates, got %d", len(baseGates))
+	if len(baseGates) != wantCount || wantCount != 46 {
+		t.Fatalf("expected %d (46) registered baseline gates, got %d", wantCount, len(baseGates))
 	}
 	mocks := make([]vscope.Gate, 0, len(baseGates))
 	for _, g := range baseGates {
@@ -107,7 +108,7 @@ func TestPipeline_EnrichesAll42RegisteredGatesToCells(t *testing.T) {
 		totalProbes += len(c.Probes)
 		passedProbes += c.PassedProbes
 	}
-	if totalProbes != 42 || passedProbes != 42 {
-		t.Fatalf("expected 42/42 cell probes populated, got %d/%d", passedProbes, totalProbes)
+	if totalProbes != wantCount || passedProbes != wantCount {
+		t.Fatalf("expected %d/%d cell probes populated, got %d/%d", wantCount, wantCount, passedProbes, totalProbes)
 	}
 }

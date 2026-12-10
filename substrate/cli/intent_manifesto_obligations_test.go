@@ -233,10 +233,10 @@ func TestDomainSpecs_MatrixPolyglotHandshakeAndSessionObligations(t *testing.T) 
 	}
 	hs := handshake.HandshakeEvent{
 		DatabasesHealthy:   true,
-		GateCount:          42,
+		GateCount:          verify.RegisteredGateCount(),
 		BrownfieldTopology: &handshake.BrownfieldTopologyBrief{GovernanceMode: "STRICT"},
 	}
-	if !hs.DatabasesHealthy || hs.GateCount != 42 || !config.DefaultNomosConfig().Governance.Boundary.Enforce {
+	if !hs.DatabasesHealthy || hs.GateCount != verify.RegisteredGateCount() || !config.DefaultNomosConfig().Governance.Boundary.Enforce {
 		t.Fatalf("unexpected HandshakeEvent or DefaultNomosConfig: %+v", hs)
 	}
 	if (session.SessionTrajectory{TotalCount: 7, Stages: []session.TrajectoryStage{{ID: "BOOT"}}}).TotalCount != 7 {

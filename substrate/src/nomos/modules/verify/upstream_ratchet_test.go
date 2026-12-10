@@ -81,9 +81,9 @@ func TestUpstreamSurgicalRatchetAllowsInlineEditAndBlocksCollateralMove(t *testi
 		t.Fatalf("write extra.go: %v", err)
 	}
 	ctx2 := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo, TaskID: "SUB-99"}
-	moveRes, err := (&MaxFileLOCGate{}).Evaluate(ctx2)
+	moveRes, err := (&PackageMassGate{}).Evaluate(ctx2)
 	if err != nil || moveRes.Passed || !strings.Contains(moveRes.Message, "collateral extraction of baseline function ExistingHelper") {
-		t.Fatalf("expected collateral extraction to fail MaxFileLOCGate, got res=%+v err=%v", moveRes, err)
+		t.Fatalf("expected collateral extraction to fail PackageMassGate, got res=%+v err=%v", moveRes, err)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestUpstreamSurgicalRatchetRejectsForeignCopyrightEmail(t *testing.T) {
 	}
 
 	ctx := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo, TaskID: "SUB-99"}
-	res, err := (&MaxFileLOCGate{}).Evaluate(ctx)
+	res, err := (&PackageMassGate{}).Evaluate(ctx)
 	if err != nil || res.Passed || !strings.Contains(res.Message, "third-party copyright email <maintainer@upstream.dev>") {
 		t.Fatalf("expected foreign copyright email on net-new file to fail, got res=%+v err=%v", res, err)
 	}

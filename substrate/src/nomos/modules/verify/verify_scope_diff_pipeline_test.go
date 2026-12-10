@@ -202,7 +202,7 @@ func assertTouchedDebtFailsClosed(t *testing.T, pipe *verify.Pipeline, repo, wt 
 	wantSubstrings := map[string]string{
 		"magic_string_duplication": "taxonomy_jaccard_duplication",
 		"cognitive_debt":           "core_primitive_shadowing",
-		"max_file_loc":             "orphan_package_spillover",
+		"package_mass":             "orphan_package_spillover",
 		"anti_shim":                "orphaned_fixture",
 	}
 	for probe, wantSub := range wantSubstrings {

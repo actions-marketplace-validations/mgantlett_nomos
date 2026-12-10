@@ -6,6 +6,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,7 +94,7 @@ func executeInlineFastSyncAndVerifyReceipt(t *testing.T, repoDir string) {
 	if uErr := json.Unmarshal(noteRaw, &note); uErr != nil {
 		t.Fatalf("unmarshal release note: %v", uErr)
 	}
-	if !strings.Contains(note.WalkthroughContent, inlineMsg) || note.DoDGatesPassed < 42 {
+	if !strings.Contains(note.WalkthroughContent, inlineMsg) || note.DoDGatesPassed < verify.RegisteredGateCount() {
 		t.Fatalf("unexpected release receipt payload: %+v", note)
 	}
 }

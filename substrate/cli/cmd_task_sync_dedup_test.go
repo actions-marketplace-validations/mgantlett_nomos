@@ -66,10 +66,11 @@ func mustWriteTestFile(t *testing.T, path, content string) {
 }
 
 func syntheticPassingPipelineReport() *verify.PipelineReport {
+	n := verify.RegisteredGateCount()
 	return &verify.PipelineReport{
 		Passed:      true,
-		GatesTotal:  42,
-		GatesPassed: 42,
+		GatesTotal:  n,
+		GatesPassed: n,
 	}
 }
 
@@ -104,8 +105,9 @@ func TestVerifyReceiptCache_StagedWriteTreeHitOnCleanPostCommitHead(t *testing.T
 		t.Fatalf("expected post-commit HEAD^{tree} %s to equal pre-commit write-tree %s", headTree, stagedWriteTree)
 	}
 	rep, err := executeGateCheckForTask("SUB-101")
-	if err != nil || rep == nil || !rep.Passed || rep.GatesPassed != 42 {
-		t.Fatalf("expected executeGateCheckForTask to reuse 42/42 clean-tree receipt, got rep=%+v err=%v", rep, err)
+	want := verify.RegisteredGateCount()
+	if err != nil || rep == nil || !rep.Passed || rep.GatesPassed != want {
+		t.Fatalf("expected executeGateCheckForTask to reuse %d/%d clean-tree receipt, got rep=%+v err=%v", want, want, rep, err)
 	}
 }
 

@@ -332,7 +332,7 @@ func recordReleaseReceiptForSHA(in releaseReceiptInput) {
 
 	walkthroughContent := inspectcmd.NormalizeAndScrubWalkthrough(in.repoRoot, in.wtPath, in.rawWalkthrough)
 	gatesPassed := 42
-	if in.report != nil && in.report.GatesPassed >= 42 {
+	if in.report != nil && in.report.GatesPassed >= verify.RegisteredGateCount() {
 		gatesPassed = in.report.GatesPassed
 	}
 

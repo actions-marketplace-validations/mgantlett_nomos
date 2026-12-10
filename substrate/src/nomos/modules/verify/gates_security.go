@@ -67,8 +67,6 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 	if err != nil {
 		return leaks, err
 	}
-	absRoot, _ := filepath.Abs(root)
-	excludes := vscope.ResolveScopeExcludes(ctx, absRoot, absRoot)
 	for _, path := range files {
 		if sensorsummary.IsIgnoredSecretFile(path) || (impact.IsProhibitedEnvFileName(filepath.Base(path)) && impact.IsGitIgnoredPath(root, path)) {
 			continue
@@ -80,11 +78,6 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 		relPath := polygate.RelativeOrFullPath(root, path)
 		if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
 			leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, label))
-		}
-		if !shouldSkipCWESinkCheck(filepath.Join(absRoot, relPath), relPath, excludes) {
-			for _, cwe := range sensorsummary.ScanRatchetedCWELeaks(ctx, root, path, relPath, data) {
-				leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, cwe))
-			}
 		}
 	}
 	return leaks, nil
@@ -133,9 +126,6 @@ func evaluateScopedFileSecretLeaks(ctx *vscope.VerifyContext, root, path, name s
 	if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
 		leaks = append(leaks, relPath+" ("+label+")")
 	}
-	for _, cwe := range sensorsummary.ScanRatchetedCWELeaks(ctx, root, path, relPath, data) {
-		leaks = append(leaks, relPath+" ("+cwe+")")
-	}
 	return leaks
 }
 
@@ -157,7 +147,7 @@ func isGitIgnoredBuildDir(root, path, name string) bool {
 type IPLeakGate struct{}
 
 // Name returns the canonical display name.
-func (g *IPLeakGate) Name() string { return "Sovereign IP Leak & Dependency Gate (Law 7)" }
+func (g *IPLeakGate) Name() string { return "Sovereign IP Leak & Dependency Gate (Law 5)" }
 
 var bannedSovereignPrefixes = []string{
 	"github.com/mgantlett/nomos-sovereign",

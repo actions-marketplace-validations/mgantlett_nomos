@@ -30,7 +30,7 @@ graph LR
     GoSSoT["1. Define Go SSoT Struct & Validate()"] --> Reflect["2. Synthesize nomos.schema.json"]
     Reflect --> Trace["3. Bind // @intent #<TypeName> Anchors"]
     Trace --> Parity["4. nomos verify (ContractParityGate)"]
-    Parity --> DoD["5. nomos verify (42 Gates Exit 0)"]
+    Parity --> DoD["5. nomos verify (21-Cell Gates Exit 0)"]
 ```
 
 ---

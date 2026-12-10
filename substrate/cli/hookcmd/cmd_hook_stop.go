@@ -222,7 +222,7 @@ func buildUnverifiedStopDecision(wsRoot, branchLabel string, fileCount, strike, 
 		)
 	}
 	if containerSandbox && maxBlocks > maxContainerStopBlocks {
-		reason += " Headless autonomous session: no human operator is present to grant exceptions or relax nomos.yaml; you are pre-authorized and required to split/refactor complex modules into focused files (<400 LOC, CC/Cog <= 10), fix silent except blocks, and run 'nomos verify' until 42/42 gates pass."
+		reason += " Headless autonomous session: no human operator is present to grant exceptions or relax nomos.yaml; you are pre-authorized and required to split/refactor complex modules into focused files (<400 LOC, CC/Cog <= 10), fix silent except blocks, and run 'nomos verify' until all DoD gates pass."
 	}
 	if radarNote != "" {
 		reason += "\n" + radarNote

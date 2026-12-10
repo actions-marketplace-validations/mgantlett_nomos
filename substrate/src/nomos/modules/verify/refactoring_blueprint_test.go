@@ -110,13 +110,13 @@ func cloneWorker(items []int, mult int) int {
 		t.Fatal(err)
 	}
 
-	cdsGate := &CognitiveDebtGate{}
-	cdsRes, err := cdsGate.Evaluate(ctx)
+	cloneGate := &StructuralClonesGate{}
+	cloneRes, err := cloneGate.Evaluate(ctx)
 	if err != nil {
-		t.Fatalf("unexpected error evaluating CognitiveDebtGate: %v", err)
+		t.Fatalf("unexpected error evaluating StructuralClonesGate: %v", err)
 	}
-	if cdsRes.Passed || !strings.Contains(cdsRes.Message, "structural AST clone") {
-		t.Fatalf("expected CognitiveDebtGate to fail closed on structural AST clone, got: %+v", cdsRes)
+	if cloneRes.Passed || !strings.Contains(cloneRes.Message, "structural AST clone") {
+		t.Fatalf("expected StructuralClonesGate to fail closed on structural AST clone, got: %+v", cloneRes)
 	}
 }
 

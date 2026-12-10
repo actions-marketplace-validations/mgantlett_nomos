@@ -2,7 +2,6 @@
 package polygate
 
 import (
-	"bytes"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -217,25 +216,19 @@ func IndexBaselineFunctionDebts(funcs []astdebt.FunctionDebt) map[string]astdebt
 	return byName
 }
 
-// EvaluateRatchetedCDSViolations evaluates cognitive debt, clone, and design-slop ratchets across target metrics.
+// EvaluateRatchetedCDSViolations evaluates single-file cognitive debt ratchets across target metrics.
 func EvaluateRatchetedCDSViolations(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, sources map[string][]byte, thresh astdebt.Thresholds) []string {
 	if !vscope.IsBrownfieldRatchetActive(ctx) {
 		return evaluateNonRatchetCDS(ctx, root, metrics, sources, thresh)
 	}
 	var newFileMetrics []astdebt.FileMetric
-	changedSources, baseSources := make(map[string][]byte), make(map[string][]byte)
 	var violations []string
 	for _, m := range metrics {
 		absPath := filepath.Join(root, m.Name)
 		baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath)
 		if !ok {
 			newFileMetrics = append(newFileMetrics, m)
-			changedSources[m.Name] = sources[m.Name]
 			continue
-		}
-		if !bytes.Equal(sources[m.Name], baseBytes) {
-			changedSources[m.Name] = sources[m.Name]
-			baseSources[m.Name] = baseBytes
 		}
 		if !IsUpstreamSurgicalRatchet(ctx) {
 			if recipe := evaluateSingleRatchetedCDS(m, absPath, sources[m.Name], baseBytes, thresh); recipe != "" {
@@ -243,13 +236,12 @@ func EvaluateRatchetedCDSViolations(ctx *vscope.VerifyContext, root string, metr
 			}
 		}
 	}
-	violations = append(violations, astdebt.EnrichCDSViolations(root, newFileMetrics, sources, thresh, false)...)
-	return append(violations, EvaluateNetNewBrownfieldClonesAndSlop(ctx, root, changedSources, baseSources, thresh)...)
+	return append(violations, astdebt.EnrichCDSViolations(root, newFileMetrics, sources, thresh, false)...)
 }
 
 func evaluateNonRatchetCDS(ctx *vscope.VerifyContext, root string, metrics []astdebt.FileMetric, sources map[string][]byte, thresh astdebt.Thresholds) []string {
 	if vscope.IsWorktreeContext(ctx, root) {
-		return astdebt.EnrichCDSViolations(root, metrics, sources, thresh, true)
+		return astdebt.EnrichCDSViolations(root, metrics, sources, thresh, false)
 	}
 	modSet := resolveNonWorktreeModifiedSet(ctx, root)
 	if len(modSet) == 0 {
@@ -263,7 +255,7 @@ func evaluateNonRatchetCDS(ctx *vscope.VerifyContext, root string, metrics []ast
 			subSources[m.Name] = sources[m.Name]
 		}
 	}
-	return astdebt.EnrichCDSViolations(root, subMetrics, subSources, thresh, true)
+	return astdebt.EnrichCDSViolations(root, subMetrics, subSources, thresh, false)
 }
 
 func evaluateSingleRatchetedCDS(m astdebt.FileMetric, absPath string, curSrc, baseBytes []byte, thresh astdebt.Thresholds) string {
@@ -321,44 +313,4 @@ func selectTopOffendingFunctionDelta(curFns, baseFns []astdebt.FunctionDebt) (as
 		}
 	}
 	return bestCur, bestBase, bestDelta
-}
-
-// EvaluateNetNewBrownfieldClonesAndSlop detects net-new structural clones and polyglot design slop on modified files.
-func EvaluateNetNewBrownfieldClonesAndSlop(ctx *vscope.VerifyContext, root string, changedSources, baseSources map[string][]byte, thresh astdebt.Thresholds) []string {
-	if len(changedSources) == 0 || IsUpstreamSurgicalRatchet(ctx) || (ctx != nil && (ctx.IsBaseline || ctx.AllFiles)) {
-		return nil
-	}
-	violations := detectNetNewCloneViolations(changedSources, baseSources, thresh)
-	for _, rel := range sortedMapKeys(changedSources) {
-		if isBrownfieldSlopCandidate(rel) {
-			cur := astdebt.DetectPolyglotDesignSlop(root, map[string][]byte{rel: changedSources[rel]})
-			violations = append(violations, FilterNetNewLineViolations(ctx, root, filepath.Join(root, rel), cur, func(baseBytes []byte) []string {
-				return astdebt.DetectPolyglotDesignSlop(root, map[string][]byte{rel: baseBytes})
-			})...)
-		}
-	}
-	return violations
-}
-
-func isBrownfieldSlopCandidate(rel string) bool {
-	ext := filepath.Ext(rel)
-	return !strings.EqualFold(ext, astdebt.ExtGo) && !strings.EqualFold(ext, astdebt.ExtSvelte) && IsPolyglotTargetFile(rel)
-}
-
-func detectNetNewCloneViolations(changedSources, baseSources map[string][]byte, thresh astdebt.Thresholds) []string {
-	minLines := thresh.MinCloneLines
-	if minLines <= 0 {
-		minLines = astdebt.DefaultMinCloneLines
-	}
-	baseHashes := make(map[string]bool)
-	for _, cg := range astdebt.DetectStructuralClones(baseSources, minLines) {
-		baseHashes[cg.Hash] = true
-	}
-	var netNew []astdebt.CloneGroup
-	for _, cg := range astdebt.DetectStructuralClones(changedSources, minLines) {
-		if !baseHashes[cg.Hash] {
-			netNew = append(netNew, cg)
-		}
-	}
-	return astdebt.FormatCloneViolations(netNew)
 }

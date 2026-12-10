@@ -27,7 +27,7 @@ func RenderXrayTerminal(rep *xray.XrayReport) string {
 	appendLipglossThreeStepRamp(&sb, rep.RampSteps)
 	nextSummary := "Freeze existing brownfield debt into a Day-0 ratchet baseline"
 	if rep.Initialized {
-		nextSummary = "Evaluate all 42 deterministic Definition of Done gates across the repository"
+		nextSummary = "Evaluate all registered deterministic Definition of Done gates across the repository"
 	}
 	actions := []types.ActionAffordance{
 		{Command: rep.NextCommand, Summary: nextSummary},

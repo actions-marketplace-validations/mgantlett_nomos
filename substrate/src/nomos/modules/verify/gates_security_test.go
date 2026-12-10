@@ -149,7 +149,11 @@ func TestSecretGateSkipsCWESinksInConfiguredExcludesWhileCatchingRealKeys(t *tes
 	g := &SecretGate{}
 	res, err := g.Evaluate(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir})
 	if err != nil || !res.Passed {
-		t.Fatalf("expected excluded bundle CWE pattern to be skipped, got passed=%v msg=%q err=%v", res.Passed, res.Message, err)
+		t.Fatalf("expected excluded bundle CWE pattern to be skipped by SecretGate, got passed=%v msg=%q err=%v", res.Passed, res.Message, err)
+	}
+	cweRes, cweErr := (&CWESinksGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir})
+	if cweErr != nil || !cweRes.Passed {
+		t.Fatalf("expected excluded bundle CWE pattern to be skipped by CWESinksGate, got passed=%v msg=%q err=%v", cweRes.Passed, cweRes.Message, cweErr)
 	}
 	syntheticKey := "AKIA" + "IOSFODNN7EXAMPLE"
 	if err := os.WriteFile(filepath.Join(bundledDir, "key.js"), []byte(`const k = "`+syntheticKey+`";`), 0o644); err != nil {

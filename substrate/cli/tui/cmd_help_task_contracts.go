@@ -33,7 +33,7 @@ by the mandatory 3-section contract (Scope & Context, Acceptance Criteria, Verif
 
 	HelpTaskPairLong = `Atomically allocate and bind twinned INT-<N> (Intent) and SUB-<N> (Substrate)
 Living Ledger task cards so specification and implementation evolve in lockstep.`
-	HelpTaskPairExample = `  nomos task pair "Add schema gate" --int-scope "Document contract spec" --sub-scope "Implement Go gate" --ac "42/42 gates pass" --verify "nomos verify"`
+	HelpTaskPairExample = `  nomos task pair "Add schema gate" --int-scope "Document contract spec" --sub-scope "Implement Go gate" --ac "All DoD gates pass" --verify "nomos verify"`
 
 	HelpTaskChoreLong = `Provision a single-turn fast-lane task (burden 1) directly into an isolated git
 worktree in EDIT phase with an active CapBAC lease and zero card boilerplate.`
@@ -63,7 +63,7 @@ with a canonical [KEY] type(scope) subject, flowing rationale prose, and RFC 822
 Definition of Done quality gates across the 7x3 Canonical Invariant Suite.`
 	HelpTaskReviewExample = `  nomos task review SUB-101`
 
-	HelpTaskSyncLong = `Execute an atomic Two-Phase Commit (2PC) release: verify all 42 DoD quality gates,
+	HelpTaskSyncLong = `Execute an atomic Two-Phase Commit (2PC) release: verify all registered DoD quality gates,
 validate the walkthrough summary, fast-forward merge onto trunk, seal a cryptographic
 SHA-256 Git Note receipt, distill verified patterns into Mneme, and prune the worktree.`
 	HelpTaskSyncExample = `  nomos task sync SUB-101 -m "Tighten boundary validation and add unit tests"

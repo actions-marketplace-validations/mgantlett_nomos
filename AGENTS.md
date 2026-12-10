@@ -44,7 +44,7 @@
 | `TC-AGT-01` | Direct commit on `main` | Law 3 (Hermetic Worktree) | CapBAC Pre-Commit Hook | Fail Closed (Exit 1) |
 | `TC-AGT-02` | invalid: `nomos task create "Task" --key CUST-1` | Law 6 (Canonical Singularity) | Regex Key Gate (`task.ValidateTaskKey`) | Fail Closed (`ERR_CANONICAL_VIOLATION`) |
 | `TC-AGT-03` | Direct internal database file tampering | Law 1 (Database Encapsulation) | ForbiddenCommandGate | Fail Closed (`ERR_DIRECT_DB_ACCESS_FORBIDDEN`) |
-| `TC-AGT-04` | Execute `nomos verify` | Law 2 (Non-Verbal Proof) | 42 Quality Gates | Pass (Exit 0) |
+| `TC-AGT-04` | Execute `nomos verify` | Law 2 (Non-Verbal Proof) | 21-Cell DoD Quality Gates | Pass (Exit 0) |
 | `TC-AGT-05` | Symlink creation in repository | Law 6 (Canonical Singularity) | ZeroFilesystemAliasGate | Fail Closed (`ERR_SYMLINK_FORBIDDEN`) |
 | `TC-AGT-06` | Cross-plane commit (`INT-*` modifying code roots) | Law 7 (Plane Separation) | PlaneSeparationGate | Fail Closed (`ERR_CROSS_PLANE_MUTATION`) |
 | `TC-AGT-07` | Function returns hollow stub or skips test | Law 2 (Non-Verbal Proof) | AntiShimGate | Fail Closed (`ERR_TRIVIAL_PASS_SHIM`) |

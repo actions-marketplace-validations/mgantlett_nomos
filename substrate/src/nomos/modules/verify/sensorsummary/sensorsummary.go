@@ -35,13 +35,14 @@ var unindexedCodeExts = map[string]bool{
 
 var canonicalProbeSensors = map[string]string{
 	"anti_shim": "ast", "docstrings": "ast", "complexity": "ast", "max_file_loc": "ast",
-	"cognitive_debt": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
+	"package_mass": "ast", "cognitive_debt": "ast", "structural_clones": "ast",
+	"design_slop": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
 	"unchecked_errors": "ast", "dead_code": "ast", "contract_parity": "ast",
 	"ui_anti_mask": "ast", "zero_alias": "ast", "intent_traceability": "ast",
 	"intent_steelman": "ast", "gate_integrity_proof": "ast",
 	"go_toolchain": "test_coverage", "coverage": "test_coverage",
 	"tdd": "test_coverage", "visual_regression": "test_coverage",
-	"secret": "secret", "broken_wire": "links", "forbidden_literals": "secret",
+	"secret": "secret", "cwe_sinks": "secret", "broken_wire": "links", "forbidden_literals": "secret",
 	"ip_leak": "secret", "infra_ingress": "secret",
 }
 

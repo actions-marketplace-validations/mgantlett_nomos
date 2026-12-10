@@ -1,6 +1,6 @@
 {
   "cli.root.short": "Substrato determinístico de execução entre agentes de código e Git",
-  "cli.root.long": "Nomos Open-Core: Substrato Determinístico de Execução\nBarreiras progressivas entre agentes de código e Git: raio-X somente leitura sem gravação, proteção de branches feat/*, 42 barreiras determinísticas de qualidade, memória SQLite baseada em recibos e worktree Git isolados opcionais.",
+  "cli.root.long": "Nomos Open-Core: Substrato Determinístico de Execução\nBarreiras progressivas entre agentes de código e Git: raio-X somente leitura sem gravação, proteção de branches feat/*, barreiras determinísticas de qualidade em 21 células invariantes, memória SQLite baseada em recibos e worktree Git isolados opcionais.",
   "cli.root.flag.lang": "Idioma de exibição para mensagens CLI voltadas ao usuário (en, pl, pt-br)",
   "cli.root.flag.help_agent": "Exibir comandos internos de ciclo de vida do agente e RPC",
   "cli.root.group.lifecycle": "Comandos de Área de Trabalho e Ciclo de Vida:",

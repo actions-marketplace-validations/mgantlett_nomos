@@ -91,9 +91,9 @@ func TestCognitiveDebtGate_BlocksCrossPackageCloneInDiffScope(t *testing.T) {
 	writeTestRepoFile(t, wtDir, "pkg/b/hook.go", cloneTestBlockSource("b", "ParseHook", "_b"))
 
 	ctx := &vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-99", Phase: "EDIT"}
-	res, err := (&CognitiveDebtGate{}).Evaluate(ctx)
+	res, err := (&StructuralClonesGate{}).Evaluate(ctx)
 	if err != nil {
-		t.Fatalf("CognitiveDebtGate error: %v", err)
+		t.Fatalf("StructuralClonesGate error: %v", err)
 	}
 	if res.Passed || !strings.Contains(res.Message, "structural AST clone") ||
 		!strings.Contains(res.Message, "pkg/a/lexer.go") || !strings.Contains(res.Message, "pkg/b/hook.go") {
@@ -101,9 +101,9 @@ func TestCognitiveDebtGate_BlocksCrossPackageCloneInDiffScope(t *testing.T) {
 	}
 
 	writeTestRepoFile(t, wtDir, "pkg/a/lexer.go", "package a\n\n// Delegate moves scanning out of lexer.\nfunc Delegate() string { return \"ok\" }\n")
-	resAfter, errAfter := (&CognitiveDebtGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-99", Phase: "EDIT"})
+	resAfter, errAfter := (&StructuralClonesGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-99", Phase: "EDIT"})
 	if errAfter != nil {
-		t.Fatalf("CognitiveDebtGate after move error: %v", errAfter)
+		t.Fatalf("StructuralClonesGate after move error: %v", errAfter)
 	}
 	if !resAfter.Passed {
 		t.Fatalf("expected intra-worktree move to pass once source clone removed, got %+v", resAfter)
@@ -118,9 +118,9 @@ func TestCognitiveDebtGate_IgnoresPreExistingBaselineCloneOnUnrelatedEdit(t *tes
 	repoDir, wtDir := setupStrictDiffRepoWithWorktree(t, "feature/SUB-100", "worktrees/demo-SUB-100", initial)
 	writeTestRepoFile(t, wtDir, "pkg/b/hook.go", cloneTestBlockSource("b", "ParseHook", "_b")+"\n// Touch returns updated marker.\nfunc Touch() string {\n\tv := \"v2\"\n\treturn v\n}\n")
 
-	res, err := (&CognitiveDebtGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-100", Phase: "EDIT"})
+	res, err := (&StructuralClonesGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-100", Phase: "EDIT"})
 	if err != nil {
-		t.Fatalf("CognitiveDebtGate error: %v", err)
+		t.Fatalf("StructuralClonesGate error: %v", err)
 	}
 	if !res.Passed {
 		t.Fatalf("expected unrelated edit in file with pre-existing clone to pass, got %+v", res)
@@ -145,7 +145,7 @@ func TestMaxFileLOCGate_AndFastRadar_BlockNetNewMicroFileInHighFanoutPackage(t *
 	initial["pkg/crowded/f27.go"] = buildPaddedGoFile("crowded", "Fn27", 40)
 
 	repoDir, wtDir := setupStrictDiffRepoWithWorktree(t, "feature/SUB-101", "worktrees/demo-SUB-101", initial)
-	baseRes, baseErr := (&MaxFileLOCGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, AllFiles: true, IsBaseline: true})
+	baseRes, baseErr := (&PackageMassGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, AllFiles: true, IsBaseline: true})
 	if baseErr != nil || !baseRes.Passed {
 		t.Fatalf("expected baseline AllFiles pass on main, err=%v res=%+v", baseErr, baseRes)
 	}
@@ -153,12 +153,12 @@ func TestMaxFileLOCGate_AndFastRadar_BlockNetNewMicroFileInHighFanoutPackage(t *
 	microSrc := buildPaddedGoFile("crowded", "ExtraHelper", 30)
 	extraAbs := writeTestRepoFile(t, wtDir, "pkg/crowded/linux_mount.go", microSrc)
 
-	wtRes, wtErr := (&MaxFileLOCGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-101", Phase: "EDIT"})
+	wtRes, wtErr := (&PackageMassGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-101", Phase: "EDIT"})
 	if wtErr != nil {
-		t.Fatalf("MaxFileLOCGate error: %v", wtErr)
+		t.Fatalf("PackageMassGate error: %v", wtErr)
 	}
 	if wtRes.Passed || !strings.Contains(wtRes.Message, "micro-file fragment") {
-		t.Fatalf("expected MaxFileLOCGate to block net-new micro-file in high-fanout package, got %+v", wtRes)
+		t.Fatalf("expected PackageMassGate to block net-new micro-file in high-fanout package, got %+v", wtRes)
 	}
 
 	radarRes, radarErr := sensorsummary.EvaluateFastFileRadar(repoDir, extraAbs)
@@ -177,9 +177,9 @@ func TestMaxFileLOCGate_AndFastRadar_BlockNetNewMicroFileInHighFanoutPackage(t *
 	}
 
 	writeTestRepoFile(t, wtDir, "pkg/crowded/linux_mount.go", "//go:build linux\n\n"+microSrc)
-	tagRes, tagErr := (&MaxFileLOCGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-101", Phase: "EDIT"})
+	tagRes, tagErr := (&PackageMassGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: wtDir, TaskID: "SUB-101", Phase: "EDIT"})
 	if tagErr != nil {
-		t.Fatalf("MaxFileLOCGate build-tag error: %v", tagErr)
+		t.Fatalf("PackageMassGate build-tag error: %v", tagErr)
 	}
 	if !tagRes.Passed {
 		t.Fatalf("expected build-tagged micro-file to be exempt, got %+v", tagRes)

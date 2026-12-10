@@ -1,6 +1,6 @@
 {
   "cli.root.short": "Deterministyczna warstwa wykonawcza między agentami programistycznymi a Git",
-  "cli.root.long": "Nomos Open-Core: Deterministyczna Warstwa Wykonawcza\nStopniowe zabezpieczenia między agentami a Git: bezinwazyjna diagnostyka X-Ray, ochrona branchy feat/*, 42 deterministyczne bramki jakości, pamięć SQLite oparta na potwierdzeniach oraz opcjonalne izolowane worktree.",
+  "cli.root.long": "Nomos Open-Core: Deterministyczna Warstwa Wykonawcza\nStopniowe zabezpieczenia między agentami a Git: bezinwazyjna diagnostyka X-Ray, ochrona branchy feat/*, deterministyczne bramki jakości w 21 komórkach niezmienników, pamięć SQLite oparta na potwierdzeniach oraz opcjonalne izolowane worktree.",
   "cli.root.flag.lang": "Język komunikatów CLI dla użytkownika (en, pl, pt-br)",
   "cli.root.flag.help_agent": "Pokaż wewnętrzne polecenia cyklu życia agenta i RPC",
   "cli.root.group.lifecycle": "Polecenia obszaru roboczego i cyklu życia:",

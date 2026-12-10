@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 var deprecatedDocSurfaceTokens = []string{
@@ -27,7 +30,7 @@ var deprecatedDocSurfaceTokens = []string{
 // RenderCapabilitiesSummaryLine synthesizes the canonical compiled count clause embedded in CAPABILITIES.md.
 // @intent go_ssot_and_json_schema_spec.md
 func RenderCapabilitiesSummaryLine(cat CapabilitiesCatalog) string {
-	probes := cat.GatesCount * 2
+	probes := verify.RegisteredGateCount()
 	return fmt.Sprintf(
 		"`%d` compiled capability descriptors: `%d` architectural engines, `%d` CLI root commands, `%d` ambient lifecycle hook interceptors, `%d` embedded Just-In-Time playbooks, and `7` Laws x `3` Defense Rings = `%d` Invariant Cells = `%d` deterministic quality gate probes",
 		cat.TotalCount, cat.EnginesCount, cat.CLICount, cat.HooksCount, cat.DirectivesCount, cat.GatesCount, probes,
@@ -37,11 +40,29 @@ func RenderCapabilitiesSummaryLine(cat CapabilitiesCatalog) string {
 // RenderCanonicalLLMsTxt synthesizes the canonical root llms.txt document from compiled CapabilitiesCatalog counts.
 // @intent go_ssot_and_json_schema_spec.md
 func RenderCanonicalLLMsTxt(cat CapabilitiesCatalog) string {
-	probes := cat.GatesCount * 2
+	probes := verify.RegisteredGateCount()
 	if probes <= 0 {
-		probes = 42
+		probes = cat.GatesCount * 2
 	}
 	return renderLLMsHeaderAndSetup(probes, cat.EnginesCount) + renderLLMsCapabilitiesAndCLI(probes)
+}
+
+func countProbeSensorBuckets() (astCount, structuralCount, runtimeCount, securityCount int) {
+	for _, cell := range verify.DefaultBaselineCells() {
+		for _, pid := range cell.ProbeIDs {
+			switch sensorsummary.SensorForProbeID(pid, cell.Ring) {
+			case "ast":
+				astCount++
+			case "test_coverage":
+				runtimeCount++
+			case "secret", "links":
+				securityCount++
+			default:
+				structuralCount++
+			}
+		}
+	}
+	return astCount, structuralCount, runtimeCount, securityCount
 }
 
 func renderLLMsHeaderAndSetup(probes, engines int) string {
@@ -85,6 +106,7 @@ When a developer asks an AI coding agent to install or configure Nomos in their 
 }
 
 func renderLLMsCapabilitiesAndCLI(probes int) string {
+	astCnt, structCnt, rtCnt, secCnt := countProbeSensorBuckets()
 	return fmt.Sprintf(`
 ## Quickstart & Progressive Onboarding
 
@@ -101,7 +123,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 ## Core Capabilities (100%% Local Static Go Binary)
 
 - **Default Invisible Branch Guard (`+"`isolation_mode: \"branch\"`"+`):** Blocks direct commits on `+"`main`"+` and config tampering while plain `+"`git commit`"+` on `+"`feat/*`"+` branches runs %[1]d deterministic gates and distills lessons automatically.
-- **%[1]d Deterministic Anti-Reward-Hacking Quality Gates (`+"`nomos verify`"+`):** Evaluates %[1]d compiled pure-Go deterministic gates (15 AST, 13 structural/Git, 9 runtime/toolchain, 5 security) across 12 languages (Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, PHP) in ~460ms (~24ms single-file) with zero LLM judge tokens.
+- **%[1]d Deterministic Anti-Reward-Hacking Quality Gates (`+"`nomos verify`"+`):** Evaluates %[1]d compiled pure-Go deterministic gates (%[2]d AST, %[3]d structural/Git, %[4]d runtime/toolchain, %[5]d security) across 12 languages (Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, PHP) in ~460ms (~24ms single-file) with zero LLM judge tokens.
 - **~4ms Pre-Tool Security Airlock & Loop Breaker (`+"`nomos hook`"+`):** Blocks credential reads (`+"`~/.ssh`"+`, `+"`~/.aws`"+`, `+"`~/.kube`"+`), cloud metadata SSRF, unverified "tests pass" claims, and 3-strike tool loops.
 - **Diff-Scoped Mutation Proofs (`+"`nomos verify --pr --mutate-diff`"+`):** Mutates newly added conditionals and return values across Go, TypeScript/JS, and Python to reject tautological unit tests before merge.
 - **Receipt-Gated Episodic Memory (`+"`nomos mem`"+` / `+"`nomos mcp`"+`):** Persists verified `+"`pitfall`"+` and `+"`pattern`"+` lessons in pure-Go SQLite WAL (`+"`mneme.db`"+`) with `+"`<50ms`"+` recall and read-only JSON-RPC 2.0 MCP exposure.
@@ -119,7 +141,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
   - `+"`nomos --help-agent`"+` - Reveals internal agent lifecycle RPCs (`+"`handshake`"+`, `+"`hook`"+`, `+"`capabilities`"+`, `+"`directive`"+`, `+"`physics`"+`, `+"`session`"+`, `+"`mcp`"+`).
 - **Optional Worktree Lifecycle (`+"`--worktrees`"+` Mode Only):**
   - `+"`nomos task chore \"<title>\"`"+` | `+"`nomos task start <KEY> --edit`"+` | `+"`nomos task sync <KEY> -m \"<summary>\"`"+`
-`, probes)
+`, probes, astCnt, structCnt, rtCnt, secCnt)
 }
 
 // VerifyDocSurfaceParity checks root llms.txt byte parity and CAPABILITIES.md count/ID parity against compiled catalog metadata.

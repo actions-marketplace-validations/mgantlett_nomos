@@ -59,7 +59,7 @@ func renderTaskShowNextActions(out io.Writer, rec task.TaskInspectionRecord) {
 		actions = append(actions,
 			types.ActionAffordance{
 				Command: "nomos verify",
-				Summary: "Evaluate 42 Definition of Done quality gates on task worktree",
+				Summary: "Evaluate all registered Definition of Done quality gates on task worktree",
 			},
 			types.ActionAffordance{
 				Command: fmt.Sprintf(`nomos task sync %s -m "<summary>"`, rec.Key),

@@ -8,7 +8,7 @@ date: "2026-09-27"
 flow:
     - REVIEW
 items:
-    - "The Seven Laws & 21 Invariant Cells: 3 concentric defense rings (Syntactic, Dynamic, Cryptographic) with 42 DoD quality gates"
+    - "The Seven Laws & 21 Invariant Cells: 3 concentric defense rings (Syntactic, Dynamic, Cryptographic) with dynamic RegisteredGateCount() DoD quality gates"
     - "Non-Verbal AST Proofs: Verification requires exit code 0 and AST proofs, never conversational prose"
     - "Mandatory Commit Trailers: Task, Plane, Tier, Executor, and Skip receipts declared in commit payload"
     - "Ed25519 Cryptographic Receipts: Release sync signs commit SHA and walkthrough hash to refs/notes/nomos/releases"
@@ -18,7 +18,7 @@ phases:
 plane: intent
 priority: high
 status: active
-summary: "The Seven Laws of Deterministic Engineering, 21 Invariant Cells Suite across 3 Defense Rings (42 DoD Quality Gates), non-verbal AST verification, and Ed25519 commit receipts."
+summary: "The Seven Laws of Deterministic Engineering, 21 Invariant Cells Suite across 3 Defense Rings (all registered DoD Quality Gates), non-verbal AST verification, and Ed25519 commit receipts."
 title: "The Seven Laws DoD Verification & Cryptographic Release Directives"
 type: spec
 ---
@@ -39,7 +39,7 @@ Nomos evaluates mutations deterministically across The Seven Laws and 21 Invaria
 3. *Ring 3: Cryptographic Defense Ring (Byte Parity & Receipts)*: CapBAC lease auth, release receipts in Git Notes, mathematical gate mutation integrity + 2PC walkthrough receipts, byte parity, and secret scanning.
 
 ### Non-Verbal Proof Law (Law 2)
-Zero trust in conversational claims. Code correctness requires full compilation exit code 0 and deterministic satisfaction across all 21 Invariant Cells (42 DoD Quality Gates).
+Zero trust in conversational claims. Code correctness requires full compilation exit code 0 and deterministic satisfaction across all 21 Invariant Cells (all registered DoD Quality Gates).
 
 ### Mandatory Commit Trailers
 Every release commit merged into protected trunk `main` must declare compliant git commit trailers:
@@ -60,8 +60,8 @@ On successful two-phase release sync (`nomos task sync`), the substrate attaches
   "task_key": "SUB-740",
   "commit_sha": "a1b2c3d4e5f67890123456789abcdef012345678",
   "walkthrough_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "gates_passed": 42,
-  "gates_total": 42,
+  "gates_passed": 46,
+  "gates_total": 46,
   "gate_results": {
     "ast_build_veracity": true,
     "cognitive_budget": true,
