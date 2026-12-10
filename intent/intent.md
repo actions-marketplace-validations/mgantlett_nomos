@@ -132,4 +132,4 @@ func ValidateWorktreeBoundary(repoRoot, currentBranch, targetFile string) error
 3. **Context7 Documentation Indexing (`context7.json`)**: Root `context7.json` defines curated documentation exclusions and Day-0 agent onboarding rules for Context7 retrieval. It preserves Apache-2.0 open-core boundaries and points zero-install lookups to `https://sophialabs.ca/mcp`.
 2. **Enforcing 7x3 Matrix Coordinates**: `Cell 4.1 (intent_steelman)`, `Cell 4.1 (intent_traceability)`, `Cell 6.1 (zero_filesystem_alias)`, and `Cell 7.1 (plane_separation)`.
 3. **Executable Obligation Suite**: `substrate/cli/intent_manifesto_obligations_test.go` binds `TC-INT-01` through `TC-INT-06` and all 8 canonical domain specifications.
-4. **Verification Command**: Execute `nomos verify` across all 42 Definition of Done quality gates and assert exit code `0`.
+4. **Verification Command**: Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.

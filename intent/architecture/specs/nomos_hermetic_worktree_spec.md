@@ -388,4 +388,4 @@ During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` direc
    - `Cell 3.2 (hermetic_worktree)` and `Cell 3.2 (git_hygiene)` enforce worktree confinement and `SafeGitCommand` subprocess wrapping.
    - `Cell 3.3 (release_receipt)` verifies Two-Phase Commit (`2PC`) release attestation in `refs/notes/nomos/releases`.
 3. **Deterministic Verification:**
-   - Execute `nomos verify` across all 42 Definition of Done quality gates and assert exit code `0`.
+   - Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.

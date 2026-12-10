@@ -54,7 +54,7 @@ flowchart TD
     Tensor["SOFTWARE PHYSICS TENSOR"] --> Mass["1. FILE MASS & INERTIA<br/>(McCabe / AST)"]
     Tensor --> Drag["2. VISCOSITY & DRAG<br/>(Shannon Information Entropy)"]
     Tensor --> CCD["3. CONTINUOUS COLLISION<br/>(CCD Worktree Graphs)"]
-    Tensor --> Reentry["4. 2PC RE-ENTRY ENVELOPE<br/>(42 DoD Gates)"]
+    Tensor --> Reentry["4. 2PC RE-ENTRY ENVELOPE<br/>(21-Cell DoD Gates)"]
 ```
 
 ### 3.1 Kinematics, File Mass & Inertia
@@ -475,7 +475,7 @@ type FederatedConsumerSignal struct {
 | **AST Mass & Inertia (`#FileMass`)** | `substrate/cli/physics.go` | `nomos physics [--json]` worktree mass & file breakdown |
 | **Worktree Mutation Hull (`#WorktreeHull`)** | `substrate/cli/physics.go` | Active `worktrees/*` AST export/import & touched-file hulls |
 | **Continuous Collision (`#CollisionVector`)** | `substrate/cli/physics.go` (`DetectCollision`) | `GREEN` / `YELLOW` / `RED` pairwise collision alerts in `nomos physics` |
-| **Gate Outcome SSoT (`#GateResult`)** | `substrate/src/nomos/modules/verify/vscope` | `ResolveTargetRoot` and `NewGateOutcome` across 42 DoD gates |
+| **Gate Outcome SSoT (`#GateResult`)** | `substrate/src/nomos/modules/verify/vscope` | `ResolveTargetRoot` and `NewGateOutcome` across all registered DoD gates |
 | **High-Frequency Phase Loop** | `substrate/src/nomos/modules/telemetry` | Structured JSON telemetry snapshots |
 | **2PC Re-entry Touchdown** | `substrate/src/nomos/modules/task/git_notes.go` | Cryptographic release receipt in Git Notes (`refs/notes/nomos/releases`) |
 
@@ -501,7 +501,7 @@ type PackageTestReceipt struct {
 | `TC-PHY-01` | AST Mass & Complexity | File LOC `> 400` or function cyclomatic complexity `> 15` | `FAIL` (Mass budget exceeded) |
 | `TC-PHY-02` | Continuous Collision (CCD) | Disjoint file sets across parallel worktrees ($C(W_i, W_j) = \emptyset$) | `PASS` (`GREEN` clear parallel flight) |
 | `TC-PHY-03` | Continuous Collision (CCD) | Overlapping symbol/file mutation ($C(W_i, W_j) \ne \emptyset$) | `WARN/BLOCK` (`RED` collision alert) |
-| `TC-PHY-04` | 2PC Atmospheric Re-entry | Any of the 42 DoD gates exits non-zero during `nomos task sync` | `FAIL` (Wave-off; trunk `main` untouched) |
+| `TC-PHY-04` | 2PC Atmospheric Re-entry | Any registered DoD gate exits non-zero during `nomos task sync` | `FAIL` (Wave-off; trunk `main` untouched) |
 | `TC-SES-01` | Multi-Agent Session Discovery | `nomos session list` across active workstation seats | `PASS` (Enumerates `AgentSession` records and worktree bindings) |
 | `TC-SES-02` | 7-Stage Causal Trajectory | `InferTrajectory` over transcript tool invocations (`SessionTrajectory`) | `PASS` (Resolves `BOOT` through `RELEASE` milestone stages) |
 | `TC-SES-03` | Sentinel PRM Integrity Audit | `SentinelScorecard` evaluation over session transcript | `PASS` (Scores process invariant compliance in $[0, 100]$) |
@@ -533,5 +533,5 @@ type PackageTestReceipt struct {
 
 1. **Compiled Physics SSoT**: `substrate/cli/physics.go` and `substrate/src/nomos/modules/mtpo/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, and `VerifySyncSerializability`.
 2. **Cohesive Verify & CLI Boundaries**: `vscope` centralizes `ResolveTargetRoot` and `NewGateOutcome`, `intentlint` owns twin-surface and obligation checks, `sensorsummary` hosts `EvaluateFastFileRadar`, and `taskcmd`/`initcmd` encapsulate subcommand execution.
-3. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / cognitive_debt)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
-4. **Deterministic Gate Execution**: Run `nomos verify` to pass all 42 Definition of Done quality gates with exit code `0`.
+3. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / package_mass / cognitive_debt / structural_clones / design_slop)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
+4. **Deterministic Gate Execution**: Run `nomos verify` to pass all registered Definition of Done quality gates across the 21 Invariant Cells with exit code `0`.

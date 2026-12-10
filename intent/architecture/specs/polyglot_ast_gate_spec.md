@@ -21,7 +21,7 @@ Gen 2 Nomos quality gates relied on stateless line-scanning regex heuristics for
 
 In strict compliance with **Law 2 (The Non-Verbal Proof Law)**, this specification formalizes the **Pure-Go Polyglot AST Gate and X-Ray Engine** (`polyast` and `xray`). The engine executes `go/ast` for Go alongside pure-Go comment- and string-stripping parsers across TypeScript, JavaScript, Svelte, Python, Ruby, and Rust. It also covers C/C++, Java, Kotlin, C#, and PHP (12 code families). All parsers compile with `CGO_ENABLED=0` and require zero WebAssembly or C runtimes. The engine also validates HTML, CSS, YAML, and Markdown files.
 
-The engine binds directly to `polyast.PolyglotASTEngine` and `polyast.GateEvaluationReport` (`substrate/src/nomos/modules/verify/polyast/types.go`). It evaluates extracted AST metrics against `config.ThresholdsConfig` (`nomos.yaml` and `nomos.schema.json`) across all 42 DoD gates.
+The engine binds directly to `polyast.PolyglotASTEngine` and `polyast.GateEvaluationReport` (`substrate/src/nomos/modules/verify/polyast/types.go`). It evaluates extracted AST metrics against `config.ThresholdsConfig` (`nomos.yaml` and `nomos.schema.json`) across all registered DoD gates in the 21 Invariant Cells.
 
 ```mermaid
 graph TD
@@ -483,4 +483,4 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Polyglot toolchain drivers & unified baseline ratchet (`PolyglotToolchainSpec`, `EvaluateRatchetedCDSViolations`) | `substrate/src/nomos/modules/verify/polygate/toolchain_runner.go`, `brownfield_ratchet.go` | `Cell 2.2 (go_toolchain / coverage)`, `Cell 7.1 (brownfield_ratchet)` |
 | Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
 
-Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.
+Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.

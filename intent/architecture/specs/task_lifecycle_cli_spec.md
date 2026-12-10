@@ -43,7 +43,7 @@ Transitioning into `PLAN` or `EDIT` requires acquiring a cryptographically uniqu
 
 ### `INV-TSK-004`: Two-Phase Commit Release Verification (Law 2: Non-Verbal Proof)
 `nomos task sync <KEY> (-F <walkthrough> | -m <summary>)` executes an atomic 2PC release:
-1. Executes `nomos verify` DoD quality gates (all 42 DoD quality gates must pass exit 0).
+1. Executes `nomos verify` DoD quality gates (all registered DoD quality gates across the 21 Invariant Cells must pass exit 0).
 2. Verifies a non-empty walkthrough summary via `-F <walkthrough>` or inline `-m <summary>` (mutually exclusive).
 3. Performs a fast-forward merge of `feature/<KEY>` into protected trunk `main`.
 4. Attests the release receipt in Git Notes (`refs/notes/nomos/releases`).
@@ -553,7 +553,7 @@ type UpdateCheckCache struct {
 | `TC-REL-005` | Law 4 (Third-Party Notice Parity) | `THIRD_PARTY_NOTICES.md` and `.goreleaser.yaml` archive audit | Covers direct `go.mod` dependencies and bundles notices |
 | `TC-REL-006` | Law 6 (Trademark & Logo Carve-Out) | `NOTICE` corporate attribution audit | Preserves trademark shield and logo carve-out cleanly |
 | `TC-REL-007` | Law 7 (DCO Contribution Provenance) | `CONTRIBUTING.md` and PR template audit | Requires Developer Certificate of Origin sign-off |
-| `TC-REL-009` | Law 2 (Verify-Before-Release CI) | `.github/workflows` unified pipeline audit | Executes unit suites and 42 DoD gates before GoReleaser |
+| `TC-REL-009` | Law 2 (Verify-Before-Release CI) | `.github/workflows` unified pipeline audit | Executes unit suites and all registered DoD gates before GoReleaser |
 | `TC-REL-010` | Law 5 (POSIX Uninstall Script) | `uninstall.sh` static shell audit | Purges canonical `NOMOS_HOME` under POSIX `sh` |
 | `TC-REL-011` | Law 6 (Open-Core Issue Template) | `.github/ISSUE_TEMPLATE` bug report audit | Excludes sovereign plugins and lists Tier 1 environments |
 | `TC-REL-012` | Law 4 (Open-Core README Provenance) | `README.md` open-core architecture audit | Links `arXiv:2610.32285` and receipt-gated memory cleanly |
@@ -576,4 +576,4 @@ type UpdateCheckCache struct {
 | OASIS SARIF 2.1.0 & offline CI workflow scaffolding (`#SarifLog`) | `substrate/src/nomos/modules/verify/prproof/sarif.go`, `substrate/cli/initcmd/cmd_init_ci.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 6.3 (canonical_singularity)` |
 | Zero-dependency read-only MCP stdio server (`#MCPRequest`, `#MCPResponse`) | `substrate/cli/inspectcmd/mcp.go`, `substrate/cli/inspectcmd/mcp_tools.go` | `Cell 1.3 (capbac_lease)`, `Cell 6.3 (canonical_singularity)` |
 
-Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.
+Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
