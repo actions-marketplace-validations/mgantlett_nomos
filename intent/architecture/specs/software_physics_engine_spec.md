@@ -159,11 +159,13 @@ Trunk branch `main` represents the pristine surface of production reality. The e
    Zero damaged state touches `main`.
 4. **Touchdown & Release Receipt:** Passing all DoD gates triggers atomic 2PC merge to `main` and records a receipt in `refs/notes/nomos/releases`.
 
-### 3.6 Dynamical Loop Amplification & State-Space Entropy
-Two open-core dynamical sensors bound asymptotic energy and invalid state volume across every supported language:
+### 3.6 Dynamical Software Physics Probes
+Four open-core dynamical sensors bound asymptotic energy, invalid state volume, concurrency causality, and fault isolation across every supported language:
 
 1. **Loop Amplification (`Cell 1.1`, `loop_amplification`):** Traverses the intra-repo call graph from loop bodies to detect direct or multi-hop I/O amplification and $O(N^2)$ nested scans.
 2. **State-Space Entropy (`Cell 4.1`, `state_entropy`):** Rejects $2^k$ boolean lifecycle clusters and un-discriminated parallel nullable outcome fields structurally without type-name suffix exemptions.
+3. **Flow Causality (`Cell 7.2`, `flow_causality`):** Enforces bounded HTTP/stream capacities and timeouts while banning blocking external I/O under mutexes and AB/BA mutex cycles. It also enforces panic containment on spawned async tasks.
+4. **Error Conservation & Bulkheads (`Cell 7.2`, `error_conservation`):** Preserves causal error context across boundaries and blocks process-terminating calls inside auxiliary bulkhead leaves.
 
 ---
 

@@ -69,6 +69,7 @@ flowchart LR
 ### 4.1 `ContractParityGate` (`Cell 4.2 (contract_parity)` - `config/schema.go` & `gates_contracts_boundary.go`)
 - `config.GenerateConfigJSONSchema()` reflects `config.EcosystemConfig` together with `config.DefaultNomosConfig()` into a canonical Draft 2020-12 JSON Schema (`additionalProperties: false`, field descriptions, numeric bounds, and default values).
 - `config.VerifyConfigJSONSchemaParity(schemaPath)` recomputes the schema in memory and fails closed if `nomos.schema.json` drifts by a single byte from `config.EcosystemConfig`.
+- `ArchitectureBoundaryRule.Bulkhead` (`bulkhead: true`) reflects into `nomos.schema.json` and activates fault-bulkhead isolation inside `ErrorConservationGate`.
 - `i18n.VerifyRepoI18nCatalogs(root)` validates key parity, placeholder parity, Polish CLDR plural forms, protected identifiers, and dash hygiene across embedded and on-disk catalogs.
 - `AuditArchitecturalEngines` verifies that required architectural invariants remain grounded across `substrate/` packages and `intent/` specifications.
 

@@ -90,6 +90,12 @@ Two first-class pure-Go probes enforce dynamical efficiency and algebraic state 
 1. **`Cell 1.1 (loop_amplification)`:** Builds an intra-repo function call map $G_{\text{call}}$ indexing direct I/O sinks and linear scans. Direct sinks include HTTP requests, unbatched SQL queries, and regex compilation. From loop scopes (`for`, `while`, `foreach`, `.map`, `.filter`, `.forEach`, `.each`), bounded BFS traverses up to 4 call hops. It rejects direct or transitive I/O amplification and $O(N^2)$ nested linear lookups while honoring brownfield diff ratchets.
 2. **`Cell 4.1 (state_entropy)`:** Extracts struct, class, interface, and record fields across all 12 languages without type-name suffix exemptions. Renaming types to `*Config` or `*Options` never bypasses structural evaluation. It rejects mutually-exclusive lifecycle boolean clusters ($\ge 3$ phase poles or explicit status plus $\ge 2$ lifecycle booleans). It also rejects un-discriminated parallel nullable outcome soup pairing error and nullable result fields with lifecycle booleans or third nullable branches. Pure declarative configuration trees pass cleanly.
 
+### 3.5 Flow Causality & Error-Conservation Bulkhead Predicates
+Two additional pure-Go dynamical probes enforce concurrency safety and fault isolation across every supported code family:
+
+1. **`Cell 7.2 (flow_causality)`:** Rejects unbounded HTTP stream reads lacking `LimitReader` or `MaxBytesReader`, missing Python HTTP timeouts, and explicit zero timeouts. It tracks mutex scopes to reject direct or transitive blocking external I/O under mutexes and AB/BA mutex-order cycles. It also rejects unguarded async spawns (`go func` panics without `recover`, C# `async void`, and throwing threads lacking recovery).
+2. **`Cell 7.2 (error_conservation)`:** Rejects causal error-entropy collapse in non-predicate functions returning bare `false` or static errors dropping caught root-cause errors. It enforces Crown-to-Leaf fault bulkheads banning process-terminating calls (`os.Exit`, `log.Fatal`, `panic`, `sys.exit`, `process.exit`) inside auxiliary leaf directories or rules configured with `bulkhead: true`.
+
 ---
 
 ## 4. Formal Go Contracts & Canonical 7x3 Sensor Bindings
@@ -195,6 +201,33 @@ func ScanCorpusLoopAmplifications(sources map[string][]byte) []LoopAmplification
 func ScanCorpusStateEntropy(sources map[string][]byte) []StateEntropyFinding
 ```
 
+```go
+package physast
+
+import "github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+
+// FlowCausalityFinding describes an unbounded I/O stream, lock-order hazard, or unguarded async spawn (#FlowCausalityFinding).
+type FlowCausalityFinding struct {
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Function string `json:"function"`
+	Kind     string `json:"kind"`
+	Detail   string `json:"detail"`
+}
+
+// ErrorConservationFinding describes causal error-context loss or an un-bulkheaded auxiliary leaf termination (#ErrorConservationFinding).
+type ErrorConservationFinding struct {
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Function string `json:"function"`
+	Kind     string `json:"kind"`
+	Detail   string `json:"detail"`
+}
+
+func ScanCorpusFlowCausality(sources map[string][]byte) []FlowCausalityFinding
+func ScanCorpusErrorConservation(sources map[string][]byte, rules []config.ArchitectureBoundaryRule) []ErrorConservationFinding
+```
+
 ### 4.3 Canonical 7x3 Matrix Sensor Bindings
 The Pure-Go Polyglot AST Engine directly underpins nine automated sensor probes in `substrate/src/nomos/modules/verify/matrix.go`:
 
@@ -243,9 +276,11 @@ type XrayHotspot struct {
 	PhantomWireKeys      int      `json:"phantom_wire_keys,omitempty"`
 	UntrackedWorkarounds int      `json:"untracked_workarounds,omitempty"`
 	SecuritySinks        int      `json:"security_sinks,omitempty"`
-	LoopAmplifications   int      `json:"loop_amplifications,omitempty"`
-	StateEntropyTypes    int      `json:"state_entropy_types,omitempty"`
-	EntrypointHops       *int     `json:"entrypoint_hops,omitempty"`
+	LoopAmplifications      int      `json:"loop_amplifications,omitempty"`
+	StateEntropyTypes       int      `json:"state_entropy_types,omitempty"`
+	FlowCausalityIssues     int      `json:"flow_causality_issues,omitempty"`
+	ErrorConservationIssues int      `json:"error_conservation_issues,omitempty"`
+	EntrypointHops          *int     `json:"entrypoint_hops,omitempty"`
 	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
 }
@@ -384,9 +419,11 @@ type XrayReport struct {
 	MagicStringGroups      int                     `json:"magic_string_groups"`
 	SecuritySinks          int                     `json:"security_sinks"`
 	ReachableSinks         int                     `json:"reachable_sinks,omitempty"`
-	LoopAmplifications     int                     `json:"loop_amplifications,omitempty"`
-	StateEntropyTypes      int                     `json:"state_entropy_types,omitempty"`
-	UntypedBoundaryReads   int                     `json:"untyped_boundary_reads"`
+	LoopAmplifications      int                     `json:"loop_amplifications,omitempty"`
+	StateEntropyTypes       int                     `json:"state_entropy_types,omitempty"`
+	FlowCausalityIssues     int                     `json:"flow_causality_issues,omitempty"`
+	ErrorConservationIssues int                     `json:"error_conservation_issues,omitempty"`
+	UntypedBoundaryReads    int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`
 	InferredBoundaries     int                     `json:"inferred_boundaries"`
@@ -500,6 +537,8 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-POLY-007` | `php` / `javascript` | PHP PSR-4, legacy JS methods, vendored jQuery UI, and Elixir repo | PHP AST/topology, nested JS spans, vendored skip, coverage guard | PHP scanned 1:1; Elixir `CoveragePct < 50` emits `Grade = "N/A"` | `PASS` | 12-language `verify` <-> `xray` parity and coverage guard |
 | `TC-PHYS-01` | `polyglot` | Loop calling 2-hop SQL/HTTP/regex helper or nested linear lookup | Transitive call-graph BFS and nested scan detection | Direct, multi-hop, and $O(N^2)$ loop sinks flagged | `FAIL` | `Cell 1.1 (loop_amplification)` blocks transitive loop sinks |
 | `TC-PHYS-02` | `polyglot` | Lifecycle boolean cluster or nullable result/error soup named `*Options` | Structural phase-pole and nullable-outcome analysis | Suffix-spoofed soup fails; pure declarative config passes | `FAIL` | `Cell 4.1 (state_entropy)` blocks illegal state explosion |
+| `TC-PHYS-03` | `polyglot` | Unbounded HTTP body read, mutex cycle, or unguarded async panic | Stream caps, mutex graph, and spawn recovery scan | Bounded deadlines pass; mutex cycles and panics fail | `FAIL` | `Cell 7.2 (flow_causality)` blocks flow and mutex hazards |
+| `TC-PHYS-04` | `polyglot` | Error-to-bool collapse, dropped cause, or `bulkhead: true` leaf exit | Causal error tracking and auxiliary bulkhead scan | Wrapped errors pass; dropped causes and exits fail | `FAIL` | `Cell 7.2 (error_conservation)` enforces error and bulkhead invariants |
 
 ---
 
@@ -517,5 +556,6 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Polyglot toolchain drivers & unified baseline ratchet (`PolyglotToolchainSpec`, `EvaluateRatchetedCDSViolations`) | `substrate/src/nomos/modules/verify/polygate/toolchain_runner.go`, `brownfield_ratchet.go` | `Cell 2.2 (go_toolchain / coverage)`, `Cell 7.1 (brownfield_ratchet)` |
 | Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
 | 12-language loop amplification & state-entropy probes (`LoopAmplificationFinding`, `StateEntropyFinding`) | `substrate/src/nomos/modules/verify/polyast/loop_amplification.go`, `state_entropy.go`, `dynphys/gates_wave1b.go` | `Cell 1.1 (loop_amplification)`, `Cell 4.1 (state_entropy)` |
+| 12-language flow causality & error-conservation bulkhead probes (`FlowCausalityFinding`, `ErrorConservationFinding`) | `substrate/src/nomos/modules/verify/physast/flow_causality.go`, `error_conservation.go`, `dynphys/gates_wave2a.go` | `Cell 7.2 (flow_causality / error_conservation)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
