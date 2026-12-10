@@ -159,6 +159,16 @@ var neverSensorMatchers = []neverSensorMatcher{
 		},
 		suggested: "CODEOWNERS, governance.quality_gates.ask_first_paths, or CI path check",
 	},
+	{
+		keywords:  []string{"n+1", "query in loop", "io in loop", "regex in loop", "http in loop"},
+		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "LoopAmplificationGate (loop_amplification)" },
+		suggested: "nomos verify (LoopAmplificationGate)",
+	},
+	{
+		keywords:  []string{"boolean flag", "impossible state", "state soup", "lifecycle boolean"},
+		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "StateEntropyGate (state_entropy)" },
+		suggested: "nomos verify (StateEntropyGate)",
+	},
 }
 
 // ScanNeverCoverage audits prohibitive rules in repository governance prose against active deterministic sensors.

@@ -15,6 +15,11 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
+var (
+	varSnakePropAccessRe     = regexp.MustCompile(`\b([A-Za-z_]\w*)\.([a-z][a-z0-9]*_[a-z0-9_]+)\b`)
+	untypedFieldPropAssignRe = regexp.MustCompile(`\b(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*[A-Za-z_]\w*\.([A-Za-z_]\w*)\b`)
+)
+
 func collectDeclaredWireKeys(rel string, data []byte, wireKeys, quotedSnake map[string]bool) {
 	ext := strings.ToLower(filepath.Ext(rel))
 	text := string(data)
@@ -236,20 +241,15 @@ func scanFilePhantomWireKeys(rel string, data []byte, wireKeys, quotedSnake, unt
 	if len(vars) == 0 {
 		return nil
 	}
+	varSet := make(map[string]bool, len(vars))
+	for _, v := range vars {
+		varSet[v] = true
+	}
 	var out []BoundaryDriftFinding
 	seen := make(map[string]bool)
-	for _, varName := range vars {
-		out = append(out, scanVarPhantomWireKeys(rel, text, varName, wireKeys, quotedSnake, seen)...)
-	}
-	return out
-}
-
-func scanVarPhantomWireKeys(rel, text, varName string, wireKeys, quotedSnake, seen map[string]bool) []BoundaryDriftFinding {
-	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(varName) + `\.([a-z][a-z0-9]*_[a-z0-9_]+)\b`)
-	var out []BoundaryDriftFinding
-	for _, idx := range re.FindAllStringSubmatchIndex(text, -1) {
-		key := text[idx[2]:idx[3]]
-		if wireKeys[key] || quotedSnake[key] {
+	for _, idx := range varSnakePropAccessRe.FindAllStringSubmatchIndex(text, -1) {
+		varName, key := text[idx[2]:idx[3]], text[idx[4]:idx[5]]
+		if !varSet[varName] || wireKeys[key] || quotedSnake[key] {
 			continue
 		}
 		closest := findClosestStemWireKey(key, wireKeys)
@@ -263,12 +263,8 @@ func scanVarPhantomWireKeys(rel, text, varName string, wireKeys, quotedSnake, se
 		}
 		seen[dedup] = true
 		out = append(out, BoundaryDriftFinding{
-			File:       rel,
-			Line:       line,
-			Kind:       KindPhantomWireKey,
-			Symbol:     varName + "." + key,
-			ClosestTag: closest,
-			Detail:     fmt.Sprintf("untyped read %s.%s matches 0 declared wire keys", varName, key),
+			File: rel, Line: line, Kind: KindPhantomWireKey, Symbol: varName + "." + key,
+			ClosestTag: closest, Detail: fmt.Sprintf("untyped read %s.%s matches 0 declared wire keys", varName, key),
 		})
 	}
 	return out
@@ -282,9 +278,8 @@ func collectUntypedConsumerVars(text string, untypedDTOFields map[string]bool) [
 	for _, m := range untypedCastAssignRe.FindAllStringSubmatch(text, -1) {
 		set[m[1]] = true
 	}
-	for field := range untypedDTOFields {
-		assignRe := regexp.MustCompile(`\b(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*[A-Za-z_]\w*\.` + regexp.QuoteMeta(field) + `\b`)
-		for _, m := range assignRe.FindAllStringSubmatch(text, -1) {
+	for _, m := range untypedFieldPropAssignRe.FindAllStringSubmatch(text, -1) {
+		if untypedDTOFields[m[2]] {
 			set[m[1]] = true
 		}
 	}

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/dynphys"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
@@ -17,6 +17,8 @@ func init() {
 	RegisterGate("package_mass", func() vscope.Gate { return &PackageMassGate{} })
 	RegisterGate("structural_clones", func() vscope.Gate { return &StructuralClonesGate{} })
 	RegisterGate("design_slop", func() vscope.Gate { return &DesignSlopGate{} })
+	RegisterGate("loop_amplification", func() vscope.Gate { return &dynphys.LoopAmplificationGate{} })
+	RegisterGate("state_entropy", func() vscope.Gate { return &dynphys.StateEntropyGate{} })
 }
 
 // CWESinksGate detects unsafe polyglot CWE code sinks (Cell 7.1, Law 7).
@@ -95,25 +97,7 @@ func (g *PackageMassGate) Name() string { return "Package Mass & Cohesion Invari
 // Evaluate verifies package-level file count, total LOC, upstream surgical bounds, and cohesion.
 // @intent nomos_intent_traceability_spec.md
 func (g *PackageMassGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := vscope.ResolveTargetRoot(ctx)
-	metrics, err := polygate.CollectFileLOCMetrics(ctx, root)
-	if err != nil {
-		return nil, types.NewNomosError(types.ErrCodeCore, "package mass walk failed: %v", err)
-	}
-	violations := polygate.EvaluatePackageFanOutViolations(ctx, root, metrics, polygate.ResolveThresholds(ctx))
-	violations = append(violations, polygate.EvaluateUpstreamSurgicalViolations(ctx, root, metrics)...)
-	if targetDir := polygate.FindSubstrateSrc(root); targetDir != "" {
-		if cohViolations, cErr := sensorsummary.EvaluatePackageCohesionGate(ctx, root, targetDir); cErr == nil {
-			violations = append(violations, cohViolations...)
-		}
-	}
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name(), ProbeID: "package_mass", Law: 1, Ring: RingSyntactic},
-		violations,
-		"all packages within mass, fan-out, and cohesion bounds",
-		"package mass/cohesion violation(s)",
-		"split oversized or low-cohesion packages into focused sub-packages below package LOC and file-count ceilings (Law 1)",
-	), nil
+	return dynphys.EvaluatePackageMass(ctx, g.Name())
 }
 
 // StructuralClonesGate detects duplicated Type-2 and Type-3 AST code blocks (Cell 1.1, Law 1).
@@ -125,21 +109,7 @@ func (g *StructuralClonesGate) Name() string { return "Structural Clone Singular
 // Evaluate verifies target files introduce zero net-new Type-2/Type-3 structural clones.
 // @intent nomos_intent_traceability_spec.md
 func (g *StructuralClonesGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := vscope.ResolveTargetRoot(ctx)
-	thresh := polygate.ResolveThresholds(ctx)
-	sources, err := polygate.CollectPolyglotTargetSources(ctx, root)
-	if err != nil {
-		return nil, types.NewNomosError(types.ErrCodeCore, "structural clone walk failed: %v", err)
-	}
-	violations := polygate.EvaluateRatchetedCloneViolations(ctx, root, sources, thresh)
-	violations = append(violations, polygate.EvaluateCrossCorpusCloneViolations(ctx, root, sources, thresh)...)
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name(), ProbeID: "structural_clones", Law: 1, Ring: RingSyntactic},
-		violations,
-		"zero net-new structural AST clones detected",
-		"structural clone violation(s)",
-		"consolidate duplicated Type-2/Type-3 AST blocks into a single shared helper or table-driven unit (Law 1/6)",
-	), nil
+	return dynphys.EvaluateStructuralClones(ctx, g.Name())
 }
 
 // DesignSlopGate detects dead pass-through wrappers, 1-line fragmentation, and control-flow slop (Cell 1.1, Law 1).
@@ -151,16 +121,5 @@ func (g *DesignSlopGate) Name() string { return "Polyglot Design-Slop & Wrapper 
 // Evaluate verifies target files introduce zero net-new polyglot design slop or wrapper fragmentation.
 // @intent nomos_intent_traceability_spec.md
 func (g *DesignSlopGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := vscope.ResolveTargetRoot(ctx)
-	sources, err := polygate.CollectPolyglotTargetSources(ctx, root)
-	if err != nil {
-		return nil, types.NewNomosError(types.ErrCodeCore, "design slop walk failed: %v", err)
-	}
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name(), ProbeID: "design_slop", Law: 1, Ring: RingSyntactic},
-		polygate.EvaluateRatchetedDesignSlopViolations(ctx, root, sources),
-		"zero polyglot design-slop or pass-through wrapper violations detected",
-		"design-slop violation(s)",
-		"inline pass-through 1-line wrappers, collapse redundant type-guard ladders, and simplify control-flow slop (Law 1/6)",
-	), nil
+	return dynphys.EvaluateDesignSlop(ctx, g.Name())
 }

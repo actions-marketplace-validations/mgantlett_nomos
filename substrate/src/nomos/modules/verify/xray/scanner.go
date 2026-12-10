@@ -299,6 +299,7 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 		acc.nonTestSources, verify.DefaultXrayMagicStringThreshold,
 	) + len(sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources))
 	applyBoundaryDriftFindings(sensorsummary.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
+	applyWave1BPhysicsFindings(acc.nonTestSources, acc.report, acc.hotspotsByFile)
 	sourcePaths := nonTestSourcePaths(acc.nonTestSources)
 	acc.report.InferredBoundaries = len(impact.InferCleanArchitectureBoundariesForFiles(absRoot, sourcePaths))
 	acc.report.NeverCoverage = ScanNeverCoverage(absRoot)

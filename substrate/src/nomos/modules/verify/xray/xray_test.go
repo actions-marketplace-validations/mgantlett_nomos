@@ -333,3 +333,20 @@ func TestScanRepository_EntrypointToSinkReachabilityRanking(t *testing.T) {
 		t.Fatalf("expected terminal summary to include reachable sink count, got:\n%s", term)
 	}
 }
+
+func TestScanRepository_Wave1BPhysicsFindings(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "worker.ts"), []byte("export interface JobOptions {\n  isPending: boolean;\n  isRunning: boolean;\n  isFailed: boolean;\n}\nexport function syncAll(urls: string[]) {\n  for (const u of urls) {\n    fetch(u);\n  }\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.LoopAmplifications < 1 || rep.StateEntropyTypes < 1 {
+		t.Fatalf("expected LoopAmplifications>=1 and StateEntropyTypes>=1, got loop=%d state=%d", rep.LoopAmplifications, rep.StateEntropyTypes)
+	}
+	if len(rep.Hotspots) == 0 || rep.Hotspots[0].LoopAmplifications < 1 || rep.Hotspots[0].StateEntropyTypes < 1 {
+		t.Fatalf("expected hotspot physics counts populated, got %+v", rep.Hotspots)
+	}
+}

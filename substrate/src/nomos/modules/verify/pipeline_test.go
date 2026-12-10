@@ -84,8 +84,8 @@ func TestPipeline_Execute_Failure(t *testing.T) {
 func TestPipeline_EnrichesAll42RegisteredGatesToCells(t *testing.T) {
 	wantCount := RegisteredGateCount()
 	baseGates := DefaultBaselineGates()
-	if len(baseGates) != wantCount || wantCount != 46 {
-		t.Fatalf("expected %d (46) registered baseline gates, got %d", wantCount, len(baseGates))
+	if len(baseGates) != wantCount || wantCount != 48 {
+		t.Fatalf("expected %d (48) registered baseline gates, got %d", wantCount, len(baseGates))
 	}
 	mocks := make([]vscope.Gate, 0, len(baseGates))
 	for _, g := range baseGates {

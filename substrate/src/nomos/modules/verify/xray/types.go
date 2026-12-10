@@ -43,6 +43,8 @@ type XrayHotspot struct {
 	PhantomWireKeys      int      `json:"phantom_wire_keys,omitempty"`
 	UntrackedWorkarounds int      `json:"untracked_workarounds,omitempty"`
 	SecuritySinks        int      `json:"security_sinks,omitempty"`
+	LoopAmplifications   int      `json:"loop_amplifications,omitempty"`
+	StateEntropyTypes    int      `json:"state_entropy_types,omitempty"`
 	EntrypointHops       *int     `json:"entrypoint_hops,omitempty"`
 	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
@@ -173,6 +175,8 @@ type XrayReport struct {
 	MagicStringGroups      int                     `json:"magic_string_groups"`
 	SecuritySinks          int                     `json:"security_sinks"`
 	ReachableSinks         int                     `json:"reachable_sinks,omitempty"`
+	LoopAmplifications     int                     `json:"loop_amplifications,omitempty"`
+	StateEntropyTypes      int                     `json:"state_entropy_types,omitempty"`
 	UntypedBoundaryReads   int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`

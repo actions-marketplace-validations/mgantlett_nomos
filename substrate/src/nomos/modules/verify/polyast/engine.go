@@ -15,6 +15,7 @@ const (
 	langJavaScript = "javascript"
 	langRust       = "rust"
 	langPython     = "python"
+	langRuby       = "ruby"
 	langPHP        = "php"
 )
 
@@ -149,8 +150,8 @@ var extToLangMap = map[string]string{
 	".cjs":    langJavaScript,
 	".svelte": "svelte",
 	".py":     langPython,
-	".rb":     "ruby",
-	".rake":   "ruby",
+	".rb":     langRuby,
+	".rake":   langRuby,
 	".rs":     langRust,
 	".c":      "c",
 	".h":      "c",

@@ -132,6 +132,25 @@ func applyBoundaryDriftFindings(findings []sensorsummary.BoundaryDriftFinding, r
 	}
 }
 
+func applyWave1BPhysicsFindings(sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+	for _, f := range polyast.ScanCorpusLoopAmplifications(sources) {
+		rep.LoopAmplifications++
+		if hs := hotspots[f.File]; hs != nil {
+			hs.LoopAmplifications++
+		}
+	}
+	for _, s := range polyast.ScanCorpusStateEntropy(sources) {
+		rep.StateEntropyTypes++
+		if hs := hotspots[s.File]; hs != nil {
+			hs.StateEntropyTypes++
+		}
+	}
+	for _, hs := range hotspots {
+		hs.Reasons = appendCountReason(hs.Reasons, "loop_amplification", hs.LoopAmplifications)
+		hs.Reasons = appendCountReason(hs.Reasons, "state_entropy", hs.StateEntropyTypes)
+	}
+}
+
 func boundedMagicStringFaults(groups, filesScanned int) int {
 	if groups <= 0 {
 		return 0
@@ -159,6 +178,8 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.SecretPathLeaks*12 +
 		boundedMagicStringFaults(rep.MagicStringGroups, rep.FilesScanned) +
 		rep.SecuritySinks*14 +
+		rep.LoopAmplifications*5 +
+		rep.StateEntropyTypes*5 +
 		rep.UntypedBoundaryReads*6 +
 		rep.PhantomWireKeys*8 +
 		rep.UnreachedFiles*5

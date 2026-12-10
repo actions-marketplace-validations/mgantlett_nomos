@@ -205,14 +205,27 @@ func matchSlashGlob(pattern, candidate string) bool {
 		return cleanCand == prefix || strings.HasPrefix(cleanCand, prefix+"/")
 	}
 	if strings.Contains(cleanPat, "**") {
-		reStr := "^" + strings.ReplaceAll(regexp.QuoteMeta(cleanPat), `\*\*`, `.*`) + "$"
-		reStr = strings.ReplaceAll(reStr, `\*`, `[^/]*`)
-		if re, err := regexp.Compile(reStr); err == nil {
-			return re.MatchString(cleanCand)
-		}
+		return matchSlashSegments(strings.Split(cleanPat, "/"), strings.Split(cleanCand, "/"))
 	}
 	ok, err := path.Match(cleanPat, cleanCand)
 	return err == nil && ok
+}
+
+func matchSlashSegments(patSegs, candSegs []string) bool {
+	if len(patSegs) == 0 {
+		return len(candSegs) == 0
+	}
+	if patSegs[0] == "**" {
+		if matchSlashSegments(patSegs[1:], candSegs) {
+			return true
+		}
+		return len(candSegs) > 0 && matchSlashSegments(patSegs, candSegs[1:])
+	}
+	if len(candSegs) == 0 {
+		return false
+	}
+	ok, err := path.Match(patSegs[0], candSegs[0])
+	return err == nil && ok && matchSlashSegments(patSegs[1:], candSegs[1:])
 }
 
 func normalizeCredentialCandidate(raw string) string {

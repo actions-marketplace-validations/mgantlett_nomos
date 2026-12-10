@@ -57,6 +57,7 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 	evaluateFastCWESinks(ctx, wtRoot, absPath, res.File, data, res)
 	evaluateFastIntraPackageClones(ctx, wtRoot, absPath, data, res)
 	evaluateFastDesignSlopAndHygiene(ctx, wtRoot, absPath, res.File, data, res)
+	evaluateFastPhysicsBreaches(ctx, wtRoot, absPath, res.File, data, res)
 	evaluateFastNPathAndWrapperAdvisory(absPath, data, res)
 	warnPct := applyHotScopeRadarReflex(ctx, repoRoot, wtRoot, absPath, data, res)
 	evaluateFastASTBudgets(ctx, wtRoot, absPath, data, warnPct, res)
@@ -87,6 +88,19 @@ func evaluateFastNPathAndWrapperAdvisory(absPath string, data []byte, res *FastF
 	}
 	if wrappers >= 3 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("wrapper_burst: %d unexported forwarding wrappers detected (anti-hill-climbing advisory)", wrappers))
+	}
+}
+
+func evaluateFastPhysicsBreaches(ctx *vscope.VerifyContext, wtRoot, absPath, relFile string, data []byte, res *FastFileRadarResult) {
+	if polygate.IsUpstreamSurgicalRatchet(ctx) {
+		return
+	}
+	base, hasBase := []byte(nil), false
+	if vscope.IsBrownfieldRatchetActive(ctx) {
+		base, hasBase = polygate.LoadBaselineFileBytes(ctx, wtRoot, absPath)
+	}
+	for _, b := range polyast.ScanSingleFilePhysicsBreaches(relFile, data, base, hasBase) {
+		res.Breaches = append(res.Breaches, b)
 	}
 }
 

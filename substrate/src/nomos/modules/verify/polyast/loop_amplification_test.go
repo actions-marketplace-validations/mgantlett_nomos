@@ -1,0 +1,160 @@
+package polyast
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestScanCorpusLoopAmplifications_All12Languages verifies direct, transitive, and O(N^2) loop amplification detection across all 12 languages (@verifies TC-PHYS-01).
+func TestScanCorpusLoopAmplifications_All12Languages(t *testing.T) {
+	cases := []struct {
+		name     string
+		sources  map[string][]byte
+		wantKind string
+		wantHit  bool
+	}{
+		{
+			name: "go_transitive_2hop_sql",
+			sources: map[string][]byte{
+				"svc.go": []byte("package svc\nfunc syncUsers(ids []string) {\n\tfor _, id := range ids {\n\t\tloadAccount(id)\n\t}\n}\nfunc loadAccount(id string) { queryAccount(id) }\nfunc queryAccount(id string) { db.QueryRow(\"SELECT 1\", id) }\n"),
+			},
+			wantKind: "transitive_sql_in_loop", wantHit: true,
+		},
+		{
+			name: "typescript_nested_linear_lookup",
+			sources: map[string][]byte{
+				"match.ts": []byte("export function matchUsers(a: string[], b: string[]): string[] {\n  return a.filter((x) => b.includes(x));\n}\n"),
+			},
+			wantKind: "quadratic_nested_scan", wantHit: true,
+		},
+		{
+			name: "javascript_direct_fetch_in_loop",
+			sources: map[string][]byte{
+				"sync.js": []byte("function syncAll(urls) {\n  for (const u of urls) {\n    fetch(u);\n  }\n}\n"),
+			},
+			wantKind: "http_in_loop", wantHit: true,
+		},
+		{
+			name: "svelte_direct_regex_in_loop",
+			sources: map[string][]byte{
+				"list.svelte": []byte("<script lang=\"ts\">\nfunction filterRows(rows: string[]) {\n  for (const r of rows) {\n    const re = new RegExp(r);\n  }\n}\n</script>\n<div>ok</div>\n"),
+			},
+			wantKind: "regex_in_loop", wantHit: true,
+		},
+		{
+			name: "python_transitive_http",
+			sources: map[string][]byte{
+				"worker.py": []byte("def process_all(items):\n    for item in items:\n        fetch_one(item)\n\ndef fetch_one(item):\n    return requests.get(item)\n"),
+			},
+			wantKind: "transitive_http_in_loop", wantHit: true,
+		},
+		{
+			name: "rust_regex_in_loop",
+			sources: map[string][]byte{
+				"scan.rs": []byte("pub fn scan(items: &[&str]) {\n    for s in items {\n        let _ = Regex::new(s);\n    }\n}\n"),
+			},
+			wantKind: "regex_in_loop", wantHit: true,
+		},
+		{
+			name: "java_pattern_compile_in_loop",
+			sources: map[string][]byte{
+				"Scanner.java": []byte("public class Scanner {\n  public void run(String[] xs) {\n    for (String x : xs) {\n      Pattern.compile(x);\n    }\n  }\n}\n"),
+			},
+			wantKind: "regex_in_loop", wantHit: true,
+		},
+		{
+			name: "csharp_regex_in_foreach",
+			sources: map[string][]byte{
+				"Worker.cs": []byte("public class Worker {\n  public void Run(string[] xs) {\n    foreach (var x in xs) {\n      new Regex(x);\n    }\n  }\n}\n"),
+			},
+			wantKind: "regex_in_loop", wantHit: true,
+		},
+		{
+			name: "cpp_linear_contains_in_loop",
+			sources: map[string][]byte{
+				"filter.cpp": []byte("void filterItems(Vec a, Vec b) {\n  for (int i = 0; i < 10; i++) {\n    if (b.contains(i)) { return; }\n  }\n}\n"),
+			},
+			wantKind: "quadratic_nested_scan", wantHit: true,
+		},
+		{
+			name: "php_sql_in_foreach",
+			sources: map[string][]byte{
+				"repo.php": []byte("<?php\nfunction loadAll($pdo, $ids) {\n  foreach ($ids as $id) {\n    $pdo->query($id);\n  }\n}\n"),
+			},
+			wantKind: "sql_in_loop", wantHit: true,
+		},
+		{
+			name: "ruby_http_in_each",
+			sources: map[string][]byte{
+				"sync.rb": []byte("def sync_all(urls)\n  urls.each do |u|\n    Net::HTTP.get(u)\n  end\nend\n"),
+			},
+			wantKind: "http_in_loop", wantHit: true,
+		},
+		{
+			name: "kotlin_regex_in_loop",
+			sources: map[string][]byte{
+				"Filter.kt": []byte("fun filterAll(xs: List<String>) {\n  for (x in xs) {\n    Pattern.compile(x)\n  }\n}\n"),
+			},
+			wantKind: "regex_in_loop", wantHit: true,
+		},
+		{
+			name: "clean_hoisted_regex_and_batched_query",
+			sources: map[string][]byte{
+				"clean.go": []byte("package clean\nvar re = regexp.MustCompile(\"a+\")\nfunc run(items []string) {\n\trows := db.Query(\"SELECT id FROM t\")\n\tfor _, item := range items {\n\t\t_ = re.MatchString(item)\n\t}\n\t_ = rows\n}\n"),
+			},
+			wantHit: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hits := ScanCorpusLoopAmplifications(tc.sources)
+			if tc.wantHit && len(hits) == 0 {
+				t.Fatalf("expected finding %q, got none", tc.wantKind)
+			}
+			if !tc.wantHit && len(hits) > 0 {
+				t.Fatalf("expected clean pass, got %+v", hits)
+			}
+			if tc.wantHit && hits[0].Kind != tc.wantKind {
+				t.Fatalf("expected kind %q, got %+v", tc.wantKind, hits)
+			}
+			if tc.wantHit && FormatLoopAmplificationFinding(hits[0]) == "" {
+				t.Fatalf("expected non-empty formatted finding")
+			}
+		})
+	}
+}
+
+// TestScanCorpusLoopAmplifications_NomosSelfCorpus checks live nomos/substrate sources for false positives.
+func TestScanCorpusLoopAmplifications_NomosSelfCorpus(t *testing.T) {
+	subRoot := filepath.Join("..", "..", "..", "..", "..")
+	sources := make(map[string][]byte)
+	err := filepath.Walk(subRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, rErr := filepath.Rel(subRoot, path)
+		if rErr != nil {
+			return nil
+		}
+		raw, rdErr := os.ReadFile(path)
+		if rdErr == nil {
+			sources[filepath.ToSlash(rel)] = raw
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk failed: %v", err)
+	}
+	hits := ScanCorpusLoopAmplifications(sources)
+	if len(hits) > 0 {
+		for _, h := range hits {
+			t.Logf("self-corpus loop finding: %s", FormatLoopAmplificationFinding(h))
+		}
+		t.Fatalf("expected 0 false positives on nomos self-corpus, got %d", len(hits))
+	}
+}

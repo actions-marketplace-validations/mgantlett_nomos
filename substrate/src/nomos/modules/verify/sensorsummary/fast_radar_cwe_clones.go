@@ -32,6 +32,7 @@ var (
 	baseDirJoinCallRe  = regexp.MustCompile(`(?:filepath\.Join|path\.Join|path\.join|path\.resolve|os\.path\.join)\s*\(\s*(?:base_dir|baseDir|root_dir|rootDir)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)`)
 	fileReadSinkRe     = regexp.MustCompile(`(?:\.read_text\s*\(|\bopen\s*\(|\bos\.ReadFile\s*\(|\bfs\.readFileSync\s*\()`)
 	safePathConfineRe  = regexp.MustCompile(`(?:relative_to\s*\(|is_relative_to\s*\(|commonpath\s*\(|filepath\.Rel\s*\(|filepath\.Separator|os\.sep|\+\s*["']/["'])`)
+	constSubpathDeclRe = regexp.MustCompile(`(?m)^\s*(?:const\s+([A-Za-z_]\w*)\b|([A-Za-z_]\w*)\s*=\s*["'])`)
 	constTokenSuffixes = []string{"Token", "FileName", "DirName", "Const"}
 )
 
@@ -124,8 +125,12 @@ func isConstantSubpathIdent(src, ident string) bool {
 			return true
 		}
 	}
-	declRe := regexp.MustCompile(`(?m)^\s*(?:const\s+` + regexp.QuoteMeta(ident) + `\b|` + regexp.QuoteMeta(ident) + `\s*=\s*["'])`)
-	return declRe.MatchString(src)
+	for _, m := range constSubpathDeclRe.FindAllStringSubmatch(src, -1) {
+		if m[1] == ident || m[2] == ident {
+			return true
+		}
+	}
+	return false
 }
 
 func cwe22LanguageRecipe(slashRel string) string {

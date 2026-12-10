@@ -25,11 +25,10 @@ var (
 )
 
 type polyglotTargetSpec struct {
-	rel    string
-	ext    string
-	stem   string
-	meta   string
-	wordRe *regexp.Regexp
+	rel  string
+	ext  string
+	stem string
+	meta string
 }
 
 func countPolyglotStemImporters(root, targetRel string) int {
@@ -43,11 +42,10 @@ func listPolyglotStemImporters(root, targetRel string) []string {
 		return nil
 	}
 	spec := polyglotTargetSpec{
-		rel:    targetRel,
-		ext:    targetExt,
-		stem:   stem,
-		meta:   extractTargetModuleMeta(filepath.Join(root, targetRel), targetExt),
-		wordRe: regexp.MustCompile(`\b` + regexp.QuoteMeta(stem) + `\b`),
+		rel:  targetRel,
+		ext:  targetExt,
+		stem: stem,
+		meta: extractTargetModuleMeta(filepath.Join(root, targetRel), targetExt),
 	}
 
 	if gitMatches, handled := tryListGitStemDependents(root, spec); handled {
@@ -302,11 +300,11 @@ func matchesJSImportLine(trimmed, stem string) bool {
 func matchesScriptOrRustImportLine(callerExt, trimmed string, spec polyglotTargetSpec) bool {
 	switch callerExt {
 	case astdebt.ExtPy:
-		return hasAnyLinePrefix(trimmed, "import ", "from ") && spec.wordRe.MatchString(trimmed)
+		return hasAnyLinePrefix(trimmed, "import ", "from ") && containsWordToken(trimmed, spec.stem)
 	case astdebt.ExtRB, astdebt.ExtRake:
 		return strings.Contains(trimmed, spec.stem) && hasAnyLinePrefix(trimmed, "require ", "require_relative ", "require(")
 	case astdebt.ExtRS:
-		return spec.wordRe.MatchString(trimmed) && hasAnyLinePrefix(trimmed, "use ", "pub use ", "mod ", "pub mod ")
+		return containsWordToken(trimmed, spec.stem) && hasAnyLinePrefix(trimmed, "use ", "pub use ", "mod ", "pub mod ")
 	default:
 		return false
 	}
@@ -322,7 +320,7 @@ func hasAnyLinePrefix(s string, prefixes ...string) bool {
 }
 
 func matchesManagedNamespaceReference(callerExt, content string, spec polyglotTargetSpec) bool {
-	if !spec.wordRe.MatchString(content) {
+	if !containsWordToken(content, spec.stem) {
 		return false
 	}
 	if callerExt == astdebt.ExtCS {
@@ -332,6 +330,31 @@ func matchesManagedNamespaceReference(callerExt, content string, spec polyglotTa
 		return true
 	}
 	return spec.meta != "" && (strings.Contains(content, "package "+spec.meta) || strings.Contains(content, "import "+spec.meta+".*"))
+}
+
+func containsWordToken(text, word string) bool {
+	if word == "" {
+		return false
+	}
+	for offset := 0; offset <= len(text)-len(word); {
+		idx := strings.Index(text[offset:], word)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(word)
+		leftOK := start == 0 || !isIdentWordByte(text[start-1])
+		rightOK := end == len(text) || !isIdentWordByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func isIdentWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }
 
 // HasInlineRustTestModule executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
