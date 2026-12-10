@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.45.0] - 2026-12-10
+
+> `stability_gradient`, local Git-tag `temporal_compat`, Dark Matter X-Ray, CapBAC pacing, and Mneme pruning; Align `README.md` to 52 probes and Software Physics X-Ray signals; Add PHP test suffixes to scope oracle and deterministic 12-language doc parity guard; Align 12-language PHP parity and pure-Go polyast across specs and open-core docs (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `intent/`, `nomos verify`, `nomos task`, `nomos cli`.
+
+### Intent & Specifications (`intent/`, `README.md`)
+- **Align 12-language PHP parity and pure-Go polyast across specs and open-core docs (`INT-2530`)**: All nomos intent specs and root open-core docs reflect 12-language PHP parity and pure-Go polyast with zero 11-language or Tree-sitter drift.
+
+### Verification & Quality Gates (`nomos verify`, `README.md`)
+- **Fix verify --range trunk diff scoping and diff-scoped net-new physics ratchet (`INT-2570`, `SUB-4397`)**: Honors CommitRange in ResolveDiffScope on trunk baseline, ratchets pre-existing physics findings on diff-scoped runs, renames all 16 wave/unstuffed/v424 files to permanent domain names, and detects temporal plan-wave/part/ext shard filenames across 12 languages.
+- **Implement `stability_gradient`, local Git-tag `temporal_compat`, Dark Matter X-Ray, CapBAC pacing, and Mneme pruning (`INT-2554`, `SUB-4369`)**: Completes Open-Core Software Physics Wave 2B by adding 12-language `stability_gradient` and local Git `temporal_compat` gates (52 total probes), <2s historical Git co-change Dark Matter in xray/physics/radar, single-seat CapBAC high-FanIn bedrock verification pacing, open-core Mneme dead-path axiom auto-pruning, and fixing the `flow_causality` stdout.write false positive across npm/pypi wrappers.
+- **Implement 12-language `flow_causality` and `error_conservation` bulkhead gates (`INT-2553`, `SUB-4368`)**: Implement first-class 12-language `flow_causality` and `error_conservation` gates in polyast, astdebt, xray, and `gates_architecture.go` (50 clean 1:1 probes across the 21 Cells), plus automatic Crown-to-Leaf Spine-vs-Leaf bulkhead verification and optional bulkhead: true schema parity in `nomos.yaml` and `nomos.schema.json`.
+- **Implement 12-language `loop_amplification` and `state_entropy` gates across polyast and xray (`INT-2552`, `SUB-4367`)**: Implement first-class `loop_amplification` (`cell_1_1`) and `state_entropy` (`cell_4_1`) gates across all 12 supported polyast languages with transitive call-graph loop sink resolution, structural boolean+nullable state-soup analysis, Day-0 brownfield ratchets, fast-file radar integration, and <2s nomos xray diagnostics.
+- **Un-stuff `cwe_sinks`, `package_mass`, `structural_clones`, and `design_slop` into first-class probes (`INT-2551`, `SUB-4366`)**: Promote `cwe_sinks`, `package_mass`, `structural_clones`, and `design_slop` out of secret, `max_file_loc`, and `cognitive_debt` into first-class registered gates inside `matrix.go` and `pipeline.go` (46 clean 1:1 probes across the 21 Cells), align IPLeakGate Law 5 metadata, and replace hardcoded 42-gate count strings across CLI/TUI/templates/docs with dynamic RegisteredGateCount().
+
+### Task, Memory & Session (`nomos task`, `nomos cli`, `nomos verify`)
+- **Add PHP test suffixes to scope oracle and deterministic 12-language doc parity guard (`SUB-4339`)**: Scope_oracle recognizes *Test.php and *_test.php, substrate comments reflect 12 languages, and contract tests fail closed on 11-language or Tree-sitter doc drift.
+
+### Release & Packaging (`README.md`)
+- **Align `README.md` to 52 probes and Software Physics X-Ray signals (`SUB-4384`)**: Updates `README.md` 21-cell probe matrix and active DoD gate counts from 42 to 52 and documents Software Physics X-Ray signals while preserving historical benchmark citations.
+- **Render Physics Signals in Gen2 CLI xray terminal output (`SUB-4375`)**: Aligns Gen2 Lipgloss CLI xray output with xray.FormatTerminal so loop amplification, state entropy, flow causality, error conservation, inverted gravity, temporal drift, and dark matter signals appear directly in terminal runs.
+- **Refine Go hybrid topology, documented error discards, and never-coverage precision (`SUB-4352`)**.
+
+---
+
 ## [v4.44.0] - 2026-12-08
 
 > 12-language PHP parity, JS AST spans, unified reachability, and X-Ray coverage guard; SafeGitCommand and PreToolUse git boundaries; Guard container-sandbox PreToolUse against prompt-argv self-SIGKILL; Add ratcheted CWE backdoor sinks and entrypoint reachability (Apache 2.0)
