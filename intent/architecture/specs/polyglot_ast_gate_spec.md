@@ -84,6 +84,12 @@ The file passes `Cell 1.1 (cognitive_debt)` when $CDS(S) \le \text{thresholds.ma
 ### 3.3 Java, C#, & Ceremonial Magic-Byte Anti-Shim Contracts
 `EvaluateJavaAST` and `EvaluateCSharpAST` validate balanced `{}`/`()`/`[]` delimiters and statement structure in pure Go (`CGO_ENABLED=0`). Anti-shim evaluation rejects empty bodies, placeholder exception throws (`NotImplementedException`, `UnsupportedOperationException`), and single-statement constant-return stubs on parameterized methods. `CheckCeremonialMagicByteShims` inspects non-test production source files and rejects inline WebAssembly or executable binary magic-header byte slices (`0x00, 0x61, 0x73, 0x6d` / `\x00asm`) used to fabricate runtime theater. `ExtractExportedSymbols` and `mtpo.ExtractFileASTSets` index `public` Java and C# types and methods for collision and impact graphs.
 
+### 3.4 Loop Amplification & State-Space Entropy Predicates
+Two first-class pure-Go probes enforce dynamical efficiency and algebraic state hygiene across every supported code family:
+
+1. **`Cell 1.1 (loop_amplification)`:** Builds an intra-repo function call map $G_{\text{call}}$ indexing direct I/O sinks and linear scans. Direct sinks include HTTP requests, unbatched SQL queries, and regex compilation. From loop scopes (`for`, `while`, `foreach`, `.map`, `.filter`, `.forEach`, `.each`), bounded BFS traverses up to 4 call hops. It rejects direct or transitive I/O amplification and $O(N^2)$ nested linear lookups while honoring brownfield diff ratchets.
+2. **`Cell 4.1 (state_entropy)`:** Extracts struct, class, interface, and record fields across all 12 languages without type-name suffix exemptions. Renaming types to `*Config` or `*Options` never bypasses structural evaluation. It rejects mutually-exclusive lifecycle boolean clusters ($\ge 3$ phase poles or explicit status plus $\ge 2$ lifecycle booleans). It also rejects un-discriminated parallel nullable outcome soup pairing error and nullable result fields with lifecycle booleans or third nullable branches. Pure declarative configuration trees pass cleanly.
+
 ---
 
 ## 4. Formal Go Contracts & Canonical 7x3 Sensor Bindings
@@ -161,10 +167,32 @@ type EngineThresholds struct {
 // PolyglotASTEngine executes pure-Go polyglot lexical and structural AST analysis (#PolyglotASTEngine).
 type PolyglotASTEngine struct{}
 
+// LoopAmplificationFinding describes a direct or transitive loop I/O sink or nested linear scan (#LoopAmplificationFinding).
+type LoopAmplificationFinding struct {
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Function string `json:"function"`
+	Kind     string `json:"kind"`
+	Chain    string `json:"chain,omitempty"`
+	Detail   string `json:"detail"`
+}
+
+// StateEntropyFinding describes an illegal boolean lifecycle cluster or parallel nullable outcome record (#StateEntropyFinding).
+type StateEntropyFinding struct {
+	File         string   `json:"file"`
+	Line         int      `json:"line"`
+	TypeName     string   `json:"type_name"`
+	Kind         string   `json:"kind"`
+	Fields       []string `json:"fields"`
+	InvalidRatio string   `json:"invalid_ratio,omitempty"`
+}
+
 func CalculateCDS(functions []FunctionMetric, density int) int
 func EvaluateJavaAST(ctx context.Context, filePath string, content []byte) (*GateEvaluationReport, error)
 func EvaluateCSharpAST(ctx context.Context, filePath string, content []byte) (*GateEvaluationReport, error)
 func ExtractExportedSymbols(lang string, content []byte) []string
+func ScanCorpusLoopAmplifications(sources map[string][]byte) []LoopAmplificationFinding
+func ScanCorpusStateEntropy(sources map[string][]byte) []StateEntropyFinding
 ```
 
 ### 4.3 Canonical 7x3 Matrix Sensor Bindings
@@ -215,6 +243,8 @@ type XrayHotspot struct {
 	PhantomWireKeys      int      `json:"phantom_wire_keys,omitempty"`
 	UntrackedWorkarounds int      `json:"untracked_workarounds,omitempty"`
 	SecuritySinks        int      `json:"security_sinks,omitempty"`
+	LoopAmplifications   int      `json:"loop_amplifications,omitempty"`
+	StateEntropyTypes    int      `json:"state_entropy_types,omitempty"`
 	EntrypointHops       *int     `json:"entrypoint_hops,omitempty"`
 	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
@@ -354,6 +384,8 @@ type XrayReport struct {
 	MagicStringGroups      int                     `json:"magic_string_groups"`
 	SecuritySinks          int                     `json:"security_sinks"`
 	ReachableSinks         int                     `json:"reachable_sinks,omitempty"`
+	LoopAmplifications     int                     `json:"loop_amplifications,omitempty"`
+	StateEntropyTypes      int                     `json:"state_entropy_types,omitempty"`
 	UntypedBoundaryReads   int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`
@@ -466,6 +498,8 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-TS-33` | `polyglot` | Net-new `CWE-295` disabled TLS, `CWE-78` shell interpolation, `CWE-522` cred read | Classifies AST and comment-stripped CWE sinks | Rejects net-new sinks; safe argv passes | `FAIL` | `SecurityGate` and `FastFileRadar` block agent shortcut sinks |
 | `TC-XRAY-10` | `polyglot` | Entrypoint-reachable CWE sink vs unreached orphan sink in `ScanRepository` | Populates `EntrypointHops`, `EntrypointPath`, and `ReachableSinks` | Reachable sink ranks above unreached sink | `PASS` | `nomos xray` and `nomos_xray` MCP rank reachable sinks |
 | `TC-POLY-007` | `php` / `javascript` | PHP PSR-4, legacy JS methods, vendored jQuery UI, and Elixir repo | PHP AST/topology, nested JS spans, vendored skip, coverage guard | PHP scanned 1:1; Elixir `CoveragePct < 50` emits `Grade = "N/A"` | `PASS` | 12-language `verify` <-> `xray` parity and coverage guard |
+| `TC-PHYS-01` | `polyglot` | Loop calling 2-hop SQL/HTTP/regex helper or nested linear lookup | Transitive call-graph BFS and nested scan detection | Direct, multi-hop, and $O(N^2)$ loop sinks flagged | `FAIL` | `Cell 1.1 (loop_amplification)` blocks transitive loop sinks |
+| `TC-PHYS-02` | `polyglot` | Lifecycle boolean cluster or nullable result/error soup named `*Options` | Structural phase-pole and nullable-outcome analysis | Suffix-spoofed soup fails; pure declarative config passes | `FAIL` | `Cell 4.1 (state_entropy)` blocks illegal state explosion |
 
 ---
 
@@ -482,5 +516,6 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Intra-package cohesion & diff-scope singularity (`ScanPackageCohesionViolations`, `ResolveDiffScope`) | `substrate/src/nomos/modules/verify/sensorsummary/package_cohesion.go`, `vscope/gates_tdd_exclude.go` | `Cell 1.1 (max_file_loc)`, `Cell 6.3 (canonical_singularity)` |
 | Polyglot toolchain drivers & unified baseline ratchet (`PolyglotToolchainSpec`, `EvaluateRatchetedCDSViolations`) | `substrate/src/nomos/modules/verify/polygate/toolchain_runner.go`, `brownfield_ratchet.go` | `Cell 2.2 (go_toolchain / coverage)`, `Cell 7.1 (brownfield_ratchet)` |
 | Diff AST micro-mutation & PR proof (`EvaluateDiffMutations`, `PRProofReceipt`) | `substrate/src/nomos/modules/verify/prproof/mutator.go`, `receipt.go` | `Cell 2.2 (go_toolchain)`, `Cell 2.3 (gate_integrity_proof)` |
+| 12-language loop amplification & state-entropy probes (`LoopAmplificationFinding`, `StateEntropyFinding`) | `substrate/src/nomos/modules/verify/polyast/loop_amplification.go`, `state_entropy.go`, `dynphys/gates_wave1b.go` | `Cell 1.1 (loop_amplification)`, `Cell 4.1 (state_entropy)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.

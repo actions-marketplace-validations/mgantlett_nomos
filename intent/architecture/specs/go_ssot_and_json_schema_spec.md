@@ -81,6 +81,10 @@ flowchart LR
 - Resolves `@intent #<TypeName>` tokens against `substrate/` `type <TypeName>` AST declarations (`go/parser`) and `<name>_spec.md` references against `intent/` specs, rejecting dangling anchors.
 - `RenderCanonicalLLMsTxt` and `VerifyDocSurfaceParity` verify `llms.txt` byte parity and `CAPABILITIES.md` count/ID parity against compiled `CapabilitiesCatalog` metadata.
 
+### 4.4 `StateEntropyGate` (`Cell 4.1 (state_entropy)` - `polyast/state_entropy.go` & `dynphys/gates_wave1b.go`)
+- Enforces structural state-space orthogonality alongside `ssot` across all 12 supported code languages.
+- Rejects mutually-exclusive lifecycle boolean clusters and un-discriminated parallel nullable outcome fields without `*Config` or `*Options` type-name exemptions.
+
 ---
 
 ## 5. Formal Go Schema Reflection & Core Type Contracts

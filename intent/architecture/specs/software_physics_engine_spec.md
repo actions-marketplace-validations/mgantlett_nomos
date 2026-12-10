@@ -159,6 +159,12 @@ Trunk branch `main` represents the pristine surface of production reality. The e
    Zero damaged state touches `main`.
 4. **Touchdown & Release Receipt:** Passing all DoD gates triggers atomic 2PC merge to `main` and records a receipt in `refs/notes/nomos/releases`.
 
+### 3.6 Dynamical Loop Amplification & State-Space Entropy
+Two open-core dynamical sensors bound asymptotic energy and invalid state volume across every supported language:
+
+1. **Loop Amplification (`Cell 1.1`, `loop_amplification`):** Traverses the intra-repo call graph from loop bodies to detect direct or multi-hop I/O amplification and $O(N^2)$ nested scans.
+2. **State-Space Entropy (`Cell 4.1`, `state_entropy`):** Rejects $2^k$ boolean lifecycle clusters and un-discriminated parallel nullable outcome fields structurally without type-name suffix exemptions.
+
 ---
 
 ## 4. Compiled Go SSoT Contracts & CLI Surface (`nomos physics`)
