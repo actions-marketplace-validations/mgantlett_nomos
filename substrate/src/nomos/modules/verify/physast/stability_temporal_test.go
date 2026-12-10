@@ -119,6 +119,45 @@ func TestTemporalCompatibility_BreakingAndAuthorized(t *testing.T) {
 	}
 }
 
+// TestTemporalCompatibility_SubpackageMitosisAndSubdirScan verifies subpackage mitosis preserves contracts and subdir scans resolve git root (@verifies TC-PHYS-06).
+func TestTemporalCompatibility_SubpackageMitosisAndSubdirScan(t *testing.T) {
+	dir := initWave2BGitRepo(t)
+	writeRelFile(t, dir, "pkg/api/dto.go", "package api\ntype UserDTO struct {\n\tID string `json:\"id\"`\n\tEmail string `json:\"email\"`\n}\n")
+	writeRelFile(t, dir, "cli/run.go", "package cli\nfunc initCmd(cmd any) { cmd.Flags().Bool(\"strict\", false, \"strict\") }\n")
+	writeRelFile(t, dir, "db/schema.sql", "CREATE TABLE items (id INTEGER PRIMARY KEY, legacy_col TEXT);")
+	runGitCmd(t, dir, "add", ".")
+	runGitCmd(t, dir, "commit", "-m", "v0.1.0 baseline")
+	runGitCmd(t, dir, "tag", "v0.1.0")
+
+	// Relocate DTO, CLI flag, and SQLite schema into child subpackages without dropping any wire contract.
+	if err := os.Remove(filepath.Join(dir, "pkg/api/dto.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "cli/run.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "db/schema.sql")); err != nil {
+		t.Fatal(err)
+	}
+	writeRelFile(t, dir, "pkg/api/users/dto.go", "package users\ntype UserDTO struct {\n\tID string `json:\"id\"`\n\tEmail string `json:\"email\"`\n}\n")
+	writeRelFile(t, dir, "cli/runcmd/run.go", "package runcmd\nfunc initCmd(cmd any) { cmd.Flags().Bool(\"strict\", false, \"strict\") }\n")
+	writeRelFile(t, dir, "db/migrations/schema.sql", "CREATE TABLE items (id INTEGER PRIMARY KEY, legacy_col TEXT);")
+
+	if hits, _ := ScanTemporalCompatibility(dir, "", false); len(hits) != 0 {
+		t.Fatalf("expected 0 breaking findings after pure subpackage mitosis, got %+v", hits)
+	}
+	if subHits, _ := ScanTemporalCompatibility(filepath.Join(dir, "pkg/api/users"), "", false); len(subHits) != 0 {
+		t.Fatalf("expected 0 breaking findings on subdir xray scan, got %+v", subHits)
+	}
+
+	// Genuinely dropping a JSON wire key inside the relocated subpackage must still fail closed.
+	writeRelFile(t, dir, "pkg/api/users/dto.go", "package users\ntype UserDTO struct {\n\tID string `json:\"id\"`\n}\n")
+	hits, _ := ScanTemporalCompatibility(dir, "", false)
+	if len(hits) != 1 || hits[0].Surface != "wire_dto" || hits[0].Symbol != "UserDTO.email" {
+		t.Fatalf("expected wire_dto removal for UserDTO.email after dropping field in relocated subpackage, got %+v", hits)
+	}
+}
+
 func initWave2BGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
