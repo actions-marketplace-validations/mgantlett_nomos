@@ -1,7 +1,7 @@
 {
-  "version": "4.46.0",
-  "x86_64-linux": "4cc0618fc8a7e920c22c1dbbd25119c4f18887130d177201854cf56dc0a474e1",
-  "aarch64-linux": "f5eb7732197cc49c6d6332ce822fec11fc81d0d71d9fbc3ffcff2f38fb150d41",
-  "x86_64-darwin": "4b64a9115c76d7d14888925bd0188d2bbc09cadc4e639272060640334d5ce7d8",
-  "aarch64-darwin": "e8f774f2247780842b08c2e836a0cc73d453364ab31a97fc41be220a154889d7"
+  "version": "4.46.1",
+  "x86_64-linux": "c1b3bb18c47450bfb444ac164704dbea56cc61d50bf9cfb9e90548f1b5ddcb08",
+  "aarch64-linux": "c8d65db9c9e830f00fdf12b7b43e5ffe68a8fdb6f15a79d2aaadd027a8342b4b",
+  "x86_64-darwin": "1333ea5e4d6020963b7cad0c18babdcceba593ae42c9afe9b2eb8a2a8257fb9a",
+  "aarch64-darwin": "5b83348237fb03df7fb8c84e5efa51bf87bf44b563683704ffc1ffdd558c671c"
 }
