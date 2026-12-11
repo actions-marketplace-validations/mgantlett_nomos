@@ -1,4 +1,4 @@
-# <img src="intent/assets/nomos_logo.png" alt="SophiaLabs // Nomos Emblem" width="56" align="absmiddle" /> Nomos
+# <img src="intent/assets/nomos_logo.png" alt="Nomos Machined Owl Bust" width="56" align="absmiddle" /> Nomos
 
 **Agents guess; Git cannot. An Apache 2.0 static Go binary beneath any coding agent (0 LLM tokens, zero cloud account).**
 
