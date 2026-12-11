@@ -84,14 +84,11 @@ func ScanCorpusFlowCausality(sources map[string][]byte) []FlowCausalityFinding {
 	if len(sources) == 0 {
 		return nil
 	}
+	perFile := mapCodeSourcesParallel(sources, extractFileFlowInfos)
 	var allFuncs []*flowFuncInfo
 	byName := make(map[string][]*flowFuncInfo)
-	for _, rel := range polyast.SortedSourceKeys(sources) {
-		lang := polyast.DetectLanguage(rel)
-		if polyast.IsPhysicsTestFile(rel) || !polyast.IsCodeFamilyLanguage(lang) {
-			continue
-		}
-		for _, info := range extractFileFlowInfos(rel, lang, sources[rel]) {
+	for _, infos := range perFile {
+		for _, info := range infos {
 			allFuncs = append(allFuncs, info)
 			key := strings.ToLower(info.name)
 			byName[key] = append(byName[key], info)
@@ -155,8 +152,9 @@ func scanFlowBodyLines(info *flowFuncInfo, lang, name string, startLine int, cle
 			continue
 		}
 		lineNo := startLine + idx
-		checkLineUnboundedIO(info, lang, lineNo, trimmed, safeLineAt(rawLines, idx), hasBodyCap)
-		if info.directBlocking == "" && externalBlockingCallRe.MatchString(trimmed) {
+		hasParen := strings.IndexByte(trimmed, '(') >= 0
+		checkLineUnboundedIO(info, lang, lineNo, trimmed, safeLineAt(rawLines, idx), hasBodyCap, hasParen)
+		if info.directBlocking == "" && hasParen && externalBlockingCallRe.MatchString(trimmed) {
 			info.directBlocking = trimmed
 		}
 		heldLocks = stepFuncLocks(info, lang, lineNo, trimmed, heldLocks)
@@ -184,14 +182,14 @@ func appendUniqueFlowCallees(info *flowFuncInfo, seen map[string]bool, calls []s
 	}
 }
 
-func checkLineUnboundedIO(info *flowFuncInfo, lang string, lineNo int, trimmed, rawTrim string, hasBodyCap bool) {
-	if lang == "go" && !hasBodyCap && goUnboundedBodyReadRe.MatchString(trimmed) {
+func checkLineUnboundedIO(info *flowFuncInfo, lang string, lineNo int, trimmed, rawTrim string, hasBodyCap, hasParen bool) {
+	if lang == "go" && !hasBodyCap && hasParen && strings.Contains(trimmed, "ReadAll") && goUnboundedBodyReadRe.MatchString(trimmed) {
 		info.directFindings = append(info.directFindings, FlowCausalityFinding{
 			File: info.file, Line: lineNo, Function: info.name, Kind: kindUnboundedIO,
 			Detail: "unbounded HTTP body read without io.LimitReader or http.MaxBytesReader",
 		})
 	}
-	if lang == "python" {
+	if lang == "python" && hasParen {
 		if m := pyUnboundedHTTPRe.FindStringSubmatch(rawTrim); len(m) == 2 && !strings.Contains(m[1], "timeout=") {
 			info.directFindings = append(info.directFindings, FlowCausalityFinding{
 				File: info.file, Line: lineNo, Function: info.name, Kind: kindUnboundedIO,
@@ -199,7 +197,7 @@ func checkLineUnboundedIO(info *flowFuncInfo, lang string, lineNo int, trimmed, 
 			})
 		}
 	}
-	if explicitZeroTimeoutRe.MatchString(trimmed) {
+	if containsAnySubstr(trimmed, []string{"0", "nil", "ZERO", "Infinite"}) && explicitZeroTimeoutRe.MatchString(trimmed) {
 		info.directFindings = append(info.directFindings, FlowCausalityFinding{
 			File: info.file, Line: lineNo, Function: info.name, Kind: kindUnboundedIO,
 			Detail: "explicit zero or infinite network timeout disables backpressure",
@@ -257,6 +255,9 @@ func assembleFlowFindings(allFuncs []*flowFuncInfo, byName map[string][]*flowFun
 }
 
 func extractFlowCallees(line, selfName string) []string {
+	if strings.IndexByte(line, '(') < 0 {
+		return nil
+	}
 	var out []string
 	seen := make(map[string]bool)
 	for _, m := range flowCallTokenRe.FindAllStringSubmatch(line, -1) {

@@ -2,7 +2,9 @@ package physast
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
@@ -89,24 +91,36 @@ func stepFuncLocks(info *flowFuncInfo, lang string, lineNo int, trimmed string, 
 
 func extractLockAcquireName(lang, trimmed string) string {
 	if lang == "go" {
+		if !strings.Contains(trimmed, "Lock") {
+			return ""
+		}
 		if m := goLockAcquireRe.FindStringSubmatch(trimmed); len(m) == 2 {
 			return normalizeLockName(m[1])
 		}
 		return ""
 	}
-	if lang == "rust" {
+	if lang == "rust" && strings.Contains(trimmed, ".write") {
 		if m := rustRWLockWriteRe.FindStringSubmatch(trimmed); len(m) == 2 {
 			return normalizeLockName(m[1])
 		}
+	}
+	if !containsAnySubstr(trimmed, []string{"lock", "sync", "acquire", "mutex"}) {
+		return ""
 	}
 	return firstNonEmptyCapture(polyLockAcquireRe.FindStringSubmatch(trimmed))
 }
 
 func extractLockReleaseName(lang, trimmed string) string {
 	if lang == "go" {
+		if !strings.Contains(trimmed, "Unlock") {
+			return ""
+		}
 		if m := goLockUnlockRe.FindStringSubmatch(trimmed); len(m) == 2 {
 			return normalizeLockName(m[1])
 		}
+		return ""
+	}
+	if strings.IndexByte(trimmed, '(') < 0 || (!strings.Contains(trimmed, "unlock") && !strings.Contains(trimmed, "release")) {
 		return ""
 	}
 	return firstNonEmptyCapture(polyLockReleaseRe.FindStringSubmatch(trimmed))
@@ -218,4 +232,38 @@ func matchFlowCallees(caller *flowFuncInfo, callee string, byName map[string][]*
 		return sameDir
 	}
 	return pkgMatch
+}
+
+func mapCodeSourcesParallel[T any](sources map[string][]byte, visit func(rel, lang string, data []byte) T) []T {
+	var paths, langs []string
+	for _, rel := range polyast.SortedSourceKeys(sources) {
+		if lang := polyast.DetectLanguage(rel); !polyast.IsPhysicsTestFile(rel) && polyast.IsCodeFamilyLanguage(lang) {
+			paths, langs = append(paths, rel), append(langs, lang)
+		}
+	}
+	out := make([]T, len(paths))
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 12, len(paths))
+	if workers <= 1 {
+		for i, rel := range paths {
+			out[i] = visit(rel, langs[i], sources[rel])
+		}
+		return out
+	}
+	jobs := make(chan int, len(paths))
+	for i := range paths {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				out[i] = visit(paths[i], langs[i], sources[paths[i]])
+			}
+		}()
+	}
+	wg.Wait()
+	return out
 }

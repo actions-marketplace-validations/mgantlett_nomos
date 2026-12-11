@@ -46,21 +46,21 @@ func ScanCorpusErrorConservation(sources map[string][]byte, rules []config.Archi
 	if len(sources) == 0 {
 		return nil
 	}
-	var out []ErrorConservationFinding
-	for _, rel := range polyast.SortedSourceKeys(sources) {
-		lang := polyast.DetectLanguage(rel)
-		if polyast.IsPhysicsTestFile(rel) || !polyast.IsCodeFamilyLanguage(lang) {
-			continue
-		}
-		data := sources[rel]
+	perFile := mapCodeSourcesParallel(sources, func(rel, lang string, data []byte) []ErrorConservationFinding {
+		var fileOut []ErrorConservationFinding
 		if lang == "go" {
-			out = append(out, scanGoErrorConservation(rel, data)...)
+			fileOut = append(fileOut, scanGoErrorConservation(rel, data)...)
 		} else {
-			out = append(out, scanPolyglotErrorConservation(rel, lang, data)...)
+			fileOut = append(fileOut, scanPolyglotErrorConservation(rel, lang, data)...)
 		}
 		if isAuxiliaryOrBulkheadFile(rel, rules) {
-			out = append(out, scanLeafProcessExits(rel, lang, data)...)
+			fileOut = append(fileOut, scanLeafProcessExits(rel, lang, data)...)
 		}
+		return fileOut
+	})
+	var out []ErrorConservationFinding
+	for _, hits := range perFile {
+		out = append(out, hits...)
 	}
 	sortErrorFindings(out)
 	return out

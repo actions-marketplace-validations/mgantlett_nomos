@@ -102,21 +102,29 @@ func buildPackageImportGraph(sources map[string][]byte) *pkgImportGraph {
 		g.pkgDirs[dir] = true
 		registerDirSuffixes(dir, dirBySuffix)
 	}
-	for _, rel := range polyast.SortedSourceKeys(sources) {
-		lang := polyast.DetectLanguage(rel)
-		if polyast.IsPhysicsTestFile(rel) || !polyast.IsCodeFamilyLanguage(lang) {
-			continue
-		}
+	type fileImportEdges struct {
+		callerDir string
+		slash     string
+		callees   []string
+	}
+	perFile := mapCodeSourcesParallel(sources, func(rel, lang string, data []byte) fileImportEdges {
 		slash := filepath.ToSlash(filepath.Clean(rel))
 		callerDir := polyast.DirOfSlashPath(slash)
 		if callerDir == "" {
 			callerDir = "."
 		}
-		for _, calleeDir := range resolveFileImportedDirs(slash, callerDir, lang, sources[rel], g.pkgDirs, dirBySuffix) {
-			if calleeDir == "" || calleeDir == callerDir {
+		return fileImportEdges{
+			callerDir: callerDir,
+			slash:     slash,
+			callees:   resolveFileImportedDirs(slash, callerDir, lang, data, g.pkgDirs, dirBySuffix),
+		}
+	})
+	for _, item := range perFile {
+		for _, calleeDir := range item.callees {
+			if calleeDir == "" || calleeDir == item.callerDir {
 				continue
 			}
-			recordPkgEdge(g, callerDir, calleeDir, slash)
+			recordPkgEdge(g, item.callerDir, calleeDir, item.slash)
 		}
 	}
 	return g

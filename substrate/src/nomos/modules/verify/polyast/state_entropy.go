@@ -75,17 +75,18 @@ func ScanCorpusStateEntropy(sources map[string][]byte) []StateEntropyFinding {
 	if len(sources) == 0 {
 		return nil
 	}
-	var findings []StateEntropyFinding
-	for _, rel := range SortedSourceKeys(sources) {
-		lang := DetectLanguage(rel)
-		if IsPhysicsTestFile(rel) || !IsCodeFamilyLanguage(lang) {
-			continue
-		}
-		for _, rec := range extractFileRecords(rel, lang, sources[rel]) {
+	perFile := mapSortedSourcesParallel(sources, func(rel, lang string, data []byte) []StateEntropyFinding {
+		var hits []StateEntropyFinding
+		for _, rec := range extractFileRecords(rel, lang, data) {
 			if hit, ok := evaluateRecordStateEntropy(rec); ok {
-				findings = append(findings, hit)
+				hits = append(hits, hit)
 			}
 		}
+		return hits
+	})
+	var findings []StateEntropyFinding
+	for _, hits := range perFile {
+		findings = append(findings, hits...)
 	}
 	sortStateFindings(findings)
 	return findings

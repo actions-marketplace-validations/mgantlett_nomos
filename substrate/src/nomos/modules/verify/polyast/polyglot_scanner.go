@@ -120,11 +120,12 @@ var (
 )
 
 func scanTypeScript(filePath string, content []byte, lineOffset int) ([]FunctionMetric, error) {
-	if err := ValidateBraceSyntax("typescript/javascript", filePath, content); err != nil {
+	cleaned := StripCLikeLiterals(string(content), true)
+	if err := validateCleanedBraceSyntax("typescript/javascript", filePath, cleaned); err != nil {
 		return nil, err
 	}
 	lines := strings.Split(string(content), "\n")
-	cleanLines := strings.Split(StripCLikeLiterals(string(content), true), "\n")
+	cleanLines := strings.Split(cleaned, "\n")
 	spans, err := collectTSFuncSpans(cleanLines)
 	if err != nil {
 		return nil, err
@@ -159,6 +160,9 @@ func collectTSFuncSpans(cleanLines []string) ([]funcSpan, error) {
 	skipUntilHeader := -1
 	for i := 0; i < len(cleanLines); i++ {
 		if i <= skipUntilHeader || strings.TrimSpace(cleanLines[i]) == "" {
+			continue
+		}
+		if strings.IndexByte(cleanLines[i], '(') < 0 && !strings.Contains(cleanLines[i], "=>") {
 			continue
 		}
 		header, headerEnd := collapseHeaderLines(cleanLines, i)

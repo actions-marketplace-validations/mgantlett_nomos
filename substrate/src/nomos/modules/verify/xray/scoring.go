@@ -322,6 +322,9 @@ func applyCoverageGuard(rep *XrayReport) {
 		return
 	}
 	rep.CoveragePct = int(float64(rep.TotalLOC)*100.0/float64(totalCodeLOC) + 0.5)
+	if rep.CoveragePct >= 100 && rep.UnscannedCodeFiles > 0 {
+		rep.CoveragePct = 99
+	}
 	switch {
 	case (rep.FilesScanned == 0 && rep.UnscannedCodeFiles > 0) || rep.CoveragePct < 50:
 		rep.CoverageState = "unsupported_primary"

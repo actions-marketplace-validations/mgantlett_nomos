@@ -5,7 +5,9 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
@@ -75,26 +77,68 @@ var callSkipTokens = map[string]bool{
 	"fmt": true, "log": true, "print": true, "println": true, "console": true, "require": true,
 }
 
+type indexJob struct {
+	rel  string
+	lang string
+	raw  string
+}
+
+func indexSingleSourceFile(job indexJob) (*IndexedFile, bool) {
+	f := buildIndexedFile(job.rel, job.lang, job.raw)
+	if polyast.IsPhysicsTestFile(f.Path) {
+		return f, true
+	}
+	if f.GoAST != nil {
+		indexGoFileFuncs(f)
+	} else {
+		indexPolyglotFileFuncs(f)
+	}
+	return f, false
+}
+
 // BuildCorpusIndex parses all 12-language sources once into a shared inter-procedural index.
 func BuildCorpusIndex(sources map[string][]byte) *CorpusIndex {
 	idx := &CorpusIndex{
 		FuncsByID:   make(map[string]*FuncNode),
 		FuncsByName: make(map[string][]*FuncNode),
 	}
+	var jobs []indexJob
 	for _, rel := range polyast.SortedSourceKeys(sources) {
-		lang := polyast.DetectLanguage(rel)
-		if !polyast.IsCodeFamilyLanguage(lang) {
-			continue
+		if lang := polyast.DetectLanguage(rel); polyast.IsCodeFamilyLanguage(lang) {
+			jobs = append(jobs, indexJob{rel: rel, lang: lang, raw: string(sources[rel])})
 		}
-		f := buildIndexedFile(rel, lang, string(sources[rel]))
-		if polyast.IsPhysicsTestFile(f.Path) {
+	}
+	if len(jobs) == 0 {
+		return idx
+	}
+	parsed := make([]*IndexedFile, len(jobs))
+	isTest := make([]bool, len(jobs))
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 12, len(jobs))
+	if workers <= 1 {
+		for i, job := range jobs {
+			parsed[i], isTest[i] = indexSingleSourceFile(job)
+		}
+	} else {
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := range workers {
+			go func(start int) {
+				defer wg.Done()
+				for i := start; i < len(jobs); i += workers {
+					parsed[i], isTest[i] = indexSingleSourceFile(jobs[i])
+				}
+			}(w)
+		}
+		wg.Wait()
+	}
+	for i, f := range parsed {
+		if isTest[i] {
 			idx.TestFiles = append(idx.TestFiles, f)
 			continue
 		}
-		if f.GoAST != nil {
-			indexGoFileFuncs(f, idx)
-		} else {
-			indexPolyglotFileFuncs(f, idx)
+		for _, fn := range f.Funcs {
+			idx.FuncsByID[fn.ID] = fn
+			idx.FuncsByName[fn.Name] = append(idx.FuncsByName[fn.Name], fn)
 		}
 		idx.Files = append(idx.Files, f)
 	}
@@ -121,10 +165,8 @@ func buildIndexedFile(rel, lang, raw string) *IndexedFile {
 	return f
 }
 
-func registerFuncNode(fn *FuncNode, f *IndexedFile, idx *CorpusIndex) {
+func appendFileFuncNode(fn *FuncNode, f *IndexedFile) {
 	f.Funcs = append(f.Funcs, fn)
-	idx.FuncsByID[fn.ID] = fn
-	idx.FuncsByName[fn.Name] = append(idx.FuncsByName[fn.Name], fn)
 }
 
 func appendUniqueLock(locks []string, name string) []string {

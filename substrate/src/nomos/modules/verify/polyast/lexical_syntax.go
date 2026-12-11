@@ -22,7 +22,10 @@ var (
 
 // ValidateBraceSyntax verifies balanced braces, parentheses, and brackets outside comments and string literals.
 func ValidateBraceSyntax(lang, filePath string, content []byte) error {
-	cleaned := StripCLikeLiterals(string(content), lang != langRust)
+	return validateCleanedBraceSyntax(lang, filePath, StripCLikeLiterals(string(content), lang != langRust))
+}
+
+func validateCleanedBraceSyntax(lang, filePath, cleaned string) error {
 	braces, parens, brackets := 0, 0, 0
 	for _, ch := range cleaned {
 		braces, parens, brackets = stepDelimiters(ch, braces, parens, brackets)

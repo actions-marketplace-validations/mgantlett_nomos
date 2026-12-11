@@ -2,6 +2,12 @@
 // @intent polyglot_ast_gate_spec.md
 package polyast
 
+import (
+	"runtime"
+	"sync"
+	"sync/atomic"
+)
+
 // FunctionMetric captures per-function complexity and line count metrics.
 type FunctionMetric struct {
 	File           string `json:"file"`
@@ -79,4 +85,51 @@ func CalculateCDS(functions []FunctionMetric, density int) int {
 		debt += float64(100-density) * 0.2
 	}
 	return int(debt)
+}
+
+type corpusWorkItem struct {
+	rel  string
+	lang string
+	data []byte
+}
+
+func mapSortedSourcesParallel[T any](sources map[string][]byte, visit func(rel, lang string, data []byte) T) []T {
+	keys := SortedSourceKeys(sources)
+	items := make([]corpusWorkItem, 0, len(keys))
+	for _, rel := range keys {
+		lang := DetectLanguage(rel)
+		if IsPhysicsTestFile(rel) || !IsCodeFamilyLanguage(lang) {
+			continue
+		}
+		items = append(items, corpusWorkItem{rel: rel, lang: lang, data: sources[rel]})
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]T, len(items))
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 12, len(items))
+	if workers <= 1 {
+		for i, it := range items {
+			out[i] = visit(it.rel, it.lang, it.data)
+		}
+		return out
+	}
+	var cursor atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				idx := int(cursor.Add(1) - 1)
+				if idx >= len(items) {
+					return
+				}
+				it := items[idx]
+				out[idx] = visit(it.rel, it.lang, it.data)
+			}
+		}()
+	}
+	wg.Wait()
+	return out
 }

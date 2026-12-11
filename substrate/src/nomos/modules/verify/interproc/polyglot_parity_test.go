@@ -96,3 +96,32 @@ func TestTwelveLanguageInterprocParity(t *testing.T) {
 		})
 	}
 }
+
+func TestCallEffects_DeterministicMixedCalleeOrder(t *testing.T) {
+	diskFirst := map[string][]byte{
+		"src/svc.js": []byte(
+			"function saveLog(p) { return fs.writeFileSync(p, 'ok'); }\n" +
+				"function fetchItem(u) { return fetch(u); }\n" +
+				"function syncOne(u) { saveLog('/tmp/x'); return fetchItem(u); }\n" +
+				"function syncAll(urls) {\n  for (const u of urls) {\n    syncOne(u);\n  }\n}\n",
+		),
+	}
+	netFirst := map[string][]byte{
+		"src/svc.js": []byte(
+			"function fetchItem(u) { return fetch(u); }\n" +
+				"function saveLog(p) { return fs.writeFileSync(p, 'ok'); }\n" +
+				"function syncOne(u) { fetchItem(u); return saveLog('/tmp/x'); }\n" +
+				"function syncAll(urls) {\n  for (const u of urls) {\n    syncOne(u);\n  }\n}\n",
+		),
+	}
+	for iter := 0; iter < 20; iter++ {
+		r1 := ScanCorpusCallEffects(diskFirst)
+		r2 := ScanCorpusCallEffects(netFirst)
+		if len(r1) != 1 || r1[0].Kind != "transitive_loop_io" {
+			t.Fatalf("iter %d diskFirst expected 1 transitive_loop_io, got %+v", iter, r1)
+		}
+		if len(r2) != 1 || r2[0].Kind != "transitive_loop_io" {
+			t.Fatalf("iter %d netFirst expected 1 transitive_loop_io, got %+v", iter, r2)
+		}
+	}
+}
