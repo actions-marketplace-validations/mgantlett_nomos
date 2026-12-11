@@ -484,7 +484,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Helper extractions adding `assert`, `check`, `verify`, `require`, or `expect` calls and net-new verification suites pass cleanly.
 20. **First-Class 21-Cell Probe Un-Stuffing & Dynamic `RegisteredGateCount()` (`TC-DOD-08`..`TC-DOD-11`):**
    - `CanonicalMatrix` stays fixed at `7 Laws x 3 Defense Rings = 21 Invariant Cells`.
-   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`52` active probes).
+   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`58` active probes).
    - `cwe_sinks` (`cell_7_1`) executes separately from `secret` with a dedicated CWE remediation.
    - `package_mass` (`cell_1_1`) owns package LOC, fan-out, surgical diff ratio, and cohesion separately from `max_file_loc`.
    - `structural_clones` and `design_slop` (`cell_1_1`) execute separately from `cognitive_debt`.
@@ -494,6 +494,12 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - `error_conservation` (`cell_7_2`) rejects causal error-entropy loss and process-terminating calls inside auxiliary bulkhead leaves.
    - `stability_gradient` (`cell_1_1`) rejects bedrock-to-volatile package import inversions and surfaces historical Dark Matter co-change entanglement.
    - `temporal_compat` (`cell_4_2`) rejects unapproved breaking removals across wire DTOs, JSON Schemas, CLI flags, and SQLite tables.
+   - `call_effect_causality` (`cell_1_1`) tracks k-hop transitive loop I/O, external lock-held I/O, and static ABBA lock-order cycles.
+   - `resource_lifecycle` (`cell_7_2`) enforces path-sensitive handle acquisition-to-release conservation while exempting caller ownership transfers.
+   - `retry_idempotency` (`cell_7_2`) rejects zero-backoff retry storms and non-idempotent `INSERT` mutations inside retry loops.
+   - `wire_conservation` (`cell_4_2`) verifies internal HTTP route DTO producer-to-consumer field conservation across 12 languages.
+   - `closure_race_safety` (`cell_3_2`) rejects unsynchronized concurrent closure mutations of captured outer variables across 12 languages.
+   - `test_oracle_signal` (`cell_2_2`) rejects pure mock-echo tautologies and hollow multi-mock verification oracles lacking domain assertions.
    - `IPLeakGate` (`ip_leak`) aligns its Law 5 display metadata strictly with `cell_5_1`.
 
 ---

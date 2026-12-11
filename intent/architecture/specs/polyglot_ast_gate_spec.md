@@ -318,6 +318,12 @@ type XrayHotspot struct {
 	ErrorConservationIssues int      `json:"error_conservation_issues,omitempty"`
 	InvertedGravityImports  int      `json:"inverted_gravity_imports,omitempty"`
 	TemporalBreakingChanges int      `json:"temporal_breaking_changes,omitempty"`
+	TransitiveCallEffects   int      `json:"transitive_call_effects,omitempty"`
+	ResourceLifecycleLeaks  int      `json:"resource_lifecycle_leaks,omitempty"`
+	RetryIdempotencyIssues  int      `json:"retry_idempotency_issues,omitempty"`
+	WireConservationDrifts  int      `json:"wire_conservation_drifts,omitempty"`
+	ClosureRaceHazards      int      `json:"closure_race_hazards,omitempty"`
+	MockTheaterTests        int      `json:"mock_theater_tests,omitempty"`
 	EntrypointHops          *int     `json:"entrypoint_hops,omitempty"`
 	EntrypointPath       string   `json:"entrypoint_path,omitempty"`
 	Reasons              []string `json:"reasons,omitempty"`
@@ -473,6 +479,12 @@ type XrayReport struct {
 	TemporalBreakingChanges int                     `json:"temporal_breaking_changes,omitempty"`
 	TemporalBaseRef         string                  `json:"temporal_base_ref,omitempty"`
 	DarkMatterPairs         []XrayDarkMatterPair    `json:"dark_matter_pairs,omitempty"`
+	TransitiveCallEffects   int                     `json:"transitive_call_effects,omitempty"`
+	ResourceLifecycleLeaks  int                     `json:"resource_lifecycle_leaks,omitempty"`
+	RetryIdempotencyIssues  int                     `json:"retry_idempotency_issues,omitempty"`
+	WireConservationDrifts  int                     `json:"wire_conservation_drifts,omitempty"`
+	ClosureRaceHazards      int                     `json:"closure_race_hazards,omitempty"`
+	MockTheaterTests        int                     `json:"mock_theater_tests,omitempty"`
 	UntypedBoundaryReads    int                     `json:"untyped_boundary_reads"`
 	PhantomWireKeys        int                     `json:"phantom_wire_keys"`
 	UntrackedWorkarounds   int                     `json:"untracked_workarounds"`
