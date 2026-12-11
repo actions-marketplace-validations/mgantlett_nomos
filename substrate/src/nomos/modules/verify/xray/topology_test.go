@@ -53,3 +53,43 @@ func TestScanRepository_TopologySpineLibraryExemplarsAndUnreachedDust(t *testing
 		t.Fatalf("expected 0 violations at baseline 1, got %v (err=%v)", ratcheted, rErr)
 	}
 }
+
+func TestScanRepository_GoHybridCLIAndRootLibrarySpine(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "hybrid-go-lib")
+	mustWrite := func(rel, body string) {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	mustWrite("go.mod", "module example.com/jwt/v5\n\ngo 1.21\n")
+	mustWrite("doc.go", "// Package jwt implements tokens.\npackage jwt\n")
+	mustWrite("claims.go", "package jwt\n\ntype Claims interface{ Valid() error }\n")
+	parserBody := "package jwt\n\nfunc Parse(s string) string {\n\tif s == \"\" {\n\t\treturn \"\"\n\t}\n\treturn s\n}\n"
+	for i := 0; i < 90; i++ {
+		parserBody += "// parser implementation line\n"
+	}
+	mustWrite("parser.go", parserBody)
+	validatorBody := "package jwt\n\nfunc Validate(s string) bool {\n\treturn s != \"\"\n}\n"
+	for i := 0; i < 70; i++ {
+		validatorBody += "// validator implementation line\n"
+	}
+	mustWrite("validator.go", validatorBody)
+	mustWrite("cmd/jwt/main.go", "package main\n\nimport \"example.com/jwt/v5\"\n\nfunc main() { _ = jwt.Parse(\"a\") }\n")
+
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.SpineDepth != 3 || rep.UnreachedFiles != 0 || rep.ReachableFiles != 5 {
+		t.Fatalf("expected SpineDepth=3 Reachable=5 Unreached=0, got spine=%d reach=%d dust=%d",
+			rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles)
+	}
+	gotSpine := []string{rep.Topology.Spine[0].File, rep.Topology.Spine[1].File, rep.Topology.Spine[2].File}
+	if gotSpine[0] != "cmd/jwt/main.go" || gotSpine[1] != "parser.go" || gotSpine[2] != "validator.go" {
+		t.Fatalf("expected spine [cmd/jwt/main.go parser.go validator.go], got %v", gotSpine)
+	}
+}

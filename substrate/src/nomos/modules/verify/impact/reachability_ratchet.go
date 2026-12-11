@@ -1,4 +1,3 @@
-// Package impact enforces ratcheted Zero-Dust reachability on net-new worktree source files.
 package impact
 
 import (
@@ -17,7 +16,6 @@ import (
 var (
 	goMainDeclRe      = regexp.MustCompile(`(?m)^\s*package\s+main\b`)
 	exemptRatchetDirs = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "scripts": true}
-	exemptRatchetStem = map[string]bool{"index": true, "main": true, "mod": true, "lib": true, "__init__": true, "__main__": true}
 )
 
 // EvaluateWorktreeUnreachedFiles detects net-new worktree source files with zero incoming imports or test callers (@intent nomos_intent_traceability_spec.md #ArchitectureBoundaryRule).
@@ -67,16 +65,21 @@ func collectEntrypointEcosystems(root string, tracked []string) map[string]bool 
 }
 
 func isExplicitAppEntrypoint(relSlash, fullPath string) bool {
+	if workspace.IsJSConfigFilePath(relSlash) {
+		return false
+	}
 	return hasExemptSegment(relSlash) || hasExemptStemOrConvention(relSlash) || isGoMainSourceFile(relSlash, fullPath)
 }
 
 func ratchetEcosystem(relSlash string) string {
-	switch strings.ToLower(path.Ext(relSlash)) {
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte":
+	if workspace.IsWebScriptOrSvelteExt(relSlash) {
 		return "web"
-	case ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp":
+	}
+	if workspace.IsCFamilyExt(relSlash) {
 		return "c_cpp"
-	case ".java", ".kt", ".kts":
+	}
+	switch workspace.LanguageByExt(relSlash) {
+	case "java", "kotlin":
 		return "jvm"
 	default:
 		return strings.ToLower(path.Ext(relSlash))
@@ -103,7 +106,7 @@ func resolveGitMergeBaseRef(ctx *vscope.VerifyContext, root string) string {
 	if !vscope.HasGitMetadata(root) {
 		return ""
 	}
-	for _, ref := range []string{"main", "origin/main", "master", "origin/master"} {
+	for _, ref := range workspace.DefaultBaseBranchRefs() {
 		if out, err := workspace.RunSafeGit(root, "merge-base", "HEAD", ref); err == nil {
 			if sha := strings.TrimSpace(string(out)); sha != "" {
 				return sha
@@ -139,7 +142,7 @@ func hasExemptStemOrConvention(relSlash string) bool {
 	rawBase := path.Base(relSlash)
 	lowerBase := strings.ToLower(rawBase)
 	stem := strings.TrimSuffix(lowerBase, path.Ext(lowerBase))
-	return strings.HasPrefix(rawBase, "+") || strings.Contains(lowerBase, ".config.") || exemptRatchetStem[stem]
+	return strings.HasPrefix(rawBase, "+") || strings.Contains(lowerBase, ".config.") || workspace.IsBarrelOrEntryStem(stem)
 }
 
 func isGoMainSourceFile(relSlash, fullPath string) bool {

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,3 +81,18 @@ func TestFindRepoRoot_Error(t *testing.T) {
 	}
 }
 
+func TestSafeGitCommandContext(t *testing.T) {
+	repoDir := InitHermeticGitRepo(t)
+	t.Setenv("GIT_DIR", filepath.Join(repoDir, "bogus"))
+
+	out, err := RunSafeGitContext(context.Background(), repoDir, "rev-parse", "--is-inside-work-tree")
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
+		t.Fatalf("expected RunSafeGitContext inside repo to return true, got out=%q err=%v", string(out), err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, cErr := RunSafeGitContext(ctx, repoDir, "status"); cErr == nil {
+		t.Fatalf("expected cancelled context to fail RunSafeGitContext")
+	}
+}

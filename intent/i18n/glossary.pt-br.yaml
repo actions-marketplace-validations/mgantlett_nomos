@@ -1,0 +1,167 @@
+# Canonical Brazilian Portuguese (pt-br) Technical Glossary & Open-Core Locale Contract SSoT
+# Governed by INT-2488. Synchronized with shared Open-Core terms in glossary.pl.yaml.
+
+version: "1.0.0"
+locale: "pt-br"
+base_locale: "en"
+plural_forms:
+  - one
+  - other
+
+locale_resolution_precedence:
+  - order: 1
+    source: "cli_flag"
+    key: "--lang"
+    example: "nomos verify --lang pt-br"
+  - order: 2
+    source: "env_var"
+    key: "NOMOS_LANG"
+    note: "CLI ignores ambient OS LANG by default so cleanroom tests and agent parsers stay deterministic."
+  - order: 3
+    source: "config_key"
+    key: "nomos.yaml:locale"
+    note: "Compiled into config.EcosystemConfig.Locale and reflected into nomos.schema.json."
+  - order: 4
+    source: "fallback"
+    key: "en"
+    note: "Runtime falls back to English; CI fails closed on missing keys."
+
+machine_plane_never_translate:
+  - "CLI verbs, subcommands, and flags (nomos verify, --lang, --json)"
+  - "Stable error codes (ERR_*) and numeric exit codes"
+  - "nomos.yaml keys, JSON schema fields, INT-*/SUB-* task keys, and Twin: Git trailers"
+  - "Tier 1 coding agent directives (AGENTS.md, nomos directive)"
+
+catalog_contract:
+  path: "substrate/src/nomos/core/i18n/catalogs/"
+  format: "flat dot-namespaced JSON embedded via //go:embed (zero external Go dependencies)"
+  placeholders: "named mustache tokens ({{count}}, {{path}}, {{key}})"
+  plural_schema:
+    en: ["one", "other"]
+    pt-br: ["one", "other"]
+  day_zero_scope:
+    - "root --help"
+    - "nomos init"
+    - "nomos xray"
+    - "nomos verify human summaries and remediation hints"
+    - "nomos handshake human banner"
+    - "README.pt-BR.md"
+
+parity_gate_invariants:
+  gate_name: "I18nParityGate"
+  checks:
+    - "Key parity between en.json and pt-br.json (zero missing or orphaned keys)"
+    - "Placeholder token parity ({{name}} tokens match identically)"
+    - "Brazilian Portuguese plural completeness (one and other present for every pluralized entry)"
+    - "Glossary and punctuation hygiene (protected terms preserved, zero Unicode em-dash or en-dash)"
+
+formatting_rules:
+  forbid_unicode_dashes:
+    - "U+2014"
+    - "U+2013"
+  forbid_hashtags: true
+  decimal_separator: ","
+  thousands_separator: "."
+  technical_register: "Direct, concise Brazilian Portuguese engineering prose using imperative verbs for CLI/UI actions."
+
+do_not_translate:
+  brands:
+    - "Nomos"
+    - "Nomos Mneme"
+  protocol_identifiers:
+    - "INT-*"
+    - "SUB-*"
+    - "CapBAC"
+    - "SSoT"
+    - "AST"
+    - "2PC"
+    - "CLI"
+    - "TUI"
+    - "PR"
+    - "JSON"
+    - "YAML"
+    - "SQLite"
+    - "FTS5"
+  git_and_dev_loanwords:
+    - "worktree"
+    - "commit"
+    - "branch"
+    - "trunk"
+    - "merge"
+    - "checkout"
+    - "diff"
+    - "hook"
+    - "token"
+    - "lint"
+
+canonical_terms:
+  verify:
+    pt_br: "verificar"
+    noun: "verificação"
+  quality_gate:
+    pt_br: "barreira de qualidade"
+    plural: "barreiras de qualidade"
+  invariant:
+    pt_br: "invariante"
+    plural: "invariantes"
+  receipt:
+    pt_br: "recibo criptográfico"
+    short: "recibo"
+  task:
+    pt_br: "tarefa"
+    plural: "tarefas"
+  workspace:
+    pt_br: "área de trabalho"
+  repository:
+    pt_br: "repositório"
+  fail_closed:
+    pt_br: "bloqueio seguro (fail-closed)"
+  drift:
+    pt_br: "desvio"
+  specification:
+    pt_br: "especificação"
+  memory:
+    pt_br: "memória"
+  pitfall:
+    pt_br: "armadilha"
+    plural: "armadilhas"
+  axiom:
+    pt_br: "axioma"
+  pattern:
+    pt_br: "padrão"
+  settings:
+    pt_br: "configurações"
+  language:
+    pt_br: "idioma"
+  onboarding:
+    pt_br: "configuração inicial"
+  quickstart:
+    pt_br: "início rápido"
+  diagnostics:
+    pt_br: "diagnóstico"
+  telemetry:
+    pt_br: "telemetria"
+  handoff:
+    pt_br: "transferência de tarefa"
+  sync:
+    pt_br: "sincronização"
+  release:
+    pt_br: "versão"
+  compliance:
+    pt_br: "conformidade"
+  workstation:
+    pt_br: "estação de trabalho"
+
+plural_examples:
+  file:
+    one: "{{count}} arquivo"
+    other: "{{count}} arquivos"
+  gate:
+    one: "{{count}} barreira"
+    other: "{{count}} barreiras"
+  error:
+    one: "{{count}} erro"
+    other: "{{count}} erros"
+  task:
+    one: "{{count}} tarefa"
+    other: "{{count}} tarefas"

@@ -1,5 +1,3 @@
-// Package impact infers zero-violation directional architecture import boundaries
-// across existing polyglot brownfield repositories during nomos init (Law 4 & Law 7).
 package impact
 
 import (

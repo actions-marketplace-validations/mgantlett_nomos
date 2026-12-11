@@ -95,4 +95,3 @@ func TestBuildHandshakeNextActions_LeanChoreModeOmitsCreateCeremony(t *testing.T
 		t.Fatalf("expected lean chore mode to omit task create ceremony when wavefront is empty, got:\n%s", joined)
 	}
 }
-

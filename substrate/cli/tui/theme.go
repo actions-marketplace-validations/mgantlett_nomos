@@ -1,5 +1,4 @@
-// Package tui implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// Package tui provides Lipgloss terminal styling, help text contracts, and plugin discovery.
 package tui
 
 import (
@@ -274,15 +273,6 @@ var ResolveAppVersion = func() string { return "4.16.2" }
 
 // TemplatesFS stores the embedded workspace governance templates wired by root CLI startup (@intent task_lifecycle_cli_spec.md).
 var TemplatesFS fs.FS
-
-// ScaffoldAmbientHooksFn stores the workspace ambient-hook scaffolding callback wired by root CLI startup (@intent task_lifecycle_cli_spec.md).
-var ScaffoldAmbientHooksFn func(repoRoot string) error
-
-// DetectAdapterDriftFn stores the per-provider hook and stealth-exclude drift detector wired by root CLI startup (@intent task_lifecycle_cli_spec.md).
-var DetectAdapterDriftFn func(repoRoot string) []string
-
-// RefreshLocalStealthFn stores the git-exclude stealth refresh callback wired by root CLI startup (@intent task_lifecycle_cli_spec.md).
-var RefreshLocalStealthFn func(repoRoot string) error
 
 // ReadEmbeddedTemplate reads a template file from TemplatesFS (@intent task_lifecycle_cli_spec.md).
 func ReadEmbeddedTemplate(relPath string) ([]byte, error) {

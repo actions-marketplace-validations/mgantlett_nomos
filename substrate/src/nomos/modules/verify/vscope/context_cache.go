@@ -1,4 +1,3 @@
-// Package vscope provides scoped per-pipeline memoization for configuration and git file discovery.
 package vscope
 
 import (
@@ -43,6 +42,7 @@ type verifyContextMemo struct {
 	parsedGoByKey    map[string]ParsedGoEntry
 	readBytesByPath  map[string]readBytesEntry
 	walkFilesByKey   map[string]walkFilesEntry
+	sourceMapsByKey  map[string]sourceMapEntry
 	keyLocks         map[string]*sync.Mutex
 }
 
@@ -59,6 +59,7 @@ func BeginVerifyContextCache(ctx *VerifyContext) {
 		parsedGoByKey:   make(map[string]ParsedGoEntry),
 		readBytesByPath: make(map[string]readBytesEntry),
 		walkFilesByKey:  make(map[string]walkFilesEntry),
+		sourceMapsByKey: make(map[string]sourceMapEntry),
 		keyLocks:        make(map[string]*sync.Mutex),
 	})
 }
@@ -145,7 +146,7 @@ func memoizedStringSlice(ctx *VerifyContext, fullKey string, loader func() []str
 	return memoizedKeyedValue(ctx, func(m *verifyContextMemo) map[string][]string { return m.slicesByKey }, fullKey, loader)
 }
 
-// MemoizedRenameMap caches git rename mappings per gitRoot and baseRef for ctx (@intent intent.md tree_sitter_ast_gate_spec.md).
+// MemoizedRenameMap caches git rename mappings per gitRoot and baseRef for ctx (@intent intent.md polyglot_ast_gate_spec.md).
 func MemoizedRenameMap(ctx *VerifyContext, key string, loader func() map[string]string) map[string]string {
 	return memoizedKeyedValue(ctx, func(m *verifyContextMemo) map[string]map[string]string { return m.renameMaps }, key, loader)
 }

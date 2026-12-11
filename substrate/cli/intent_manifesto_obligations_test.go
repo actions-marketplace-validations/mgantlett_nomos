@@ -1,10 +1,9 @@
-// Package cli_test verifies Layer 0..3 Intent Charter and 8 Canonical Domain Spec obligations.
 // @intent intent.md
 // @intent go_ssot_and_json_schema_spec.md
 // @intent nomos_hermetic_worktree_spec.md
 // @intent task_lifecycle_cli_spec.md
 // @intent nomos_intent_traceability_spec.md
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 // @intent mneme_memory_spec.md
 // @intent nomos_controlled_technical_english_spec.md
 // @intent software_physics_engine_spec.md
@@ -30,7 +29,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/telemetry"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // TestIntentCharter_PlaneAndCanonicalSingularity verifies Pure 2-Plane and Canonical Singularity task key invariants.
@@ -61,13 +61,13 @@ func TestIntentCharter_ContractSignatureParity(t *testing.T) {
 		t.Fatalf("expected canonical Layer 1 root nomos.yaml to load cleanly, got cfg=%v err=%v", cfg, cErr)
 	}
 	srcDir := filepath.Join(repoRoot, "substrate", "src")
-	specRoots := verify.ResolveActiveWorktreeSpecRoots(repoRoot, []string{"intent/intent.md", "intent/architecture/specs"})
+	specRoots := intentlint.ResolveActiveWorktreeSpecRoots(repoRoot, []string{"intent/intent.md", "intent/architecture/specs"})
 	if len(specRoots) > 0 {
-		issues := verify.VerifySpecTypeSignatures(repoRoot, srcDir, specRoots)
+		issues := intentlint.VerifySpecTypeSignatures(repoRoot, srcDir, specRoots)
 		if len(issues) != 0 {
 			t.Fatalf("expected zero contract drift across %v, got: %v", specRoots, issues)
 		}
-		if oblIssues := verify.VerifyExecutableObligations(repoRoot, specRoots); len(oblIssues) != 0 {
+		if oblIssues := intentlint.VerifyExecutableObligations(repoRoot, specRoots); len(oblIssues) != 0 {
 			t.Fatalf("expected zero unbound TC-* obligations across %v, got: %v", specRoots, oblIssues)
 		}
 	}
@@ -78,7 +78,7 @@ func TestIntentCharter_ContractSignatureParity(t *testing.T) {
 	if wErr := os.WriteFile(driftedSpec, []byte(driftedBody), 0600); wErr != nil {
 		t.Fatalf("failed writing drifted fixture: %v", wErr)
 	}
-	driftIssues := verify.VerifySpecTypeSignatures(repoRoot, srcDir, []string{driftedSpec})
+	driftIssues := intentlint.VerifySpecTypeSignatures(repoRoot, srcDir, []string{driftedSpec})
 	if len(driftIssues) == 0 {
 		t.Fatal("expected drifted ContractsConfig field to fail VerifySpecTypeSignatures")
 	}
@@ -152,10 +152,10 @@ func TestDomainSpecs_TaskMemoryAndPhysicsObligations(t *testing.T) {
 	if err := task.ValidateTaskKey("FEAT-101"); err == nil {
 		t.Fatal("expected FEAT-101 to fail ValidateTaskKey")
 	}
-	if err := treesitter.ValidateQueryFS(); err != nil {
-		t.Fatalf("expected embedded Tree-sitter QueryFS to validate cleanly: %v", err)
+	if eng, err := polyast.GetDefaultEngine(); err != nil || eng == nil {
+		t.Fatalf("expected pure-Go PolyglotASTEngine to initialize cleanly: %v", err)
 	}
-	if cds := treesitter.CalculateCDS([]treesitter.FunctionMetric{{Complexity: 12, LOC: 20, Documented: true}}, 100); cds < 0 {
+	if cds := polyast.CalculateCDS([]polyast.FunctionMetric{{Complexity: 12, LOC: 20, Documented: true}}, 100); cds < 0 {
 		t.Fatalf("expected non-negative CDS score, got %d", cds)
 	}
 	if err := mem.ValidateAdvisoryWriteKind("pitfall"); err == nil {
@@ -176,7 +176,7 @@ func TestDomainSpecs_TaskMemoryAndPhysicsObligations(t *testing.T) {
 
 // TestDomainSpecs_ErrorAffordanceCapBACAndStorageObligations verifies Domain 1-3 synthesized contracts and TC-* obligations.
 // @verifies TC-ERR-001 TC-ERR-002 TC-ERR-003 TC-ERR-004 TC-HAT-01 TC-HAT-02 TC-HAT-03 TC-HAT-04 TC-ROOT-01 TC-ROOT-02 TC-ROOT-03 TC-ROOT-04
-// @verifies TC-FLOW-01 TC-FLOW-02 TC-FLOW-03 TC-FLOW-04 TC-FLOW-05 TC-FLOW-06 TC-FLOW-07 TC-FLOW-08 TC-FLOW-09 TC-MCP-01 TC-MCP-02 TC-MCP-03 TC-MCP-04 TC-MCP-05 TC-MCP-06
+// @verifies TC-FLOW-01 TC-FLOW-02 TC-FLOW-03 TC-FLOW-04 TC-FLOW-05 TC-FLOW-06 TC-FLOW-07 TC-FLOW-08 TC-FLOW-09 TC-FLOW-10 TC-FLOW-11 TC-FLOW-12 TC-MCP-01 TC-MCP-02 TC-MCP-03 TC-MCP-04 TC-MCP-05 TC-MCP-06
 // @verifies TC-EMBED-001 TC-EMBED-002 TC-EMBED-003 TC-EMBED-004 TC-CMT-001 TC-CMT-002 TC-CMT-003 TC-CMT-004
 // @verifies TC-SCH-01 TC-SCH-02 TC-SCH-03 TC-SCH-04 TC-DBNOTE-001 TC-DBNOTE-002 TC-DBNOTE-003 TC-DBNOTE-004 TC-SQL-01 TC-SQL-02 TC-SQL-03 TC-SQL-04 TC-ISS-01 TC-ISS-02 TC-ISS-03 TC-ISS-04 TC-ISS-05 TC-ISS-06
 func TestDomainSpecs_ErrorAffordanceCapBACAndStorageObligations(t *testing.T) {
@@ -233,10 +233,10 @@ func TestDomainSpecs_MatrixPolyglotHandshakeAndSessionObligations(t *testing.T) 
 	}
 	hs := handshake.HandshakeEvent{
 		DatabasesHealthy:   true,
-		GateCount:          42,
+		GateCount:          verify.RegisteredGateCount(),
 		BrownfieldTopology: &handshake.BrownfieldTopologyBrief{GovernanceMode: "STRICT"},
 	}
-	if !hs.DatabasesHealthy || hs.GateCount != 42 || !config.DefaultNomosConfig().Governance.Boundary.Enforce {
+	if !hs.DatabasesHealthy || hs.GateCount != verify.RegisteredGateCount() || !config.DefaultNomosConfig().Governance.Boundary.Enforce {
 		t.Fatalf("unexpected HandshakeEvent or DefaultNomosConfig: %+v", hs)
 	}
 	if (session.SessionTrajectory{TotalCount: 7, Stages: []session.TrajectoryStage{{ID: "BOOT"}}}).TotalCount != 7 {

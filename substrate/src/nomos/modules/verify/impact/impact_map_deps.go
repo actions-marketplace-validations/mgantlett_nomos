@@ -1,4 +1,3 @@
-// Package impact implements 11-language 1-hop reverse-dependent scanning for ImpactMap.
 package impact
 
 import (
@@ -26,11 +25,10 @@ var (
 )
 
 type polyglotTargetSpec struct {
-	rel    string
-	ext    string
-	stem   string
-	meta   string
-	wordRe *regexp.Regexp
+	rel  string
+	ext  string
+	stem string
+	meta string
 }
 
 func countPolyglotStemImporters(root, targetRel string) int {
@@ -40,15 +38,14 @@ func countPolyglotStemImporters(root, targetRel string) int {
 func listPolyglotStemImporters(root, targetRel string) []string {
 	targetExt := strings.ToLower(filepath.Ext(targetRel))
 	stem := strings.TrimSuffix(filepath.Base(targetRel), filepath.Ext(targetRel))
-	if len(stem) < 2 || ignoredPolyglotStems[stem] {
+	if len(stem) < 2 || workspace.IsBarrelOrEntryStem(stem) {
 		return nil
 	}
 	spec := polyglotTargetSpec{
-		rel:    targetRel,
-		ext:    targetExt,
-		stem:   stem,
-		meta:   extractTargetModuleMeta(filepath.Join(root, targetRel), targetExt),
-		wordRe: regexp.MustCompile(`\b` + regexp.QuoteMeta(stem) + `\b`),
+		rel:  targetRel,
+		ext:  targetExt,
+		stem: stem,
+		meta: extractTargetModuleMeta(filepath.Join(root, targetRel), targetExt),
 	}
 
 	if gitMatches, handled := tryListGitStemDependents(root, spec); handled {
@@ -303,11 +300,11 @@ func matchesJSImportLine(trimmed, stem string) bool {
 func matchesScriptOrRustImportLine(callerExt, trimmed string, spec polyglotTargetSpec) bool {
 	switch callerExt {
 	case astdebt.ExtPy:
-		return hasAnyLinePrefix(trimmed, "import ", "from ") && spec.wordRe.MatchString(trimmed)
+		return hasAnyLinePrefix(trimmed, "import ", "from ") && containsWordToken(trimmed, spec.stem)
 	case astdebt.ExtRB, astdebt.ExtRake:
 		return strings.Contains(trimmed, spec.stem) && hasAnyLinePrefix(trimmed, "require ", "require_relative ", "require(")
 	case astdebt.ExtRS:
-		return spec.wordRe.MatchString(trimmed) && hasAnyLinePrefix(trimmed, "use ", "pub use ", "mod ", "pub mod ")
+		return containsWordToken(trimmed, spec.stem) && hasAnyLinePrefix(trimmed, "use ", "pub use ", "mod ", "pub mod ")
 	default:
 		return false
 	}
@@ -323,7 +320,7 @@ func hasAnyLinePrefix(s string, prefixes ...string) bool {
 }
 
 func matchesManagedNamespaceReference(callerExt, content string, spec polyglotTargetSpec) bool {
-	if !spec.wordRe.MatchString(content) {
+	if !containsWordToken(content, spec.stem) {
 		return false
 	}
 	if callerExt == astdebt.ExtCS {
@@ -333,6 +330,31 @@ func matchesManagedNamespaceReference(callerExt, content string, spec polyglotTa
 		return true
 	}
 	return spec.meta != "" && (strings.Contains(content, "package "+spec.meta) || strings.Contains(content, "import "+spec.meta+".*"))
+}
+
+func containsWordToken(text, word string) bool {
+	if word == "" {
+		return false
+	}
+	for offset := 0; offset <= len(text)-len(word); {
+		idx := strings.Index(text[offset:], word)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(word)
+		leftOK := start == 0 || !isIdentWordByte(text[start-1])
+		rightOK := end == len(text) || !isIdentWordByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func isIdentWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }
 
 // HasInlineRustTestModule executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
@@ -346,39 +368,22 @@ func HasInlineRustTestModule(absPath string) bool {
 
 // IsSkippableSecurityDir executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsSkippableSecurityDir(name string) bool {
-	skip := map[string]bool{
-		".git": true, "node_modules": true, ".tmp": true, "worktrees": true,
-		"vendor": true, ".venv": true, "venv": true, "site-packages": true, "dist": true, "__pycache__": true,
-		".svelte-kit": true, ".next": true, ".nuxt": true, ".output": true,
-		".turbo": true, ".parcel-cache": true, ".vitepress": true,
-	}
-	return skip[name]
+	return name != "build" && workspace.IsIgnoredScanDir(name)
 }
 
 // IsSkippedObligationDir executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsSkippedObligationDir(name string) bool {
-	switch name {
-	case ".git", "node_modules", "worktrees", "vendor", ".venv", "venv", "site-packages", "__pycache__", ".svelte-kit", "dist", "build", "intent":
-		return true
-	default:
-		return false
-	}
+	return name == "intent" || workspace.IsIgnoredScanDir(name)
 }
 
 // IsVerificationSuiteFile executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
 func IsVerificationSuiteFile(name string) bool {
 	lower := strings.ToLower(name)
-	for _, suffix := range []string{
-		"_test.go", "_test.py", "_test.rs", "_spec.rb", "_test.rb",
-		"test.java", "tests.java", "test.kt", "tests.kt", "spec.kt",
-		"test.cs", "tests.cs", "_test.c", "_test.cc", "_test.cpp", "_test.cxx",
-	} {
-		if strings.HasSuffix(lower, suffix) {
-			return true
-		}
+	if workspace.IsTestFileName(lower) || strings.HasPrefix(lower, "spec_") {
+		return true
 	}
-	for _, prefix := range []string{"test_", "spec_"} {
-		if strings.HasPrefix(lower, prefix) {
+	for _, suffix := range []string{"tests.kt", "spec.kt", "_test.c", "_test.cc", "_test.cpp", "_test.cxx"} {
+		if strings.HasSuffix(lower, suffix) {
 			return true
 		}
 	}

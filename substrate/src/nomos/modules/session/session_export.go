@@ -1,5 +1,3 @@
-// Package session implements polymorphic Tier 1 transcript discovery, Sentinel
-// governance scoring, and RLVR/DPO dataset synthesis.
 package session
 
 import (

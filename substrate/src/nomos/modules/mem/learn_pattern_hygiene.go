@@ -1,4 +1,3 @@
-// Package mem implements filesystem-grounded pattern scope and file-blueprint pruning for Nomos Mneme.
 package mem
 
 import (
@@ -50,17 +49,24 @@ func SweepStaleRepoMemories(store *Store, repoRoot, repoID string, now time.Time
 func retireOverflowZeroRecallPatterns(store *Store, all []*Memory, normRepo string, now time.Time) {
 	buckets := groupZeroRecallPatternsByScope(all, normRepo)
 	cutoff := now.Add(-staleZeroRecallPatternMaxAge)
+	var retireIDs []int
 	for _, list := range buckets {
 		if len(list) <= maxZeroRecallPatternsPerDir {
 			continue
 		}
 		sort.Slice(list, func(i, j int) bool { return list[i].ID > list[j].ID })
-		for _, old := range list[maxZeroRecallPatternsPerDir:] {
-			if !old.CreatedAt.IsZero() && old.CreatedAt.Before(cutoff) {
-				store.retireCooledPitfall(old.ID)
-			}
+		retireIDs = appendExpiredOverflowIDs(retireIDs, list[maxZeroRecallPatternsPerDir:], cutoff)
+	}
+	store.retireCooledPitfallsBatchTx(retireIDs)
+}
+
+func appendExpiredOverflowIDs(dst []int, list []*Memory, cutoff time.Time) []int {
+	for _, old := range list {
+		if !old.CreatedAt.IsZero() && old.CreatedAt.Before(cutoff) {
+			dst = append(dst, old.ID)
 		}
 	}
+	return dst
 }
 
 // groupZeroRecallPatternsByScope buckets active unaccessed non-habit directory patterns by normalized scope.

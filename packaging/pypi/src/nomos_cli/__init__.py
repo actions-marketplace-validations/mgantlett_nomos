@@ -19,6 +19,8 @@ from typing import List, Optional
 
 FALLBACK_VERSION = "4.28.0"
 USER_AGENT = "mgantlett-nomos-pypi-launcher"
+GITHUB_RELEASE_BASE_URL = "https://github.com/mgantlett/nomos/releases/download"
+DL_BASE_URL = "https://sophialabs.ca/dl"
 
 
 @dataclass(frozen=True)
@@ -122,11 +124,21 @@ def find_existing_system_binary(bin_name: str, self_exe: Optional[Path] = None) 
     return None
 
 
-def _fetch_bytes(url: str) -> bytes:
+def _fetch_bytes(url: str, timeout: float = 30.0) -> bytes:
     """Downloads raw bytes from a release URL using stdlib urllib."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
+
+
+def _fetch_archive_with_fallback(primary_url: str, fallback_url: str) -> bytes:
+    """Fetches a release archive via primaryUrl with automatic fallback to fallbackUrl."""
+    if not primary_url or primary_url == fallback_url:
+        return _fetch_bytes(fallback_url)
+    try:
+        return _fetch_bytes(primary_url, timeout=8.0)
+    except Exception:
+        return _fetch_bytes(fallback_url)
 
 
 def _read_tar_member_bytes(archive_bytes: bytes, target: TargetPlatform) -> bytes:
@@ -163,10 +175,14 @@ def _extract_verified_binary(archive_bytes: bytes, target: TargetPlatform, dest_
 
 def ensure_cached_binary(target: TargetPlatform) -> str:
     """Returns a cached SHA-256 verified nomos binary path, downloading on cache miss."""
-    release_base = os.environ.get(
-        "NOMOS_RELEASE_BASE_URL",
-        f"https://github.com/mgantlett/nomos/releases/download/v{target.version}",
-    ).rstrip("/")
+    tag = f"v{target.version}"
+    override_base = os.environ.get("NOMOS_RELEASE_BASE_URL", "").strip().rstrip("/")
+    gh_base = os.environ.get("NOMOS_GITHUB_RELEASE_BASE_URL", GITHUB_RELEASE_BASE_URL).strip().rstrip("/")
+    dl_base = os.environ.get("NOMOS_DL_BASE_URL", DL_BASE_URL).strip().rstrip("/")
+    checksums_url = f"{override_base}/checksums.txt" if override_base else f"{gh_base}/{tag}/checksums.txt"
+    fallback_url = f"{override_base}/{target.archive}" if override_base else f"{gh_base}/{tag}/{target.archive}"
+    primary_url = fallback_url if override_base else f"{dl_base}/{tag}/{target.archive}?via=pypi"
+
     default_cache = Path.home() / ".cache" / "nomos-launcher"
     cache_root = Path(os.environ.get("NOMOS_CACHE_DIR", str(default_cache)))
     ver_dir = cache_root / f"v{target.version}-{target.goos}-{target.goarch}"
@@ -175,8 +191,8 @@ def ensure_cached_binary(target: TargetPlatform) -> str:
         return str(bin_path)
 
     ver_dir.mkdir(parents=True, exist_ok=True)
-    checksums_text = _fetch_bytes(f"{release_base}/checksums.txt").decode("utf-8")
-    archive_bytes = _fetch_bytes(f"{release_base}/{target.archive}")
+    checksums_text = _fetch_bytes(checksums_url).decode("utf-8")
+    archive_bytes = _fetch_archive_with_fallback(primary_url, fallback_url)
     expected_hex = parse_expected_sha256(checksums_text, target.archive)
     actual_hex = hashlib.sha256(archive_bytes).hexdigest().lower()
     if actual_hex != expected_hex:

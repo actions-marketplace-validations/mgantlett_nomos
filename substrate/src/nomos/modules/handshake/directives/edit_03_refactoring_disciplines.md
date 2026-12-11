@@ -76,7 +76,7 @@ Tasks belonging to the `substrate` plane (`SUB-*`) are strictly prohibited from 
 
 ## 4. The Seven Laws & 21 Invariant Cells Suite (DoD Compliance)
 
-Refactoring operations must satisfy The Seven Laws and 21 Invariant Cells Suite (42 DoD Quality Gates):
+Refactoring operations must satisfy The Seven Laws and 21 Invariant Cells Suite (all registered DoD Quality Gates):
 1. **Cell (1, 1) - AST Build Veracity (Probe 01: `go_vet`, Probe 02: `go_build`):** Compilation exit code 0.
 2. **Cell (1, 2) - Cognitive Complexity Budget (Probe 03: `complexity`, Probe 04: `cognitive_debt`, Probe 05: `file_loc`):** Cyclomatic complexity $\le 15$, function length $\le 60$ LOC, file length $\le 400$ LOC, CDS $\le 45$.
 3. **Cell (1, 3) - Anti-Shim AST Veracity (Probe 06: `anti_shim`):** Zero placeholder functions, empty blocks, or stub implementations.

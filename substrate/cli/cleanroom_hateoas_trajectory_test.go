@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,6 +26,9 @@ func TestCleanroomDownstreamVectors_ZeroSourceHATEOASTrajectory(t *testing.T) {
 
 	repoDir := filepath.Join(t.TempDir(), "aurora-commerce")
 	seedZeroSourceBrownfieldRepo(t, repoDir)
+	if resolved, rErr := filepath.EvalSymlinks(repoDir); rErr == nil && resolved != "" {
+		repoDir = resolved
+	}
 	if err := executeInit(repoDir); err != nil {
 		t.Fatalf("CDV-HAT-01: executeInit failed: %v", err)
 	}
@@ -135,10 +138,10 @@ func verifyTurnByTurnHATEOASTrajectoryAndTmpGuard(t *testing.T, repoDir string) 
 	assertIdleHandshakeAndStatusAffordances(t)
 
 	choreOut := captureStdoutRun(t, func() error {
-		return runTaskChoreWithPlane("Implement checkout tax rounding", "substrate")
+		return taskcmd.RunTaskChoreWithPlane("Implement checkout tax rounding", "substrate")
 	})
 	wt := filepath.Join(repoDir, "worktrees", "aurora-commerce-SUB-1")
-	wantWalk := filepath.Join(wt, ".tmp", "walkthrough-SUB-1.md")
+	wantWalk := filepath.ToSlash(filepath.Join(wt, ".tmp", "walkthrough-SUB-1.md"))
 	if !strings.Contains(choreOut, "Next Actions:") || !strings.Contains(choreOut, "nomos task sync SUB-1 -F "+wantWalk) {
 		t.Fatalf("CDV-HAT-03: task chore missing HATEOAS Next Actions:\n%s", choreOut)
 	}
@@ -169,7 +172,7 @@ func assertIdleHandshakeAndStatusAffordances(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("CDV-HAT-03: status --json failed: %v", err)
 	}
-	var st diag.StatusReport
+	var st inspectcmd.StatusReport
 	if err := json.Unmarshal(buf.Bytes(), &st); err != nil || len(st.NextActions) == 0 {
 		t.Fatalf("CDV-HAT-03: expected status --json with non-empty next_actions, err=%v", err)
 	}
@@ -177,7 +180,7 @@ func assertIdleHandshakeAndStatusAffordances(t *testing.T) {
 
 func verifyTmpScratchGuardExemption(t *testing.T, repoDir string) {
 	t.Helper()
-	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "worktree-guard.sh")
+	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	tmpWalk := filepath.Join(repoDir, ".tmp", "walkthrough-SUB-1.md")
 	trunkSrc := filepath.Join(repoDir, "substrate", "src", "checkout.py")
 
@@ -204,7 +207,7 @@ func executeWorktreeEditCommitAndSyncTrajectory(t *testing.T, repoDir, wt string
 		t.Fatalf("chdir worktree: %v", err)
 	}
 	commitOut := captureStdoutRun(t, func() error {
-		cmd := newTaskCommitCmd()
+		cmd := taskcmd.NewTaskCommitCmd()
 		cmd.SetArgs([]string{"SUB-1", "-m", "Add checkout tax rounding"})
 		return cmd.Execute()
 	})
@@ -291,12 +294,18 @@ func captureStdoutRun(t *testing.T, fn func() error) string {
 	if err != nil {
 		t.Fatalf("os.Pipe: %v", err)
 	}
+	var out []byte
+	var rErr error
+	done := make(chan struct{})
+	go func() {
+		out, rErr = io.ReadAll(r)
+		close(done)
+	}()
 	os.Stdout = w
 	runErr := fn()
 	_ = w.Close()
 	os.Stdout = origStdout
-
-	out, rErr := io.ReadAll(r)
+	<-done
 	_ = r.Close()
 	if rErr != nil {
 		t.Fatalf("read captured stdout: %v", rErr)

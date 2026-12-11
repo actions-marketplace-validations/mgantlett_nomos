@@ -1,4 +1,3 @@
-// Package verify provides Definition of Done (DoD) quality gate pipeline execution.
 package verify
 
 import (
@@ -11,7 +10,8 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 )
 
 const (
@@ -22,13 +22,9 @@ const (
 
 var (
 	prefixKeyExtractRegex      = regexp.MustCompile(`^\[((?:INT|SUB)-[1-9][0-9]*(?:-[a-z0-9-]+)?)\]`)
-	goldenSubjectSchema        = regexp.MustCompile(`^\[((?:INT|SUB)-[1-9][0-9]*(?:-[a-z0-9-]+)?)\]\s+(feat|perf|fix|docs|chore|refactor|test)(\([a-z0-9_,/-]+\))?:\s+\S+`)
 	euphemisticBuzzwordRe      = regexp.MustCompile(`(?i)\bself[- ]healing\b`)
 	trailingDupTaskKeyRegex    = regexp.MustCompile(`(?i)(\[(?:task\s+)?(?:int|sub|arc)-[0-9]+[a-z]?(?:-[a-z0-9-]+)?\]|\((?:int|sub|arc)-[0-9]+[a-z]?(?:-[a-z0-9-]+)?\))\s*$`)
-	canonicalTaskTrailerValRe  = regexp.MustCompile(`^(INT|SUB)-[1-9][0-9]*(-[a-z0-9-]+)?$`)
-	gitTrailerLineRegex        = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9-]*):\s+(\S.*)$`)
 	mailinfoScissorsLineRegex  = regexp.MustCompile(`(?m)^---\s*$`)
-	commonMarkDividerLineRegex = regexp.MustCompile(`^(?:___+|\*\s*\*\s*\*+)$`)
 	legacyDualLayerHeaderRegex = regexp.MustCompile(`(?im)^\*\*(architectural rationale|blast radius & contracts|resolution mechanics):\*\*`)
 	rawDiffDumpLineRegex       = regexp.MustCompile(`(?m)^[-*]\s+[MADRCU][0-9]*\s+\S+`)
 	truncationFillerRegex      = regexp.MustCompile(`(?m)^[-*]\s+\.\.\.\s+\(\+[0-9]+\s+additional\s+`)
@@ -54,13 +50,13 @@ func (g *CommitSchemaGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResu
 			Message:  "baseline trunk verification mode; historical commit schema check bypassed",
 		}, nil
 	}
-	root := vscope.ResolveBoundariesRoot(ctx)
+	root := vscope.ResolveTargetRootOrDot(ctx)
 	branchMode := isBranchIsolationConfig(ctx)
 	if isPreCommitExempt(root) {
 		return evaluateUncommittedWorktreeGate(g.Name(), ctx, root, branchMode), nil
 	}
 
-	mode := resolveIntentTwinMode(ctx)
+	mode := intentlint.ResolveIntentTwinMode(ctx)
 	commits := collectBranchCommitsForSchemaAudit(root)
 	if len(commits) == 0 {
 		return evaluateSingleHeadCommitWithIsolation(g.Name(), root, mode, branchMode)
@@ -85,26 +81,18 @@ func (g *CommitSchemaGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResu
 
 // evaluateUncommittedWorktreeGate enforces fail-closed Intent Twin preflight on uncommitted SUB-* worktrees during nomos verify.
 func evaluateUncommittedWorktreeGate(gateName string, ctx *vscope.VerifyContext, root string, branchMode bool) *vscope.GateResult {
+	spec := vscope.GateIdentity{Name: gateName}
 	if !branchMode && os.Getenv("NOMOS_COMMIT_IN_PROGRESS") != "1" {
 		taskID := ""
 		if ctx != nil {
 			taskID = ctx.TaskID
 		}
-		if violation := EvaluateWorktreeTwinPreflight(root, taskID); violation != "" {
-			key := resolveSubTaskKeyForPreflight(root, taskID)
-			return &vscope.GateResult{
-				GateName: gateName,
-				Passed:   false,
-				Message:  violation,
-				Remedy:   IntentTwinModeRemedy(key),
-			}
+		if violation := intentlint.EvaluateWorktreeTwinPreflight(root, taskID); violation != "" {
+			key := intentlint.ResolveSubTaskKeyForPreflight(root, taskID)
+			return spec.Fail(violation, intentlint.IntentTwinModeRemedy(key))
 		}
 	}
-	return &vscope.GateResult{
-		GateName: gateName,
-		Passed:   true,
-		Message:  "worktree branch has zero commits relative to trunk; exempt from HEAD commit schema gate",
-	}
+	return spec.Pass("worktree branch has zero commits relative to trunk; exempt from HEAD commit schema gate")
 }
 
 func isBranchIsolationConfig(ctx *vscope.VerifyContext) bool {
@@ -176,7 +164,7 @@ func resolveClosestTrunkDivergenceSHAs(worktreePath string) []string {
 		if err != nil {
 			continue
 		}
-		shas := ratchet.NonEmptyLines(string(revOut))
+		shas := polygate.NonEmptyLines(string(revOut))
 		if len(shas) > 0 && (best == nil || len(shas) < len(best)) {
 			best = shas
 		}
@@ -221,34 +209,33 @@ func checkCommitComplianceInWorktree(gateName, worktreeDir, commitMsg, mode stri
 }
 
 func checkCommitComplianceWithIsolation(gateName, worktreeDir, commitMsg, mode string, branchMode bool) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: gateName}
 	trimmedMsg := strings.TrimSpace(commitMsg)
 	if trimmedMsg == "" {
-		return &vscope.GateResult{GateName: gateName, Passed: false, Message: "commit message is empty", Remedy: remedyAmendCommit}, nil
+		return spec.Fail("commit message is empty", remedyAmendCommit), nil
 	}
 	lines := strings.Split(strings.ReplaceAll(trimmedMsg, "\r\n", "\n"), "\n")
 	firstLine := strings.TrimSpace(lines[0])
-
-	if isMergeCommit(firstLine) {
-		return &vscope.GateResult{GateName: gateName, Passed: true, Message: "merge commit is exempt from Golden Commit trailer invariant"}, nil
+	if intentlint.IsMergeCommit(firstLine) {
+		return spec.Pass("merge commit is exempt from Golden Commit trailer invariant"), nil
 	}
 	if violation := validateAntiShimAndAntiDump(trimmedMsg); violation != "" {
-		return &vscope.GateResult{GateName: gateName, Passed: false, Message: violation, Remedy: remedyAmendCommit}, nil
+		return spec.Fail(violation, remedyAmendCommit), nil
 	}
 	if branchMode {
-		return &vscope.GateResult{GateName: gateName, Passed: true, Message: "Branch Guard commit satisfies non-empty and anti-shim invariants"}, nil
+		return spec.Pass("Branch Guard commit satisfies non-empty and anti-shim invariants"), nil
 	}
 	subjectKey, violation := validateSubjectLine(firstLine)
 	if violation != "" {
-		return &vscope.GateResult{GateName: gateName, Passed: false, Message: violation, Remedy: remedyAmendCommit}, nil
+		return spec.Fail(violation, remedyAmendCommit), nil
 	}
 	if violation := validateBodyAndTrailers(lines[1:], subjectKey); violation != "" {
-		return &vscope.GateResult{GateName: gateName, Passed: false, Message: violation, Remedy: remedyAmendCommit}, nil
+		return spec.Fail(violation, remedyAmendCommit), nil
 	}
-	if violation := ValidateWorktreeIntentTwin(worktreeDir, trimmedMsg, mode); violation != "" {
-		return &vscope.GateResult{GateName: gateName, Passed: false, Message: violation, Remedy: IntentTwinModeRemedy(subjectKey)}, nil
+	if violation := intentlint.ValidateWorktreeIntentTwin(worktreeDir, trimmedMsg, mode); violation != "" {
+		return spec.Fail(violation, intentlint.IntentTwinModeRemedy(subjectKey)), nil
 	}
-
-	return &vscope.GateResult{GateName: gateName, Passed: true, Message: "HEAD commit schema satisfies Golden Commit + Task trailer invariant"}, nil
+	return spec.Pass("HEAD commit schema satisfies Golden Commit + Task trailer invariant"), nil
 }
 
 func validateSubjectLine(firstLine string) (string, string) {
@@ -259,7 +246,7 @@ func validateSubjectLine(firstLine string) (string, string) {
 	if trailingDupTaskKeyRegex.MatchString(firstLine) {
 		return "", fmt.Sprintf("commit subject contains duplicate trailing task key token: %q", firstLine)
 	}
-	if !goldenSubjectSchema.MatchString(firstLine) {
+	if !intentlint.GoldenSubjectSchema.MatchString(firstLine) {
 		return "", fmt.Sprintf("commit subject must match '[<INT|SUB-N>] <feat|perf|fix|docs|chore|refactor|test>(<scope>): <summary>': %q", firstLine)
 	}
 	if euphemisticBuzzwordRe.MatchString(firstLine) {
@@ -291,7 +278,7 @@ func validateBodyAndTrailers(rest []string, subjectKey string) string {
 	if len(rest) == 0 || strings.TrimSpace(rest[0]) != "" {
 		return "commit message requires a blank line after subject followed by rationale prose and Git trailers"
 	}
-	prose, trailers, errMsg := splitBodyAndGitTrailers(rest[1:])
+	prose, trailers, errMsg := intentlint.SplitBodyAndGitTrailers(rest[1:])
 	if errMsg != "" {
 		return errMsg
 	}
@@ -299,42 +286,6 @@ func validateBodyAndTrailers(rest []string, subjectKey string) string {
 		return "commit message requires substantive rationale prose (>= 12 chars) above the Git trailer block"
 	}
 	return validateRequiredTrailers(trailers, subjectKey)
-}
-
-func splitBodyAndGitTrailers(lines []string) (string, map[string][]string, string) {
-	end := len(lines) - 1
-	for end >= 0 && strings.TrimSpace(lines[end]) == "" {
-		end--
-	}
-	if end < 0 {
-		return "", nil, "commit message body and Task: trailer are missing"
-	}
-	trailerStart := end
-	for trailerStart >= 0 && strings.TrimSpace(lines[trailerStart]) != "" {
-		trailerStart--
-	}
-	trailerBlock := lines[trailerStart+1 : end+1]
-	trailers := make(map[string][]string)
-	for _, raw := range trailerBlock {
-		m := gitTrailerLineRegex.FindStringSubmatch(strings.TrimSpace(raw))
-		if m == nil {
-			return "", nil, "commit message missing blank-line-separated RFC 822 Git trailer block ending with 'Task: <INT|SUB-N>'"
-		}
-		trailers[m[1]] = append(trailers[m[1]], strings.TrimSpace(m[2]))
-	}
-	if trailerStart <= 0 {
-		return "", trailers, ""
-	}
-	var proseLines []string
-	for _, raw := range lines[:trailerStart] {
-		trimmed := strings.TrimSpace(raw)
-		if commonMarkDividerLineRegex.MatchString(trimmed) {
-			continue
-		}
-		proseLines = append(proseLines, raw)
-	}
-	prose := strings.TrimSpace(strings.Join(proseLines, "\n"))
-	return prose, trailers, ""
 }
 
 func validateRequiredTrailers(trailers map[string][]string, subjectKey string) string {
@@ -345,22 +296,16 @@ func validateRequiredTrailers(trailers map[string][]string, subjectKey string) s
 	if len(tasks) > 1 {
 		return "commit message must contain exactly one 'Task:' Git trailer"
 	}
-	if !canonicalTaskTrailerValRe.MatchString(tasks[0]) {
+	if !intentlint.CanonicalTaskTrailerValRe.MatchString(tasks[0]) {
 		return fmt.Sprintf("invalid 'Task:' trailer %q; must match ^(INT|SUB)-[1-9][0-9]*(-[a-z0-9-]+)?$", tasks[0])
 	}
 	if subjectKey != "" && tasks[0] != subjectKey {
 		return fmt.Sprintf("subject key [%s] does not match 'Task: %s' trailer", subjectKey, tasks[0])
 	}
 	for _, twin := range trailers["Twin"] {
-		if !canonicalTaskTrailerValRe.MatchString(twin) {
+		if !intentlint.CanonicalTaskTrailerValRe.MatchString(twin) {
 			return fmt.Sprintf("invalid 'Twin:' trailer %q; must match ^(INT|SUB)-[1-9][0-9]*(-[a-z0-9-]+)?$", twin)
 		}
 	}
 	return ""
-}
-
-func isMergeCommit(firstLine string) bool {
-	return strings.HasPrefix(firstLine, "Merge pull request ") ||
-		strings.HasPrefix(firstLine, "Merge branch ") ||
-		strings.HasPrefix(firstLine, "Merge remote-tracking branch ")
 }

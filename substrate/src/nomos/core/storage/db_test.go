@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -140,3 +141,40 @@ func TestMigrateLegacyColumns_SurfacesRealSQLiteError(t *testing.T) {
 	}
 }
 
+func TestOpenDB_MigratesUserVersion5ToCurrentSchema(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy_v5.db")
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	legacyDDL := `CREATE TABLE tasks (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		key TEXT NOT NULL UNIQUE,
+		plane TEXT NOT NULL,
+		title TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'BACKLOG',
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT ''
+	); PRAGMA user_version = 5;`
+	if _, err := raw.Exec(legacyDDL); err != nil {
+		_ = raw.Close()
+		t.Fatalf("seed legacy v5 schema: %v", err)
+	}
+	_ = raw.Close()
+
+	db, err := OpenDB(dbPath)
+	if err != nil {
+		t.Fatalf("OpenDB on v5 db failed: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	var uv int
+	if err := db.QueryRow("PRAGMA user_version;").Scan(&uv); err != nil || uv != currentSchemaUserVersion {
+		t.Fatalf("expected migrated user_version=%d, got %d (err=%v)", currentSchemaUserVersion, uv, err)
+	}
+	var excl, role string
+	err = db.QueryRow("SELECT exclude_scope_paths, role FROM tasks LIMIT 1;").Scan(&excl, &role)
+	if err != nil && !strings.Contains(err.Error(), "no rows") {
+		t.Fatalf("expected exclude_scope_paths and role columns after v5->v6 migration, got %v", err)
+	}
+}

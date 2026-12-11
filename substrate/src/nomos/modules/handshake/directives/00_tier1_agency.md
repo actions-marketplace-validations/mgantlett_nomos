@@ -64,7 +64,7 @@ graph TD
 
 ## 4. The Seven Laws & 21 Invariant Cells Suite (DoD Compliance)
 
-Tier 1 agent operations are evaluated across The Seven Laws and 21 Invariant Cells Suite (42 DoD Quality Gates):
+Tier 1 agent operations are evaluated across The Seven Laws and 21 Invariant Cells Suite (all registered DoD Quality Gates):
 1. **Cell (1, 1) - AST Build Veracity (Probe 01: `go_vet`, Probe 02: `go_build`):** Clean compilation exit code 0.
 2. **Cell (1, 3) - Anti-Shim AST Veracity (Probe 06: `anti_shim`):** Agent cannot commit placeholder shims, empty stubs, or mock returns.
 3. **Cell (2, 1) - Phase Discipline & Worktree Boundary (Probe 07: `phase_discipline`, Probe 08: `worktree_boundary`):** The agent cannot execute mutations in `IDLE` or `PLAN` phase; edits are permitted only in `EDIT` phase strictly within the dedicated task worktree boundary.

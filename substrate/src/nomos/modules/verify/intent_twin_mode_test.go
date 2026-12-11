@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -37,22 +38,22 @@ ___
 
 Task: INT-21`
 
-	if v := ValidateCommitIntentTwinMode(subFeatUntwinned, config.IntentTwinModeOff); v != "" {
+	if v := intentlint.ValidateCommitIntentTwinMode(subFeatUntwinned, config.IntentTwinModeOff); v != "" {
 		t.Fatalf("expected off mode to allow untwinned SUB feat, got %q", v)
 	}
-	if v := ValidateCommitIntentTwinMode(subFeatUntwinned, config.IntentTwinModeFeat); v == "" {
+	if v := intentlint.ValidateCommitIntentTwinMode(subFeatUntwinned, config.IntentTwinModeFeat); v == "" {
 		t.Fatal("expected feat mode to reject untwinned SUB feat commit")
 	}
-	if v := ValidateCommitIntentTwinMode(subFeatTwinned, config.IntentTwinModeFeat); v != "" {
+	if v := intentlint.ValidateCommitIntentTwinMode(subFeatTwinned, config.IntentTwinModeFeat); v != "" {
 		t.Fatalf("expected feat mode to allow twinned SUB feat commit, got %q", v)
 	}
-	if v := ValidateCommitIntentTwinMode(subFixUntwinned, config.IntentTwinModeFeat); v != "" {
+	if v := intentlint.ValidateCommitIntentTwinMode(subFixUntwinned, config.IntentTwinModeFeat); v != "" {
 		t.Fatalf("expected feat mode to allow untwinned SUB fix commit, got %q", v)
 	}
-	if v := ValidateCommitIntentTwinMode(subFixUntwinned, config.IntentTwinModeStrict); v == "" {
+	if v := intentlint.ValidateCommitIntentTwinMode(subFixUntwinned, config.IntentTwinModeStrict); v == "" {
 		t.Fatal("expected strict mode to reject untwinned SUB fix commit")
 	}
-	if v := ValidateCommitIntentTwinMode(intDocsUntwinned, config.IntentTwinModeStrict); v != "" {
+	if v := intentlint.ValidateCommitIntentTwinMode(intDocsUntwinned, config.IntentTwinModeStrict); v != "" {
 		t.Fatalf("expected strict mode to allow INT commit without twin, got %q", v)
 	}
 }
@@ -107,14 +108,14 @@ func TestInspectWorktreeNormativeSurface_PrunesSurvivingPackageGovTokens(t *test
 	if err := os.Remove(fileB); err != nil {
 		t.Fatal(err)
 	}
-	if delta := InspectWorktreeNormativeSurface(repoDir); delta.HasChanges() || len(delta.GovernanceRules) != 0 {
+	if delta := intentlint.InspectWorktreeNormativeSurface(repoDir); delta.HasChanges() || len(delta.GovernanceRules) != 0 {
 		t.Fatalf("expected surviving sibling gov_rule prefix to prune deleted duplicate, got %+v", delta)
 	}
 
 	if err := os.Remove(fileA); err != nil {
 		t.Fatal(err)
 	}
-	if delta := InspectWorktreeNormativeSurface(repoDir); !delta.HasChanges() {
+	if delta := intentlint.InspectWorktreeNormativeSurface(repoDir); !delta.HasChanges() {
 		t.Fatalf("expected package-wide deletion of gov_rule prefix to report delta, got %+v", delta)
 	}
 }

@@ -23,7 +23,26 @@ type strictGoReleaserV2Config struct {
 	Scoops        []strictGoReleaserScoop        `yaml:"scoops"`
 	Winget        []strictGoReleaserWinget       `yaml:"winget"`
 	AURs          []strictGoReleaserAUR          `yaml:"aurs"`
+	NFPMs         []strictGoReleaserNFPM         `yaml:"nfpms"`
 	Changelog     strictGoReleaserChangelog      `yaml:"changelog"`
+}
+
+type strictGoReleaserNFPMContent struct {
+	Src string `yaml:"src"`
+	Dst string `yaml:"dst"`
+}
+
+type strictGoReleaserNFPM struct {
+	ID          string                        `yaml:"id"`
+	PackageName string                        `yaml:"package_name"`
+	IDs         []string                      `yaml:"ids"`
+	Homepage    string                        `yaml:"homepage"`
+	Maintainer  string                        `yaml:"maintainer"`
+	Description string                        `yaml:"description"`
+	License     string                        `yaml:"license"`
+	Formats     []string                      `yaml:"formats"`
+	Bindir      string                        `yaml:"bindir"`
+	Contents    []strictGoReleaserNFPMContent `yaml:"contents"`
 }
 
 type strictGoReleaserScoopRepo struct {
@@ -203,8 +222,8 @@ func TestReleaseWorkflowPatchNotesRollup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ci.yaml: %v", err)
 	}
-	if !strings.Contains(string(ciYaml), "packaging/render-release-notes.sh") || !strings.Contains(string(ciYaml), "needs: verify") {
-		t.Fatalf("expected unified ci.yaml to gate GoReleaser on verify and invoke canonical packaging/render-release-notes.sh")
+	if !strings.Contains(string(ciYaml), "packaging/render-release-notes.sh") || !strings.Contains(string(ciYaml), "needs: [verify, cross_platform_smoke]") {
+		t.Fatalf("expected unified ci.yaml to gate GoReleaser on verify + cross_platform_smoke and invoke canonical packaging/render-release-notes.sh")
 	}
 	if _, dupErr := os.Stat(filepath.Join(repoRoot, ".github", "workflows", "release.yaml")); !os.IsNotExist(dupErr) {
 		t.Fatalf("expected duplicate .github/workflows/release.yaml to be removed so release pushes run a single workflow")
@@ -367,6 +386,9 @@ func TestPolyglotDistributionManifestContracts(t *testing.T) {
 	}
 	if len(cfg.Scoops) != 1 || cfg.Scoops[0].Repository.Name != "scoop-bucket" || len(cfg.Winget) != 1 || cfg.Winget[0].PackageIdentifier != "mgantlett.nomos" {
 		t.Fatalf("expected scoops (scoop-bucket) and winget (mgantlett.nomos) targets, got scoops=%+v winget=%+v", cfg.Scoops, cfg.Winget)
+	}
+	if len(cfg.NFPMs) != 1 || cfg.NFPMs[0].PackageName != "nomos" || len(cfg.NFPMs[0].Formats) != 3 {
+		t.Fatalf("expected nfpms Linux deb/rpm/apk package target, got %+v", cfg.NFPMs)
 	}
 	for _, rel := range []struct {
 		file  string

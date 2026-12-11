@@ -21,7 +21,8 @@ func TestSensorSummaryAndExecutionScope_TC_DOD_07(t *testing.T) {
 		{"preset_scope", &vscope.GateResult{ExecutionScope: ScopeASTVerified, Passed: true}, "git", ScopeASTVerified},
 		{"skipped_gate", &vscope.GateResult{Skipped: true, Passed: true}, "ast", ScopeConfigDisabled},
 		{"disabled_msg", &vscope.GateResult{Passed: true, Message: "contract boundary verification disabled in configuration (skip)"}, "ast", ScopeConfigDisabled},
-		{"no_scope_msg", &vscope.GateResult{Passed: true, Message: "no contract schema scope detected; skipping check"}, "ast", ScopeNoFilesInScope},
+		{"not_applicable_msg", &vscope.GateResult{Passed: true, Message: "no contract schema scope detected; skipping check"}, "ast", ScopeNotApplicable},
+		{"no_scope_msg", &vscope.GateResult{Passed: true, Message: "no modified files in scope; skipping check"}, "ast", ScopeNoFilesInScope},
 		{"zero_files", &vscope.GateResult{Passed: true, Message: "0 files scanned"}, "ast", ScopeNoFilesInScope},
 		{"ast_sensor", &vscope.GateResult{Passed: true, Message: "zero violations"}, "ast", ScopeASTVerified},
 		{"runtime_sensor", &vscope.GateResult{Passed: true, Message: "coverage 84%"}, "test_coverage", ScopeRuntimeVerified},
@@ -45,7 +46,7 @@ func TestSensorSummaryAndExecutionScope_TC_DOD_07(t *testing.T) {
 	}
 
 	summary := SummarizeSensors(results)
-	if summary[ScopeASTVerified] != 2 || summary[ScopeConfigDisabled] != 2 || summary[ScopeNoFilesInScope] != 2 {
+	if summary[ScopeASTVerified] != 2 || summary[ScopeConfigDisabled] != 2 || summary[ScopeNoFilesInScope] != 2 || summary[ScopeNotApplicable] != 1 {
 		t.Fatalf("unexpected SummarizeSensors: %+v", summary)
 	}
 	if SummarizeSensors(nil) != nil {
@@ -80,7 +81,7 @@ func verifyUnindexedExtensionsAndFormat(t *testing.T, summary map[string]int) {
 	}
 
 	line := FormatSensorSummaryLine(summary, unindexed)
-	if !strings.Contains(line, "2 ast") || !strings.Contains(line, "heuristic-only exts: .sh, .sql") {
+	if !strings.Contains(line, "2 ast") || !strings.Contains(line, "1 n/a") || !strings.Contains(line, "heuristic-only exts: .sh, .sql") {
 		t.Fatalf("unexpected summary line: %q", line)
 	}
 	if FormatSensorSummaryLine(nil, nil) != "" {

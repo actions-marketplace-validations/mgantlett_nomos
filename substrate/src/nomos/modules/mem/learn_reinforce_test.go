@@ -160,5 +160,3 @@ func TestRecordRolledBackDeadEndsAndAdvisoryDeadEndKind(t *testing.T) {
 		t.Fatalf("expected rolled-back dead-end recalled for substrate/cli scope, got %v", recalled)
 	}
 }
-
-

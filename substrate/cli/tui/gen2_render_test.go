@@ -113,3 +113,82 @@ func TestRenderXrayAndPRProofLipgloss(t *testing.T) {
 		t.Fatalf("unexpected RenderMTPOAdvisories output:\n%s", mtpoOut)
 	}
 }
+
+func TestRenderXrayTerminal_NeverCoverage(t *testing.T) {
+	out := RenderXrayTerminal(&xray.XrayReport{
+		ProjectName: "demo-svc",
+		Grade:       "A",
+		NeverCoverage: &xray.XrayNeverCoverage{
+			TotalNevers:    4,
+			BackedNevers:   3,
+			WishNevers:     1,
+			CoveragePct:    75,
+			SourcesScanned: []string{"AGENTS.md"},
+			UnbackedWishes: []xray.XrayNeverRule{
+				{File: "AGENTS.md", Line: 12, Text: "Never skip review", SuggestedSensor: "CODEOWNERS"},
+			},
+		},
+		NextCommand: "nomos verify --all",
+	})
+	for _, want := range []string{"Never Coverage", "75%", "3/4 backed", "AGENTS.md:12", "CODEOWNERS"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in RenderXrayTerminal NeverCoverage output:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderXrayTerminal_InstructionDriftWorkaroundsAndRamp(t *testing.T) {
+	out := RenderXrayTerminal(&xray.XrayReport{
+		ProjectName:          "drift-svc",
+		Grade:                "B",
+		UntrackedWorkarounds: 2,
+		InstructionDrift: &xray.XrayInstructionDrift{
+			FilesChecked: 3,
+			DeadPaths:    1,
+			DeadScripts:  1,
+			TotalDrifted: 2,
+			Items: []xray.XrayDriftItem{
+				{File: "CLAUDE.md", Line: 8, Kind: "dead_path", Target: "pkg/old/deleted.go", Detail: "referenced path absent from repository"},
+			},
+		},
+		RampSteps: []string{
+			"1. Read-Only X-Ray (Done): 12/100 Grade B across 40 files (0 repo writes)",
+			"2. Solo Tonight Guard (30s): nomos init locks existing debt",
+		},
+		NextCommand: "nomos init --baseline",
+	})
+	for _, want := range []string{"untracked workaround(s)", "Instruction Drift", "CLAUDE.md:8", "pkg/old/deleted.go", "3-Step Tonight Ramp"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in RenderXrayTerminal output:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderXrayTerminal_ReachableSecuritySinks(t *testing.T) {
+	hops := 2
+	out := RenderXrayTerminal(&xray.XrayReport{
+		ProjectName:    "sink-svc",
+		Grade:          "B",
+		SecuritySinks:  2,
+		ReachableSinks: 1,
+		Hotspots: []xray.XrayHotspot{
+			{
+				File:           "internal/db/store.go",
+				Language:       "go",
+				LOC:            48,
+				CDS:            10,
+				MaxComplexity:  4,
+				SecuritySinks:  1,
+				EntrypointHops: &hops,
+				EntrypointPath: "cmd/server/main.go -> internal/db/store.go",
+				Reasons:        []string{"cwe_sinks=1"},
+			},
+		},
+		NextCommand: "nomos verify --all",
+	})
+	for _, want := range []string{"CWE sink(s) (1 reachable)", "entrypoint_hops=2 via cmd/server/main.go -> internal/db/store.go"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in RenderXrayTerminal output:\n%s", want, out)
+		}
+	}
+}

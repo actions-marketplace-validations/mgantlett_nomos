@@ -1,4 +1,3 @@
-// Package tui implements canonical Lipgloss terminal renderers for Gen-2 xray, prproof, and MTPO diagnostics.
 // @intent task_lifecycle_cli_spec.md
 package tui
 
@@ -25,9 +24,10 @@ func RenderXrayTerminal(rep *xray.XrayReport) string {
 	appendXraySummaryLines(&sb, rep)
 	appendLipglossHotspots(&sb, rep.Hotspots)
 	sb.WriteString(UiRule(RuleStandard) + "\n")
+	appendLipglossThreeStepRamp(&sb, rep.RampSteps)
 	nextSummary := "Freeze existing brownfield debt into a Day-0 ratchet baseline"
 	if rep.Initialized {
-		nextSummary = "Evaluate all 42 deterministic Definition of Done gates across the repository"
+		nextSummary = "Evaluate all registered deterministic Definition of Done gates across the repository"
 	}
 	actions := []types.ActionAffordance{
 		{Command: rep.NextCommand, Summary: nextSummary},
@@ -52,7 +52,24 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 	scoreVal := fmt.Sprintf("%s %s",
 		UiBoldValueStyle.Render(fmt.Sprintf("%d/100", rep.HangoverScore)),
 		RenderXrayGradeBadge(rep.Grade))
+	if rep.Grade == "N/A" {
+		scoreVal = fmt.Sprintf("%s %s",
+			UiBoldValueStyle.Render(fmt.Sprintf("N/A (%d%% coverage)", rep.CoveragePct)),
+			RenderXrayGradeBadge(rep.Grade))
+	}
 	sb.WriteString(KvLine("AI Hangover Score", 18, scoreVal) + "\n")
+	if rep.UnscannedCodeFiles > 0 {
+		covVal := fmt.Sprintf("%s (%d unscanned file(s) · %d LOC · %s)",
+			UiBoldValueStyle.Render(fmt.Sprintf("%d%%", rep.CoveragePct)),
+			rep.UnscannedCodeFiles, rep.UnscannedCodeLOC,
+			UiMutedStyle.Render(xray.FormatLanguageBreakdown(rep.UnscannedLanguages)))
+		sb.WriteString(KvLine("Language Coverage", 18, covVal) + "\n")
+	}
+	if rep.DiffBaseRef != "" {
+		diffVal := fmt.Sprintf("vs %s (%d changed source file(s))",
+			UiBoldValueStyle.Render(rep.DiffBaseRef), rep.DiffFiles)
+		sb.WriteString(KvLine("Diff Scope", 18, diffVal) + "\n")
+	}
 
 	footprint := fmt.Sprintf("%s source files · %s LOC · %s",
 		UiBoldValueStyle.Render(fmt.Sprintf("%d", rep.FilesScanned)),
@@ -60,10 +77,12 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		UiMutedStyle.Render(xray.FormatLanguageBreakdown(rep.Languages)))
 	sb.WriteString(KvLine("Corpus Footprint", 18, footprint) + "\n")
 
-	debt := fmt.Sprintf("%s clone group(s) · %s monolith(s) (>400 LOC) · %s oversized func(s)",
+	debt := fmt.Sprintf("%s clone group(s) · %s monolith(s) (>%d LOC) · %s oversized func(s) (>%d LOC)",
 		styleNonZeroCount(rep.CloneGroups, UiWarnStyle),
 		styleNonZeroCount(rep.MonolithFiles, UiWarnStyle),
-		styleNonZeroCount(rep.OversizedFuncs, UiWarnStyle))
+		positiveOrDefault(rep.MaxFileLOCThreshold, 400),
+		styleNonZeroCount(rep.OversizedFuncs, UiWarnStyle),
+		positiveOrDefault(rep.MaxFuncLOCThreshold, 60))
 	sb.WriteString(KvLine("Debt Signals", 18, debt) + "\n")
 
 	sigReuse := fmt.Sprintf("%s high-arity · %s deep-nesting · %s magic-string cluster(s)",
@@ -72,14 +91,28 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		styleNonZeroCount(rep.MagicStringGroups, UiWarnStyle))
 	sb.WriteString(KvLine("Signature & Reuse", 18, sigReuse) + "\n")
 
-	antiCheat := fmt.Sprintf("%s empty/TODO stub(s) · %s skipped test(s) · %s swallowed error(s) · %s secret/path leak(s) · %s CWE sink(s)",
+	antiCheat := fmt.Sprintf("%s empty/TODO stub(s) · %s skipped test(s) · %s swallowed error(s) · %s untracked workaround(s) · %s secret/path leak(s) · %s",
 		styleNonZeroCount(rep.EmptyStubs, UiWarnStyle),
 		styleNonZeroCount(rep.SkippedTests, UiWarnStyle),
 		styleNonZeroCount(rep.UncheckedErrors, UiWarnStyle),
+		styleNonZeroCount(rep.UntrackedWorkarounds, UiWarnStyle),
 		styleNonZeroCount(rep.SecretPathLeaks, UiDangerStyle),
-		styleNonZeroCount(rep.SecuritySinks, UiDangerStyle))
+		formatStyledSinkSummary(rep))
 	sb.WriteString(KvLine("Anti-Cheat Signals", 18, antiCheat) + "\n")
+	appendLipglossPhysicsSignals(sb, rep)
+	appendXrayGovernanceLines(sb, rep)
+}
 
+// formatStyledSinkSummary renders the CWE sink count with reachable sink count when non-zero.
+func formatStyledSinkSummary(rep *xray.XrayReport) string {
+	sinks := styleNonZeroCount(rep.SecuritySinks, UiDangerStyle)
+	if rep.ReachableSinks > 0 {
+		return fmt.Sprintf("%s CWE sink(s) (%d reachable)", sinks, rep.ReachableSinks)
+	}
+	return fmt.Sprintf("%s CWE sink(s)", sinks)
+}
+
+func appendXrayGovernanceLines(sb *strings.Builder, rep *xray.XrayReport) {
 	bounds := fmt.Sprintf("%s zero-violation architecture boundary rule(s) ready",
 		UiSuccessStyle.Render(fmt.Sprintf("%d", rep.InferredBoundaries)))
 	sb.WriteString(KvLine("Clean Boundaries", 18, bounds) + "\n")
@@ -89,6 +122,78 @@ func appendXraySummaryLines(sb *strings.Builder, rep *xray.XrayReport) {
 		UiBoldValueStyle.Render(fmt.Sprintf("%d", rep.ReachableFiles)),
 		styleNonZeroCount(rep.UnreachedFiles, UiWarnStyle))
 	sb.WriteString(KvLine("Topology Spine", 18, spineLine) + "\n")
+	appendLipglossInstructionDrift(sb, rep.InstructionDrift)
+	appendLipglossNeverCoverage(sb, rep.NeverCoverage)
+}
+
+func appendLipglossInstructionDrift(sb *strings.Builder, drift *xray.XrayInstructionDrift) {
+	if drift == nil || drift.FilesChecked == 0 {
+		return
+	}
+	summary := fmt.Sprintf("%s stale ref(s) across %d doc/skill file(s) (%d path · %d script · %d symbol)",
+		styleNonZeroCount(drift.TotalDrifted, UiWarnStyle),
+		drift.FilesChecked, drift.DeadPaths, drift.DeadScripts, drift.DeadSymbols)
+	sb.WriteString(KvLine("Instruction Drift", 18, summary) + "\n")
+	limit := len(drift.Items)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		it := drift.Items[i]
+		sb.WriteString(fmt.Sprintf("    %s %s [%s] -> %s %s\n",
+			UiWarnStyle.Render("drift"),
+			UiCommandStyle.Render(fmt.Sprintf("%s:%d", it.File, it.Line)),
+			it.Kind,
+			it.Target,
+			UiMutedStyle.Render("("+it.Detail+")")))
+	}
+}
+
+func appendLipglossThreeStepRamp(sb *strings.Builder, steps []string) {
+	if len(steps) == 0 {
+		return
+	}
+	sb.WriteString("  " + UiHeaderStyle.Render("◈ 3-Step Tonight Ramp:") + "\n")
+	for _, s := range steps {
+		sb.WriteString("    " + UiMutedStyle.Render(s) + "\n")
+	}
+}
+
+func appendLipglossNeverCoverage(sb *strings.Builder, cov *xray.XrayNeverCoverage) {
+	if cov == nil || cov.TotalNevers == 0 {
+		return
+	}
+	pctStyle := UiSuccessStyle
+	if cov.CoveragePct < 50 {
+		pctStyle = UiDangerStyle
+	} else if cov.CoveragePct < 80 {
+		pctStyle = UiWarnStyle
+	}
+	summary := fmt.Sprintf("%s (%d/%d backed · %s wish(es) across %s)",
+		pctStyle.Render(fmt.Sprintf("%d%%", cov.CoveragePct)),
+		cov.BackedNevers, cov.TotalNevers,
+		styleNonZeroCount(cov.WishNevers, UiWarnStyle),
+		strings.Join(cov.SourcesScanned, ", "))
+	sb.WriteString(KvLine("Never Coverage", 18, summary) + "\n")
+	limit := len(cov.UnbackedWishes)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		w := cov.UnbackedWishes[i]
+		sb.WriteString(fmt.Sprintf("    %s %s -> %s %s\n",
+			UiWarnStyle.Render("wish"),
+			UiCommandStyle.Render(fmt.Sprintf("%s:%d", w.File, w.Line)),
+			w.Text,
+			UiMutedStyle.Render("(sensor: "+w.SuggestedSensor+")")))
+	}
+}
+
+func positiveOrDefault(val, fallback int) int {
+	if val > 0 {
+		return val
+	}
+	return fallback
 }
 
 func appendLipglossHotspots(sb *strings.Builder, hotspots []xray.XrayHotspot) {
@@ -98,10 +203,7 @@ func appendLipglossHotspots(sb *strings.Builder, hotspots []xray.XrayHotspot) {
 	}
 	sb.WriteString("  " + UiHeaderStyle.Render("Top Hotspots:") + "\n")
 	for i, h := range hotspots {
-		reasons := strings.Join(h.Reasons, ", ")
-		if reasons == "" {
-			reasons = fmt.Sprintf("cds=%d", h.CDS)
-		}
+		reasons := xray.FormatHotspotTriggerSummary(h)
 		rank := UiMutedStyle.Render(fmt.Sprintf("%2d.", i+1))
 		fileCol := PadStyled(h.File, 42, UiCommandStyle)
 		meta := fmt.Sprintf("[%s · %d LOC · CDS %s · V(G) %d]",

@@ -1,5 +1,5 @@
 {
-  description = "Nomos - Deterministic engineering substrate and 42-gate AST verification layer between coding agents and Git";
+  description = "Nomos - Deterministic engineering substrate and 42-gate deterministic verification layer between coding agents and Git";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -55,7 +55,7 @@
               runHook postInstall
             '';
             meta = {
-              description = "Deterministic engineering substrate and 42-gate AST verification layer between coding agents and Git";
+              description = "Deterministic engineering substrate and 42-gate deterministic verification layer between coding agents and Git";
               homepage = "https://github.com/mgantlett/nomos";
               license = pkgs.lib.licenses.asl20;
               mainProgram = "nomos";

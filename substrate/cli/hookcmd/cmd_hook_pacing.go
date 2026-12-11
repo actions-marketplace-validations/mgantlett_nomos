@@ -1,15 +1,15 @@
-// Package hookcmd implements read-only exploration spiral pacing advisories across active task worktrees and idle trunk sessions.
 package hookcmd
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -22,48 +22,31 @@ const (
 	pacingTracesSubdir             = "pacing_traces"
 )
 
-var broadSearchToolNames = map[string]bool{
-	"grep": true, "grep_search": true, "search_file_content": true,
-	"glob": true, "find_by_name": true,
-	"list_dir": true, "list_directory": true, "list": true, "ls": true,
-}
+var (
+	broadSearchToolNames = map[string]bool{
+		"grep": true, "grep_search": true, "search_file_content": true,
+		"glob": true, "find_by_name": true,
+		"list_dir": true, "list_directory": true, "list": true, "ls": true,
+	}
+	broadSearchShellPrefixes = []string{"git grep", "grep ", "rg ", "find "}
+	readOnlyShellPrefixes    = []string{"git grep", "grep ", "rg ", "find ", "cat ", "head ", "tail ", "sed -n", "nl "}
+)
 
-var broadSearchShellPrefixes = []string{
-	"git grep", "grep ", "rg ", "find ",
-}
-
-var exploratoryReadToolNames = map[string]bool{
-	"read": true, "read_file": true, "view_file": true,
-	"view_file_outline": true, "view_code_item": true,
-	"grep": true, "grep_search": true, "search_file_content": true,
-	"glob": true, "find_by_name": true,
-	"list_dir": true, "list_directory": true, "list": true, "ls": true, "lsp": true,
-}
-
-var readOnlyShellPrefixes = []string{
-	"git grep", "grep ", "rg ", "find ", "cat ", "head ", "tail ", "sed -n", "nl ",
-}
-
-// evaluateReadSpiralAdvisory tracks consecutive read/search calls without a source edit
-// and emits non-blocking pacing nudges at configured thresholds.
 func evaluateReadSpiralAdvisory(p *shellguard.HookPayload, hermeticDir, style string) string {
-	prof := resolveHookAdvisoryProfile(0, 0, 0, style)
-	return evaluateReadSpiralAdvisoryWithProfile(p, hermeticDir, prof)
+	return evaluateReadSpiralAdvisoryWithMode(p, hermeticDir, false, resolveHookAdvisoryProfile(0, 0, 0, style))
 }
 
-// evaluateReadSpiralAdvisoryWithProfile evaluates consecutive exploratory read spirals
-// across active worktrees and session-keyed trunk traces (@intent mneme_memory_spec.md).
-func evaluateReadSpiralAdvisoryWithProfile(p *shellguard.HookPayload, hermeticDir string, profile HookAdvisoryProfile) string {
+func evaluateReadSpiralAdvisoryWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool, profile HookAdvisoryProfile) string {
 	if p == nil || p.IsPostInvoke {
 		return ""
 	}
-	path, traceRoot, isTrunk := resolvePacingTraceTarget(p, hermeticDir)
+	path, traceRoot, isTrunk := resolvePacingTraceTargetWithMode(p, hermeticDir, containerSandbox)
 	if path == "" {
 		return ""
 	}
-	tr := loadOrInitHookSessionTrace(path, traceRoot)
+	tr := loadOrInitScopedSessionTrace(path, traceRoot, traceRoot)
 	if isPacingSourceMutation(p) || (isTrunk && isTrunkTaskTransition(p)) {
-		resetReadSpiralCounters(&tr)
+		tr.ConsecutiveReadCalls, tr.WarnedReadSpiral12, tr.WarnedReadSpiral20 = 0, false, false
 		saveHookSessionTrace(path, tr)
 		return ""
 	}
@@ -73,19 +56,24 @@ func evaluateReadSpiralAdvisoryWithProfile(p *shellguard.HookPayload, hermeticDi
 	warnAt, critAt := resolveReadSpiralBounds(profile)
 	tr.ConsecutiveReadCalls++
 	msg := advanceReadSpiralWarning(&tr, warnAt, critAt, isTrunk, profile.AdvisoryStyle)
-	if !isTrunk && hermeticDir == "" {
+	if !isTrunk && hermeticDir == "" && !containerSandbox {
 		msg = joinHookAdvisories(msg, evaluateFirstHotspotReadHint(p, &tr, traceRoot))
 	}
 	saveHookSessionTrace(path, tr)
 	return msg
 }
 
-func resolvePacingTraceTarget(p *shellguard.HookPayload, hermeticDir string) (string, string, bool) {
+func resolvePacingTraceTargetWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) (string, string, bool) {
 	if wtRoot := resolveWorktreeTraceRoot(p, hermeticDir); wtRoot != "" {
 		return resolveTraceStateFilePath(wtRoot), wtRoot, false
 	}
 	if fbRoot, fbKey := resolveFeatureBranchTraceScope(p, hermeticDir); fbRoot != "" {
 		return resolveTraceStateFilePath(fbKey), fbRoot, false
+	}
+	if containerSandbox && hermeticDir == "" {
+		if cKey, cRoot := resolveContainerSessionTraceScope(p); cKey != "" {
+			return resolveTraceStateFilePath(cKey), cRoot, false
+		}
 	}
 	path, trunkRoot := resolveTrunkSessionTracePath(p, hermeticDir)
 	return path, trunkRoot, path != ""
@@ -105,56 +93,50 @@ func resolveReadSpiralBounds(profile HookAdvisoryProfile) (int, int) {
 
 func advanceReadSpiralWarning(tr *HookSessionTrace, warnAt, critAt int, isTrunk bool, style string) string {
 	if tr.ConsecutiveReadCalls >= critAt && !tr.WarnedReadSpiral20 {
-		tr.WarnedReadSpiral12 = true
-		tr.WarnedReadSpiral20 = true
-		if isTrunk {
-			return formatTrunkReadSpiralAdvisory(tr.ConsecutiveReadCalls, true, style)
-		}
-		return formatReadSpiralAdvisory(tr.ConsecutiveReadCalls, true, style)
+		tr.WarnedReadSpiral12, tr.WarnedReadSpiral20 = true, true
+		return renderSpiralAdvisory(tr.ConsecutiveReadCalls, true, isTrunk, style)
 	}
 	if !isTrunk && tr.ConsecutiveReadCalls > critAt && (tr.ConsecutiveReadCalls-critAt)%4 == 0 {
-		return formatReadSpiralAdvisory(tr.ConsecutiveReadCalls, true, style)
+		return renderSpiralAdvisory(tr.ConsecutiveReadCalls, true, false, style)
 	}
 	if tr.ConsecutiveReadCalls >= warnAt && !tr.WarnedReadSpiral12 {
 		tr.WarnedReadSpiral12 = true
-		if isTrunk {
-			return formatTrunkReadSpiralAdvisory(tr.ConsecutiveReadCalls, false, style)
-		}
-		return formatReadSpiralAdvisory(tr.ConsecutiveReadCalls, false, style)
+		return renderSpiralAdvisory(tr.ConsecutiveReadCalls, false, isTrunk, style)
 	}
 	return ""
 }
 
-func evaluateReadSpiralSearchCircuitBreaker(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {
+func evaluateReadSpiralSearchCircuitBreakerWithMode(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) shellguard.HookDecision {
 	if p == nil || !isBroadSearchOrListCall(p) {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-	path, traceRoot, isTrunk := resolvePacingTraceTarget(p, hermeticDir)
+	path, traceRoot, isTrunk := resolvePacingTraceTargetWithMode(p, hermeticDir, containerSandbox)
 	if path == "" || isTrunk {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-	tr := loadOrInitHookSessionTrace(path, traceRoot)
+	tr := loadOrInitScopedSessionTrace(path, traceRoot, traceRoot)
 	if len(tr.MutatedFiles) > 0 || tr.ConsecutiveReadCalls < readSpiralSearchBlockThreshold {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-	return shellguard.HookDecision{
-		Decision: hookDecisionDeny,
-		Reason: fmt.Sprintf(
-			"❌ [NOMOS PACING INTERCEPT] %d consecutive read/search calls with 0 source edits: broad search/directory exploration is paused. Read the exact target file slice if needed, apply your minimal fix hypothesis now, and verify with tests (1 edit resets search access).",
-			tr.ConsecutiveReadCalls,
-		),
-	}
+	return shellguard.DenyDecision(fmt.Sprintf(
+		"❌ [NOMOS PACING INTERCEPT] %d consecutive read/search calls with 0 source edits: broad search/directory exploration is paused. Read the exact target file slice if needed, apply your minimal fix hypothesis now, and verify with tests (1 edit resets search access).",
+		tr.ConsecutiveReadCalls,
+	))
 }
 
 func isBroadSearchOrListCall(p *shellguard.HookPayload) bool {
 	if p.CommandLine == "" {
 		return broadSearchToolNames[strings.ToLower(strings.TrimSpace(p.ToolName))]
 	}
-	trimmed := strings.ToLower(strings.TrimSpace(p.CommandLine))
+	return hasCommandPrefixWithoutRedirect(p.CommandLine, broadSearchShellPrefixes)
+}
+
+func hasCommandPrefixWithoutRedirect(cmdLine string, prefixes []string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(cmdLine))
 	if trimmed == "" || strings.Contains(trimmed, ">") {
 		return false
 	}
-	for _, prefix := range broadSearchShellPrefixes {
+	for _, prefix := range prefixes {
 		if trimmed == strings.TrimSpace(prefix) || strings.HasPrefix(trimmed, prefix) {
 			return true
 		}
@@ -162,14 +144,8 @@ func isBroadSearchOrListCall(p *shellguard.HookPayload) bool {
 	return false
 }
 
-// resolveTrunkSessionTracePath resolves a session-scoped pacing trace file under NOMOS_HOME/cache/pacing_traces
-// when operating on an idle Nomos-governed trunk with a non-empty session identifier.
 func resolveTrunkSessionTracePath(p *shellguard.HookPayload, hermeticDir string) (string, string) {
-	if p == nil || hermeticDir != "" {
-		return "", ""
-	}
-	sessID := strings.TrimSpace(p.SessionID)
-	if sessID == "" {
+	if p == nil || hermeticDir != "" || strings.TrimSpace(p.SessionID) == "" {
 		return "", ""
 	}
 	trunkRoot := resolveGovernedTrunkRoot(p)
@@ -184,109 +160,63 @@ func resolveTrunkSessionTracePath(p *shellguard.HookPayload, hermeticDir string)
 	if stErr != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
 		return "", ""
 	}
-	sum := sha256.Sum256([]byte(trunkRoot + "|" + sessID))
-	fileName := fmt.Sprintf("trunk-session-%s.json", hex.EncodeToString(sum[:8]))
-	return filepath.Join(tracesDir, fileName), trunkRoot
+	sum := sha256.Sum256([]byte(trunkRoot + "|" + strings.TrimSpace(p.SessionID)))
+	return filepath.Join(tracesDir, fmt.Sprintf("trunk-session-%s.json", hex.EncodeToString(sum[:8]))), trunkRoot
 }
 
 func resolveGovernedTrunkRoot(p *shellguard.HookPayload) string {
-	baseCwd := resolveHookWorkspaceDir(p, "")
+	baseCwd := shellguard.ResolveWorkspaceDir(p, "")
 	if strings.TrimSpace(baseCwd) == "" {
 		return ""
 	}
-	canonBase := shellguard.NormalizeCanonicalPath(baseCwd, "/")
-	repoRoot := canonBase
-	if pr, err := workspace.FindRepoRoot(canonBase); err == nil && pr != "" {
+	repoRoot := shellguard.NormalizeCanonicalPath(baseCwd, "/")
+	if pr, err := workspace.FindRepoRoot(repoRoot); err == nil && pr != "" {
 		repoRoot = filepath.ToSlash(filepath.Clean(pr))
 	}
-	if !hasNomosWorkspaceMarker(filepath.FromSlash(repoRoot)) {
-		return ""
+	dir := filepath.FromSlash(repoRoot)
+	if fi, err := os.Stat(filepath.Join(dir, constants.FileNomosYAML)); err == nil && !fi.IsDir() {
+		return repoRoot
 	}
-	return repoRoot
-}
-
-func hasNomosWorkspaceMarker(dir string) bool {
-	cand := filepath.Join(dir, constants.FileNomosYAML)
-	if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
-		return true
+	if fi, err := os.Stat(filepath.Join(dir, constants.DirNomosHome)); err == nil && fi.IsDir() {
+		return repoRoot
 	}
-	localHome := filepath.Join(dir, constants.DirNomosHome)
-	if fi, err := os.Stat(localHome); err == nil && fi.IsDir() {
-		return true
-	}
-	return false
+	return ""
 }
 
 func isTrunkTaskTransition(p *shellguard.HookPayload) bool {
-	if strings.TrimSpace(p.CommandLine) == "" {
-		return false
-	}
-	lower := strings.ToLower(p.CommandLine)
-	return hasAnySubstring(lower, "nomos task chore", "nomos task start", "nomos task pair", "nomos task create")
-}
-
-func resetReadSpiralCounters(tr *HookSessionTrace) {
-	tr.ConsecutiveReadCalls = 0
-	tr.WarnedReadSpiral12 = false
-	tr.WarnedReadSpiral20 = false
+	return strings.TrimSpace(p.CommandLine) != "" &&
+		hasAnySubstring(strings.ToLower(p.CommandLine), "nomos task chore", "nomos task start", "nomos task pair", "nomos task create")
 }
 
 func isPacingSourceMutation(p *shellguard.HookPayload) bool {
 	if p.CommandLine == "" {
 		return p.TargetFile != "" && !shellguard.IsReadOnlyTool(p.ToolName)
 	}
-	lower := strings.ToLower(strings.TrimSpace(p.CommandLine))
-	return hasAnySubstring(lower, "sed -i", "git apply", "patch ")
+	return hasAnySubstring(strings.ToLower(strings.TrimSpace(p.CommandLine)), "sed -i", "git apply", "patch ")
 }
 
 func isExploratoryReadCall(p *shellguard.HookPayload) bool {
 	if p.CommandLine == "" {
-		name := strings.ToLower(strings.TrimSpace(p.ToolName))
-		return exploratoryReadToolNames[name]
+		return capbac.IsExploratoryReadOrSearchTool(p.ToolName)
 	}
-	if isRecognizedTestCommand(p.CommandLine) {
-		return false
-	}
-	return isReadOnlyInspectionShellCmd(p.CommandLine)
+	return !isRecognizedTestCommand(p.CommandLine) && hasCommandPrefixWithoutRedirect(p.CommandLine, readOnlyShellPrefixes)
 }
 
-func isReadOnlyInspectionShellCmd(cmdLine string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(cmdLine))
-	if trimmed == "" || strings.Contains(trimmed, ">") {
-		return false
-	}
-	for _, prefix := range readOnlyShellPrefixes {
-		if trimmed == strings.TrimSpace(prefix) || strings.HasPrefix(trimmed, prefix) {
-			return true
+func renderSpiralAdvisory(readCalls int, urgent, isTrunk bool, style string) string {
+	if isTrunk {
+		if style == advisoryStyleTerse {
+			return fmt.Sprintf("🧭 [Nomos Trunk Pacing] %d trunk read calls: synthesize findings or start an isolated worktree ('nomos task chore \"<title>\"').", readCalls)
 		}
+		if urgent {
+			return fmt.Sprintf("🧭 [Nomos Trunk Pacing Advisory] %d consecutive exploratory reads on trunk: stop passive exploration and either synthesize your findings now or provision an isolated worktree via 'nomos task chore \"<title>\"' (or 'nomos task start <KEY> --edit').", readCalls)
+		}
+		return fmt.Sprintf("🧭 [Nomos Trunk Pacing Advisory] %d consecutive exploratory reads on trunk: converge on a concrete answer or provision an isolated worktree via 'nomos task chore \"<title>\"' before reading further.", readCalls)
 	}
-	return false
-}
-
-func formatReadSpiralAdvisory(readCalls int, urgent bool, style string) string {
-	return formatSpiralAdvisoryTemplate(
-		readCalls, urgent, style,
-		"🧭 [Nomos Pacing] %d read calls without edit: apply a minimal fix and run tests now.",
-		"🧭 [Nomos Pacing Advisory] %d consecutive read/search calls without a source edit: stop passive reading, apply your best minimal fix hypothesis now, and run tests to verify.",
-		"🧭 [Nomos Pacing Advisory] %d consecutive read/search calls without a source edit: formulate a minimal draft edit now and validate iteratively with tests.",
-	)
-}
-
-func formatTrunkReadSpiralAdvisory(readCalls int, urgent bool, style string) string {
-	return formatSpiralAdvisoryTemplate(
-		readCalls, urgent, style,
-		"🧭 [Nomos Trunk Pacing] %d trunk read calls: synthesize findings or start an isolated worktree ('nomos task chore \"<title>\"').",
-		"🧭 [Nomos Trunk Pacing Advisory] %d consecutive exploratory reads on trunk: stop passive exploration and either synthesize your findings now or provision an isolated worktree via 'nomos task chore \"<title>\"' (or 'nomos task start <KEY> --edit').",
-		"🧭 [Nomos Trunk Pacing Advisory] %d consecutive exploratory reads on trunk: converge on a concrete answer or provision an isolated worktree via 'nomos task chore \"<title>\"' before reading further.",
-	)
-}
-
-func formatSpiralAdvisoryTemplate(readCalls int, urgent bool, style, terseFmt, urgentFmt, stdFmt string) string {
 	if style == advisoryStyleTerse {
-		return fmt.Sprintf(terseFmt, readCalls)
+		return fmt.Sprintf("🧭 [Nomos Pacing] %d read calls without edit: apply a minimal fix and run tests now.", readCalls)
 	}
 	if urgent {
-		return fmt.Sprintf(urgentFmt, readCalls)
+		return fmt.Sprintf("🧭 [Nomos Pacing Advisory] %d consecutive read/search calls without a source edit: stop passive reading, apply your best minimal fix hypothesis now, and run tests to verify.", readCalls)
 	}
-	return fmt.Sprintf(stdFmt, readCalls)
+	return fmt.Sprintf("🧭 [Nomos Pacing Advisory] %d consecutive read/search calls without a source edit: formulate a minimal draft edit now and validate iteratively with tests.", readCalls)
 }

@@ -2,6 +2,8 @@ package verify
 
 import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -65,7 +67,7 @@ func TestEvaluateArchitectureBoundariesPolyglotAndFastRadar(t *testing.T) {
 		t.Fatalf("write nomos.yaml: %v", err)
 	}
 
-	radarRes, rErr := EvaluateFastFileRadar(tmp, routeTS)
+	radarRes, rErr := sensorsummary.EvaluateFastFileRadar(tmp, routeTS)
 	if rErr != nil {
 		t.Fatalf("EvaluateFastFileRadar failed: %v", rErr)
 	}
@@ -132,11 +134,11 @@ func TestSelfDogfoodTraceabilitySpecObligations(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repoRoot, specPath)); err != nil {
 		t.Skipf("workspace spec %s not found: %v", specPath, err)
 	}
-	if unbound := VerifyExecutableObligations(repoRoot, []string{specPath}); len(unbound) != 0 {
+	if unbound := intentlint.VerifyExecutableObligations(repoRoot, []string{specPath}); len(unbound) != 0 {
 		t.Fatalf("dogfooding failure: unbound TC-* vectors in %s: %v", specPath, unbound)
 	}
 	subDir := filepath.Join(repoRoot, "substrate")
-	if drifted := VerifySpecTypeSignatures(repoRoot, subDir, []string{specPath}); len(drifted) != 0 {
+	if drifted := intentlint.VerifySpecTypeSignatures(repoRoot, subDir, []string{specPath}); len(drifted) != 0 {
 		t.Fatalf("dogfooding failure: struct field drift in %s: %v", specPath, drifted)
 	}
 }

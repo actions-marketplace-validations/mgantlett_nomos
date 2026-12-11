@@ -1,18 +1,20 @@
-// Package astdebt implements the deterministic Definition of Done (DoD) quality gate pipeline.
+// Package astdebt computes Go AST cognitive debt scores, structural clones, and magic-string duplication.
 package astdebt
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"math"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // FileMetric records lines of code and cognitive debt score for a file (#FileMetric).
@@ -44,22 +46,15 @@ type Thresholds struct {
 	MinCloneLines             int     `json:"min_clone_lines"`
 	MaxMagicStringDuplication int     `json:"max_magic_string_duplication"`
 	MaxPackageFiles           int     `json:"max_package_files"`
+	MaxPackageLOC             int     `json:"max_package_loc"`
 }
 
-// DefaultThresholds returns canonical statutory quality gate thresholds (@intent tree_sitter_ast_gate_spec.md #Thresholds).
+// DefaultThresholds returns canonical statutory quality gate thresholds (@intent polyglot_ast_gate_spec.md #Thresholds).
 func DefaultThresholds() Thresholds {
 	return Thresholds{
-		MinCoverage:               55.0,
-		MinDocstringDensity:       10,
-		MinTraceabilityDensity:    50,
-		MaxCDS:                    45,
-		MaxComplexity:             15,
-		MaxFuncLOC:                60,
-		MaxFileLOC:                400,
-		MaxFuncParams:             8,
-		MinCloneLines:             18,
-		MaxMagicStringDuplication: 2,
-		MaxPackageFiles:           40,
+		MinCoverage: 55.0, MinDocstringDensity: 10, MinTraceabilityDensity: 50,
+		MaxCDS: 45, MaxComplexity: 15, MaxFuncLOC: 60, MaxFileLOC: 400, MaxFuncParams: 8,
+		MinCloneLines: 18, MaxMagicStringDuplication: 2, MaxPackageFiles: 40, MaxPackageLOC: 5000,
 	}
 }
 
@@ -131,14 +126,7 @@ type CloneGroup struct {
 
 // CalculateFunctionDebt computes penalty points exceeding maximum complexity and line length.
 func CalculateFunctionDebt(loc, complexity, maxLoc, maxComp int) int {
-	debt := 0
-	if complexity > maxComp {
-		debt += (complexity - maxComp) * 10
-	}
-	if loc > maxLoc {
-		debt += (loc - maxLoc) * 2
-	}
-	return debt
+	return max(complexity-maxComp, 0)*10 + max(loc-maxLoc, 0)*2
 }
 
 // CalculateShannonEntropy calculates information entropy H(X) = -sum(p * log2(p)).
@@ -146,26 +134,19 @@ func CalculateShannonEntropy(tokens []string) (float64, []TokenEntropy) {
 	if len(tokens) == 0 {
 		return 0.0, nil
 	}
-
-	freq := make(map[string]int)
+	freq := make(map[string]int, len(tokens))
 	for _, tok := range tokens {
 		freq[tok]++
 	}
-
 	total := float64(len(tokens))
 	var entropy float64
-	var tokenEntropies []TokenEntropy
-
+	tokenEntropies := make([]TokenEntropy, 0, len(freq))
 	for tok, count := range freq {
 		p := float64(count) / total
 		entropy -= p * math.Log2(p)
 		tokenEntropies = append(tokenEntropies, TokenEntropy{Token: tok, Count: count, P: p})
 	}
-
-	sort.Slice(tokenEntropies, func(i, j int) bool {
-		return tokenEntropies[i].Count > tokenEntropies[j].Count
-	})
-
+	sort.Slice(tokenEntropies, func(i, j int) bool { return tokenEntropies[i].Count > tokenEntropies[j].Count })
 	return entropy, tokenEntropies
 }
 
@@ -174,44 +155,36 @@ func AnalyzeFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*Fil
 	if strings.HasSuffix(filePath, ".go") {
 		return analyzeGoFileDebt(filePath, src, maxComp, maxFuncLOC)
 	}
-	lang := treesitter.DetectLanguage(filePath)
-	if lang != "" {
-		return analyzePolyglotFileDebt(lang, filePath, src, maxComp, maxFuncLOC)
+	if lang := polyast.DetectLanguage(filePath); lang != "" {
+		return analyzePolyglotFileDebt(filePath, src, maxComp, maxFuncLOC)
 	}
 	return nil, types.NewNomosError(types.ErrCodeCore, "failed parsing source %s: unsupported format", filePath)
 }
 
+// analyzeGoFileDebt computes function and file cognitive debt across a Go AST file.
 func analyzeGoFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*FileDebtReport, error) {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, filePath, src, parser.ParseComments)
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "failed parsing source %s: %v", filePath, err)
 	}
-
 	var funcDebts []FunctionDebt
 	totalDebt := 0
-
 	for _, decl := range node.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			start, end := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
+			loc, comp := end-start+1, CalculateCyclomaticComplexity(fn)
+			debt := CalculateFunctionDebt(loc, comp, maxFuncLOC, maxComp)
+			funcDebts = append(funcDebts, FunctionDebt{Name: fn.Name.Name, File: filePath, StartLine: start, EndLine: end, LOC: loc, Complexity: comp, DebtScore: debt})
+			totalDebt += debt
 		}
-		fd := inspectFuncDebt(fn, fset, filePath, maxComp, maxFuncLOC)
-		funcDebts = append(funcDebts, fd)
-		totalDebt += fd.DebtScore
 	}
-
-	totalLines := fset.Position(node.End()).Line
-	return &FileDebtReport{
-		Path:      filePath,
-		TotalLOC:  totalLines,
-		DebtScore: totalDebt,
-		Functions: funcDebts,
-	}, nil
+	return &FileDebtReport{Path: filePath, TotalLOC: fset.Position(node.End()).Line, DebtScore: totalDebt, Functions: funcDebts}, nil
 }
 
-func analyzePolyglotFileDebt(lang, filePath string, src []byte, maxComp, maxFuncLOC int) (*FileDebtReport, error) {
-	engine, err := treesitter.GetDefaultEngine()
+// analyzePolyglotFileDebt computes function and file cognitive debt across a non-Go source file.
+func analyzePolyglotFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*FileDebtReport, error) {
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "failed initializing treesitter engine: %v", err)
 	}
@@ -223,42 +196,10 @@ func analyzePolyglotFileDebt(lang, filePath string, src []byte, maxComp, maxFunc
 	totalDebt := 0
 	for _, fn := range rep.Functions {
 		debt := CalculateFunctionDebt(fn.LOC, fn.Complexity, maxFuncLOC, maxComp)
-		funcDebts = append(funcDebts, FunctionDebt{
-			Name:       fn.Name,
-			File:       filePath,
-			StartLine:  fn.Line,
-			EndLine:    fn.Line + fn.LOC - 1,
-			LOC:        fn.LOC,
-			Complexity: fn.Complexity,
-			DebtScore:  debt,
-		})
+		funcDebts = append(funcDebts, FunctionDebt{Name: fn.Name, File: filePath, StartLine: fn.Line, EndLine: fn.Line + fn.LOC - 1, LOC: fn.LOC, Complexity: fn.Complexity, DebtScore: debt})
 		totalDebt += debt
 	}
-	totalLines := strings.Count(string(src), "\n") + 1
-	return &FileDebtReport{
-		Path:      filePath,
-		TotalLOC:  totalLines,
-		DebtScore: totalDebt,
-		Functions: funcDebts,
-	}, nil
-}
-
-func inspectFuncDebt(fn *ast.FuncDecl, fset *token.FileSet, filePath string, maxComp, maxFuncLOC int) FunctionDebt {
-	start := fset.Position(fn.Pos()).Line
-	end := fset.Position(fn.End()).Line
-	loc := end - start + 1
-	comp := CalculateCyclomaticComplexity(fn)
-	debt := CalculateFunctionDebt(loc, comp, maxFuncLOC, maxComp)
-
-	return FunctionDebt{
-		Name:       fn.Name.Name,
-		File:       filePath,
-		StartLine:  start,
-		EndLine:    end,
-		LOC:        loc,
-		Complexity: comp,
-		DebtScore:  debt,
-	}
+	return &FileDebtReport{Path: filePath, TotalLOC: strings.Count(string(src), "\n") + 1, DebtScore: totalDebt, Functions: funcDebts}, nil
 }
 
 // CalculateCyclomaticComplexity computes McCabe cyclomatic complexity for a Go function.
@@ -266,7 +207,6 @@ func CalculateCyclomaticComplexity(fn *ast.FuncDecl) int {
 	if fn == nil || fn.Body == nil {
 		return 1
 	}
-
 	comp := 1
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -287,39 +227,47 @@ func CloneLangFamily(relPath string) string {
 	if strings.HasSuffix(relPath, ExtGo) {
 		return "go"
 	}
-	lang := treesitter.DetectLanguage(relPath)
-	if polyglotCloneLangs[lang] {
+	if lang := polyast.DetectLanguage(relPath); polyglotCloneLangs[lang] {
 		return lang
 	}
 	return ""
 }
 
-// DetectFocusedCorpusClones matches net-new clone hashes in focusSources against unmodified corpus siblings.
-// @intent tree_sitter_ast_gate_spec.md #CloneGroup
+// DetectFocusedCorpusClones matches net-new exact and shingle clones in focusSources against unmodified corpus siblings.
+// @intent polyglot_ast_gate_spec.md #CloneGroup
 func DetectFocusedCorpusClones(focusSources, baseSources map[string][]byte, minLines int, walkSiblingCorpus func(langs map[string]bool, visit func(relPath string, src []byte))) []CloneGroup {
 	if minLines <= 0 {
 		minLines = DefaultMinCloneLines
 	}
 	targetHashes, langs, buckets := collectNetNewFocusClones(focusSources, baseSources, minLines)
-	if len(targetHashes) == 0 || walkSiblingCorpus == nil {
+	shingleFocus := collectNetNewFocusShingleFuncs(focusSources, baseSources)
+	if len(shingleFocus) > 0 {
+		langs["go"] = true
+	}
+	if (len(targetHashes) == 0 && len(shingleFocus) == 0) || walkSiblingCorpus == nil {
 		return nil
 	}
+	var siblingShingles []goShingleCandidate
 	walkSiblingCorpus(langs, func(relPath string, src []byte) {
 		for _, c := range extractFileCloneCandidates(relPath, src, minLines) {
 			if targetHashes[c.hash] {
 				buckets[c.hash] = append(buckets[c.hash], c)
 			}
 		}
+		if len(shingleFocus) > 0 && strings.HasSuffix(relPath, ExtGo) {
+			siblingShingles = append(siblingShingles, extractGoShingleCandidates(relPath, src)...)
+		}
 	})
-	return buildCloneGroups(buckets)
+	groups := buildCloneGroups(buckets)
+	return append(groups, matchFocusAgainstSiblingShingles(shingleFocus, siblingShingles, buckets)...)
 }
 
+// collectNetNewFocusClones isolates clone hashes introduced or multiplied in focusSources relative to baseSources.
 func collectNetNewFocusClones(focusSources, baseSources map[string][]byte, minLines int) (map[string]bool, map[string]bool, map[string][]cloneBlockCandidate) {
 	totalCount := make(map[string]int)
 	var allCands []cloneBlockCandidate
 	curByFile := make(map[string]map[string]int, len(focusSources))
 	baseByFile := make(map[string]map[string]int, len(focusSources))
-
 	for _, rel := range sortedSourceKeys(focusSources) {
 		norm := filepath.ToSlash(rel)
 		cands := extractFileCloneCandidates(norm, focusSources[rel], minLines)
@@ -327,8 +275,7 @@ func collectNetNewFocusClones(focusSources, baseSources map[string][]byte, minLi
 		curByFile[norm] = countCandidateHashes(cands, totalCount)
 		baseByFile[norm] = countCandidateHashes(extractFileCloneCandidates(norm, baseSources[norm], minLines), nil)
 	}
-	targetHashes := make(map[string]bool)
-	langs := make(map[string]bool)
+	targetHashes, langs := make(map[string]bool), make(map[string]bool)
 	buckets := make(map[string][]cloneBlockCandidate)
 	for _, c := range allCands {
 		if curByFile[c.file][c.hash] > baseByFile[c.file][c.hash] && totalCount[c.hash] < 2 {
@@ -342,6 +289,7 @@ func collectNetNewFocusClones(focusSources, baseSources map[string][]byte, minLi
 	return targetHashes, langs, buckets
 }
 
+// countCandidateHashes tallies per-file and optional global clone hash occurrences.
 func countCandidateHashes(cands []cloneBlockCandidate, total map[string]int) map[string]int {
 	counts := make(map[string]int, len(cands))
 	for _, c := range cands {
@@ -351,4 +299,41 @@ func countCandidateHashes(cands []cloneBlockCandidate, total map[string]int) map
 		}
 	}
 	return counts
+}
+
+// EnrichCDSViolations appends file decomposition blueprints and structural clone diagnostics to CDS violations.
+// @intent: #FileDebtReport
+func EnrichCDSViolations(root string, metrics []FileMetric, sources map[string][]byte, thresh Thresholds, checkClones bool) []string {
+	var violations []string
+	for _, f := range metrics {
+		if f.CDS > thresh.MaxCDS {
+			msg := fmt.Sprintf("%s has cognitive debt %d (exceeds max %d)", f.Name, f.CDS, thresh.MaxCDS)
+			violations = append(violations, msg+PrescribeFileDecomposition(root, f.Name, sources[f.Name], f.LOC, f.CDS, thresh.MaxComplexity, thresh.MaxFuncLOC))
+		}
+	}
+	if checkClones && len(sources) > 0 {
+		minLines := thresh.MinCloneLines
+		if minLines <= 0 {
+			minLines = DefaultMinCloneLines
+		}
+		violations = append(violations, FormatCloneViolations(DetectStructuralClones(sources, minLines))...)
+		violations = append(violations, DetectPolyglotDesignSlop(root, sources)...)
+	}
+	return violations
+}
+
+// EnrichFileLOCViolations appends baseline deltas and top extraction candidate functions to LOC violations.
+// @intent: #FileMetric
+func EnrichFileLOCViolations(root string, metrics []FileMetric, thresh Thresholds) []string {
+	var violations []string
+	for _, f := range metrics {
+		if f.LOC > thresh.MaxFileLOC {
+			msg := fmt.Sprintf("%s has %d LOC (exceeds max %d)", f.Name, f.LOC, thresh.MaxFileLOC)
+			if src, err := os.ReadFile(filepath.Join(root, f.Name)); err == nil {
+				msg += PrescribeFileDecomposition(root, f.Name, src, f.LOC, 0, thresh.MaxComplexity, thresh.MaxFuncLOC)
+			}
+			violations = append(violations, msg)
+		}
+	}
+	return violations
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -182,7 +183,7 @@ func TestPG12BrownfieldFastFileRadar(t *testing.T) {
 	if err := os.WriteFile(target, []byte(sameLOC), 0644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := EvaluateFastFileRadar(dir, target)
+	res, err := sensorsummary.EvaluateFastFileRadar(dir, target)
 	if err != nil {
 		t.Fatalf("EvaluateFastFileRadar error: %v", err)
 	}
@@ -198,7 +199,7 @@ func TestPG12BrownfieldFastFileRadar(t *testing.T) {
 	if err := os.WriteFile(target, []byte(grown), 0644); err != nil {
 		t.Fatal(err)
 	}
-	resBreach, bErr := EvaluateFastFileRadar(dir, target)
+	resBreach, bErr := sensorsummary.EvaluateFastFileRadar(dir, target)
 	if bErr != nil || len(resBreach.Breaches) == 0 {
 		t.Fatalf("expected breach when exceeding brownfield baseline LOC, err=%v warnings=%v", bErr, resBreach.Warnings)
 	}
@@ -217,7 +218,7 @@ func TestPG12FastFileRadarOverloadedFunctionBaseline(t *testing.T) {
 	}
 	commitAllTestGit(t, dir, "overloaded _builder baseline")
 
-	res, err := EvaluateFastFileRadar(dir, target)
+	res, err := sensorsummary.EvaluateFastFileRadar(dir, target)
 	if err != nil {
 		t.Fatalf("EvaluateFastFileRadar error: %v", err)
 	}

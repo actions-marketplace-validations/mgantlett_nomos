@@ -2,6 +2,7 @@ package verify
 
 import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"strings"
 	"testing"
@@ -79,24 +80,24 @@ func TestEvaluations(t *testing.T) {
 	}
 
 	// Plane Violations
-	vPlaneSub := EvaluatePlaneViolations("SUB-100", []string{"intent/rule.md", "substrate/main.go"})
+	vPlaneSub := intentlint.EvaluatePlaneViolations("SUB-100", []string{"intent/rule.md", "substrate/main.go"})
 	if len(vPlaneSub) != 1 {
 		t.Fatalf("expected 1 plane violation for SUB modifying intent, got %d", len(vPlaneSub))
 	}
-	vPlaneInt := EvaluatePlaneViolations("INT-200", []string{"substrate/main.go", "intent/rule.md"})
+	vPlaneInt := intentlint.EvaluatePlaneViolations("INT-200", []string{"substrate/main.go", "intent/rule.md"})
 	if len(vPlaneInt) != 1 {
 		t.Fatalf("expected 1 plane violation for INT modifying substrate, got %d", len(vPlaneInt))
 	}
-	vPlaneOk := EvaluatePlaneViolations("SUB-100", []string{"substrate/main.go", "README.md"})
+	vPlaneOk := intentlint.EvaluatePlaneViolations("SUB-100", []string{"substrate/main.go", "README.md"})
 	if len(vPlaneOk) != 0 {
 		t.Fatalf("expected 0 plane violations for legal SUB files, got %d", len(vPlaneOk))
 	}
 
-	remSub := PlaneSeparationRemedy("SUB-100")
+	remSub := intentlint.PlaneSeparationRemedy("SUB-100")
 	if !strings.Contains(remSub, "intent") {
 		t.Fatalf("expected SUB remedy to reference intent twin task: %s", remSub)
 	}
-	remInt := PlaneSeparationRemedy("INT-200")
+	remInt := intentlint.PlaneSeparationRemedy("INT-200")
 	if !strings.Contains(remInt, "substrate") {
 		t.Fatalf("expected INT remedy to reference substrate twin task: %s", remInt)
 	}
@@ -107,34 +108,34 @@ func TestEvaluatePlaneViolationsWithRoots(t *testing.T) {
 	substrateRoots := []string{"src", "backend/cmd"}
 
 	// SUB task cannot touch custom intent roots
-	vSub := EvaluatePlaneViolationsWithRoots("SUB-10", []string{"docs/architecture.md", "src/main.go"}, intentRoots, substrateRoots)
+	vSub := intentlint.EvaluatePlaneViolationsWithRoots("SUB-10", []string{"docs/architecture.md", "src/main.go"}, intentRoots, substrateRoots)
 	if len(vSub) != 1 {
 		t.Fatalf("expected 1 violation for SUB modifying custom intent root docs/, got %d", len(vSub))
 	}
 
-	vSubNested := EvaluatePlaneViolationsWithRoots("SUB-10", []string{"specs/architecture/api_spec.md"}, intentRoots, substrateRoots)
+	vSubNested := intentlint.EvaluatePlaneViolationsWithRoots("SUB-10", []string{"specs/architecture/api_spec.md"}, intentRoots, substrateRoots)
 	if len(vSubNested) != 1 {
 		t.Fatalf("expected 1 violation for SUB modifying nested intent root specs/architecture/, got %d", len(vSubNested))
 	}
 
 	// INT task cannot touch custom substrate roots
-	vInt := EvaluatePlaneViolationsWithRoots("INT-10", []string{"src/main.go", "docs/architecture.md"}, intentRoots, substrateRoots)
+	vInt := intentlint.EvaluatePlaneViolationsWithRoots("INT-10", []string{"src/main.go", "docs/architecture.md"}, intentRoots, substrateRoots)
 	if len(vInt) != 1 {
 		t.Fatalf("expected 1 violation for INT modifying custom substrate root src/, got %d", len(vInt))
 	}
 
-	vIntNested := EvaluatePlaneViolationsWithRoots("INT-10", []string{"backend/cmd/server.go"}, intentRoots, substrateRoots)
+	vIntNested := intentlint.EvaluatePlaneViolationsWithRoots("INT-10", []string{"backend/cmd/server.go"}, intentRoots, substrateRoots)
 	if len(vIntNested) != 1 {
 		t.Fatalf("expected 1 violation for INT modifying nested substrate root backend/cmd/, got %d", len(vIntNested))
 	}
 
 	// Legal modifications in respective planes
-	vSubOk := EvaluatePlaneViolationsWithRoots("SUB-10", []string{"src/main.go", "backend/cmd/server.go", "README.md"}, intentRoots, substrateRoots)
+	vSubOk := intentlint.EvaluatePlaneViolationsWithRoots("SUB-10", []string{"src/main.go", "backend/cmd/server.go", "README.md"}, intentRoots, substrateRoots)
 	if len(vSubOk) != 0 {
 		t.Fatalf("expected 0 violations for valid SUB modifications, got %d", len(vSubOk))
 	}
 
-	vIntOk := EvaluatePlaneViolationsWithRoots("INT-10", []string{"docs/architecture.md", "specs/architecture/api_spec.md", "README.md"}, intentRoots, substrateRoots)
+	vIntOk := intentlint.EvaluatePlaneViolationsWithRoots("INT-10", []string{"docs/architecture.md", "specs/architecture/api_spec.md", "README.md"}, intentRoots, substrateRoots)
 	if len(vIntOk) != 0 {
 		t.Fatalf("expected 0 violations for valid INT modifications, got %d", len(vIntOk))
 	}

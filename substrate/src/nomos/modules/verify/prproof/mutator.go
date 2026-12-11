@@ -1,4 +1,3 @@
-// Package prproof implements diff-scoped Go AST micro-mutation site discovery.
 package prproof
 
 import (
@@ -53,7 +52,7 @@ type mutantScanCtx struct {
 
 // EvaluateDiffMutations mutates single-point AST operators in ephemeral shadow copies and runs targeted tests.
 // @intent nomos_intent_traceability_spec.md #DiffMutationReport
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 func EvaluateDiffMutations(targetDir, baseRef string) (*DiffMutationReport, error) {
 	started := time.Now()
 	absTarget, err := filepath.Abs(targetDir)

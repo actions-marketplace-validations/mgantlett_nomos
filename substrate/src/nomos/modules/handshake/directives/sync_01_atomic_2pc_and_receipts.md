@@ -46,7 +46,7 @@ Every release operates in two deterministic phases governed by Go transaction lo
 - **Phase 1 (Prepare & Verify - Read-Only Validation)**:
   - Validates active CapBAC lease capability in state `EDIT`.
   - Verifies workspace cleanliness (zero uncommitted edits outside transient worktree).
-  - Executes The Seven Laws & 21 Invariant Cells Suite (42 DoD Quality Gates) via `nomos verify`.
+  - Executes The Seven Laws & 21 Invariant Cells Suite (all registered DoD Quality Gates) via `nomos verify`.
   - Validates author release walkthrough artifact passed via `-F <path>`.
   - Any failure in Phase 1 aborts the sync without mutating trunk `main`.
 
@@ -93,8 +93,8 @@ If any operation in Phase 2 encounters a fault, the release engine executes a co
   "released_at": "2026-10-15T00:30:00Z",
   "author": "Nomos Architect <architect@nomos.dev>",
   "walkthrough_path": ".tmp/walkthrough.md",
-  "gates_passed": 42,
-  "gates_total": 42,
+  "gates_passed": 52,
+  "gates_total": 52,
   "gate_results": {
     "ast_build_veracity": true,
     "cognitive_budget": true,

@@ -3,7 +3,6 @@ package hookcmd
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/containerguard"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
@@ -18,7 +17,7 @@ func isolatedCacheEnv(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", tmp)
 }
 
-func writePolicyFixture(t *testing.T, pol containerguard.SandboxPolicy) {
+func writePolicyFixture(t *testing.T, pol shellguard.SandboxPolicy) {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "policy.json")
 	raw, err := json.Marshal(pol)
@@ -28,7 +27,7 @@ func writePolicyFixture(t *testing.T, pol containerguard.SandboxPolicy) {
 	if err := os.WriteFile(p, raw, 0600); err != nil {
 		t.Fatalf("write policy: %v", err)
 	}
-	t.Setenv(containerguard.EnvContainerPolicyFile, p)
+	t.Setenv(shellguard.EnvContainerPolicyFile, p)
 }
 
 func TestLoopBreaker_TokenAwarePythonDetectionDoesNotFalsePositiveOnProse(t *testing.T) {
@@ -56,7 +55,7 @@ func TestContainerPolicy_ReadOnlyAndCommandListsAcrossWrappers(t *testing.T) {
 	isolatedCacheEnv(t)
 	wsDir := t.TempDir()
 
-	writePolicyFixture(t, containerguard.SandboxPolicy{
+	writePolicyFixture(t, shellguard.SandboxPolicy{
 		ReadOnly:                         true,
 		DisableAutonomousSideEffectGuard: true,
 	})
@@ -70,7 +69,7 @@ func TestContainerPolicy_ReadOnlyAndCommandListsAcrossWrappers(t *testing.T) {
 		t.Fatalf("expected mutating runner blocked in read-only mode")
 	}
 
-	writePolicyFixture(t, containerguard.SandboxPolicy{
+	writePolicyFixture(t, shellguard.SandboxPolicy{
 		AllowedCommandPrefixes:           []string{"python3", "git"},
 		DeniedCommandPrefixes:            []string{"tblctl drop"},
 		DisableAutonomousSideEffectGuard: true,
@@ -113,7 +112,7 @@ func TestContainerPolicy_ProtectedPathsSymlinksAndHookConfigLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	writePolicyFixture(t, containerguard.SandboxPolicy{
+	writePolicyFixture(t, shellguard.SandboxPolicy{
 		ProtectedPaths:                   []string{protDir},
 		DisableAutonomousSideEffectGuard: true,
 	})
@@ -135,7 +134,7 @@ func TestContainerSafety_MCPEgressIFCMutationAndCarrierAdvisory(t *testing.T) {
 	isolatedCacheEnv(t)
 	wsDir := t.TempDir()
 
-	writePolicyFixture(t, containerguard.SandboxPolicy{
+	writePolicyFixture(t, shellguard.SandboxPolicy{
 		AllowedMCPTools:      []string{"docs_search"},
 		DeniedMCPTools:       []string{"admin_exec"},
 		EgressMode:           "allowlist",
@@ -157,7 +156,7 @@ func TestContainerSafety_MCPEgressIFCMutationAndCarrierAdvisory(t *testing.T) {
 		t.Fatalf("expected npm install --ignore-scripts allowed, got %s", dec.Reason)
 	}
 
-	writePolicyFixture(t, containerguard.SandboxPolicy{})
+	writePolicyFixture(t, shellguard.SandboxPolicy{})
 	if dec := EvaluateContainerPreToolHook(&shellguard.HookPayload{Cwd: wsDir, ToolName: "mcp__catalog__lookup_entry"}); dec.Decision != hookDecisionAllow {
 		t.Fatalf("expected read MCP lookup allowed while recording ingress taint, got %s", dec.Reason)
 	}

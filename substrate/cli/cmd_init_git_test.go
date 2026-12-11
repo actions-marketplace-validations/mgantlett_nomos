@@ -3,10 +3,11 @@ package cli
 import (
 	"encoding/json"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -57,8 +58,8 @@ func TestStageAndCommitGovernanceOnly_PreservesPreStagedUserIndex(t *testing.T) 
 			if strings.Contains(headStat, "wip_feature.go") {
 				t.Fatalf("expected pre-staged wip_feature.go NOT to be swept into baseline init commit, got HEAD files:\n%s", headStat)
 			}
-			for _, gov := range []string{"nomos.yaml", "AGENTS.md", "CLAUDE.md", filepath.Join(claudeDirToken, settingsFileName), filepath.Join(geminiDirToken, settingsFileName), filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName), filepath.Join(openCodeDirToken, "plugins", "nomos.ts")} {
-				if !strings.Contains(headStat, gov) {
+			for _, gov := range []string{"nomos.yaml", "AGENTS.md", "CLAUDE.md", filepath.Join(initcmd.ClaudeDirToken, initcmd.SettingsFileName), filepath.Join(initcmd.GeminiDirToken, initcmd.SettingsFileName), filepath.Join(hookcmd.CursorDirToken, hookcmd.HooksFileName), filepath.Join(initcmd.OpenCodeDirToken, "plugins", "nomos.ts")} {
+				if !strings.Contains(headStat, filepath.ToSlash(gov)) {
 					t.Errorf("expected %s committed in baseline governance commit, got:\n%s", gov, headStat)
 				}
 			}
@@ -105,6 +106,9 @@ func extractFirstShellHookCommand(t *testing.T, rawJSON []byte, eventKey string)
 }
 
 func TestPosixHookShellCommand_GUIFallbackPathAndMissingBinaryGrace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sh fallback hook test targets Unix shells")
+	}
 	if env := ensureCompiledHookTestEnv(t); len(env) == 0 {
 		t.Fatalf("expected non-empty compiled hook test env")
 	}
@@ -120,8 +124,8 @@ func TestPosixHookShellCommand_GUIFallbackPathAndMissingBinaryGrace(t *testing.T
 	}
 	minSysBin := filepath.Dir(shBin)
 
-	claudePreCmd := extractFirstShellHookCommand(t, tui.DefaultClaudeSettingsHooksJSON(), "PreToolUse")
-	geminiPreCmd := extractFirstShellHookCommand(t, DefaultGeminiSettingsHooksJSON(), "BeforeTool")
+	claudePreCmd := extractFirstShellHookCommand(t, initcmd.DefaultClaudeSettingsHooksJSON(), "PreToolUse")
+	geminiPreCmd := extractFirstShellHookCommand(t, initcmd.DefaultGeminiSettingsHooksJSON(), "BeforeTool")
 	if claudePreCmd != geminiPreCmd {
 		t.Fatalf("expected identical POSIX pre-tool command across Claude and Gemini manifests")
 	}

@@ -351,4 +351,3 @@ func ExtractCardIRFromBody(body string) ([]string, string) {
 	verify = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(verify, "- "), "* "))
 	return ac, verify
 }
-

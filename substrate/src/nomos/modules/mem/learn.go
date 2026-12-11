@@ -1,4 +1,3 @@
-// Package mem implements episodic gate-trap distillation (Nomos Learn) in Nomos Mneme.
 package mem
 
 import (
@@ -269,7 +268,7 @@ func summarizeWalkthroughFix(walkthrough string) string {
 			return truncateEllipsis(line, 120)
 		}
 	}
-	return "resolved gate violation and passed 42/42 DoD verification"
+	return "resolved gate violation and passed full DoD verification"
 }
 
 func cleanWalkthroughProseLine(raw string) string {

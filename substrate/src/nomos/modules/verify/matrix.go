@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -142,7 +141,7 @@ func law1Cells() []InvariantCellSpec {
 			ID: "cell_1_1", Name: "Syntactic Cognitive Budget Invariant", Law: 1, Ring: RingSyntactic,
 			Domain: "Governance & Control", Phase: "REVIEW", Enabled: true,
 			Remedy:   "reduce cyclomatic complexity, file length, cognitive debt, and eliminate UI anti-mask shims (Law 1)",
-			ProbeIDs: []string{"complexity", "max_file_loc", "cognitive_debt", "boundary", "ui_anti_mask"},
+			ProbeIDs: []string{"complexity", "max_file_loc", "package_mass", "cognitive_debt", "structural_clones", "design_slop", "loop_amplification", "call_effect_causality", "stability_gradient", "boundary", "ui_anti_mask"},
 		},
 		{
 			ID: "cell_1_2", Name: "Phase Discipline State Machine Invariant", Law: 1, Ring: RingDynamic,
@@ -171,7 +170,7 @@ func law2Cells() []InvariantCellSpec {
 			ID: "cell_2_2", Name: "Polyglot Test Execution & Coverage Invariant", Law: 2, Ring: RingDynamic,
 			Domain: "Epistemology & Verification", Phase: "REVIEW", Enabled: true,
 			Remedy:   "all unit tests must pass with exit code 0, meet statement coverage thresholds, and satisfy perceptual visual fidelity (Law 2)",
-			ProbeIDs: []string{"go_toolchain", "coverage", "visual_regression"},
+			ProbeIDs: []string{"go_toolchain", "coverage", "visual_regression", "test_oracle_signal"},
 		},
 		{
 			ID: "cell_2_3", Name: "Gate Mathematical Integrity & 2PC Receipt Invariant", Law: 2, Ring: RingCryptographic,
@@ -194,7 +193,7 @@ func law3Cells() []InvariantCellSpec {
 			ID: "cell_3_2", Name: "Hermetic Worktree & Git Subprocess Invariant", Law: 3, Ring: RingDynamic,
 			Domain: "State & Isolation", Phase: "REVIEW", Enabled: true,
 			Remedy:   "execute mutations strictly in isolated worktrees and route git commands through SafeGitCommand (Law 3)",
-			ProbeIDs: []string{"hermetic_worktree", "git_hygiene", "ecosystem_drift"},
+			ProbeIDs: []string{"hermetic_worktree", "git_hygiene", "ecosystem_drift", "closure_race_safety"},
 		},
 		{
 			ID: "cell_3_3", Name: "Two-Phase Commit Release Receipt Invariant", Law: 3, Ring: RingCryptographic,
@@ -211,13 +210,13 @@ func law4Cells() []InvariantCellSpec {
 			ID: "cell_4_1", Name: "SSoT Broken Link & Traceability Invariant", Law: 4, Ring: RingSyntactic,
 			Domain: "Contracts & Schemas", Phase: "REVIEW", Enabled: true,
 			Remedy:   "fix broken links, validate Intent frontmatter, and tag exported symbols with valid Go AST/spec anchors (Law 4)",
-			ProbeIDs: []string{"broken_wire", "intent_traceability", "intent_steelman"},
+			ProbeIDs: []string{"broken_wire", "intent_traceability", "intent_steelman", "state_entropy"},
 		},
 		{
 			ID: "cell_4_2", Name: "Contract Schema Integrity Invariant", Law: 4, Ring: RingDynamic,
 			Domain: "Contracts & Schemas", Phase: "REVIEW", Enabled: true,
 			Remedy:   "synchronize frontend TypeScript DTOs and Zod schemas with compiled Go structs (Law 4)",
-			ProbeIDs: []string{"contract_parity"},
+			ProbeIDs: []string{"contract_parity", "temporal_compat", "wire_conservation"},
 		},
 		{
 			ID: "cell_4_3", Name: "Intent Substrate Byte Parity Invariant", Law: 4, Ring: RingCryptographic,
@@ -280,13 +279,13 @@ func law7Cells() []InvariantCellSpec {
 			ID: "cell_7_1", Name: "Configuration Immutability & Secret Leak Invariant", Law: 7, Ring: RingSyntactic,
 			Domain: "Safety & Budgets", Phase: "REVIEW", Enabled: true,
 			Remedy:   "keep nomos.yaml immutable under substrate tasks and eliminate committed credentials or keys (Law 7)",
-			ProbeIDs: []string{"secret", "config_immutability", "plane_separation"},
+			ProbeIDs: []string{"secret", "cwe_sinks", "config_immutability", "plane_separation"},
 		},
 		{
 			ID: "cell_7_2", Name: "Unchecked Error Hygiene Invariant", Law: 7, Ring: RingDynamic,
 			Domain: "Safety & Budgets", Phase: "REVIEW", Enabled: true,
 			Remedy:   "explicitly handle and propagate all returned errors fail-closed (Law 7)",
-			ProbeIDs: []string{"unchecked_errors"},
+			ProbeIDs: []string{"unchecked_errors", "flow_causality", "error_conservation", "resource_lifecycle", "retry_idempotency"},
 		},
 		{
 			ID: "cell_7_3", Name: "Threshold Integrity Invariant", Law: 7, Ring: RingCryptographic,

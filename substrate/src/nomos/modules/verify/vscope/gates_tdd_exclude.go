@@ -1,4 +1,3 @@
-// Package vscope implements configurable verify_scope and tdd_exclude matching for TDDGate.
 package vscope
 
 import (
@@ -7,11 +6,8 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
-
-var nonLogicConfigSuffixes = []string{
-	".config.ts", ".config.js", ".config.mjs", ".config.cjs", ".config.mts", ".config.cts",
-}
 
 // ResolveEffectiveVerifyScope executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
 func ResolveEffectiveVerifyScope(ctx *VerifyContext) string {
@@ -25,14 +21,105 @@ func ResolveEffectiveVerifyScope(ctx *VerifyContext) string {
 	return cfg.Governance.QualityGates.EffectiveVerifyScope()
 }
 
-// IsNonLogicToolConfigFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
-func IsNonLogicToolConfigFile(lowerName string) bool {
-	for _, suf := range nonLogicConfigSuffixes {
-		if strings.HasSuffix(lowerName, suf) {
+// ResolveDiffScope resolves modified relative paths inside targetDir when verify_scope == "diff"
+// on a Git-backed worktree, branch, commit range, or brownfield ratchet (@intent polyglot_ast_gate_spec.md).
+func ResolveDiffScope(ctx *VerifyContext, repoRoot, targetDir string) (map[string]bool, bool) {
+	if !isDiffScopeEligible(ctx) {
+		return nil, false
+	}
+	workDir := resolveScopeWorkDir(ctx, repoRoot, targetDir)
+	absWork := absOrRawPath(workDir)
+	absRepo := absOrRawPath(ctx.RepoRoot)
+	hasGit := HasGitMetadata(absWork) || (ctx.RepoRoot != "" && HasGitMetadata(absRepo)) || HasCommitRangeScope(ctx)
+	if !hasGit {
+		return nil, false
+	}
+	modified := resolveActiveModifiedList(ctx, workDir)
+	if len(modified) == 0 && !HasCommitRangeScope(ctx) {
+		if !IsWorktreeContext(ctx, workDir) && !IsBrownfieldRatchetActive(ctx) {
+			return nil, false
+		}
+	}
+	return buildRelativeTargetScope(modified, absWork, resolveAbsTargetDir(targetDir, absWork)), true
+}
+
+func isDiffScopeEligible(ctx *VerifyContext) bool {
+	if ctx == nil || ctx.AllFiles {
+		return false
+	}
+	if ctx.IsBaseline && !HasCommitRangeScope(ctx) {
+		return false
+	}
+	return ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff
+}
+
+// HasScopedExtension reports whether at least one relative path in scope carries ext (case-insensitive).
+func HasScopedExtension(scope map[string]bool, ext string) bool {
+	want := strings.ToLower(ext)
+	for rel := range scope {
+		if strings.ToLower(filepath.Ext(rel)) == want {
 			return true
 		}
 	}
 	return false
+}
+
+func resolveScopeWorkDir(ctx *VerifyContext, repoRoot, targetDir string) string {
+	if ctx.WorktreePath != "" {
+		return ctx.WorktreePath
+	}
+	if repoRoot != "" {
+		return repoRoot
+	}
+	return targetDir
+}
+
+func absOrRawPath(p string) string {
+	if strings.TrimSpace(p) == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
+}
+
+func resolveAbsTargetDir(targetDir, fallbackAbs string) string {
+	if strings.TrimSpace(targetDir) == "" {
+		return fallbackAbs
+	}
+	return absOrRawPath(targetDir)
+}
+
+func resolveActiveModifiedList(ctx *VerifyContext, workDir string) []string {
+	if HasCommitRangeScope(ctx) {
+		return ResolveUnattestedRangeFiles(ctx, workDir)
+	}
+	return GetModifiedFilesInScope(ctx, workDir)
+}
+
+func buildRelativeTargetScope(modified []string, absWork, absTarget string) map[string]bool {
+	scope := make(map[string]bool, len(modified))
+	for _, m := range modified {
+		absFile := m
+		if !filepath.IsAbs(absFile) {
+			absFile = filepath.Join(absWork, m)
+		}
+		rel, err := filepath.Rel(absTarget, absFile)
+		if err != nil {
+			continue
+		}
+		slash := filepath.ToSlash(filepath.Clean(rel))
+		if slash != "." && slash != "" && !strings.HasPrefix(slash, "..") {
+			scope[slash] = true
+		}
+	}
+	return scope
+}
+
+// IsNonLogicToolConfigFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+func IsNonLogicToolConfigFile(lowerName string) bool {
+	return lowerName != "tsconfig.json" && workspace.IsJSConfigFilePath(lowerName)
 }
 
 // IsTDDExcludedRel executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).

@@ -1,7 +1,11 @@
 // Package config defines switchable verification scope, TDD, and statement coverage enforcement modes for nomos.yaml.
 package config
 
-import "strings"
+import (
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
 
 const (
 	// RatchetModeStandard enforces legacy file LOC and file-level dCDS ratchets for owned brownfield repositories (default).
@@ -57,6 +61,14 @@ func (q *QualityGatesConfig) IsForbidSuppressionsEnabled() bool {
 		return true
 	}
 	return *q.ForbidSuppressions
+}
+
+// IsForbidAssertionWeakeningEnabled reports whether diff-ratcheted test assertion weakening detection is active (@intent: #QualityGatesConfig).
+func (q *QualityGatesConfig) IsForbidAssertionWeakeningEnabled() bool {
+	if q == nil || q.ForbidAssertionWeakening == nil {
+		return true
+	}
+	return *q.ForbidAssertionWeakening
 }
 
 // EffectiveRatchetMode returns normalized ratchet_mode, defaulting to "standard" (@intent: #QualityGatesConfig).
@@ -209,5 +221,91 @@ func IsValidIsolationMode(mode string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// IsExplicitlyDisabled reports whether membrane UI checks were explicitly disabled in nomos.yaml.
+func (m *MembraneConfig) IsExplicitlyDisabled() bool {
+	return m != nil && m.HasEnabledOverride && !m.Enabled
+}
+
+// MarkEnabledExplicit sets Enabled together with its explicit-override marker for programmatic callers/tests.
+func (m *MembraneConfig) MarkEnabledExplicit(enabled bool) {
+	if m == nil {
+		return
+	}
+	m.Enabled = enabled
+	m.HasEnabledOverride = true
+}
+
+// IsExplicitlyDisabled reports whether infra port ingress checks were explicitly disabled in nomos.yaml.
+func (i *InfraConfig) IsExplicitlyDisabled() bool {
+	return i != nil && i.HasEnabledOverride && !i.Enabled
+}
+
+// MarkEnabledExplicit sets Enabled together with its explicit-override marker for programmatic callers/tests.
+func (i *InfraConfig) MarkEnabledExplicit(enabled bool) {
+	if i == nil {
+		return
+	}
+	i.Enabled = enabled
+	i.HasEnabledOverride = true
+}
+
+func applyContractEnableOverrides(data []byte, cfg *EcosystemConfig) {
+	if cfg == nil || cfg.Governance.QualityGates.Contracts == nil {
+		return
+	}
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return
+	}
+	gov, ok := raw["governance"].(map[string]any)
+	if !ok {
+		return
+	}
+	qg, ok := gov["quality_gates"].(map[string]any)
+	if !ok {
+		return
+	}
+	contractsMap, ok := qg["contracts"].(map[string]any)
+	if !ok {
+		return
+	}
+	if infraMap, ok := contractsMap["infra"].(map[string]any); ok {
+		if _, exists := infraMap["enabled"]; exists {
+			cfg.Governance.QualityGates.Contracts.Infra.HasEnabledOverride = true
+		}
+	}
+	if memMap, ok := contractsMap["membrane"].(map[string]any); ok && cfg.Governance.QualityGates.Contracts.Membrane != nil {
+		if _, exists := memMap["enabled"]; exists {
+			cfg.Governance.QualityGates.Contracts.Membrane.HasEnabledOverride = true
+		}
+	}
+}
+
+// EffectiveIntentTwinMode returns normalized intent_twin_mode, defaulting to "off" (@intent: #QualityGatesConfig).
+func (q *QualityGatesConfig) EffectiveIntentTwinMode() string {
+	if q == nil {
+		return IntentTwinModeOff
+	}
+	norm := strings.ToLower(strings.TrimSpace(q.IntentTwinMode))
+	if norm == "" {
+		return IntentTwinModeOff
+	}
+	return norm
+}
+
+// IntentTwinModeRank returns the strictness rank (0=off, 1=feat, 2=strict) and validity (@intent: #QualityGatesConfig).
+func IntentTwinModeRank(mode string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", IntentTwinModeOff:
+		return 0, true
+	case IntentTwinModeFeat:
+		return 1, true
+	case IntentTwinModeStrict:
+		return 2, true
+	default:
+		return -1, false
 	}
 }

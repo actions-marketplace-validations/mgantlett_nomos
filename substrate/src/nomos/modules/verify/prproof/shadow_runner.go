@@ -1,4 +1,3 @@
-// Package prproof executes shadow-workspace Go test runs and tar archive extraction.
 package prproof
 
 import (
@@ -13,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func executeShadowMutants(absTarget, baseRef string, sites []rawMutantSite, started time.Time) (*DiffMutationReport, error) {
@@ -103,12 +104,7 @@ func runShadowGoTestPasses(shadowDir, pkgRel string) bool {
 }
 
 func isSkippedShadowDir(name string) bool {
-	switch name {
-	case ".git", "worktrees", "node_modules", ".tmp", "dist", "build", ".venv", "venv", "site-packages", "__pycache__":
-		return true
-	default:
-		return false
-	}
+	return workspace.IsIgnoredScanDir(name)
 }
 
 func copyGoModuleToShadow(srcModRoot, dstShadow string) error {

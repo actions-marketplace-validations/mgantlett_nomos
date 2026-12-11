@@ -103,6 +103,6 @@ Before writing production code, the cross-plane dependency graph must be populat
 | **Inspect Task Details** | `nomos task show <KEY>` | Displays full record details, metadata, and dependencies. |
 | **Provision Bilateral Twin Pair**| `nomos task pair "<Title>"` | Atomically scaffolds synchronized INT-* and SUB-* twin tasks. |
 | **Provision Isolated Worktree** | `nomos task start <KEY>` | Transitions task to PLAN/EDIT and provisions transient worktree. |
-| **Review Definition of Done** | `nomos task review <KEY>` | Evaluates the 42 DoD quality gates for the active worktree. |
+| **Review Definition of Done** | `nomos task review <KEY>` | Evaluates all registered DoD quality gates for the active worktree. |
 | **Atomic 2PC Release** | `nomos task sync -F <file> <KEY>` | Merges to trunk, mints Git Notes release receipt, and closes task. |
 | **Provision 1-Turn Chore** | `nomos task chore "<Title>"` | Atomically allocates a `SUB-*` task and enters an `EDIT` worktree in 1 turn. |

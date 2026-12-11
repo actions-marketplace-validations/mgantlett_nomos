@@ -75,17 +75,17 @@ func TestAutonomicSweepRetiresBareHeadersAndCooledOnceGuardrails(t *testing.T) {
 	bare := &Memory{
 		RepoID: "nomos", Kind: KindPitfall, Topic: "pitfall:cognitive_debt_score_invariant:substrate/cli",
 		Content: "[Cognitive Debt Score Invariant in substrate/cli] Trap: detected 1 CDS/clone violation(s): -> Verified Fix (SUB-1): split",
-		TaskID: "SUB-1", Status: StatusActive, CreatedAt: now.Add(-2 * time.Hour),
+		TaskID:  "SUB-1", Status: StatusActive, CreatedAt: now.Add(-2 * time.Hour),
 	}
 	cooled := &Memory{
 		RepoID: "nomos", Kind: KindPitfall, Topic: "pitfall:planeseparationgate:substrate/verify",
 		Content: "[PlaneSeparationGate in substrate/verify] Trap: .pyc written -> Verified Fix (SUB-2): -B flag",
-		TaskID: "SUB-2", Status: StatusActive, AccessCount: 12, CreatedAt: now.Add(-20 * 24 * time.Hour),
+		TaskID:  "SUB-2", Status: StatusActive, AccessCount: 12, CreatedAt: now.Add(-20 * 24 * time.Hour),
 	}
 	pyTest := &Memory{
 		RepoID: "nomos", Kind: KindPitfall, Topic: "pitfall:go_toolchain_gate:packaging/pypi",
 		Content: "[Go Toolchain Gate in packaging/pypi] Trap: Python unittest suite failed: AssertionError -> Verified Fix (SUB-3): fixed",
-		TaskID: "SUB-3", Status: StatusActive, CreatedAt: now.Add(-30 * time.Hour),
+		TaskID:  "SUB-3", Status: StatusActive, CreatedAt: now.Add(-30 * time.Hour),
 	}
 	for _, rec := range []*Memory{bare, cooled, pyTest} {
 		if sErr := store.Save(rec); sErr != nil {

@@ -54,7 +54,7 @@ flowchart TD
     Tensor["SOFTWARE PHYSICS TENSOR"] --> Mass["1. FILE MASS & INERTIA<br/>(McCabe / AST)"]
     Tensor --> Drag["2. VISCOSITY & DRAG<br/>(Shannon Information Entropy)"]
     Tensor --> CCD["3. CONTINUOUS COLLISION<br/>(CCD Worktree Graphs)"]
-    Tensor --> Reentry["4. 2PC RE-ENTRY ENVELOPE<br/>(42 DoD Gates)"]
+    Tensor --> Reentry["4. 2PC RE-ENTRY ENVELOPE<br/>(21-Cell DoD Gates)"]
 ```
 
 ### 3.1 Kinematics, File Mass & Inertia
@@ -68,7 +68,7 @@ $$M(f) = \alpha \cdot \text{LOC}(f) + \beta \cdot v(G)_f + \gamma \cdot |\text{A
 Where:
 - $\text{LOC}(f) \in \mathbb{N}_0$: Physical non-blank lines of code.
 - $v(G)_f \in \mathbb{N}_1$: Total McCabe Cyclomatic Complexity of all functions in $f$.
-- $|\text{AST}_f| \in \mathbb{N}_0$: Total node cardinality in the Tree-sitter abstract syntax tree.
+- $|\text{AST}_f| \in \mathbb{N}_0$: Total node cardinality in the language abstract syntax tree.
 - $\text{FanIn}(f), \text{FanOut}(f) \in \mathbb{N}_0$: Number of external callers and external module dependencies.
 - Standard default weighting coefficients: $\alpha = 0.1, \beta = 2.0, \gamma = 0.05, \delta = 1.5$.
 
@@ -128,6 +128,18 @@ flowchart TD
 
 When CCD detects a RED collision during active editing, the substrate alerts the orchestrator before either agent commits.
 
+#### Remote Peer Claim Hulls & Ambient Fleet Radar:
+For any active peer task $T_k$ published under `refs/nomos/claims/*`, the physics engine constructs a remote peer hull $\mathcal{H}_{\text{peer}}(T_k)$:
+
+$$\mathcal{H}_{\text{peer}}(T_k) = \left\langle \text{ScopeSymbols}(T_k), \text{ScopePaths}(T_k) \right\rangle$$
+
+1. **Scope Enrichment:** `scope_paths` and `scope_symbols` initialize from the task card and enrich from touched AST on `nomos verify` and `nomos task commit`.
+2. **Bounded Latency Reads:** `post-edit-ast-radar` reads the local `refs/nomos/claims/*` cache in 0ms without network I/O.
+3. **Session Handshake & Physics Sweep:** `nomos handshake` and `nomos physics` perform a bounded remote ref fetch (`<= 1.5s`) with local-cache fallback.
+4. **Ambient Threat Classification:** Peer path overlaps classify as `YELLOW` and exported symbol overlaps classify as `RED` in `nomos physics`, triggering `[Nomos Fleet Claim Advisory]` in `post-edit-ast-radar`.
+5. **Opt-In Pre-Tool Lockout:** Setting `coordination.collision_policy: block` in `nomos.yaml` enables strict fail-closed `pre-tool` lockouts on active peer file-write overlaps.
+6. **Peer Hull Representation:** Active remote claims project into `WorktreeHull` entries with phase `PEER_CLAIM` and match both exact files and directory prefixes.
+
 ### 3.4 The 60Hz Telemetry Loop & Nyquist-Shannon Sampling
 Under the Nyquist-Shannon sampling theorem, feedback loops must sample above twice the maximum disturbance frequency to prevent aliasing:
 
@@ -146,6 +158,16 @@ Trunk branch `main` represents the pristine surface of production reality. The e
    ```
    Zero damaged state touches `main`.
 4. **Touchdown & Release Receipt:** Passing all DoD gates triggers atomic 2PC merge to `main` and records a receipt in `refs/notes/nomos/releases`.
+
+### 3.6 Dynamical Software Physics Probes
+Six open-core dynamical sensors bound asymptotic energy, invalid state volume, concurrency causality, fault isolation, architectural gravity, and temporal stability across every supported language:
+
+1. **Loop Amplification (`Cell 1.1`, `loop_amplification`):** Traverses the intra-repo call graph from loop bodies to detect direct or multi-hop I/O amplification and $O(N^2)$ nested scans.
+2. **State-Space Entropy (`Cell 4.1`, `state_entropy`):** Rejects $2^k$ boolean lifecycle clusters and un-discriminated parallel nullable outcome fields structurally without type-name suffix exemptions.
+3. **Flow Causality (`Cell 7.2`, `flow_causality`):** Enforces bounded HTTP/stream capacities and timeouts while banning blocking external I/O under mutexes and AB/BA mutex cycles. It also enforces panic containment on spawned async tasks.
+4. **Error Conservation & Bulkheads (`Cell 7.2`, `error_conservation`):** Preserves causal error context across boundaries and blocks process-terminating calls inside auxiliary bulkhead leaves.
+5. **Stability Gradient & Dark Matter (`Cell 1.1`, `stability_gradient`):** Enforces directional dependency gravity ($\Delta I$) toward stable bedrock and surfaces Git co-change Dark Matter. Single-seat CapBAC hooks tighten unverified edit pacing to 15 steps on high-`FanIn` bedrock files. Lease accounting remains strictly 1:1.
+6. **Temporal Compatibility (`Cell 4.2`, `temporal_compat`):** Enforces $t-1 \to t$ backward compatibility against local release tags or trunk. Covered contracts include wire DTOs, JSON Schemas, CLI flags, and SQLite tables.
 
 ---
 
@@ -265,19 +287,49 @@ import "time"
 
 // AgentSession captures the live state, telemetry, and coordinates of an agent conversation arc (#AgentSession).
 type AgentSession struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name,omitempty"`
-	AgentType     string    `json:"agent_type"`
-	TaskKey       string    `json:"task_key,omitempty"`
-	TaskTitle     string    `json:"task_title,omitempty"`
-	WorktreePath  string    `json:"worktree_path,omitempty"`
-	Repo          string    `json:"repo,omitempty"`
-	Phase         string    `json:"phase"`
-	TurnCount     int       `json:"turn_count"`
-	ToolCallCount int       `json:"tool_call_count"`
-	LastActiveAt  time.Time `json:"last_active_at"`
-	Status        string    `json:"status"`
-	RecentSummary string    `json:"recent_summary,omitempty"`
+	ID               string         `json:"id"`
+	Name             string         `json:"name,omitempty"`
+	AgentType        string         `json:"agent_type"`
+	TaskKey          string         `json:"task_key,omitempty"`
+	TaskKeys         []string       `json:"task_keys,omitempty"`
+	TaskTitle        string         `json:"task_title,omitempty"`
+	WorktreePath     string         `json:"worktree_path,omitempty"`
+	Repo             string         `json:"repo,omitempty"`
+	Phase            string         `json:"phase"`
+	TurnCount        int            `json:"turn_count"`
+	ToolCallCount    int            `json:"tool_call_count"`
+	LastActiveAt     time.Time      `json:"last_active_at"`
+	Status           string         `json:"status"`
+	TurnState        string         `json:"turn_state,omitempty"`
+	RecentSummary    string         `json:"recent_summary,omitempty"`
+	Pinned           bool           `json:"pinned,omitempty"`
+	Archived         bool           `json:"archived,omitempty"`
+	ParentSessionID  string         `json:"parent_session_id,omitempty"`
+	SubagentCount    int            `json:"subagent_count,omitempty"`
+	ActiveSubagents  int            `json:"active_subagents,omitempty"`
+	FilesEditedCount int            `json:"files_edited_count,omitempty"`
+	AwaitingOperator bool           `json:"awaiting_operator,omitempty"`
+	AwaitingQuestion bool           `json:"awaiting_question,omitempty"`
+	GateBlocked      bool           `json:"gate_blocked,omitempty"`
+	UnboundReads     int            `json:"unbound_reads,omitempty"`
+	ChildSessions    []AgentSession `json:"child_sessions,omitempty"`
+}
+
+// SessionMetadata represents persistent, operator-assigned metadata stored in NOMOS_HOME (#SessionMetadata).
+type SessionMetadata struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name,omitempty"`
+	Pinned    bool      `json:"pinned,omitempty"`
+	Archived  bool      `json:"archived,omitempty"`
+	TaskKey   string    `json:"task_key,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SessionFileTouch summarizes read, edit, or write counts per workspace file (#SessionFileTouch).
+type SessionFileTouch struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+	Count  int    `json:"count"`
 }
 
 // SessionVisualGraph represents the topological view of active agent sessions (#SessionVisualGraph).
@@ -323,6 +375,7 @@ type DeliberationMetrics struct {
 type SessionDetail struct {
 	AgentSession
 	ToolsSummary  map[string]int       `json:"tools_summary"`
+	FilesTouched  []SessionFileTouch   `json:"files_touched,omitempty"`
 	Events        []SessionEvent       `json:"events"`
 	RecentPrompts []string             `json:"recent_prompts,omitempty"`
 	Sentinel      *SentinelScorecard   `json:"sentinel,omitempty"`
@@ -407,22 +460,47 @@ type IndirectBoundarySignal struct {
 
 // WorkspaceImpactReport pairs 1-hop AST reverse-dependency packages with indirect boundary signals (#WorkspaceImpactReport).
 type WorkspaceImpactReport struct {
-	ModifiedFiles      []string                 `json:"modified_files"`
-	ImpactedPackages   []string                 `json:"impacted_packages"`
-	IndirectBoundaries []IndirectBoundarySignal `json:"indirect_boundaries,omitempty"`
+	ModifiedFiles      []string                  `json:"modified_files"`
+	ImpactedPackages   []string                  `json:"impacted_packages"`
+	IndirectBoundaries []IndirectBoundarySignal  `json:"indirect_boundaries,omitempty"`
+	FederatedImpacts   []FederatedConsumerSignal `json:"federated_impacts,omitempty"`
 }
 ```
 
 ### 4.3 Cross-Plane Transduction Matrix (`nomos physics`, `nomos session`, `nomos capabilities`)
-The Open-Core Software Physics Engine exposes real-time worktree AST mass, inertia, and continuous collision detection through `nomos physics [--json]` under the `quality` CLI group. Operators query session arcs via `nomos session` (`--id`, `--root`, `--brain`, `--json`) and capability registries via `nomos capabilities` (`--type`, `--json`). Passing `#StructName`, `TC-*`, `ERR_*`, or a spec filename to `nomos capabilities <target>` (or `nomos_capabilities`) extracts the matching `ContractSlice`, reverse `@intent` sources, `@verifies` tests, and `SpecSHA256` digest. Running `nomos verify --impact` (or `nomos_verify_impact`) pairs static 1-hop `ImpactedPackages` with advisory `IndirectBoundaries` covering HTTP routes, SQL tables, JSON/YAML wire tags, CLI flags, and non-AST files.
+The Open-Core Software Physics Engine exposes real-time worktree AST mass, inertia, and continuous collision detection through `nomos physics [--json]` under the `quality` CLI group. Operators query session arcs via `nomos session` (`--id`, `--root`, `--brain`, `--json`) and capability registries via `nomos capabilities` (`--type`, `--json`). Passing `#StructName`, `TC-*`, `ERR_*`, or a spec filename to `nomos capabilities <target>` (or `nomos_capabilities`) extracts the matching `ContractSlice`, reverse `@intent` sources, `@verifies` tests, and `SpecSHA256` digest. Running `nomos verify --impact` (or `nomos_verify_impact`) pairs static 1-hop `ImpactedPackages` with advisory `IndirectBoundaries` covering HTTP routes, SQL tables, JSON/YAML wire tags, CLI flags, and non-AST files. When `federated_consumers` or `NOMOS_FEDERATED_CONSUMERS` registers sibling repositories, `FederatedImpacts` scans consumer repositories under a `2s` deadline for exported symbol, template, or path references (`#FederatedConsumerSignal`).
+
+```go
+type FederatedConsumerSignal struct {
+	ConsumerRepo    string `json:"consumer_repo"`
+	ConsumerFile    string `json:"consumer_file"`
+	ReferencedToken string `json:"referenced_token"`
+	SourceFile      string `json:"source_file"`
+	Summary         string `json:"summary"`
+}
+```
 
 | Intent Physical Vector | Substrate Engine Package | CLI & Telemetry Projection |
 | :--- | :--- | :--- |
-| **AST Mass & Inertia (`#FileMass`)** | `substrate/cli/physics.go`, `substrate/cli/cmd_physics.go` | `nomos physics [--json]` worktree mass & file breakdown |
-| **Worktree Mutation Hull (`#WorktreeHull`)** | `substrate/cli/physics.go`, `substrate/cli/cmd_physics.go` | Active `worktrees/*` AST export/import & touched-file hulls |
+| **AST Mass & Inertia (`#FileMass`)** | `substrate/cli/physics.go` | `nomos physics [--json]` worktree mass & file breakdown |
+| **Worktree Mutation Hull (`#WorktreeHull`)** | `substrate/cli/physics.go` | Active `worktrees/*` AST export/import & touched-file hulls |
 | **Continuous Collision (`#CollisionVector`)** | `substrate/cli/physics.go` (`DetectCollision`) | `GREEN` / `YELLOW` / `RED` pairwise collision alerts in `nomos physics` |
+| **Gate Outcome SSoT (`#GateResult`)** | `substrate/src/nomos/modules/verify/vscope` | `ResolveTargetRoot` and `NewGateOutcome` across all registered DoD gates |
 | **High-Frequency Phase Loop** | `substrate/src/nomos/modules/telemetry` | Structured JSON telemetry snapshots |
 | **2PC Re-entry Touchdown** | `substrate/src/nomos/modules/task/git_notes.go` | Cryptographic release receipt in Git Notes (`refs/notes/nomos/releases`) |
+
+### 4.4 Go Package Merkle Cache & Phase-Tiered Verification (`#GoPackageMerkleCache`)
+Nomos computes deterministic bottom-up SHA-256 Merkle digests per Go package across Go toolchain version, module manifests, package sources, and transitive internal imports. Unchanged Go packages reuse verified full-run receipts under bounded cache storage during `REVIEW`, `SYNC`, and `EDIT`. When `Phase` equals `EDIT`, unmodified packages skip or run `-short` without overwriting full `REVIEW`/`SYNC` receipts. Passing `--all`, `--baseline`, or `NOMOS_NO_VERIFY_CACHE=1` bypasses package Merkle reuse fail-closed.
+
+```go
+type PackageTestReceipt struct {
+	Pkg          string  `json:"pkg"`
+	MerkleSHA    string  `json:"merkle_sha"`
+	Passed       bool    `json:"passed"`
+	CoveragePct  float64 `json:"coverage_pct"`
+	TimestampUTC string  `json:"timestamp_utc"`
+}
+```
 
 ---
 
@@ -433,7 +511,7 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 | `TC-PHY-01` | AST Mass & Complexity | File LOC `> 400` or function cyclomatic complexity `> 15` | `FAIL` (Mass budget exceeded) |
 | `TC-PHY-02` | Continuous Collision (CCD) | Disjoint file sets across parallel worktrees ($C(W_i, W_j) = \emptyset$) | `PASS` (`GREEN` clear parallel flight) |
 | `TC-PHY-03` | Continuous Collision (CCD) | Overlapping symbol/file mutation ($C(W_i, W_j) \ne \emptyset$) | `WARN/BLOCK` (`RED` collision alert) |
-| `TC-PHY-04` | 2PC Atmospheric Re-entry | Any of the 42 DoD gates exits non-zero during `nomos task sync` | `FAIL` (Wave-off; trunk `main` untouched) |
+| `TC-PHY-04` | 2PC Atmospheric Re-entry | Any registered DoD gate exits non-zero during `nomos task sync` | `FAIL` (Wave-off; trunk `main` untouched) |
 | `TC-SES-01` | Multi-Agent Session Discovery | `nomos session list` across active workstation seats | `PASS` (Enumerates `AgentSession` records and worktree bindings) |
 | `TC-SES-02` | 7-Stage Causal Trajectory | `InferTrajectory` over transcript tool invocations (`SessionTrajectory`) | `PASS` (Resolves `BOOT` through `RELEASE` milestone stages) |
 | `TC-SES-03` | Sentinel PRM Integrity Audit | `SentinelScorecard` evaluation over session transcript | `PASS` (Scores process invariant compliance in $[0, 100]$) |
@@ -441,6 +519,9 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 | `TC-SES-05` | Topological Session Graph | `SessionVisualGraph` Mermaid synthesis | `PASS` (Emits valid Mermaid graph of active agent sessions) |
 | `TC-SES-06` | JSONL Trajectory Dataset Export | `nomos session export` (`SessionDatasetRecord`) | `PASS` (Joins session, Sentinel PRM, 2PC receipt, and Mneme learnings) |
 | `TC-SES-07` | Deliberation Verbosity Telemetry | `DeliberationMetrics` over full session transcript | `PASS` (Measures thinking bytes, read streaks, and mutation ratios) |
+| `TC-SES-08` | Universal Hook Session Ledger | `RecordHookLifecycleEvent` across 8 Tier 1 agent harnesses | `PASS` (Persists heartbeat, bounded events, `TurnState`, and `GateBlocked`) |
+| `TC-SES-09` | Subagent & Worktree Rollup | Parent delegates subagent or shares `worktrees/<repo>-<KEY>` | `PASS` (Rolls child `LastActiveAt` and `RUNNING_SUBAGENTS` into parent) |
+| `TC-SES-10` | Nomos-Owned Metadata Isolation | `SaveSessionMetadata` / `SaveSessionName` across all providers | `PASS` (Writes strictly under `NOMOS_HOME` without vendor writes) |
 | `TC-LAUNCH-001` | Capability Invocation Telemetry | `RecordInvocationWithDetails` on CLI execution (`CapabilityMetrics`) | `PASS` (Increments `InvocationCount` and updates `LastAccessedAt`) |
 | `TC-LAUNCH-002` | Fail-Safe Telemetry Recording | `RecordInvocationSafe` with unavailable database path | `PASS` (Degrades silently with zero panic or CLI disruption) |
 | `TC-LAUNCH-003` | Capability Matrix Inspection | `nomos capabilities --json` | `PASS` (Emits structured capability and 7x3 gate registry JSON) |
@@ -452,11 +533,15 @@ The Open-Core Software Physics Engine exposes real-time worktree AST mass, inert
 | `TC-MTPO-01` | Monotonic Trajectory Pre-Order | `nomos task start` and `nomos task chore` across concurrent worktrees | Allocates ascending `Seq` values in `worktree_mtpo` ledger |
 | `TC-MTPO-02` | Write-Time AST Mediation | `RecordFileMutation` on later trajectory touching earlier active symbol | Persists AST sets under `25ms` and emits advisory `MTPOConflict` |
 | `TC-MTPO-03` | 2PC AST Serializability | `VerifySyncSerializability` when predecessor merges overlapping symbol to `main` | Rejects stale base commit with rebase and verify remedy |
+| `TC-PHY-08` | Package Merkle Test Cache | Upstream internal import mutated while leaf package stays untouched | Recomputes downstream importer and skips unrelated packages |
+| `TC-PHY-09` | Phase-Tiered Suite Execution | `EDIT`-phase `-short` run vs `REVIEW`/`SYNC` full run | `EDIT` short runs never write full Merkle receipts |
+| `TC-PHY-10` | Federated Sibling Consumer Radar | Exported Go package, script, or template path changed with `federated_consumers` active | Emits `#FederatedConsumerSignal` warnings within `2s` deadline |
 
 ---
 
 ## 6. Cross-Plane Traceability & DoD Verification
 
-1. **Compiled Physics SSoT**: `substrate/cli/physics.go`, `substrate/cli/cmd_physics.go`, and `substrate/src/nomos/modules/mtpo/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, and `VerifySyncSerializability`.
-2. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / cognitive_debt)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
-3. **Deterministic Gate Execution**: Run `nomos verify` to pass all 42 Definition of Done quality gates with exit code `0`.
+1. **Compiled Physics SSoT**: `substrate/cli/physics.go` and `substrate/src/nomos/modules/mtpo/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, and `VerifySyncSerializability`.
+2. **Cohesive Verify & CLI Boundaries**: `vscope` centralizes `ResolveTargetRoot` and `NewGateOutcome`, `intentlint` owns twin-surface and obligation checks, `sensorsummary` hosts `EvaluateFastFileRadar`, and `taskcmd`/`initcmd` encapsulate subcommand execution.
+3. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / package_mass / cognitive_debt / structural_clones / design_slop)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
+4. **Deterministic Gate Execution**: Run `nomos verify` to pass all registered Definition of Done quality gates across the 21 Invariant Cells with exit code `0`.

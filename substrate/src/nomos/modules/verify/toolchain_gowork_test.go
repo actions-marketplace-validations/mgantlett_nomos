@@ -2,7 +2,7 @@ package verify
 
 import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,7 +33,7 @@ func TestHasLocalGoWorkAndBuildEnv_AncestorMembership(t *testing.T) {
 	if !astdebt.HasLocalGoWork(enrolledRepo, enrolledSub) {
 		t.Fatalf("expected enrolled module %s to resolve active ancestor go.work", enrolledSub)
 	}
-	enrolledEnv := polyrun.BuildGoToolchainEnv(enrolledRepo, enrolledSub)
+	enrolledEnv := polygate.BuildGoToolchainEnv(enrolledRepo, enrolledSub)
 	if slices.Contains(enrolledEnv, "GOWORK=off") {
 		t.Errorf("expected GOWORK=off to be omitted for enrolled ancestor go.work member, got:\n%s", strings.Join(enrolledEnv, "\n"))
 	}
@@ -41,7 +41,7 @@ func TestHasLocalGoWorkAndBuildEnv_AncestorMembership(t *testing.T) {
 	if astdebt.HasLocalGoWork(brownfieldRepo, brownfieldRepo) {
 		t.Fatalf("expected non-enrolled brownfield repo %s to stay isolated from parent go.work", brownfieldRepo)
 	}
-	brownfieldEnv := polyrun.BuildGoToolchainEnv(brownfieldRepo, brownfieldRepo)
+	brownfieldEnv := polygate.BuildGoToolchainEnv(brownfieldRepo, brownfieldRepo)
 	if !slices.Contains(brownfieldEnv, "GOWORK=off") {
 		t.Errorf("expected GOWORK=off for non-enrolled brownfield repo under parent go.work, got:\n%s", strings.Join(brownfieldEnv, "\n"))
 	}
@@ -99,7 +99,7 @@ func TestHasLocalGoWork_DirectNearestShadowAndSyntaxVariants(t *testing.T) {
 	t.Run("explicit GOWORK env var preserved", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Setenv("GOWORK", "/custom/go.work")
-		env := strings.Join(polyrun.BuildGoToolchainEnv(dir, dir), "\n")
+		env := strings.Join(polygate.BuildGoToolchainEnv(dir, dir), "\n")
 		if !strings.Contains(env, "GOWORK=/custom/go.work") {
 			t.Errorf("expected explicit GOWORK override, got:\n%s", env)
 		}

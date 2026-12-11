@@ -3,9 +3,13 @@ package polygate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 func TestPolygateViolationEvaluatorsAndTDDHelpers(t *testing.T) {
@@ -47,5 +51,96 @@ func TestPolygateViolationEvaluatorsAndTDDHelpers(t *testing.T) {
 	hasGo, hasTest := InspectPackageFiles(dir)
 	if !hasGo || !hasTest {
 		t.Fatalf("expected coupled Go tests to pass InspectPackageFiles, got hasGo=%v hasTest=%v", hasGo, hasTest)
+	}
+}
+
+// @verifies TC-TS-30
+func TestEvaluatePackageFanOutViolationsEnforcesMaxPackageLOC(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "pkg", "heavy")
+	if err := os.MkdirAll(pkgDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	body := "package heavy\n" + strings.Repeat("var x = 1\n", 60)
+	if err := os.WriteFile(filepath.Join(pkgDir, "part_a.go"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "part_b.go"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	thresh := astdebt.DefaultThresholds()
+	thresh.MaxPackageLOC = 100
+	metrics := []astdebt.FileMetric{{Name: "pkg/heavy/part_a.go", LOC: 61}}
+	violations := EvaluatePackageFanOutViolations(nil, dir, metrics, thresh)
+	if len(violations) != 1 || !strings.Contains(violations[0], "non-test package LOC") || !strings.Contains(violations[0], "horizontal file sharding") {
+		t.Fatalf("expected MaxPackageLOC violation advising against horizontal file sharding, got %v", violations)
+	}
+	thresh.MaxPackageLOC = 200
+	if clean := EvaluatePackageFanOutViolations(nil, dir, metrics, thresh); len(clean) != 0 {
+		t.Fatalf("expected package within MaxPackageLOC=200 to pass, got %v", clean)
+	}
+}
+
+// @verifies TC-PHY-09
+func TestResolveGoMerkleCacheDir_EditTiering(t *testing.T) {
+	t.Setenv(EnvNoVerifyCache, "")
+	t.Setenv(envForceFullGoTest, "")
+	cacheDir, isEdit := resolveGoMerkleCacheDir(&vscope.VerifyContext{Phase: "EDIT"}, t.TempDir())
+	if !isEdit || cacheDir == "" {
+		t.Fatalf("expected EDIT phase with cacheDir, got isEdit=%v cacheDir=%q", isEdit, cacheDir)
+	}
+	cacheDirRev, isEditRev := resolveGoMerkleCacheDir(&vscope.VerifyContext{Phase: "REVIEW"}, t.TempDir())
+	if isEditRev || cacheDirRev == "" {
+		t.Fatalf("expected REVIEW phase non-short with cacheDir, got isEdit=%v cacheDir=%q", isEditRev, cacheDirRev)
+	}
+	if !CanUseToolchainReceiptCache(&vscope.VerifyContext{Phase: "REVIEW"}) {
+		t.Fatal("expected REVIEW phase to allow full toolchain receipt cache")
+	}
+	if CanUseToolchainReceiptCache(&vscope.VerifyContext{Phase: "EDIT"}) {
+		t.Fatal("expected EDIT phase to bypass disk full toolchain receipt cache")
+	}
+}
+
+func TestShouldSkipGoSuiteForNonGoRangePush(t *testing.T) {
+	t.Setenv(envForceFullGoTest, "")
+	repoDir := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		out, err := workspace.RunSafeGit(repoDir, args...)
+		if err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-b", constants.ValMain)
+	runGit("config", "user.email", "test@nomos.local")
+	runGit("config", "user.name", "Nomos Test")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "--no-verify", "-m", "chore: base")
+	baseSHA := runGit("rev-parse", "HEAD")
+
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Updated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "--no-verify", "-m", "docs: update readme")
+	docSHA := runGit("rev-parse", "HEAD")
+
+	if !shouldSkipGoSuiteForNonGoDiff(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: repoDir, CommitRange: baseSHA + ".." + docSHA}, repoDir) {
+		t.Fatal("expected non-Go pre-push commit range to skip full Go test suite")
+	}
+
+	if err := os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "main.go")
+	runGit("commit", "--no-verify", "-m", "fix: add main")
+	goSHA := runGit("rev-parse", "HEAD")
+
+	if shouldSkipGoSuiteForNonGoDiff(&vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: repoDir, CommitRange: docSHA + ".." + goSHA}, repoDir) {
+		t.Fatal("expected Go pre-push commit range to run Go test suite")
 	}
 }

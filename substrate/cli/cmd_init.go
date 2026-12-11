@@ -1,19 +1,21 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// @intent task_lifecycle_cli_spec.md
 package cli
 
 import (
 	"embed"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -21,7 +23,6 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
 	"github.com/spf13/cobra"
-	"io"
 )
 
 //go:embed templates/* templates/hooks/* templates/hooks/scripts/*
@@ -39,21 +40,6 @@ type InitOptions struct {
 	Out        io.Writer
 }
 
-type initSummaryData struct {
-	absDir                string
-	defaultBranch         string
-	currentBranch         string
-	opts                  InitOptions
-	selectedAgents        []string
-	isGitRepo             bool
-	createdBaselineCommit bool
-	preInitXray           *xray.XrayReport
-	wroteBaseline         bool
-	inferredBoundaries    int
-	promotedStrict        bool
-	ciFiles               []string
-}
-
 // NewInitCmd creates the workspace initialization command.
 func NewInitCmd() *cobra.Command {
 	var targetDir string
@@ -61,7 +47,7 @@ func NewInitCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "init",
-		Short:   "Initialize Nomos governance with Branch Guard, auto-baseline, or isolated worktrees",
+		Short:   i18n.T("init.short"),
 		Long:    tui.HelpInitLong,
 		Example: tui.HelpInitExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,22 +64,18 @@ func NewInitCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&targetDir, "dir", "d", "", "Target directory to initialize (defaults to current directory)")
-	cmd.Flags().BoolVar(&opts.Baseline, "baseline", false, "Snapshot Day-0 brownfield structural debt bounds into nomos.baseline.json")
-	cmd.Flags().BoolVar(&opts.Worktrees, "worktrees", false, "Enable isolated git worktrees and formal INT/SUB lifecycle instead of Branch Guard")
-	cmd.Flags().BoolVar(&opts.Local, "local", false, "Register all Nomos files in .git/info/exclude for a zero-footprint local stealth trial")
-	cmd.Flags().BoolVar(&opts.Strict, "strict", false, "Enforce strict_mode: true without automatic brownfield baseline relaxation")
-	cmd.Flags().BoolVar(&opts.CI, "ci", false, "Generate offline GitHub Actions and GitLab CI workflows running nomos verify")
-	cmd.Flags().StringVar(&opts.Agents, "agents", "", "Comma-separated agent targets (claude, cursor, opencode, gemini, agy, or all)")
+	cmd.Flags().StringVarP(&targetDir, "dir", "d", "", i18n.T("init.flag.dir"))
+	cmd.Flags().BoolVar(&opts.Baseline, "baseline", false, i18n.T("init.flag.baseline"))
+	cmd.Flags().BoolVar(&opts.Worktrees, "worktrees", false, i18n.T("init.flag.worktrees"))
+	cmd.Flags().BoolVar(&opts.Local, "local", false, i18n.T("init.flag.local"))
+	cmd.Flags().BoolVar(&opts.Strict, "strict", false, i18n.T("init.flag.strict"))
+	cmd.Flags().BoolVar(&opts.CI, "ci", false, i18n.T("init.flag.ci"))
+	cmd.Flags().StringVar(&opts.Agents, "agents", "", i18n.T("init.flag.agents"))
 	return cmd
 }
 
 func executeInit(dir string) error {
-	return executeInitWithOptions(dir, InitOptions{
-		Worktrees:  true,
-		Agents:     "all",
-		LegacyInit: true,
-	})
+	return executeInitWithOptions(dir, InitOptions{Worktrees: true, Agents: "all", LegacyInit: true})
 }
 
 func executeInitWithOptions(dir string, opts InitOptions) error {
@@ -101,7 +83,7 @@ func executeInitWithOptions(dir string, opts InitOptions) error {
 	if err != nil {
 		return err
 	}
-	selectedAgents, aErr := resolveInitAgents(absDir, opts.Agents)
+	selectedAgents, aErr := initcmd.ResolveInitAgents(absDir, opts.Agents)
 	if aErr != nil {
 		return aErr
 	}
@@ -128,20 +110,24 @@ func executeInitWithOptions(dir string, opts InitOptions) error {
 	if cfg, cErr := config.LoadConfig(absDir); cErr == nil && cfg != nil {
 		inferredBoundaries = len(cfg.Governance.QualityGates.ArchitectureBoundaries)
 	}
-
-	printInitializationSummary(initSummaryData{
-		absDir:                absDir,
-		defaultBranch:         detectDefaultBranch(absDir),
-		currentBranch:         detectCurrentBranch(absDir),
-		opts:                  opts,
-		selectedAgents:        selectedAgents,
-		isGitRepo:             isGitRepo,
-		createdBaselineCommit: createdCommit,
-		preInitXray:           preInitXray,
-		wroteBaseline:         shouldBaseline,
-		inferredBoundaries:    inferredBoundaries,
-		promotedStrict:        promotedStrict,
-		ciFiles:               ciFiles,
+	curBranch := detectCurrentBranch(absDir)
+	initcmd.PrintInitializationSummary(initcmd.InitSummaryData{
+		Out:                   opts.Out,
+		AbsDir:                absDir,
+		DefaultBranch:         taskcmd.DetectDefaultBranch(absDir),
+		CurrentBranch:         curBranch,
+		IsProtectedBranch:     hookcmd.IsProtectedTrunkForConfig(curBranch, nil),
+		Worktrees:             opts.Worktrees,
+		Local:                 opts.Local,
+		Strict:                opts.Strict,
+		SelectedAgents:        selectedAgents,
+		IsGitRepo:             isGitRepo,
+		CreatedBaselineCommit: createdCommit,
+		PreInitXray:           preInitXray,
+		WroteBaseline:         shouldBaseline,
+		InferredBoundaries:    inferredBoundaries,
+		PromotedStrict:        promotedStrict,
+		CIFiles:               ciFiles,
 	})
 	return nil
 }
@@ -150,7 +136,7 @@ func scaffoldCIWorkflowsIfRequested(absDir string, opts InitOptions) ([]string, 
 	if !opts.CI {
 		return nil, nil
 	}
-	return selfupdate.ScaffoldCIWorkflows(absDir, detectDefaultBranch(absDir))
+	return initcmd.ScaffoldCIWorkflows(absDir, taskcmd.DetectDefaultBranch(absDir))
 }
 
 func validateInitPreconditions(dir string, opts InitOptions) (string, error) {
@@ -166,11 +152,11 @@ func validateInitPreconditions(dir string, opts InitOptions) (string, error) {
 	if err != nil {
 		return "", types.NewNomosError(types.ErrCodeBoundary, "failed resolving absolute path for %s: %v", dir, err)
 	}
-	if isProtectedToolchainTarget(absDir) {
+	if initcmd.IsProtectedToolchainTarget(absDir) {
 		return "", types.NewNomosError(types.ErrCodeBoundary, "refusing to execute nomos init against release-governed repository %s inside toolchain gate", absDir)
 	}
 	if opts.Local {
-		if _, gErr := resolveGitExcludeFile(absDir); gErr != nil {
+		if _, gErr := initcmd.ResolveGitExcludeFile(absDir); gErr != nil {
 			return "", gErr
 		}
 	}
@@ -178,10 +164,7 @@ func validateInitPreconditions(dir string, opts InitOptions) (string, error) {
 }
 
 func resolveInitBaseline(absDir string, opts InitOptions) (*xray.XrayReport, bool, error) {
-	if opts.Strict {
-		return nil, false, nil
-	}
-	if !opts.Baseline && opts.LegacyInit {
+	if opts.Strict || (!opts.Baseline && opts.LegacyInit) {
 		return nil, false, nil
 	}
 	rep, err := xray.ScanRepository(absDir, xray.DefaultScanOptions())
@@ -191,8 +174,7 @@ func resolveInitBaseline(absDir string, opts InitOptions) (*xray.XrayReport, boo
 		}
 		return nil, false, nil
 	}
-	shouldBaseline := opts.Baseline || (rep != nil && rep.HangoverScore > 0)
-	return rep, shouldBaseline, nil
+	return rep, opts.Baseline || (rep != nil && rep.HangoverScore > 0), nil
 }
 
 func scaffoldGovernanceForOptions(absDir string, opts InitOptions, selectedAgents []string, shouldBaseline bool, preInitXray *xray.XrayReport) (bool, error) {
@@ -216,18 +198,18 @@ func scaffoldGovernanceForOptions(absDir string, opts InitOptions, selectedAgent
 }
 
 func scaffoldProtocolAndHooksForOptions(absDir string, opts InitOptions, selectedAgents []string) error {
-	if err := selfupdate.ScaffoldAgentsConfigForMode(absDir, !opts.Worktrees); err != nil {
+	if err := initcmd.ScaffoldAgentsConfigForMode(absDir, !opts.Worktrees); err != nil {
 		return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding AGENTS.md: %v", err)
 	}
-	if containsAgent(selectedAgents, agentClaude) || fileExists(filepath.Join(absDir, "CLAUDE.md")) {
-		if err := selfupdate.ScaffoldClaudeConfig(absDir); err != nil {
+	if initcmd.ContainsAgent(selectedAgents, initcmd.AgentClaude) || initcmd.FileExists(filepath.Join(absDir, "CLAUDE.md")) {
+		if err := initcmd.ScaffoldClaudeConfig(absDir); err != nil {
 			return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding CLAUDE.md: %v", err)
 		}
 	}
-	if containsAgent(selectedAgents, agentAgy) || pathExists(filepath.Join(absDir, hookcmd.AgentsDirToken, "workflows")) {
-		pruneLegacyWorkflows(absDir)
+	if initcmd.ContainsAgent(selectedAgents, initcmd.AgentAgy) || initcmd.PathExists(filepath.Join(absDir, initcmd.AgentsDirToken, "workflows")) {
+		initcmd.PruneLegacyWorkflows(absDir)
 	}
-	if err := scaffoldAmbientHooksForSelection(absDir, selectedAgents); err != nil {
+	if err := initcmd.ScaffoldAmbientHooksForSelection(absDir, selectedAgents); err != nil {
 		return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding ambient lifecycle hooks: %v", err)
 	}
 	return nil
@@ -235,12 +217,12 @@ func scaffoldProtocolAndHooksForOptions(absDir string, opts InitOptions, selecte
 
 func applyInitBoundaries(absDir string, opts InitOptions) error {
 	if opts.Local {
-		return syncLocalStealthExcludes(absDir, opts.Worktrees)
+		return initcmd.SyncLocalStealthExcludes(absDir, opts.Worktrees)
 	}
-	if err := clearLocalStealthExcludes(absDir); err != nil {
+	if err := initcmd.ClearLocalStealthExcludes(absDir); err != nil {
 		return err
 	}
-	if err := selfupdate.ScaffoldNomosBoundariesForMode(absDir, opts.Worktrees, false); err != nil {
+	if err := initcmd.ScaffoldNomosBoundariesForMode(absDir, opts.Worktrees, false); err != nil {
 		return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding workspace boundaries: %v", err)
 	}
 	return nil
@@ -251,20 +233,18 @@ func scaffoldNomosConfigForOptions(dir string, opts InitOptions, forceBrownfield
 	if existingRaw, err := os.ReadFile(configPath); err == nil {
 		return upgradeExistingNomosYAML(configPath, string(existingRaw), opts)
 	}
-	templatePath := "templates/nomos_branch.yaml"
-	isolationMode := config.IsolationModeBranch
+	templatePath, isolationMode := "templates/nomos_branch.yaml", config.IsolationModeBranch
 	if opts.Worktrees {
-		templatePath = "templates/nomos.yaml"
-		isolationMode = config.IsolationModeWorktree
+		templatePath, isolationMode = "templates/nomos.yaml", config.IsolationModeWorktree
 	}
 	tmplBytes, err := initTemplates.ReadFile(templatePath)
 	if err != nil {
 		return false, err
 	}
-	content := selfupdate.RenderScaffoldedNomosYAMLConfigured(dir, selfupdate.NomosYAMLRenderOptions{
+	content := initcmd.RenderScaffoldedNomosYAMLConfigured(dir, initcmd.NomosYAMLRenderOptions{
 		RawTemplate:     string(tmplBytes),
 		ProjectName:     filepath.Base(dir),
-		Branch:          detectDefaultBranch(dir),
+		Branch:          taskcmd.DetectDefaultBranch(dir),
 		IsolationMode:   isolationMode,
 		ForceBrownfield: forceBrownfield,
 		ForceStrict:     opts.Strict,
@@ -276,11 +256,10 @@ func upgradeExistingNomosYAML(configPath, existing string, opts InitOptions) (bo
 	updated := existing
 	promotedStrict := false
 	if opts.Worktrees {
-		updated = selfupdate.ApplyIsolationMode(updated, config.IsolationModeWorktree)
+		updated = initcmd.ApplyIsolationMode(updated, config.IsolationModeWorktree)
 	}
 	if opts.Strict {
-		strictUpdated := selfupdate.ApplyStrictMode(updated, true)
-		if strictUpdated != updated {
+		if strictUpdated := initcmd.ApplyStrictMode(updated, true); strictUpdated != updated {
 			promotedStrict = true
 			updated = strictUpdated
 		}
@@ -300,27 +279,26 @@ func detectCurrentBranch(dir string) string {
 }
 
 func initializeGitGovernanceWithOptions(absDir string, opts InitOptions) (bool, bool) {
-	gitDir := filepath.Join(absDir, constants.DirGit)
-	fi, err := os.Stat(gitDir)
-	if err != nil || !fi.IsDir() {
-		writeSummaryLine(summaryWriter(opts), "%s %s is not a git repository. Run %s to enable Git defense hooks.\n",
-			tui.UiWarnStyle.Render("⚠️"),
-			tui.UiBoldValueStyle.Render(absDir),
-			tui.UiCommandStyle.Render("'git init'"))
+	out := opts.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	if fi, err := os.Stat(filepath.Join(absDir, constants.DirGit)); err != nil || !fi.IsDir() {
+		initcmd.WriteSummaryLine(out, "%s %s is not a git repository. Run %s to enable Git defense hooks.\n",
+			tui.UiWarnStyle.Render("⚠️"), tui.UiBoldValueStyle.Render(absDir), tui.UiCommandStyle.Render("'git init'"))
 		return false, false
 	}
 
 	var createdCommit bool
 	if opts.Worktrees && !opts.Local {
 		var stageErr error
-		createdCommit, stageErr = stageAndCommitGovernanceOnly(absDir)
+		createdCommit, stageErr = initcmd.StageAndCommitGovernanceOnly(absDir)
 		if stageErr != nil {
-			writeSummaryLine(summaryWriter(opts), "%s failed staging governance files: %v\n", tui.UiWarnStyle.Render("⚠️"), stageErr)
+			initcmd.WriteSummaryLine(out, "%s failed staging governance files: %v\n", tui.UiWarnStyle.Render("⚠️"), stageErr)
 		}
 	}
-
 	if hookErr := workspace.InstallHooks(absDir); hookErr != nil {
-		writeSummaryLine(summaryWriter(opts), "%s failed installing git defense hooks: %v\n", tui.UiWarnStyle.Render("⚠️"), hookErr)
+		initcmd.WriteSummaryLine(out, "%s failed installing git defense hooks: %v\n", tui.UiWarnStyle.Render("⚠️"), hookErr)
 	}
 	return true, createdCommit
 }
@@ -336,43 +314,15 @@ func verifyDatabaseConnectivity() error {
 	return nil
 }
 
-// seedDayZeroBrownfieldMemory persists a Day-0 Mneme architecture baseline for brownfield repositories (@intent task_lifecycle_cli_spec.md).
 func seedDayZeroBrownfieldMemory(absDir string) {
 	cfg, err := config.LoadConfig(absDir)
 	if err != nil || cfg == nil || cfg.Governance.QualityGates.StrictMode {
 		return
 	}
-	bf := handshake.SynthesizeBrownfieldTopology(absDir, cfg)
-	summary := handshake.FormatBrownfieldMemorySummary(filepath.Base(absDir), bf)
-	if summary == "" {
-		return
-	}
-	if sErr := mem.SeedRepositoryArchitectureBaseline(absDir, summary); sErr != nil {
-		// best-effort cold-start memory warm-up
-	}
-}
-
-func detectDefaultBranch(dir string) string {
-	cmd := workspace.SafeGitCommand(dir, "branch", "--show-current")
-	if out, err := cmd.Output(); err == nil {
-		b := strings.TrimSpace(string(out))
-		if b != "" && b != "HEAD" {
-			return b
+	summary := handshake.FormatBrownfieldMemorySummary(filepath.Base(absDir), handshake.SynthesizeBrownfieldTopology(absDir, cfg))
+	if summary != "" {
+		if sErr := mem.SeedRepositoryArchitectureBaseline(absDir, summary); sErr != nil {
+			// best-effort cold-start memory warm-up
 		}
 	}
-	symCmd := workspace.SafeGitCommand(dir, "symbolic-ref", "--short", "HEAD")
-	if out, err := symCmd.Output(); err == nil {
-		b := strings.TrimSpace(string(out))
-		if b != "" {
-			return b
-		}
-	}
-	cfgCmd := workspace.SafeGitCommand(dir, "config", "--get", "init.defaultBranch")
-	if out, err := cfgCmd.Output(); err == nil {
-		b := strings.TrimSpace(string(out))
-		if b != "" {
-			return b
-		}
-	}
-	return constants.ValMain
 }

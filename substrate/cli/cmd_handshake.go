@@ -1,17 +1,16 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package cli
 
 import (
 	"encoding/json"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
@@ -25,7 +24,7 @@ func NewHandshakeCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "handshake",
-		Short: "Initialize JIT session orientation telemetry and verify CapBAC tokens",
+		Short: i18n.T("handshake.short"),
 		Long: `Run on session boot to initialize state, sync protocols, and receive dynamic
 Just-In-Time (JIT) Phase Invariant Envelopes under indirect control.`,
 		Example: tui.HelpHandshakeExample,
@@ -79,16 +78,17 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 		renderBrownfieldHandshakeBanner(event, event.BrownfieldTopology, hookRoot)
 		return
 	}
-	hookMsg := "VERIFIED"
+	hookMsg := i18n.T("handshake.hooks_verified")
 	if installed {
-		hookMsg = "AUTO-INSTALLED (pre-commit, commit-msg, pre-push)"
+		hookMsg = i18n.T("handshake.hooks_installed")
 	}
 
-	fmt.Println(tui.RenderBrandTitle("🤝 Nomos JIT Session Handshake"))
+	fmt.Println(tui.RenderBrandTitle(i18n.T("handshake.title")))
 	fmt.Println(tui.UiRule(tui.RuleNarrow))
-	fmt.Println(tui.KvLine("Active Repository", 17, tui.UiBoldValueStyle.Render(event.Repository)))
-	fmt.Println(tui.KvLine("Workstation Seat", 17, tui.UiValueStyle.Render(event.Seat)))
+	fmt.Println(tui.KvLine(i18n.T("handshake.active_repo"), 17, tui.UiBoldValueStyle.Render(event.Repository)))
+	fmt.Println(tui.KvLine(i18n.T("handshake.workstation_seat"), 17, tui.UiValueStyle.Render(event.Seat)))
 	renderHandshakePhaseAndLease(event)
+	renderHandshakeGhostWorktrees(event)
 
 	if installed {
 		fmt.Println(tui.KvLine("Defense Hooks", 17, tui.UiSuccessStyle.Render(hookMsg)))
@@ -103,12 +103,14 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	fmt.Println(tui.KvLine("DoD Quality Gates", 17, fmt.Sprintf("%s deterministic gates active",
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", event.GateCount)))))
 	fmt.Println(tui.KvLine("Ready Wavefront", 17, formatHandshakeWavefront(event.ReadyWavefront)))
+	renderHandshakePeerClaims(hookRoot, event.ActiveTask)
 	if len(event.Directives) > 0 {
 		dirVal := fmt.Sprintf("%s active %s",
 			tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", len(event.Directives))),
 			tui.UiMutedStyle.Render("("+strings.Join(event.Directives, ", ")+")"))
 		fmt.Println(tui.KvLine("JIT Directives", 17, dirVal))
 	}
+	renderHandshakeAutoArmedSurfaces(event.AutoArmedSurfaces)
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)
@@ -151,15 +153,27 @@ func renderHandshakeActiveWorktrees(keys []string) {
 	fmt.Println(tui.KvLine("Active Worktrees", 17, val))
 }
 
+func renderHandshakeGhostWorktrees(event *handshake.HandshakeEvent) {
+	if event == nil {
+		return
+	}
+	if len(event.PrunedGhostWorktrees) > 0 {
+		fmt.Println(tui.KvLine("Ghost Worktrees", 17, tui.UiSuccessStyle.Render(fmt.Sprintf("auto-pruned %d empty dir(s): %s", len(event.PrunedGhostWorktrees), strings.Join(event.PrunedGhostWorktrees, ", ")))))
+	}
+	if len(event.GhostWorktrees) > 0 {
+		fmt.Println(tui.KvLine("Ghost Worktree Warn", 17, tui.UiWarnStyle.Render(fmt.Sprintf("%d dir(s) lacking .git (%s) -> run 'nomos task prune'", len(event.GhostWorktrees), strings.Join(event.GhostWorktrees, ", ")))))
+	}
+}
+
 func renderHandshakeUpdateAndDriftAdvisories(hookRoot string) {
-	binPath, err := selfupdate.ResolveCurrentBinaryPath()
+	binPath, err := initcmd.ResolveCurrentBinaryPath()
 	if err != nil {
 		binPath = ""
 	}
-	if updNotice := selfupdate.RefreshAndFormatUpdateNotice(RootCmdVersion, binPath, time.Now()); updNotice != "" {
+	if updNotice := initcmd.RefreshAndFormatUpdateNotice(RootCmdVersion, binPath, time.Now()); updNotice != "" {
 		fmt.Println(tui.KvLine("Update Available", 17, tui.UiWarnStyle.Render(updNotice)))
 	}
-	if driftNotice := selfupdate.FormatWorkspaceDriftNotice(hookRoot); driftNotice != "" {
+	if driftNotice := initcmd.FormatWorkspaceDriftNotice(hookRoot); driftNotice != "" {
 		fmt.Println(tui.KvLine("Contract Sync", 17, tui.UiWarnStyle.Render(driftNotice)))
 	}
 }
@@ -197,6 +211,13 @@ func renderHandshakeMnemeTelemetry(event *handshake.HandshakeEvent) {
 	renderHandshakeRecallSection("Tier B Candidates", tui.UiIntentStyle.Render(fmt.Sprintf("%d recurring invariant(s) ready for nomos.yaml", len(event.GraduationCandidates))), "🎓", event.GraduationCandidates, true)
 }
 
+func renderHandshakeAutoArmedSurfaces(surfaces []string) {
+	if len(surfaces) == 0 {
+		return
+	}
+	fmt.Println(tui.KvLine("Auto-Armed Surfaces", 19, tui.UiValueStyle.Render(strings.Join(surfaces, ", "))))
+}
+
 // renderHandshakeRecallSection prints a non-empty Mneme recall section with a uniform bullet icon.
 func renderHandshakeRecallSection(title, summary, icon string, items []string, muted bool) {
 	if len(items) == 0 {
@@ -229,11 +250,12 @@ func renderBrownfieldHandshakeBanner(event *handshake.HandshakeEvent, bf *handsh
 	}
 	renderHandshakeActiveWorktrees(event.ActiveWorktrees)
 	govVal := fmt.Sprintf("BROWNFIELD (scope=%s, tdd=%s, cov=%s, %d gates)",
-		hookcmd.EffectiveBriefScope(bf), bf.TDDMode, bf.CoverageMode, event.GateCount)
+		handshake.EffectiveBriefScope(bf), bf.TDDMode, bf.CoverageMode, event.GateCount)
 	fmt.Println(tui.KvLine("Governance Mode", 17, tui.UiBoldValueStyle.Render(govVal)))
-	for _, item := range hookcmd.BuildBrownfieldTopologyPairs(bf) {
+	for _, item := range handshake.BuildBrownfieldTopologyPairs(bf) {
 		fmt.Println(tui.KvLine(item.Label, 17, tui.UiValueStyle.Render(item.Value)))
 	}
+	renderHandshakeAutoArmedSurfaces(event.AutoArmedSurfaces)
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)

@@ -1,0 +1,53 @@
+{
+  "cli.root.short": "Deterministic execution substrate between coding agents and Git",
+  "cli.root.long": "Nomos Open-Core Deterministic Execution Substrate\nProgressive guardrails between coding agents and Git: zero-write codebase X-Ray, Branch Guard on normal feat/* branches, deterministic quality gates across 21 invariant cells, receipt-gated SQLite memory, and optional isolated git worktrees.",
+  "cli.root.flag.lang": "Output language for human-facing CLI text (en, pl, pt-br)",
+  "cli.root.flag.help_agent": "Show internal agent lifecycle and RPC commands",
+  "cli.root.group.lifecycle": "Workspace & Lifecycle Commands:",
+  "cli.root.group.quality": "Quality & Invariant Verification Commands:",
+  "cli.root.group.agent": "Cognitive Memory Commands:",
+  "cli.root.group.agent_expanded": "Agent Boot & Cognitive Memory Commands:",
+  "cli.root.group.diagnostics": "Diagnostics & System Commands:",
+  "cli.root.help_agent_hint": "Agent Lifecycle & Internal RPCs: run \"nomos --help-agent\" for handshake, hook, directive, capabilities, physics, session, and mcp commands.",
+  "verify.title": "🛡️  Nomos Deterministic Engineering Substrate · Definition of Done",
+  "verify.law_prefix": "Law {{law}}:",
+  "verify.cells_badge": "[{{passed}}/{{total}} Cells]",
+  "verify.status.pass": "PASS",
+  "verify.status.fail": "FAIL",
+  "verify.all_laws_enforced": "✅ All Laws Enforced · {{passed}}/{{total}} Gates Satisfied",
+  "verify.sensor_coverage": "🔬 Sensor Coverage: {{summary}}",
+  "verify.failed_summary": "❌ Verification Failed · {{passed}}/{{total}} Gates Passed",
+  "verify.remedy_label": "Remedy:",
+  "verify.inspect_label": "Inspect:",
+  "verify.gate_count": {
+    "one": "{{count}} gate",
+    "other": "{{count}} gates"
+  },
+  "handshake.short": "Initialize JIT session orientation telemetry and verify CapBAC tokens",
+  "handshake.title": "🤝 Nomos JIT Session Handshake",
+  "handshake.active_repo": "Active Repository",
+  "handshake.workstation_seat": "Workstation Seat",
+  "handshake.hooks_verified": "VERIFIED",
+  "handshake.hooks_installed": "AUTO-INSTALLED (pre-commit, commit-msg, pre-push)",
+  "init.short": "Initialize Nomos governance with Branch Guard, auto-baseline, or isolated worktrees",
+  "init.flag.dir": "Target directory to initialize (defaults to current directory)",
+  "init.flag.baseline": "Snapshot Day-0 brownfield structural debt bounds into nomos.baseline.json",
+  "init.flag.worktrees": "Enable isolated git worktrees and formal INT/SUB lifecycle instead of Branch Guard",
+  "init.flag.local": "Register all Nomos files in .git/info/exclude for a zero-footprint local stealth trial",
+  "init.flag.strict": "Enforce strict_mode: true without automatic brownfield baseline relaxation",
+  "init.flag.ci": "Generate offline GitHub Actions and GitLab CI workflows running nomos verify",
+  "init.flag.agents": "Comma-separated agent targets (claude, cursor, opencode, gemini, agy, or all)",
+  "xray.short": "Run zero-init read-only brownfield AI-hangover & structural debt diagnostics",
+  "xray.flag.diff": "Restrict X-Ray scan to files added or modified since the given Git ref plus untracked files",
+  "xray.flag.functions": "Emit compact per-function complexity table (cognitive, cyclomatic, nesting, npath, exits, wrappers)",
+  "xray.flag.json": "Emit structured XrayReport as JSON",
+  "xray.flag.top": "Maximum number of ranked structural hotspots to display",
+  "count.files": {
+    "one": "{{count}} file",
+    "other": "{{count}} files"
+  },
+  "count.errors": {
+    "one": "{{count}} error",
+    "other": "{{count}} errors"
+  }
+}

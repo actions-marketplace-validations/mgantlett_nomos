@@ -1,4 +1,3 @@
-// Package tui implements external nomos-plugin-* executable discovery and dispatch.
 package tui
 
 import (
@@ -7,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -107,7 +107,7 @@ func isValidPlugin(pluginsRoot string, entry os.DirEntry) bool {
 	if err != nil || !fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0 {
 		return false
 	}
-	return fi.Mode().Perm()&0002 == 0
+	return runtime.GOOS == "windows" || fi.Mode().Perm()&0002 == 0
 }
 
 func buildPluginCmd(pluginsRoot, filename string) *cobra.Command {

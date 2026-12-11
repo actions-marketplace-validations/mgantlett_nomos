@@ -1,10 +1,10 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"io/fs"
 	"os"
@@ -30,33 +30,15 @@ func (g *SecretGate) Name() string { return "Secret & Credential Leak Invariant"
 
 // Evaluate scans workspace files for unencrypted secrets and private keys.
 func (g *SecretGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := resolveSecurityRoot(ctx)
-	leaks, err := scanSecretsScoped(ctx, root)
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "secret", Law: 7, Ring: RingSyntactic}
+	leaks, err := scanSecretsScoped(ctx, vscope.ResolveTargetRootOrDot(ctx))
 	if err != nil {
 		return nil, err
 	}
 	if len(leaks) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "secret", Law: 7, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d potential secret leak(s): %s", len(leaks), strings.Join(leaks, "; ")),
-			Remedy:  "immediately revoke leaked keys and remove secrets from source files",
-		}, nil
+		return spec.Fail(fmt.Sprintf("detected %d potential secret leak(s): %s", len(leaks), strings.Join(leaks, "; ")), "immediately revoke leaked keys and remove secrets from source files"), nil
 	}
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "secret", Law: 7, Ring: RingSyntactic,
-		Passed: true, Message: "zero unencrypted API keys or private certificates detected",
-	}, nil
-}
-
-func resolveSecurityRoot(ctx *vscope.VerifyContext) string {
-	if ctx != nil && ctx.WorktreePath != "" {
-		return ctx.WorktreePath
-	}
-	if ctx != nil && ctx.RepoRoot != "" {
-		return ctx.RepoRoot
-	}
-	return "."
+	return spec.Pass("zero unencrypted API keys or private certificates detected"), nil
 }
 
 func collectSecurityWalkFiles(ctx *vscope.VerifyContext, root string) ([]string, error) {
@@ -86,22 +68,56 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 		return leaks, err
 	}
 	for _, path := range files {
-		if isIgnoredSecretFile(path) || (impact.IsProhibitedEnvFileName(filepath.Base(path)) && impact.IsGitIgnoredPath(root, path)) {
+		if sensorsummary.IsIgnoredSecretFile(path) || (impact.IsProhibitedEnvFileName(filepath.Base(path)) && impact.IsGitIgnoredPath(root, path)) {
 			continue
 		}
 		data, rErr := vscope.MemoizedReadFile(ctx, path)
 		if rErr != nil {
 			continue
 		}
+		relPath := polygate.RelativeOrFullPath(root, path)
 		if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
-			rel, rErr := filepath.Rel(root, path)
-			if rErr != nil {
-				rel = path
-			}
-			leaks = append(leaks, fmt.Sprintf("%s (%s)", rel, label))
+			leaks = append(leaks, fmt.Sprintf("%s (%s)", relPath, label))
 		}
 	}
 	return leaks, nil
+}
+
+func scanSecretsScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
+	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
+		return scanSecrets(ctx, root)
+	}
+	var leaks []string
+	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		leaks = append(leaks, evaluateScopedFileSecretLeaks(ctx, root, path, info.Name())...)
+		return nil
+	})
+	return leaks, err
+}
+
+func evaluateScopedFileSecretLeaks(ctx *vscope.VerifyContext, root, path, name string) []string {
+	relPath := polygate.RelativeOrFullPath(root, path)
+	if impact.IsProhibitedEnvFileName(name) {
+		if !impact.IsGitIgnoredPath(root, path) {
+			return []string{relPath + " (unignored credential file)"}
+		}
+		return nil
+	}
+	if sensorsummary.IsIgnoredSecretFile(path) {
+		return nil
+	}
+	data, err := vscope.MemoizedReadFile(ctx, path)
+	if err != nil {
+		return nil
+	}
+	var leaks []string
+	if label := impact.MatchSecretTokenLabel(string(data)); label != "" {
+		leaks = append(leaks, relPath+" ("+label+")")
+	}
+	return leaks
 }
 
 func shouldSkipSecurityDir(root, path, name string) bool {
@@ -118,24 +134,11 @@ func isGitIgnoredBuildDir(root, path, name string) bool {
 	return ambiguous[name] && impact.IsGitIgnoredPath(root, path)
 }
 
-func isIgnoredSecretFile(path string) bool {
-	if strings.HasSuffix(path, "_test.go") {
-		return true
-	}
-	ext := filepath.Ext(path)
-	ignoredExts := map[string]bool{
-		".sum": true, ".db": true, ".test": true, ".o": true,
-		".a": true, ".so": true, ".dylib": true, ".dll": true,
-		".pyc": true, ".wasm": true,
-	}
-	return ignoredExts[ext]
-}
-
 // IPLeakGate detects prohibited sovereign imports in open-core code (Cell 5.1, Law 5).
 type IPLeakGate struct{}
 
 // Name returns the canonical display name.
-func (g *IPLeakGate) Name() string { return "Sovereign IP Leak & Dependency Gate (Law 7)" }
+func (g *IPLeakGate) Name() string { return "Sovereign IP Leak & Dependency Gate (Law 5)" }
 
 var bannedSovereignPrefixes = []string{
 	"github.com/mgantlett/nomos-sovereign",
@@ -148,23 +151,18 @@ var bannedSovereignPrefixes = []string{
 
 // Evaluate scans Go source files for banned sovereign imports.
 func (g *IPLeakGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := resolveSecurityRoot(ctx)
-	violations, err := scanIPLeaksScoped(ctx, root)
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "ip_leak", Law: 5, Ring: RingSyntactic}
+	violations, err := scanIPLeaksScoped(ctx, vscope.ResolveTargetRootOrDot(ctx))
 	if err != nil {
 		return nil, err
 	}
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "ip_leak", Law: 5, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d prohibited sovereign import(s):\n    - %s", len(violations), strings.Join(violations, "\n    - ")),
-			Remedy:  "remove sovereign package imports from open-core substrate",
-		}, nil
-	}
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "ip_leak", Law: 5, Ring: RingSyntactic,
-		Passed: true, Message: "zero sovereign IP leaks detected in open-core codebase",
-	}, nil
+	return vscope.NewGateOutcome(
+		spec,
+		violations,
+		"zero sovereign IP leaks detected in open-core codebase",
+		"prohibited sovereign import(s)",
+		"remove sovereign package imports from open-core substrate",
+	), nil
 }
 
 func scanIPLeaksScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
@@ -176,7 +174,7 @@ func scanIPLeaksScoped(ctx *vscope.VerifyContext, root string) ([]string, error)
 		if walkErr != nil || info == nil || info.IsDir() || impact.IsVerificationSuiteFile(info.Name()) || !vscope.IsSupportedPolyglotSourceFile(path) {
 			return nil
 		}
-		rel := ratchet.RelativeOrFullPath(root, path)
+		rel := polygate.RelativeOrFullPath(root, path)
 		for _, val := range impact.ExtractPolyglotFileImports(path) {
 			if isBannedImport(val) {
 				violations = append(violations, fmt.Sprintf("%s: imports %s", rel, val))
@@ -227,23 +225,33 @@ func (g *BrokenWireGate) Name() string { return "Broken Wire & Link Invariant (L
 
 // Evaluate scans markdown files for broken relative links.
 func (g *BrokenWireGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := resolveSecurityRoot(ctx)
-	broken, err := scanBrokenLinksScoped(ctx, root)
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "broken_wire", Law: 4, Ring: RingSyntactic}
+	broken, err := scanBrokenLinksScoped(ctx, vscope.ResolveTargetRootOrDot(ctx))
 	if err != nil {
 		return nil, err
 	}
 	if len(broken) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "broken_wire", Law: 4, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("detected %d broken markdown link(s): %s", len(broken), strings.Join(broken, "; ")),
-			Remedy:  "restore missing target files or update broken markdown links",
-		}, nil
+		return spec.Fail(fmt.Sprintf("detected %d broken markdown link(s): %s", len(broken), strings.Join(broken, "; ")), "restore missing target files or update broken markdown links"), nil
 	}
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "broken_wire", Law: 4, Ring: RingSyntactic,
-		Passed: true, Message: "zero broken wires detected; all markdown links resolve to valid targets",
-	}, nil
+	return spec.Pass("zero broken wires detected; all markdown links resolve to valid targets"), nil
+}
+
+func scanBrokenLinksScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
+	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
+		return scanBrokenLinks(ctx, root)
+	}
+	var broken []string
+	linkRegex := regexp.MustCompile(`\[[^\]]+\]\(([^)]+)\)`)
+	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || info == nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
+			return nil
+		}
+		if data, rErr := vscope.MemoizedReadFile(ctx, path); rErr == nil {
+			broken = append(broken, checkLinksInContent(root, path, string(data), linkRegex)...)
+		}
+		return nil
+	})
+	return broken, err
 }
 
 func scanBrokenLinks(ctx *vscope.VerifyContext, root string) ([]string, error) {
@@ -308,27 +316,20 @@ func (g *ConfigImmutabilityGate) Name() string {
 
 // Evaluate verifies nomos.yaml is not mutated under active SUB-* tasks.
 func (g *ConfigImmutabilityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "config_immutability", Law: 7, Ring: RingSyntactic}
 	if ctx == nil || !strings.HasPrefix(ctx.TaskID, "SUB-") {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "config_immutability", Law: 7, Ring: RingSyntactic,
-			Passed: true, Message: "task is not a substrate task; config mutation is permitted",
-		}, nil
+		return spec.Pass("task is not a substrate task; config mutation is permitted"), nil
 	}
-
-	root := resolveSecurityRoot(ctx)
-	cmd := workspace.SafeGitCommand(root, "status", "--porcelain")
-	out, err := cmd.CombinedOutput()
+	out, err := workspace.SafeGitCommand(vscope.ResolveTargetRootOrDot(ctx), "status", "--porcelain").CombinedOutput()
 	if err != nil {
 		return nil, err
 	}
-
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	var intentRoots, substrateRoots []string
 	if cfg != nil {
 		intentRoots = cfg.Governance.QualityGates.IntentSourceRoots
 		substrateRoots = cfg.Governance.QualityGates.SubstrateSourceRoots
 	}
-
 	for _, line := range strings.Split(string(out), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if len(trimmed) < 3 {
@@ -336,19 +337,10 @@ func (g *ConfigImmutabilityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Ga
 		}
 		p := filepath.ToSlash(strings.TrimSpace(trimmed[2:]))
 		if isIntentConfigPath(p, intentRoots, substrateRoots) {
-			return &vscope.GateResult{
-				GateName: g.Name(), ProbeID: "config_immutability", Law: 7, Ring: RingSyntactic,
-				Passed:  false,
-				Message: fmt.Sprintf("substrate task %s illegally mutated %s", ctx.TaskID, p),
-				Remedy:  "revert configuration changes or spawn an INT-* task to mutate configuration",
-			}, nil
+			return spec.Fail(fmt.Sprintf("substrate task %s illegally mutated %s", ctx.TaskID, p), "revert configuration changes or spawn an INT-* task to mutate configuration"), nil
 		}
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "config_immutability", Law: 7, Ring: RingSyntactic,
-		Passed: true, Message: "nomos.yaml remains immutable under active substrate task",
-	}, nil
+	return spec.Pass("nomos.yaml remains immutable under active substrate task"), nil
 }
 
 func isConfigFile(base string) bool {

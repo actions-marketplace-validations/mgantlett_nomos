@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,6 +51,7 @@ func TestTaskCmd_CreateAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer store.Close()
 	created, err := store.GetTask("SUB-1")
 	if err != nil {
 		t.Fatalf("get SUB-1: %v", err)
@@ -161,6 +162,7 @@ func TestTaskCmd_PairAndTwinOf(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed acquiring store: %v", err)
 	}
+	defer store.Close()
 
 	intTask, err := store.GetTask("INT-1")
 	if err != nil {
@@ -250,6 +252,7 @@ func TestTaskCmd_DependsOnBlocksWavefront(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer store.Close()
 	wf, err := store.GetWavefront()
 	if err != nil {
 		t.Fatalf("get wavefront: %v", err)
@@ -278,7 +281,7 @@ func TestTaskCmd_DependsOnBlocksWavefront(t *testing.T) {
 func TestTaskCmd_Prune(t *testing.T) {
 	_ = setupTaskTestDB(t)
 
-	pruneCmd := taskui.NewTaskPruneCmd()
+	pruneCmd := taskcmd.NewTaskPruneCmd()
 	buf := new(bytes.Buffer)
 	pruneCmd.SetOut(buf)
 	pruneCmd.SetErr(buf)

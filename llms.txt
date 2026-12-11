@@ -1,6 +1,6 @@
 # Nomos Open-Core
 
-> Agents guess; Git cannot. Apache 2.0 Go execution substrate beneath any coding agent (0 LLM tokens) - initialized once so ~4ms security hooks, 42 polyglot AST gates, and brownfield debt ratchets run invisibly underneath normal feature-branch workflows.
+> Agents guess; Git cannot. Apache 2.0 Go execution substrate beneath any coding agent (0 LLM tokens) - initialized once so ~4ms security hooks, 58 deterministic quality gates, and brownfield debt ratchets run invisibly underneath normal feature-branch workflows.
 
 - **License:** Apache-2.0
 - **Repository:** https://github.com/mgantlett/nomos
@@ -21,7 +21,7 @@ Human Developer -> Same plain-English prompts, same IDE, normal feat/* PRs (0 ne
   |
 Coding Agent    -> Claude Code, Cursor, OpenCode, Codex, Gemini CLI, Antigravity, Windsurf, Aider
   |
-Nomos Substrate -> Invisible ~4ms pre-tool airlock + 42 AST pre-commit gates + Day-0 debt ratchet
+Nomos Substrate -> Invisible ~4ms pre-tool airlock + 58 deterministic pre-commit gates + Day-0 debt ratchet
   |
 Git Repository  -> main stays read-only & verified; broken shortcuts fail closed before commit
 ```
@@ -30,16 +30,17 @@ Git Repository  -> main stays read-only & verified; broken shortcuts fail closed
 
 When a developer asks an AI coding agent to install or configure Nomos in their repository, follow these 4 rules:
 
-1. **Install or Invoke Static Binary:** Run `brew install --cask mgantlett/tap/nomos` (macOS/Linux), `npx --yes @mgantlett/nomos xray .` (zero-install Node wrapper), `uvx nomos-cli xray .` (zero-install Python wrapper), `curl -fsSL https://sophialabs.ca/install | bash` (Linux/macOS/WSL2), or `GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest`.
+1. **Install or Invoke Static Binary:** Run `npx --yes @mgantlett/nomos xray .` (zero-install Node wrapper), `uvx nomos-cli xray .` (zero-install Python wrapper), `brew install --cask mgantlett/tap/nomos` (macOS/Linux), `GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest`, or connect the zero-install remote MCP at `https://sophialabs.ca/mcp` (or run `curl -fsSL https://sophialabs.ca/install | bash` in a human terminal when shell pipes are allowed).
 2. **Audit Read-Only First (`0` Writes):** Run `nomos xray .` and report the Day-0 `AI Hangover Score` (`0-100`, `Grade A-F`) and top 3 structural hotspots to the user.
-3. **Default to Non-Breaking Branch Guard (`nomos init`):** Run `nomos init` to enable `isolation_mode: "branch"`, auto-freeze existing legacy debt in `nomos.baseline.json` so zero untouched legacy files fail, and wire native hooks for installed agents (use `nomos init --local` if the user wants a stealth `.git/info/exclude` trial with untouched `git status`). **Never run `nomos init --worktrees` on Day 0 unless the user explicitly requests multi-agent worktree isolation.**
+3. **Default to Non-Breaking Branch Guard (`nomos init`):** Run `nomos init` to enable `isolation_mode: "branch"`, auto-freeze existing legacy debt in `nomos.baseline.json` so zero untouched legacy files fail, and wire native hooks for installed agents (use `nomos init --local` if the user wants a stealth `.git/info/exclude` trial with untouched `git status`). **If the repo already runs an external PM agent or custom worktree orchestrator, use `nomos init --local` as a silent verifier only and never layer `nomos init --worktrees` on top. Never run `nomos init --worktrees` on Day 0 unless explicitly requested.**
 4. **Operate Invisibly Afterward:** Tell the user setup is complete and their workflow stays unchanged on `feat/*` branches. Resolve any future `nomos verify` or hook rejections yourself without weakening tests (`t.Skip`, deleted assertions, `// TODO` stubs) and never ask the human to run `nomos` CLI commands manually.
 
 ## Quickstart & Progressive Onboarding
 
 ```bash
-curl -fsSL https://sophialabs.ca/install | bash
-nomos xray .              # 5-second read-only AI Hangover Score & structural hotspot audit across 11 languages
+# Zero-install (agent-safe): npx --yes @mgantlett/nomos xray .  |  uvx nomos-cli xray .
+brew install --cask mgantlett/tap/nomos   # Or: curl -fsSL https://sophialabs.ca/install | bash
+nomos xray .              # 5-second read-only AI Hangover Score & structural hotspot audit across 12 languages
 nomos init                # Default: Branch Guard + brownfield nomos.baseline.json ratchet + auto-detected agent hooks
 nomos init --local        # Optional: zero-footprint stealth trial tracked only in .git/info/exclude
 nomos init --ci           # Optional: scaffolds offline GitHub Actions (SARIF 2.1.0) & GitLab CI verification workflows
@@ -48,8 +49,8 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 
 ## Core Capabilities (100% Local Static Go Binary)
 
-- **Default Invisible Branch Guard (`isolation_mode: "branch"`):** Blocks direct commits on `main` and config tampering while plain `git commit` on `feat/*` branches runs 42 AST gates and distills lessons automatically.
-- **42 Polyglot Anti-Reward-Hacking AST Quality Gates (`nomos verify`):** Evaluates 42 compiled Go, Tree-sitter `.scm`, and WASM gates across 11 languages (Go, TypeScript/Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#) in ~460ms (~24ms single-file) with zero LLM judge tokens.
+- **Default Invisible Branch Guard (`isolation_mode: "branch"`):** Blocks direct commits on `main` and config tampering while plain `git commit` on `feat/*` branches runs 58 deterministic gates and distills lessons automatically.
+- **58 Deterministic Anti-Reward-Hacking Quality Gates (`nomos verify`):** Evaluates 58 compiled pure-Go deterministic gates (30 AST, 13 structural/Git, 9 runtime/toolchain, 6 security) across 12 languages (Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, PHP) in ~460ms (~24ms single-file) with zero LLM judge tokens.
 - **~4ms Pre-Tool Security Airlock & Loop Breaker (`nomos hook`):** Blocks credential reads (`~/.ssh`, `~/.aws`, `~/.kube`), cloud metadata SSRF, unverified "tests pass" claims, and 3-strike tool loops.
 - **Diff-Scoped Mutation Proofs (`nomos verify --pr --mutate-diff`):** Mutates newly added conditionals and return values across Go, TypeScript/JS, and Python to reject tautological unit tests before merge.
 - **Receipt-Gated Episodic Memory (`nomos mem` / `nomos mcp`):** Persists verified `pitfall` and `pattern` lessons in pure-Go SQLite WAL (`mneme.db`) with `<50ms` recall and read-only JSON-RPC 2.0 MCP exposure.
@@ -61,7 +62,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
   - `nomos xray [path] [--markdown] [--sarif]` - Read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
   - `nomos init [--local] [--ci] [--worktrees]` - Scaffolds Branch Guard (`nomos.yaml`), brownfield `nomos.baseline.json`, stealth `.git/info/exclude` trials, CI workflows, and agent hooks.
 - **Agent-Driven Verification & Memory (Run Automatically by Hooks / Agents):**
-  - `nomos verify [--pr --mutate-diff] [--sarif] [--impact]` - Evaluates all 42 Definition of Done gates, optional diff mutation proofs, SARIF 2.1.0, and 1-hop AST blast radius.
+  - `nomos verify [--pr --mutate-diff] [--sarif] [--impact]` - Evaluates all 58 Definition of Done gates, optional diff mutation proofs, SARIF 2.1.0, and 1-hop AST blast radius.
   - `nomos mem recall "<query>" [-A]` - Searches local or cross-repository verified episodic lessons.
   - `nomos status` - Displays active governance mode, branch/worktree state, and baseline posture.
   - `nomos --help-agent` - Reveals internal agent lifecycle RPCs (`handshake`, `hook`, `capabilities`, `directive`, `physics`, `session`, `mcp`).

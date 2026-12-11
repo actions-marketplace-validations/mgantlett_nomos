@@ -148,7 +148,6 @@ func TestCapBACToken_ValidateWrite(t *testing.T) {
 		t.Errorf("expected expired token error, got nil")
 	}
 
-
 	// 5. Nil token fails
 	var nilTok *CapBACToken
 	if err := nilTok.ValidateWrite(validTarget); err == nil {

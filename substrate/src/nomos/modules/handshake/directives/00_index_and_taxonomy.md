@@ -27,7 +27,7 @@ version: 4.0.0
 ## 1. Executive Overview & Problem Statement
 The Intent Plane maintains the living Single Source of Truth (SSoT) for Tier 1 coding agent behavior, architectural invariants, and terminology. Canonical directives embedded within the Substrate engine are dynamically indexed during session bootup (`nomos handshake`) and injected Just-In-Time (JIT) during phase state transitions.
 
-Historically, early directives relied on fragmented phase enumerations (`triage`, `audit`, `all`) and unanchored prose checklists. In strict compliance with **Law 4 (SSoT)** and **Law 6 (Canonical Singularity)**, this guide formalizes the directive taxonomy, binding all directives to the canonical 6-phase state machine and The Seven Laws & 21 Invariant Cells Suite (42 Definition of Done Quality Gates).
+Historically, early directives relied on fragmented phase enumerations (`triage`, `audit`, `all`) and unanchored prose checklists. In strict compliance with **Law 4 (SSoT)** and **Law 6 (Canonical Singularity)**, this guide formalizes the directive taxonomy, binding all directives to the canonical 6-phase state machine and The Seven Laws & 21 Invariant Cells Suite (all registered Definition of Done Quality Gates).
 
 ```mermaid
 graph LR
@@ -63,7 +63,7 @@ Directives are mapped deterministically to agent reasoning phases via their fron
 | **Handshake** | `handshake_*.md` | `[IDLE, PLAN]` | Workspace topology, dynamic path discovery, worktree boundaries. |
 | **Planning** | `plan_*.md` | `[PLAN]` | Task sizing, DAG dependencies, 2-plane singularity (`INT-*` / `SUB-*`). |
 | **Mutation** | `edit_*.md` | `[EDIT]` | Hermetic worktree mutations, refactoring disciplines, deprecated terms, Go & JSON Schema synthesis. |
-| **Verification** | `review_*.md` | `[REVIEW]` | The Seven Laws & 21 Invariant Cells Suite across 3 Defense Rings (42 Definition of Done Quality Gates), AST anti-shim inspection, non-verbal proof enforcement. |
+| **Verification** | `review_*.md` | `[REVIEW]` | The Seven Laws & 21 Invariant Cells Suite across 3 Defense Rings (all registered Definition of Done Quality Gates), AST anti-shim inspection, non-verbal proof enforcement. |
 | **Synchronization** | `sync_*.md` | `[SYNC]` | 2PC atomic release, Living Ledger synchronization, git notes receipts. |
 | **Distillation** | `learn_*.md` | `[LEARN]` | Cognitive reflection, Knowledge Item (KI) generation, memory distillation (`nomos mem save`). |
 

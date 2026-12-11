@@ -16,17 +16,17 @@ var regexTaskKey = regexp.MustCompile(`^(INT|SUB)-[0-9]+(-[a-z0-9-]+)?$`)
 type Status string
 
 const (
-	StatusBacklog Status = "BACKLOG"
-	StatusTodo    Status = "TODO"
-	StatusReady   Status = "READY"
-	StatusPlan    Status = "PLAN"
-	StatusEdit    Status = "EDIT"
+	StatusBacklog    Status = "BACKLOG"
+	StatusTodo       Status = "TODO"
+	StatusReady      Status = "READY"
+	StatusPlan       Status = "PLAN"
+	StatusEdit       Status = "EDIT"
 	StatusInProgress Status = "IN_PROGRESS"
-	StatusReview  Status = "REVIEW"
-	StatusSync    Status = "SYNC"
-	StatusDone    Status = "DONE"
-	StatusBlocked Status = "BLOCKED"
-	StatusAborted Status = "ABORTED"
+	StatusReview     Status = "REVIEW"
+	StatusSync       Status = "SYNC"
+	StatusDone       Status = "DONE"
+	StatusBlocked    Status = "BLOCKED"
+	StatusAborted    Status = "ABORTED"
 )
 
 // SchemaType defines the plane-tailored task classification.
@@ -63,6 +63,8 @@ type TaskRecord struct {
 	Title              string     `json:"title"`
 	Description        string     `json:"description,omitempty"`
 	ScopePaths         []string   `json:"scope_paths,omitempty"`
+	ExcludeScopePaths  []string   `json:"exclude_scope_paths,omitempty"`
+	Role               string     `json:"role,omitempty"`
 	LockTests          bool       `json:"lock_tests,omitempty"`
 	Obligations        []string   `json:"obligations,omitempty"`
 	AcceptanceCriteria []string   `json:"acceptance_criteria,omitempty"`
@@ -93,6 +95,9 @@ func ValidateTaskRecord(r *TaskRecord) error {
 	}
 	if len(r.Title) < 5 {
 		return types.NewNomosError(types.ErrCodeValidationFailed, "title must be at least 5 characters")
+	}
+	if _, err := ValidateTaskRole(r.Role); err != nil {
+		return err
 	}
 
 	// Relational plane invariants
@@ -189,4 +194,3 @@ func FormatTaskKey(prefix string, num int) (string, error) {
 	}
 	return fmt.Sprintf("%s-%d", upper, num), nil
 }
-

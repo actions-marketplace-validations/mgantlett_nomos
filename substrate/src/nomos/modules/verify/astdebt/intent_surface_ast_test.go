@@ -1,4 +1,3 @@
-// Package astdebt tests web TypeScript, JavaScript, and Svelte contract surface fingerprinting.
 package astdebt
 
 import "testing"

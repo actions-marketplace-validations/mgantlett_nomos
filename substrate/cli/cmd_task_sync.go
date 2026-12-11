@@ -2,13 +2,13 @@ package cli
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/commitmsg"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -20,34 +20,58 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
 	"github.com/spf13/cobra"
 )
 
 func newTaskSyncCmd() *cobra.Command {
 	var walkthroughPath, inlineSummary string
+	var coupledPair bool
 
 	cmd := &cobra.Command{
 		Use:     "sync <key>",
 		Short:   "2PC release: evaluate DoD gates, merge to trunk, and prune worktree",
 		Long:    tui.HelpTaskSyncLong,
 		Example: tui.HelpTaskSyncExample,
-		Args:    cobra.ExactArgs(1),
+		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			key := strings.ToUpper(strings.TrimSpace(args[0]))
-			rawWalkthrough, err := resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary)
-			if err != nil {
-				return err
-			}
-			return finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough)
+			return executeTaskSyncCommand(coupledPair, args, walkthroughPath, inlineSummary)
 		},
 	}
 	cmd.Flags().StringVarP(&walkthroughPath, "file", "F", "", "Path to walkthrough markdown file")
 	cmd.Flags().StringVarP(&inlineSummary, "message", "m", "", "Inline walkthrough summary for 1-turn atomic sync (mutually exclusive with -F)")
+	cmd.Flags().BoolVar(&coupledPair, "pair", false, "Atomically verify union tree and sync one twinned INT-* and SUB-* pair")
 	return cmd
 }
 
+func executeTaskSyncCommand(coupledPair bool, args []string, walkthroughPath, inlineSummary string) error {
+	if coupledPair {
+		if len(args) != 2 {
+			return types.NewNomosError(types.ErrCodeValidationFailed, "nomos task sync --pair requires exactly 2 keys (<INT-KEY> <SUB-KEY>), got %d", len(args)).
+				WithRemedy("invoke: nomos task sync --pair INT-<N> SUB-<N> -m \"<summary>\"")
+		}
+		keyA := strings.ToUpper(strings.TrimSpace(args[0]))
+		keyB := strings.ToUpper(strings.TrimSpace(args[1]))
+		rawWalkthrough, err := resolveSyncWalkthroughInput(keyB, walkthroughPath, inlineSummary)
+		if err != nil {
+			return err
+		}
+		return finalizePairSyncWithWalkthrough(keyA, keyB, walkthroughPath, rawWalkthrough)
+	}
+	if len(args) != 1 {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "nomos task sync requires 1 task key (or 2 keys with --pair), got %d", len(args)).
+			WithRemedy("invoke: nomos task sync <KEY> -m \"<summary>\" (or pass --pair INT-<N> SUB-<N>)")
+	}
+	key := strings.ToUpper(strings.TrimSpace(args[0]))
+	rawWalkthrough, err := resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary)
+	if err != nil {
+		return err
+	}
+	return finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough)
+}
+
 func resolveSyncWalkthroughInput(key, walkthroughPath, inlineSummary string) (string, error) {
-	if err := diag.ValidateSyncWalkthroughFlags(key, walkthroughPath, inlineSummary); err != nil {
+	if err := inspectcmd.ValidateSyncWalkthroughFlags(key, walkthroughPath, inlineSummary); err != nil {
 		return "", err
 	}
 	if trimmed := strings.TrimSpace(inlineSummary); trimmed != "" {
@@ -84,18 +108,26 @@ func finalizeSyncWithWalkthrough(key, walkthroughPath, rawWalkthrough string) er
 		return cErr
 	}
 	branch := mgr.BranchName(key)
-	report, gErr := rebaseAndVerifySyncedTask(mgr.RepoRoot, wtPath, branch, key)
+	squash := taskcmd.TaskBranchSquashParams{
+		RepoRoot:        mgr.RepoRoot,
+		WtPath:          wtPath,
+		TaskKey:         key,
+		TaskRecord:      t,
+		WalkthroughPath: walkthroughPath,
+		RawWalkthrough:  rawWalkthrough,
+	}
+	report, gErr := rebaseAndVerifySyncedTask(mgr.RepoRoot, wtPath, branch, key, squash)
 	if gErr != nil {
 		return gErr
 	}
 	touchedFiles := impact.ListModifiedWorktreeFiles(wtPath, key)
-	if _, aErr := diag.SanitizeAndValidateWalkthrough(mgr.RepoRoot, wtPath, rawWalkthrough, touchedFiles); aErr != nil {
+	if _, aErr := inspectcmd.SanitizeAndValidateWalkthrough(mgr.RepoRoot, wtPath, rawWalkthrough, touchedFiles); aErr != nil {
 		return aErr
 	}
 	if pErr := validateReceiptTraceParityContent(wtPath, rawWalkthrough, touchedFiles); pErr != nil {
 		return pErr
 	}
-	if oErr := verifyTaskBoundObligations(wtPath, t); oErr != nil {
+	if oErr := taskcmd.VerifyTaskBoundObligations(wtPath, t); oErr != nil {
 		return oErr
 	}
 	preMergeSHA, mErr := mergeTrunkWithMTPOGuard(mgr.RepoRoot, branch, key)
@@ -115,58 +147,78 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 		return err
 	}
 	completeMTPOSync(mgr.RepoRoot, t.Key)
-	specDigests := collectSyncSpecDigests(mgr.RepoRoot, t.Key, touchedFiles, t.TwinKey)
+	specDigests := collectSyncSpecDigests(mgr.RepoRoot, store, t, touchedFiles)
 	recordReleaseReceipt(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, now, report, specDigests)
-	taskui.RevokeActiveLease(t.Key)
+	taskcmd.RevokeActiveLease(t.Key)
+	if cErr := taskcmd.AutoReleaseDistributedClaim(mgr.RepoRoot, t.Key, false); cErr != nil {
+		fmt.Fprintf(os.Stderr, "⚠️  Warning: distributed claim release failed for %s: %v\n", t.Key, cErr)
+	}
 	distillAndMaintainOnSyncContent(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, touchedFiles)
 	hookcmd.ClearHookSessionTrace(wtPath)
+	sanitizeVerifiedWorkspaceFlowTaints(mgr.RepoRoot, wtPath)
 	cleanupAndAnnounceSyncedTask(mgr, t.Key)
 	return nil
 }
 
 func cleanupAndAnnounceSyncedTask(mgr *workspace.Manager, key string) {
+	cleanupSyncedTaskWorktreeOnly(mgr, key)
+	taskcmd.RecompileSubstrateBinary(mgr.RepoRoot)
+	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseSync, key, "", mgr.RepoRoot)
+}
+
+func cleanupSyncedTaskWorktreeOnly(mgr *workspace.Manager, key string) {
 	invalidateWorktreeVerifyReceipt(mgr.RepoRoot, mgr.WorktreePath(key))
 	if remErr := mgr.RemoveWorktree(key); remErr != nil {
 		// logged or soft failure
 	}
-	if _, pErr := taskui.PruneWorkspaceOrphans(mgr.RepoRoot, false); pErr != nil {
+	if _, pErr := taskcmd.PruneWorkspaceOrphans(mgr.RepoRoot, false); pErr != nil {
 		// best-effort post-sync worktree sweep
 	}
 	fmt.Printf("🎉 %s %s %s\n",
 		tui.UiSuccessStyle.Render("Task"),
 		tui.StyleTaskKey(key),
 		tui.UiSuccessStyle.Render("synced and released to trunk"))
-	diag.RenderTaskSyncAnomalyAlert(os.Stdout, mgr.RepoRoot, key)
-	tui.RecompileSubstrateBinary(mgr.RepoRoot)
-	tui.RenderPhaseTransitionNextActions(os.Stdout, types.PhaseSync, key, "", mgr.RepoRoot)
+	inspectcmd.RenderTaskSyncAnomalyAlert(os.Stdout, mgr.RepoRoot, key)
 }
 
-func collectSyncSpecDigests(repoRoot, key string, touchedFiles []string, twinKey string) map[string]string {
-	isSub := strings.HasPrefix(key, "SUB-")
-	isInt := strings.HasPrefix(key, "INT-")
-	if !isSub && !isInt {
+type syncSpecConfig struct {
+	intentRoots     []string
+	contractRoots   []string
+	contractsActive bool
+}
+
+func loadSyncSpecConfig(repoRoot string) syncSpecConfig {
+	cfg, err := config.LoadConfig(repoRoot)
+	if err != nil || cfg == nil {
+		return syncSpecConfig{}
+	}
+	c := cfg.Governance.QualityGates.GetContractsBoundary().Contracts
+	return syncSpecConfig{
+		intentRoots:     cfg.Governance.QualityGates.IntentSourceRoots,
+		contractRoots:   c.SpecRoots,
+		contractsActive: c.Enabled && (c.StrictTypes || c.VerifyObligations || c.FailOnStaleObligations),
+	}
+}
+
+func collectSyncSpecDigests(repoRoot string, store task.TaskStore, t *task.TaskRecord, touchedFiles []string) map[string]string {
+	if t == nil {
 		return nil
 	}
-	var intentRoots []string
-	var contractRoots []string
-	contractsActive := false
-	if cfg, err := config.LoadConfig(repoRoot); err == nil && cfg != nil {
-		intentRoots = cfg.Governance.QualityGates.IntentSourceRoots
-		c := cfg.Governance.QualityGates.GetContractsBoundary().Contracts
-		contractsActive = c.Enabled && (c.StrictTypes || c.VerifyObligations || c.FailOnStaleObligations)
-		contractRoots = c.SpecRoots
+	sc := loadSyncSpecConfig(repoRoot)
+	if strings.HasPrefix(t.Key, "INT-") {
+		return collectAutoSealedIntentSpecDigests(repoRoot, store, t, touchedFiles, sc)
 	}
-	if isInt && !canAutoSealIntentSpecDigests(repoRoot, twinKey, contractsActive, contractRoots) {
+	if !strings.HasPrefix(t.Key, "SUB-") {
 		return nil
 	}
-	digests := task.CollectReferencedSpecDigestsWithRoots(repoRoot, touchedFiles, twinKey, intentRoots)
-	if !contractsActive {
+	digests := task.CollectReferencedSpecDigestsWithRoots(repoRoot, touchedFiles, t.TwinKey, sc.intentRoots)
+	if !sc.contractsActive {
 		return digests
 	}
 	if digests == nil {
 		digests = make(map[string]string)
 	}
-	for k, v := range task.CollectContractSpecDigests(repoRoot, verify.ResolveTaskContractSpecRoots(repoRoot, key, contractRoots)) {
+	for k, v := range task.CollectContractSpecDigests(repoRoot, intentlint.ResolveTaskContractSpecRoots(repoRoot, t.Key, sc.contractRoots)) {
 		digests[k] = v
 	}
 	if len(digests) == 0 {
@@ -175,61 +227,36 @@ func collectSyncSpecDigests(repoRoot, key string, touchedFiles []string, twinKey
 	return digests
 }
 
-func canAutoSealIntentSpecDigests(repoRoot, twinKey string, contractsActive bool, contractRoots []string) bool {
-	if !contractsActive || strings.TrimSpace(twinKey) != "" {
+func isTwinAlreadySynced(store task.TaskStore, twinKey string) bool {
+	trimmed := strings.TrimSpace(twinKey)
+	if trimmed == "" {
+		return true
+	}
+	if store == nil {
 		return false
 	}
-	srcDir := filepath.Join(repoRoot, "substrate", "src")
-	if len(verify.VerifySpecTypeSignatures(repoRoot, srcDir, contractRoots)) > 0 {
-		return false
-	}
-	return len(verify.VerifyExecutableObligations(repoRoot, contractRoots)) == 0
+	twin, err := store.GetTask(trimmed)
+	return err == nil && twin != nil && twin.Status == task.StatusDone
 }
 
-func recordReleaseReceipt(repoRoot, wtPath, key, rawWalkthrough, now string, report *verify.PipelineReport, specDigests map[string]string) {
-	revCmd := workspace.SafeGitCommand(repoRoot, "rev-parse", "HEAD")
-	revOut, err := revCmd.Output()
-	if err != nil {
-		return
+func collectAutoSealedIntentSpecDigests(repoRoot string, store task.TaskStore, t *task.TaskRecord, touchedFiles []string, sc syncSpecConfig) map[string]string {
+	if !sc.contractsActive || !isTwinAlreadySynced(store, t.TwinKey) {
+		return nil
 	}
-	commitSHA := strings.TrimSpace(string(revOut))
-	if len(commitSHA) != 40 {
-		return
+	touchedDigests := task.CollectReferencedSpecDigestsWithRoots(repoRoot, touchedFiles, "", sc.intentRoots)
+	if len(touchedDigests) == 0 {
+		return nil
 	}
-
-	walkthroughContent := diag.NormalizeAndScrubWalkthrough(repoRoot, wtPath, rawWalkthrough)
-	gatesPassed := 42
-	if report != nil && report.GatesPassed >= 42 {
-		gatesPassed = report.GatesPassed
+	touchedSpecs := make([]string, 0, len(touchedDigests))
+	for specPath := range touchedDigests {
+		touchedSpecs = append(touchedSpecs, specPath)
 	}
-
-	tokenID := resolveCapBACTokenID(key)
-	receipt := task.ComputeReleaseReceipt(key, commitSHA, now, tokenID)
-	payload := task.ReleaseNotePayload{
-		TaskKey:            key,
-		CommitSHA:          commitSHA,
-		Timestamp:          now,
-		Phase:              "SYNC",
-		DoDGatesPassed:     gatesPassed,
-		CapBACTokenID:      tokenID,
-		SessionID:          resolveTaskSyncSessionID(repoRoot, key),
-		HookTrace:          buildReleaseHookTraceSnapshot(wtPath),
-		SpecDigests:        specDigests,
-		WalkthroughContent: walkthroughContent,
-		SHA256Receipt:      receipt,
+	sort.Strings(touchedSpecs)
+	srcDir := filepath.Join(repoRoot, "substrate", "src")
+	if len(intentlint.VerifySpecTypeSignatures(repoRoot, srcDir, touchedSpecs)) > 0 || len(intentlint.VerifyExecutableObligations(repoRoot, touchedSpecs)) > 0 {
+		return nil
 	}
-	if report != nil {
-		payload.SensorSummary = report.SensorSummary
-		payload.UnindexedExtensions = report.UnindexedExtensions
-	}
-
-	if noteErr := task.RecordReleaseNote(repoRoot, "", payload); noteErr != nil {
-		fmt.Printf("⚠️  %s %v\n", tui.UiWarnStyle.Render("Warning: failed recording git note release receipt:"), noteErr)
-		return
-	}
-	fmt.Printf("📜 %s %s\n",
-		tui.UiSuccessStyle.Render("Cryptographic release receipt recorded in Git Notes"),
-		tui.UiMutedStyle.Render("(refs/notes/nomos/releases)"))
+	return touchedDigests
 }
 
 func resolveCapBACTokenID(key string) string {
@@ -259,19 +286,21 @@ func autoCommitDirtyWorktree(wtPath, key string, rec *task.TaskRecord, walkthrou
 	if discardPureWhitespaceAfterTaskCommit(wtPath, key, string(out)) {
 		return nil
 	}
-	var title string
-	if rec != nil {
-		title = rec.Title
+	return taskcmd.RunTaskCommitCmd([]string{key}, buildAutoCommitOptions(wtPath, rec, walkthroughPath, rawWalkthrough))
+}
+
+func buildAutoCommitOptions(wtPath string, rec *task.TaskRecord, walkthroughPath, rawWalkthrough string) *taskcmd.CommitCmdOptions {
+	rationale := ""
+	if strings.TrimSpace(walkthroughPath) == "" {
+		rationale = strings.TrimSpace(rawWalkthrough)
 	}
-	opts := &commitmsg.CommitCmdOptions{
+	return &taskcmd.CommitCmdOptions{
 		Dir:             wtPath,
-		Summary:         title,
-		Rationale:       strings.TrimSpace(rawWalkthrough),
+		Rationale:       rationale,
 		WalkthroughFile: walkthroughPath,
 		TaskRecord:      rec,
 		AutoStage:       true,
 	}
-	return runTaskCommitCmd([]string{key}, opts)
 }
 
 func discardPureWhitespaceAfterTaskCommit(wtPath, key, porcelain string) bool {

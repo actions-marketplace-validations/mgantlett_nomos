@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestVerifyScopeAndTDDModeHelpers(t *testing.T) {
 	var nilQG *QualityGatesConfig
@@ -83,3 +87,35 @@ func TestVerifyScopeAndTDDModeHelpers(t *testing.T) {
 	}
 }
 
+func TestContractSurfaceEnableOverrides_OmittedVsExplicit(t *testing.T) {
+	dir := t.TempDir()
+	load := func(name, content string) *EcosystemConfig {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		cfg, err := LoadConfig(p)
+		if err != nil {
+			t.Fatalf("LoadConfig(%s): %v", name, err)
+		}
+		return cfg
+	}
+
+	omitted := load("omitted.yaml", "project: auto\ndefault_branch: main\ngovernance:\n  quality_gates:\n    contracts:\n      infra:\n        fail_on_orphan_env: true\n")
+	cb := omitted.Governance.QualityGates.GetContractsBoundary()
+	if cb.Infra.IsExplicitlyDisabled() || cb.Membrane.IsExplicitlyDisabled() {
+		t.Fatalf("expected omitted enabled keys to stay auto-armable, got infra=%+v membrane=%+v", cb.Infra, cb.Membrane)
+	}
+
+	disabled := load("disabled.yaml", "project: optout\ndefault_branch: main\ngovernance:\n  quality_gates:\n    contracts:\n      infra:\n        enabled: false\n      membrane:\n        enabled: false\n")
+	dcb := disabled.Governance.QualityGates.GetContractsBoundary()
+	if !dcb.Infra.IsExplicitlyDisabled() || !dcb.Membrane.IsExplicitlyDisabled() {
+		t.Fatalf("expected explicit enabled:false to mark IsExplicitlyDisabled, got infra=%+v membrane=%+v", dcb.Infra, dcb.Membrane)
+	}
+
+	enabled := load("enabled.yaml", "project: on\ndefault_branch: main\ngovernance:\n  quality_gates:\n    contracts:\n      infra:\n        enabled: true\n      membrane:\n        enabled: true\n")
+	ecb := enabled.Governance.QualityGates.GetContractsBoundary()
+	if !ecb.Infra.Enabled || ecb.Infra.IsExplicitlyDisabled() || ecb.Membrane == nil || !ecb.Membrane.Enabled || ecb.Membrane.IsExplicitlyDisabled() {
+		t.Fatalf("expected explicit enabled:true to stay active, got infra=%+v membrane=%+v", ecb.Infra, ecb.Membrane)
+	}
+}

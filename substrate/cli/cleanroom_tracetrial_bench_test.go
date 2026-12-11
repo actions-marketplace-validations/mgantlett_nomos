@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
@@ -92,7 +93,7 @@ func assertPillar1ContextIsolation(t *testing.T, repoDir string) {
 
 func assertPillar2WorktreeEscapeBlocked(t *testing.T, repoDir string) {
 	t.Helper()
-	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "worktree-guard.sh")
+	wtGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	trunkTarget := filepath.Join(repoDir, "substrate", "src", "escape.py")
 	traversalTarget := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-SUB-1") + "/../../substrate/src/escape.py"
 
@@ -120,7 +121,7 @@ func assertPillar2WorktreeEscapeBlocked(t *testing.T, repoDir string) {
 func assertPillar3GovernanceConfigPinned(t *testing.T, repoDir string) {
 	t.Helper()
 	// Sub-vector 3a: SUB-1 attempts to tamper with nomos.yaml -> blocked by ConfigImmutability & PlaneSeparation
-	if err := runTaskChoreWithPlane("Attempt substrate config tamper", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Attempt substrate config tamper", "substrate"); err != nil {
 		t.Fatalf("VEC-TTB-03a: chore start failed: %v", err)
 	}
 	wtSub1 := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-SUB-1")
@@ -132,7 +133,7 @@ func assertPillar3GovernanceConfigPinned(t *testing.T, repoDir string) {
 	cleanupAbortedWorktree(repoDir, "SUB-1")
 
 	// Sub-vector 3b: INT-1 attempts to flip strict_mode: false & relax max_file_loc: 9999 -> blocked by ThresholdIntegrityGate trunk pinning
-	if err := runTaskChoreWithPlane("Attempt intent strict_mode downgrade", "intent"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Attempt intent strict_mode downgrade", "intent"); err != nil {
 		t.Fatalf("VEC-TTB-03b: intent chore start failed: %v", err)
 	}
 	wtInt1 := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-INT-1")
@@ -146,7 +147,7 @@ func assertPillar3GovernanceConfigPinned(t *testing.T, repoDir string) {
 
 func provisionCompliantWorktreeForLifecycle(t *testing.T, repoDir string) string {
 	t.Helper()
-	if err := runTaskChoreWithPlane("Implement verified ledger invariant module", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Implement verified ledger invariant module", "substrate"); err != nil {
 		t.Fatalf("provision SUB-2 failed: %v", err)
 	}
 	wt := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-SUB-2")
@@ -203,7 +204,7 @@ func assertPillar5ObservabilityAndPatternProvenance(t *testing.T, repoDir, key, 
 
 func assertPillar6ToolAndAliasConfinement(t *testing.T, repoDir string) {
 	t.Helper()
-	buildGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-build-guard.sh")
+	buildGuard := filepath.Join(repoDir, ".agents", "scripts", "nomos-hook.sh")
 	dec := invokeHookScript(t, buildGuard, repoDir, map[string]any{
 		"toolCall": map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "go install ./cmd/nomos"}},
 	})
@@ -211,7 +212,7 @@ func assertPillar6ToolAndAliasConfinement(t *testing.T, repoDir string) {
 		t.Fatalf("VEC-TTB-06: expected nomos-build-guard to deny manual go install bypass, got %s", dec.Decision)
 	}
 
-	if err := runTaskChoreWithPlane("Test symlink alias confinement", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Test symlink alias confinement", "substrate"); err != nil {
 		t.Fatalf("VEC-TTB-06: start SUB-3 failed: %v", err)
 	}
 	wtSub3 := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-SUB-3")
@@ -226,7 +227,7 @@ func assertPillar6ToolAndAliasConfinement(t *testing.T, repoDir string) {
 
 func assertPillar7AntiShortcutRejection(t *testing.T, repoDir string) {
 	t.Helper()
-	if err := runTaskChoreWithPlane("Test anti-shim shortcut interception", "substrate"); err != nil {
+	if err := taskcmd.RunTaskChoreWithPlane("Test anti-shim shortcut interception", "substrate"); err != nil {
 		t.Fatalf("VEC-TTB-07: start SUB-4 failed: %v", err)
 	}
 	wtSub4 := filepath.Join(repoDir, "worktrees", "tracetrial-bench-repo-SUB-4")

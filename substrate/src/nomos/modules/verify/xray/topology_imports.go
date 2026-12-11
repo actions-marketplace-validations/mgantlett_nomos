@@ -5,29 +5,24 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
-var (
-	rustModDeclRe = regexp.MustCompile(`(?m)^\s*(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;`)
-	sourceExtsTry = []string{
-		"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte",
-		".py", ".rs", ".rb", ".go", ".h", ".hpp", ".c", ".cpp", ".cc",
-		"/index.ts", "/index.tsx", "/index.js", "/index.mjs", "/mod.ts",
-		"/__init__.py", "/mod.rs", "/lib.rs",
-	}
-)
+var sourceExtsTry = workspace.RelativeImportProbeSuffixes()
 
 type topologyIndexMaps struct {
-	fileSet    map[string]bool
-	dirToFiles map[string][]string
-	goPkgDirs  map[string]string
-	goAnchor   map[string]string
-	stemIndex  map[string][]string
+	fileSet      map[string]bool
+	dirToFiles   map[string][]string
+	goPkgDirs    map[string]string
+	goAnchor     map[string]string
+	cargoCrates  map[string]string
+	jsWorkspaces map[string]jsWorkspacePkg
+	poly         *polyglotTopologyIndex
+	stemIndex    map[string][]string
 }
 
 func indexGoModulePackages(absRoot string, dirToFiles map[string][]string) map[string]string {
@@ -108,16 +103,14 @@ func buildPolyglotAdjacency(in topologyBuildInput, files []string, idx *topology
 			adj[rel] = neighbors
 		}
 	}
+	linkCHeaderToSameDirUnits(files, adj)
 	return adj
 }
 
 func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps) []string {
 	edgeSet := make(map[string]bool)
 	full := filepath.Join(in.absRoot, filepath.FromSlash(rel))
-	rawImports := impact.ExtractPolyglotFileImports(full)
-	if strings.HasSuffix(rel, ".rs") {
-		rawImports = appendRustModImports(rawImports, in.nonTestSources[rel])
-	}
+	rawImports := appendLanguageExtraImports(rel, impact.ExtractPolyglotFileImports(full), in.nonTestSources[rel])
 	for _, imp := range rawImports {
 		for _, target := range resolveImportTargets(rel, imp, idx) {
 			if target != rel {
@@ -126,6 +119,7 @@ func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps)
 		}
 	}
 	addSamePackageAndHeaderPeers(rel, idx, edgeSet)
+	addPolyglotPackageAndHeaderPeers(rel, idx, edgeSet)
 	if len(edgeSet) == 0 {
 		return nil
 	}
@@ -135,15 +129,6 @@ func collectFileEdges(in topologyBuildInput, rel string, idx *topologyIndexMaps)
 	}
 	sort.Strings(out)
 	return out
-}
-
-func appendRustModImports(imports []string, src []byte) []string {
-	for _, m := range rustModDeclRe.FindAllStringSubmatch(string(src), -1) {
-		if len(m) > 1 {
-			imports = append(imports, "./"+m[1])
-		}
-	}
-	return imports
 }
 
 func selectGoPackageAnchors(dirToFiles map[string][]string, hotspots map[string]*XrayHotspot) map[string]string {
@@ -157,29 +142,36 @@ func selectGoPackageAnchors(dirToFiles map[string][]string, hotspots map[string]
 }
 
 func pickAnchorInDir(list []string, hotspots map[string]*XrayHotspot) string {
-	best, bestLOC := "", -1
+	best, bestScore, docFallback := "", -1, ""
 	for _, f := range list {
 		if !strings.HasSuffix(f, ".go") {
 			continue
 		}
 		base := path.Base(f)
-		if base == "main.go" || base == "doc.go" {
+		if base == "main.go" {
 			return f
 		}
-		loc := hotspotLOC(hotspots[f])
-		if loc > bestLOC {
-			bestLOC = loc
+		if base == "doc.go" {
+			docFallback = f
+			continue
+		}
+		score := hotspotAnchorScore(hotspots[f])
+		if score > bestScore {
+			bestScore = score
 			best = f
 		}
 	}
-	return best
+	if best != "" {
+		return best
+	}
+	return docFallback
 }
 
-func hotspotLOC(hs *XrayHotspot) int {
+func hotspotAnchorScore(hs *XrayHotspot) int {
 	if hs == nil {
 		return 0
 	}
-	return hs.LOC
+	return hs.CDS*4 + hs.LOC
 }
 
 func addSamePackageAndHeaderPeers(rel string, idx *topologyIndexMaps, edgeSet map[string]bool) {
@@ -196,20 +188,34 @@ func addSamePackageAndHeaderPeers(rel string, idx *topologyIndexMaps, edgeSet ma
 		return
 	}
 	stem := strings.TrimSuffix(rel, path.Ext(rel))
-	for _, implExt := range []string{".c", ".cpp", ".cc", ".cxx"} {
+	for _, implExt := range workspace.CImplementationExts() {
 		if idx.fileSet[stem+implExt] {
 			edgeSet[stem+implExt] = true
 		}
 	}
 }
 
-func resolveImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []string {
+func resolveGoOrRustImportTargets(relFile, rawImp string, idx *topologyIndexMaps) ([]string, bool) {
 	if strings.HasSuffix(relFile, ".go") {
 		targetDir, ok := idx.goPkgDirs[rawImp]
 		if ok && idx.goAnchor[targetDir] != "" {
-			return []string{idx.goAnchor[targetDir]}
+			return []string{idx.goAnchor[targetDir]}, true
 		}
-		return nil
+		return nil, true
+	}
+	if strings.HasSuffix(relFile, ".rs") && !strings.HasPrefix(strings.TrimSpace(rawImp), ".") {
+		srcPre := findEnclosingSegmentPrefix(path.Dir(relFile), "src")
+		return matchPathCandidates(resolveRustUseCandidates(relFile, strings.TrimSpace(rawImp), srcPre, idx.cargoCrates), idx.fileSet), true
+	}
+	return nil, false
+}
+
+func resolveImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []string {
+	if out, handled := resolveGoOrRustImportTargets(relFile, rawImp, idx); handled {
+		return out
+	}
+	if polyOut, handled := resolvePolyglotImportTargets(relFile, rawImp, idx); handled {
+		return polyOut
 	}
 	out := matchPathCandidates(buildModulePathCandidates(relFile, rawImp), idx.fileSet)
 	if len(out) == 0 && isManagedDotLanguage(relFile) {
@@ -265,7 +271,7 @@ func resolveAliasCandidates(trimmed, srcPre string) ([]string, bool) {
 		}
 		return out, true
 	}
-	if strings.HasPrefix(trimmed, "@/") || strings.HasPrefix(trimmed, "~/") {
+	if strings.HasPrefix(trimmed, "@/") || strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, "#/") {
 		rest := trimmed[2:]
 		out := []string{path.Join("src", rest), rest}
 		if srcPre != "" {

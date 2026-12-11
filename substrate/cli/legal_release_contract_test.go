@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -92,9 +93,12 @@ func operationalSurfaceContractCases() []repoContractCase {
 			mustHave: []string{
 				"go-version-file: 'substrate/go.mod'",
 				"go -C substrate test ./...",
+				"node --test test/extension.test.js",
+				"macos-latest",
+				"windows-latest",
 				"verify --all --strict",
 				"verify proof",
-				"needs: verify",
+				"needs: [verify, cross_platform_smoke]",
 				"id-token: write",
 				"registry.npmjs.org",
 				"registry.modelcontextprotocol.io",
@@ -134,8 +138,9 @@ func operationalSurfaceContractCases() []repoContractCase {
 				"https://arxiv.org/abs/2610.32285",
 				"https://github.com/TraceLite-AI/TraceTrial-Bench",
 				"Receipt-Gated Episodic Memory",
-				"Multi-Seat CapBAC Leases & Cross-Repo DAGs",
-				"https://sophialabs.ca/sovereign#nomos-code",
+				"Apache License, Version 2.0",
+				"https://sophialabs.ca/editions",
+				"https://sophialabs.ca/sovereign",
 				"https://sophialabs.ca/api/xray/badge/mgantlett/nomos.svg",
 				"https://sophialabs.ca/system/analytics",
 				"intent/assets/nomos_hero_terminal.svg",
@@ -145,11 +150,13 @@ func operationalSurfaceContractCases() []repoContractCase {
 				"Autonomous Tier 2 Coding Agent",
 				"Cockpit Control Plane",
 				"nomos_hero_demo.gif",
+				"🔒 Sovereign Edition",
+				"Self-Dogfooding Velocity",
 			},
 		},
 		{
 			name:    "TC-REL-013 commit_scope contains zero sovereign UI directory special-cases",
-			relPath: filepath.Join("substrate", "cli", "commitmsg", "commit_scope.go"),
+			relPath: filepath.Join("substrate", "cli", "taskcmd", "commit_scope.go"),
 			forbid:  []string{"cockpit-ui", "cockpit"},
 		},
 		{
@@ -255,6 +262,17 @@ func operationalSurfaceContractCases() []repoContractCase {
 			forbid: []string{"cockpit"},
 		},
 		{
+			name:    "Context7 indexing manifest exposes curated docs and Day-0 agent rules",
+			relPath: "context7.json",
+			mustHave: []string{
+				`"https://context7.com/schema/context7.json"`,
+				`"Nomos Open-Core"`,
+				`"excludeFolders"`,
+				`https://sophialabs.ca/mcp`,
+			},
+			forbid: []string{"cockpit", "Nomos Harness"},
+		},
+		{
 			name:    "npm launcher script verifies SHA-256 checksums before execution",
 			relPath: filepath.Join("packaging", "npm", "bin", "nomos-cli.mjs"),
 			mustHave: []string{
@@ -311,6 +329,9 @@ func TestAURPKGBUILD_SHA256AndPackageExecution(t *testing.T) {
 		t.Fatalf("expected 2 pinned 64-hex SHA-256 sums in PKGBUILD, got %d", len(matches))
 	}
 
+	if runtime.GOOS != "linux" {
+		return
+	}
 	bashBin, bErr := exec.LookPath("bash")
 	if bErr != nil {
 		return

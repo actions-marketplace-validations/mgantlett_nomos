@@ -1,14 +1,13 @@
-// Package hookcmd implements Branch Guard PreToolUse, Stop, and post-commit hook logic.
 package hookcmd
 
 import (
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
@@ -17,6 +16,38 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// evaluateTrunkShellRedirectGuard blocks unquoted shell output redirects ('>' / '>>')
+// targeting files on a Nomos-governed protected trunk outside '/worktrees/' and '/.tmp/'.
+func evaluateTrunkShellRedirectGuard(cmdLine, baseCwd, hermeticDir string) shellguard.HookDecision {
+	if hermeticDir != "" {
+		return shellguard.AllowDecision()
+	}
+	for _, redir := range shellguard.ExtractTrackedShellRedirects(cmdLine, baseCwd) {
+		if dec := checkRedirectTargetAgainstTrunk(redir.Target, redir.Cwd); dec.Decision == hookDecisionDeny {
+			return dec
+		}
+	}
+	return shellguard.AllowDecision()
+}
+
+func checkRedirectTargetAgainstTrunk(rawTarget, cwd string) shellguard.HookDecision {
+	resolved := shellguard.NormalizeCanonicalPath(rawTarget, cwd)
+	if isPermittedWorktreePath(resolved, cwd) {
+		return shellguard.AllowDecision()
+	}
+	if repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(resolved); isBranch {
+		return evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch, cfg)
+	}
+	repoRoot := findRepoRootFast(filepath.Dir(resolved))
+	if repoRoot == "" || !hasExplicitNomosConfig(resolved, repoRoot) {
+		return shellguard.AllowDecision()
+	}
+	return shellguard.DenyDecision(fmt.Sprintf(
+		"❌ [NOMOS INTERCEPT] Hermetic Worktree Violation (Law 3): Shell redirect targeting protected trunk path '%s' (resolved: '%s') is prohibited. Write temporary output to '.tmp/' or execute inside an isolated '/worktrees/' task directory.",
+		rawTarget, resolved,
+	))
+}
+
 // ResolveBranchGuardContext resolves repo root, config, active branch, and whether isolation_mode is branch.
 // @intent nomos_hermetic_worktree_spec.md
 func ResolveBranchGuardContext(dirOrPath string) (string, *config.EcosystemConfig, string, bool) {
@@ -24,24 +55,22 @@ func ResolveBranchGuardContext(dirOrPath string) (string, *config.EcosystemConfi
 	if start == "" {
 		return "", nil, "", false
 	}
-	if info, err := os.Stat(start); err == nil && !info.IsDir() {
-		start = filepath.Dir(start)
-	} else if os.IsNotExist(err) {
+	if info, err := os.Stat(start); (err == nil && !info.IsDir()) || os.IsNotExist(err) {
 		start = filepath.Dir(start)
 	}
 	repoRoot := findRepoRootFast(start)
 	if repoRoot == "" {
 		return "", nil, "", false
 	}
+	slashRoot := filepath.ToSlash(filepath.Clean(repoRoot))
 	if _, cfgErr := os.Stat(filepath.Join(repoRoot, constants.FileNomosYAML)); cfgErr != nil {
-		return filepath.ToSlash(filepath.Clean(repoRoot)), nil, "", false
+		return slashRoot, nil, "", false
 	}
 	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil || cfg == nil || cfg.Governance.Boundary.EffectiveIsolationMode() != config.IsolationModeBranch {
-		return filepath.ToSlash(filepath.Clean(repoRoot)), cfg, "", false
+		return slashRoot, cfg, "", false
 	}
-	branch := resolveCurrentGitBranchFast(repoRoot)
-	return filepath.ToSlash(filepath.Clean(repoRoot)), cfg, branch, true
+	return slashRoot, cfg, resolveCurrentGitBranchFast(repoRoot), true
 }
 
 func findRepoRootFast(start string) string {
@@ -78,12 +107,11 @@ func resolveGitDirFast(repoRoot string) string {
 	if rErr != nil {
 		return ""
 	}
-	line := strings.TrimSpace(string(raw))
-	const prefix = "gitdir:"
-	if !strings.HasPrefix(line, prefix) {
+	after, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+	if !ok {
 		return ""
 	}
-	gitDir := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+	gitDir := strings.TrimSpace(after)
 	if gitDir == "" {
 		return ""
 	}
@@ -94,16 +122,12 @@ func resolveGitDirFast(repoRoot string) string {
 }
 
 func resolveCurrentGitBranchFast(repoRoot string) string {
-	gitDir := resolveGitDirFast(repoRoot)
-	if gitDir != "" {
+	if gitDir := resolveGitDirFast(repoRoot); gitDir != "" {
 		if headRaw, err := os.ReadFile(filepath.Join(gitDir, "HEAD")); err == nil {
 			line := strings.TrimSpace(string(headRaw))
-			const refPrefix = "ref: "
-			const headsPrefix = "refs/heads/"
-			if strings.HasPrefix(line, refPrefix) {
-				ref := strings.TrimSpace(strings.TrimPrefix(line, refPrefix))
-				if strings.HasPrefix(ref, headsPrefix) {
-					return strings.TrimPrefix(ref, headsPrefix)
+			if ref, ok := strings.CutPrefix(line, "ref: "); ok {
+				if br, brOK := strings.CutPrefix(strings.TrimSpace(ref), "refs/heads/"); brOK {
+					return br
 				}
 				return "HEAD"
 			}
@@ -112,10 +136,6 @@ func resolveCurrentGitBranchFast(repoRoot string) string {
 			}
 		}
 	}
-	return resolveCurrentGitBranch(repoRoot)
-}
-
-func resolveCurrentGitBranch(repoRoot string) string {
 	out, err := workspace.SafeGitCommand(repoRoot, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
 		return ""
@@ -130,10 +150,7 @@ func IsProtectedTrunkForConfig(branch string, cfg *config.EcosystemConfig) bool 
 	if trimmed == "" || trimmed == "HEAD" || workspace.IsProtectedBranch(trimmed) {
 		return true
 	}
-	if cfg != nil && strings.TrimSpace(cfg.DefaultBranch) != "" {
-		return strings.EqualFold(trimmed, strings.TrimSpace(cfg.DefaultBranch))
-	}
-	return false
+	return cfg != nil && strings.TrimSpace(cfg.DefaultBranch) != "" && strings.EqualFold(trimmed, strings.TrimSpace(cfg.DefaultBranch))
 }
 
 // SanitizeBranchSlug converts a git branch name into a deterministic uppercase trace/trap slug.
@@ -145,9 +162,7 @@ func SanitizeBranchSlug(branch string) string {
 		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			lastDash = false
-			continue
-		}
-		if !lastDash && b.Len() > 0 {
+		} else if !lastDash && b.Len() > 0 {
 			b.WriteByte('-')
 			lastDash = true
 		}
@@ -158,69 +173,50 @@ func SanitizeBranchSlug(branch string) string {
 // BranchTraceKey returns the canonical synthetic trace key for a feature branch in Branch Guard mode.
 // @intent nomos_hermetic_worktree_spec.md
 func BranchTraceKey(repoRoot, branch string) string {
-	canon := filepath.ToSlash(filepath.Clean(repoRoot))
-	return canon + "#branch:" + SanitizeBranchSlug(branch)
+	return filepath.ToSlash(filepath.Clean(repoRoot)) + "#branch:" + SanitizeBranchSlug(branch)
 }
 
 // ClearBranchSessionTrace deletes transient hook session trace state for repoRoot and branch.
 // @intent task_lifecycle_cli_spec.md
 func ClearBranchSessionTrace(repoRoot, branch string) {
-	if strings.TrimSpace(repoRoot) == "" || strings.TrimSpace(branch) == "" {
-		return
+	if strings.TrimSpace(repoRoot) != "" && strings.TrimSpace(branch) != "" {
+		ClearHookSessionTrace(BranchTraceKey(repoRoot, branch))
 	}
-	clearHookSessionTrace(BranchTraceKey(repoRoot, branch))
 }
 
 func isProtectedGovernanceTarget(resolved, repoRoot string) bool {
 	canonRoot := filepath.ToSlash(filepath.Clean(repoRoot))
-	canonTarget := filepath.ToSlash(filepath.Clean(resolved))
-	if !strings.HasPrefix(canonTarget, canonRoot+"/") {
+	rel, ok := strings.CutPrefix(filepath.ToSlash(filepath.Clean(resolved)), canonRoot+"/")
+	if !ok {
 		return false
 	}
-	rel := strings.TrimPrefix(canonTarget, canonRoot+"/")
 	switch rel {
 	case constants.FileNomosYAML, constants.FileNomosBaselineJSON, ".git/info/exclude":
 		return true
 	}
-	return strings.HasPrefix(rel, ".git/hooks/")
+	return shellguard.IsDotGitInternalPath(rel, "")
 }
 
 func evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch string, cfg *config.EcosystemConfig) shellguard.HookDecision {
 	if isProtectedGovernanceTarget(resolved, repoRoot) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason: fmt.Sprintf(
-				"Governance Tamper Guard: Direct agent mutation of '%s' (resolved: '%s') is prohibited in Branch Guard mode.",
-				rawTarget, resolved,
-			),
-		}
+		return shellguard.DenyDecision(fmt.Sprintf("Governance Tamper Guard: Direct agent mutation of '%s' (resolved: '%s') is prohibited in Branch Guard mode.", rawTarget, resolved))
 	}
-	if !strings.HasPrefix(resolved, repoRoot+"/") {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+	if !strings.HasPrefix(resolved, repoRoot+"/") || !IsProtectedTrunkForConfig(branch, cfg) {
+		return shellguard.AllowDecision()
 	}
-	if IsProtectedTrunkForConfig(branch, cfg) {
-		label := branch
-		if label == "" {
-			label = "main"
-		}
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason: fmt.Sprintf(
-				"Branch Guard: Direct mutation of '%s' on protected branch '%s' is prohibited. Create or switch to a feature branch via 'git switch -c feat/<slug>' (or 'fix/<slug>'), then edit files normally.",
-				rawTarget, label,
-			),
-		}
-	}
-	return shellguard.HookDecision{Decision: hookDecisionAllow}
+	label := shellguard.FirstNonEmpty(branch, "main")
+	return shellguard.DenyDecision(fmt.Sprintf(
+		"Branch Guard: Direct mutation of '%s' on protected branch '%s' is prohibited. Create or switch to a feature branch via 'git switch -c feat/<slug>' (or 'fix/<slug>'), then edit files normally.",
+		rawTarget, label,
+	))
 }
 
 func resolveBranchGuardScopeFromPayload(p *shellguard.HookPayload, hermeticDir string) (string, string, string) {
 	if p == nil || hermeticDir != "" {
 		return "", "", ""
 	}
-	baseCwd := resolveHookWorkspaceDir(p, "")
-	candidates := []string{p.TargetFile, p.Cwd, baseCwd}
-	candidates = append(candidates, p.WorkspacePaths...)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, "")
+	candidates := append([]string{p.TargetFile, p.Cwd, baseCwd}, p.WorkspacePaths...)
 	seen := make(map[string]bool, len(candidates))
 	for _, raw := range candidates {
 		if strings.TrimSpace(raw) == "" {
@@ -231,11 +227,9 @@ func resolveBranchGuardScopeFromPayload(p *shellguard.HookPayload, hermeticDir s
 			continue
 		}
 		seen[norm] = true
-		repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(norm)
-		if !isBranch || IsProtectedTrunkForConfig(branch, cfg) {
-			continue
+		if repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(norm); isBranch && !IsProtectedTrunkForConfig(branch, cfg) {
+			return BranchTraceKey(repoRoot, branch), repoRoot, branch
 		}
-		return BranchTraceKey(repoRoot, branch), repoRoot, branch
 	}
 	return "", "", ""
 }
@@ -282,28 +276,14 @@ func RunPostCommitDistillationWithWriter(targetDir string, out io.Writer) {
 		return
 	}
 	commitMsg := strings.TrimSpace(string(commitMsgOut))
-	var shortSHA string
-	if shortOut, sErr := workspace.SafeGitCommand(repoRoot, "log", "-1", "--format=%h").Output(); sErr == nil {
-		shortSHA = strings.ToUpper(strings.TrimSpace(string(shortOut)))
-	}
-	var touched []string
-	if filesOut, fErr := workspace.SafeGitCommand(repoRoot, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").Output(); fErr == nil {
-		for _, line := range strings.Split(strings.TrimSpace(string(filesOut)), "\n") {
-			if clean := strings.TrimSpace(line); clean != "" {
-				touched = append(touched, clean)
-			}
-		}
-	}
-
+	shortSHA, touched := readHeadCommitMetadata(repoRoot)
 	branchCatches := mem.QueryBranchShieldCatches(repoRoot, branch)
 	isFirstCommit := true
 	if summaryBefore, sErr := mem.QueryShieldSummary(repoRoot); sErr == nil && summaryBefore != nil {
 		isFirstCommit = summaryBefore.VerifiedCommits == 0
 	}
-
-	branchTaskKey := "BRANCH-" + SanitizeBranchSlug(branch)
 	distilledPitfalls := 0
-	if count, dErr := mem.DistillTaskLearnings(repoRoot, branchTaskKey, commitMsg, touched); dErr == nil {
+	if count, dErr := mem.DistillTaskLearnings(repoRoot, "BRANCH-"+SanitizeBranchSlug(branch), commitMsg, touched); dErr == nil {
 		distilledPitfalls = count
 	}
 	if shortSHA != "" {
@@ -316,13 +296,29 @@ func RunPostCommitDistillationWithWriter(targetDir string, out io.Writer) {
 	emitPostCommitShieldReceipt(out, branch, branchCatches, distilledPitfalls, isFirstCommit)
 }
 
+func readHeadCommitMetadata(repoRoot string) (string, []string) {
+	var shortSHA string
+	if shortOut, sErr := workspace.SafeGitCommand(repoRoot, "log", "-1", "--format=%h").Output(); sErr == nil {
+		shortSHA = strings.ToUpper(strings.TrimSpace(string(shortOut)))
+	}
+	var touched []string
+	if filesOut, fErr := workspace.SafeGitCommand(repoRoot, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").Output(); fErr == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(filesOut)), "\n") {
+			if clean := strings.TrimSpace(line); clean != "" {
+				touched = append(touched, clean)
+			}
+		}
+	}
+	return shortSHA, touched
+}
+
 func emitPostCommitShieldReceipt(out io.Writer, branch string, branchCatches, distilledPitfalls int, isFirstCommit bool) {
 	if out == nil || (branchCatches == 0 && distilledPitfalls == 0 && !isFirstCommit) {
 		return
 	}
 	if branchCatches == 0 && distilledPitfalls == 0 && isFirstCommit {
 		if _, err := fmt.Fprintf(out, "🛡️  Nomos: first verified commit on %s · run 'nomos status' anytime to view your Shield Scorecard\n", branch); err != nil {
-			// non-fatal receipt output
+			return
 		}
 		return
 	}
@@ -333,9 +329,8 @@ func emitPostCommitShieldReceipt(out io.Writer, branch string, branchCatches, di
 	if distilledPitfalls > 0 {
 		parts = append(parts, fmt.Sprintf("%d lesson(s) saved to memory", distilledPitfalls))
 	}
-	if _, err := fmt.Fprintf(out, "🛡️  Nomos: verified commit on %s · %s (run 'nomos status' for Shield Scorecard)\n",
-		branch, strings.Join(parts, " · ")); err != nil {
-		// non-fatal receipt output
+	if _, err := fmt.Fprintf(out, "🛡️  Nomos: verified commit on %s · %s (run 'nomos status' for Shield Scorecard)\n", branch, strings.Join(parts, " · ")); err != nil {
+		return
 	}
 }
 
@@ -343,7 +338,7 @@ func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason stri
 	if p == nil || hermeticDir != "" {
 		return
 	}
-	baseCwd := resolveHookWorkspaceDir(p, "")
+	baseCwd := shellguard.ResolveWorkspaceDir(p, "")
 	repoRoot := findRepoRootFast(baseCwd)
 	if repoRoot == "" && p.TargetFile != "" {
 		repoRoot = findRepoRootFast(filepath.Dir(shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)))
@@ -351,13 +346,9 @@ func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason stri
 	if repoRoot == "" {
 		return
 	}
-	branch := resolveCurrentGitBranchFast(repoRoot)
-	cat := mem.ShieldCategorySecurityAirlock
-	gate := "PreToolGuard"
-	lower := strings.ToLower(reason)
-	if strings.Contains(lower, "branch guard") || strings.Contains(lower, "protected branch") || strings.Contains(lower, "trunk") {
-		cat = mem.ShieldCategoryTrunkGuard
-		gate = "BranchGuard"
+	cat, gate := mem.ShieldCategorySecurityAirlock, "PreToolGuard"
+	if hasAnySubstring(strings.ToLower(reason), "branch guard", "protected branch", "trunk") {
+		cat, gate = mem.ShieldCategoryTrunkGuard, "BranchGuard"
 	}
-	mem.RecordShieldEvent(repoRoot, cat, gate, branch, reason)
+	mem.RecordShieldEvent(repoRoot, cat, gate, resolveCurrentGitBranchFast(repoRoot), reason)
 }

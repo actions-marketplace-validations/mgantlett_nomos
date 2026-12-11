@@ -42,6 +42,26 @@ func TestComputeWorkspaceImpact_SkipsGoWalkOnPythonAndUsesGitGrep(t *testing.T) 
 	}
 }
 
+func TestIsTestSourceFile_RecognizesRustAndDirectoryTests(t *testing.T) {
+	cases := []struct {
+		rel  string
+		want bool
+	}{
+		{"tests/cockpit/app/tests.rs", true},
+		{"crates/delve/tests/render/overworld__arena_tests.rs", true},
+		{"src/benches/perf.rs", true},
+		{"src/__tests__/helper.ts", true},
+		{"cockpit/src/foo_tests.rs", true},
+		{"cockpit/src/ui/draw.rs", false},
+		{"crates/delve/src/rules/cards.rs", false},
+	}
+	for _, tc := range cases {
+		if got := impact.IsTestSourceFile(tc.rel); got != tc.want {
+			t.Fatalf("IsTestSourceFile(%q) = %v, want %v", tc.rel, got, tc.want)
+		}
+	}
+}
+
 func writeTestFile(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -1,5 +1,3 @@
-// Package tui implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package tui
 
 const (
@@ -30,7 +28,7 @@ and installs Git pre-commit/commit-msg/post-commit/pre-push defense hooks.`
   nomos init --agents claude,cursor
   nomos init --worktrees --strict`
 
-	HelpXrayLong = `Execute a zero-init, read-only structural debt and AI-hangover scan across 11 languages.
+	HelpXrayLong = `Execute a zero-init, read-only structural debt and AI-hangover scan across 12 languages.
 Evaluates Type-2 structural clones, >400 LOC monoliths, oversized/complex functions, empty stubs,
 skipped tests, and CWE sinks in under 2 seconds without writing files or touching SQLite.`
 	HelpXrayExample = `  nomos xray
@@ -85,6 +83,11 @@ nomos verify executes, and block container-sandbox exits with syntax or verifier
 Extracts verified trap-to-fix lessons and structural commit patterns into local mneme.db and clears branch trace state.`
 	HelpHookPostCommitExample = `  nomos hook post-commit
   nomos hook post-commit --dir ./my-service`
+
+	HelpHookPrePushLong = `Enforce CapBAC Information Flow Control (IFC) taint state before Git pushes execute.
+Rejects pushes while untrusted external or MCP session taints remain active until nomos verify passes with exit code 0.`
+	HelpHookPrePushExample = `  nomos hook pre-push
+  nomos hook pre-push --dir ./my-service`
 
 	HelpHookInstallLong = `Additively install or merge Nomos lifecycle hooks (SessionStart, PreToolUse,
 PostToolUse, and Stop/AfterAgent) across Claude Code, Gemini CLI, OpenCode, Cursor,

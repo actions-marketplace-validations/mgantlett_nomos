@@ -1,4 +1,3 @@
-// Package impact implements modern credential token scanning and dependency manifest locks.
 package impact
 
 import (
@@ -128,15 +127,68 @@ func ScanLockedDependencyMutations(ctx *vscope.VerifyContext, root string, lockD
 		if !lockedDependencyManifests[base] {
 			continue
 		}
-		if base == "package.json" && isPackageJSONMetadataOnlyChange(root, rel) {
+		if base == "package.json" && (isPackageJSONMetadataOnlyChange(root, rel) || isZeroDepPackagingPackageJSON(root, rel)) {
 			continue
 		}
 		if base == "pyproject.toml" && IsZeroDepPackagingPyproject(root, rel) {
 			continue
 		}
+		if (base == "go.mod" || base == "go.sum") && isPureGoDependencyPruning(root, rel) {
+			continue
+		}
 		violations = append(violations, rel+" (dependency manifest locked via boundary.lock_dependencies)")
 	}
 	return violations
+}
+
+func isPureGoDependencyPruning(root, rel string) bool {
+	slashRel := filepath.ToSlash(rel)
+	headBytes, err := workspace.SafeGitCommand(root, "show", "HEAD:"+slashRel).Output()
+	if err != nil {
+		return false
+	}
+	wtBytes, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(slashRel)))
+	if err != nil {
+		return false
+	}
+	return isStrictLineSubsetWithPreservedHeader(string(headBytes), string(wtBytes), strings.EqualFold(filepath.Base(slashRel), "go.mod"))
+}
+
+func isStrictLineSubsetWithPreservedHeader(headRaw, wtRaw string, requireModuleHeader bool) bool {
+	headSet := make(map[string]bool)
+	var headMod, headGo string
+	for _, rawLine := range strings.Split(headRaw, "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed != "" {
+			headSet[trimmed] = true
+			headMod, headGo = captureGoModDirectives(trimmed, headMod, headGo)
+		}
+	}
+	var wtMod, wtGo string
+	for _, rawLine := range strings.Split(wtRaw, "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" {
+			continue
+		}
+		if !headSet[trimmed] {
+			return false
+		}
+		wtMod, wtGo = captureGoModDirectives(trimmed, wtMod, wtGo)
+	}
+	if !requireModuleHeader {
+		return true
+	}
+	return wtMod != "" && wtMod == headMod && wtGo == headGo
+}
+
+func captureGoModDirectives(trimmed, curMod, curGo string) (string, string) {
+	if strings.HasPrefix(trimmed, "module ") {
+		return trimmed, curGo
+	}
+	if strings.HasPrefix(trimmed, "go ") {
+		return curMod, trimmed
+	}
+	return curMod, curGo
 }
 
 // IsZeroDepPackagingPyproject validates zero-dependency packaging manifests (@intent task_lifecycle_cli_spec.md).
@@ -160,6 +212,19 @@ func IsZeroDepPackagingPyproject(root, rel string) bool {
 		}
 	}
 	return false
+}
+
+func isZeroDepPackagingPackageJSON(root, rel string) bool {
+	slashRel := filepath.ToSlash(rel)
+	if !strings.HasPrefix(slashRel, "packaging/") {
+		return false
+	}
+	wtBytes, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(slashRel)))
+	if err != nil {
+		return false
+	}
+	wtGraph, ok := extractPackageJSONLockedGraph(wtBytes)
+	return ok && string(wtGraph) == "{}"
 }
 
 func isPackageJSONMetadataOnlyChange(root, rel string) bool {

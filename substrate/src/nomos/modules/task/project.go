@@ -79,4 +79,3 @@ func IsInProgressStatus(status Status) bool {
 		return false
 	}
 }
-

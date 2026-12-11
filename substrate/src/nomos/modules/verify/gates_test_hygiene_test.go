@@ -3,7 +3,6 @@ package verify
 import (
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
@@ -17,7 +16,7 @@ func TestMergeGoCoverProfilesAndLivePersistence(t *testing.T) {
 	base := []byte("mode: set\nexample.com/mod/a.go:3.10,5.2 2 1\nexample.com/mod/b.go:4.12,8.2 3 0\n")
 	overlay := []byte("mode: set\nexample.com/mod/b.go:4.12,8.2 3 1\nexample.com/mod/c.go:2.8,4.2 1 1\n")
 
-	merged := string(polyrun.MergeGoCoverProfiles(base, overlay))
+	merged := string(polygate.MergeGoCoverProfiles(base, overlay))
 	if !strings.HasPrefix(merged, "mode: set\n") {
 		t.Fatalf("expected mode header, got %q", merged)
 	}
@@ -33,7 +32,7 @@ func TestMergeGoCoverProfilesAndLivePersistence(t *testing.T) {
 
 	repoDir := initGitTestRepo(t)
 	ctx := &vscope.VerifyContext{RepoRoot: repoDir, WorktreePath: repoDir, AllFiles: true}
-	rec := polyrun.ExecuteGoTestWithCoverage(ctx, repoDir, filepath.Join(repoDir, "substrate"), "snap-cov")
+	rec := polygate.ExecuteGoTestWithCoverage(ctx, repoDir, filepath.Join(repoDir, "substrate"), "snap-cov")
 	if !rec.GoPassed {
 		t.Fatalf("expected Go suite pass: %s", rec.GoOutput)
 	}

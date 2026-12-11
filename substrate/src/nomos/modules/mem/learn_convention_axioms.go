@@ -1,4 +1,3 @@
-// Package mem consolidates multi-scope convention pitfalls and legacy habit patterns into scrubbed repository axioms.
 package mem
 
 import (
@@ -117,50 +116,59 @@ func consolidateConventionAxiomsFiltered(store *Store, filterNormRepo string) co
 	}
 	canonAxioms, superseded := deduplicateAndScrubConventionAxioms(store, records, filterNormRepo)
 	families := collectOpenCoreConventionFamilies(records, filterNormRepo)
-	familiesUpdated := 0
+	plans := make([]conventionPromotionPlan, 0, len(families))
 	for _, fam := range families {
-		updated, sup := promoteConventionFamilyBucket(store, fam, canonAxioms)
-		if updated {
-			familiesUpdated++
-			superseded += sup
+		if plan, ok := planConventionFamilyPromotion(fam, canonAxioms); ok {
+			plans = append(plans, plan)
 		}
 	}
+	familiesUpdated, promotedSuperseded := store.applyConventionPromotionsBatchTx(plans, canonAxioms)
+	superseded += promotedSuperseded
 	superseded += retireConventionHabitPatterns(store, records, canonAxioms, filterNormRepo)
 	return conventionConsolidationCounts{superseded: superseded, families: familiesUpdated}
 }
 
-// promoteConventionFamilyBucket upserts the canonical convention axiom for a qualifying family and supersedes sibling cards.
-func promoteConventionFamilyBucket(store *Store, fam *conventionFamilyBucket, canonAxioms map[string]*Memory) (bool, int) {
+// planConventionFamilyPromotion builds a promotion plan purely in memory for a qualifying convention family.
+func planConventionFamilyPromotion(fam *conventionFamilyBucket, canonAxioms map[string]*Memory) (conventionPromotionPlan, bool) {
 	if len(fam.activeCards) == 0 {
-		return false, 0
+		return conventionPromotionPlan{}, false
 	}
 	axTopic := "axiom:" + fam.gateSlug
 	axKey := normalizeConventionRepoKey(fam.repoID) + "|" + axTopic
 	existing := canonAxioms[axKey]
 	if existing == nil && len(fam.scopes) < 2 && fam.totalHits < 3 {
-		return false, 0
+		return conventionPromotionPlan{}, false
 	}
-	canonRec := upsertOpenCoreConventionAxiom(store, fam, axTopic, existing)
-	if canonRec == nil {
-		return false, 0
+	var newRec *Memory
+	if existing == nil || existing.ID <= 0 {
+		newRec = buildConventionAxiomRecord(fam, axTopic)
+		if newRec == nil {
+			return conventionPromotionPlan{}, false
+		}
 	}
-	canonAxioms[axKey] = canonRec
-	return true, store.supersedeRecordsByIDs(fam.activeCards, canonRec.ID)
+	return conventionPromotionPlan{axKey: axKey, fam: fam, existing: existing, newRec: newRec}, true
 }
 
 // deduplicateAndScrubConventionAxioms normalizes convention axiom topics, supersedes duplicates, and scrubs truncated/path-polluted bodies.
 func deduplicateAndScrubConventionAxioms(store *Store, records []*Memory, filterNormRepo string) (map[string]*Memory, int) {
 	canonical := make(map[string]*Memory)
-	superseded := 0
+	var scrubs []axiomScrubMutation
+	var dups []axiomSupersedePair
 	for _, rec := range records {
 		rule, repoKey, ok := matchActiveConventionAxiom(rec, filterNormRepo)
 		if !ok {
 			continue
 		}
 		normTopic := "axiom:" + rule.canonical
-		store.normalizeAxiomTopicAndScrubContent(rec, normTopic, rule.title)
-		superseded += mergeCanonicalAxiomSlot(store, canonical, repoKey+"|"+normTopic, rec)
+		newContent := rebuildScrubbedAutonomicAxiomContent(rec.Content, rule.title)
+		if normTopic != rec.Topic || newContent != rec.Content {
+			scrubs = append(scrubs, axiomScrubMutation{rec: rec, normTopic: normTopic, newContent: newContent})
+		}
+		if dup, hasDup := selectCanonicalAxiomSlot(canonical, repoKey+"|"+normTopic, rec); hasDup {
+			dups = append(dups, dup)
+		}
 	}
+	superseded := store.applyAxiomDedupeBatchTx(scrubs, dups)
 	return canonical, superseded
 }
 
@@ -180,24 +188,18 @@ func matchActiveConventionAxiom(rec *Memory, filterNormRepo string) (conventionG
 	return rule, repoKey, ok
 }
 
-// mergeCanonicalAxiomSlot retains the highest-ID active axiom per key and supersedes duplicates.
-func mergeCanonicalAxiomSlot(store *Store, canonical map[string]*Memory, mapKey string, rec *Memory) int {
+// selectCanonicalAxiomSlot retains the highest-ID active axiom per key and returns any duplicate pair to supersede.
+func selectCanonicalAxiomSlot(canonical map[string]*Memory, mapKey string, rec *Memory) (axiomSupersedePair, bool) {
 	cur, exists := canonical[mapKey]
 	if !exists {
 		canonical[mapKey] = rec
-		return 0
+		return axiomSupersedePair{}, false
 	}
 	if rec.ID > cur.ID {
 		canonical[mapKey] = rec
-		if store.supersedeSingleRecord(cur.ID, rec.ID) {
-			return 1
-		}
-		return 0
+		return axiomSupersedePair{ID: cur.ID, CanonID: rec.ID}, true
 	}
-	if store.supersedeSingleRecord(rec.ID, cur.ID) {
-		return 1
-	}
-	return 0
+	return axiomSupersedePair{ID: rec.ID, CanonID: cur.ID}, true
 }
 
 // rebuildScrubbedAutonomicAxiomContent repairs 32-char truncated gate labels and scrubs workstation paths/stack offsets.
@@ -271,11 +273,8 @@ func appendConventionPitfallToBucket(out map[string]*conventionFamilyBucket, rec
 	}
 }
 
-// upsertOpenCoreConventionAxiom creates or returns the canonical scrubbed convention axiom for a qualifying family.
-func upsertOpenCoreConventionAxiom(store *Store, fam *conventionFamilyBucket, axTopic string, existing *Memory) *Memory {
-	if existing != nil && existing.ID > 0 {
-		return existing
-	}
+// buildConventionAxiomRecord constructs the canonical scrubbed convention axiom record in memory.
+func buildConventionAxiomRecord(fam *conventionFamilyBucket, axTopic string) *Memory {
 	if fam.newest == nil {
 		return nil
 	}
@@ -292,7 +291,7 @@ func upsertOpenCoreConventionAxiom(store *Store, fam *conventionFamilyBucket, ax
 	if taskID == "" {
 		taskID = "MNEME-GOVERNOR"
 	}
-	rec := &Memory{
+	return &Memory{
 		RepoID:  fam.repoID,
 		Kind:    KindAxiom,
 		Topic:   axTopic,
@@ -300,10 +299,6 @@ func upsertOpenCoreConventionAxiom(store *Store, fam *conventionFamilyBucket, ax
 		TaskID:  taskID,
 		Status:  StatusActive,
 	}
-	if err := store.Save(rec); err != nil {
-		return nil
-	}
-	return rec
 }
 
 // retireConventionHabitPatterns supersedes active pattern:habit:* records in favor of canonical convention axioms.

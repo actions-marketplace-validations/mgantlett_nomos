@@ -91,12 +91,13 @@ type SearchOptions struct {
 	Kind             MemoryKind
 	Topic            string
 	RepoID           string
+	RepoRoot         string
 	IncludeCrossRepo bool
 	IncludeInactive  bool
 	ReadOnly         bool
 }
 
-// RecallGuardrail summarizes a superseded ancestor or topic dead-end warning attached during recall (#RecallGuardrail).
+// RecallGuardrail summarizes a superseded ancestor, topic dead-end, or stale/drifted path warning attached during recall (#RecallGuardrail).
 type RecallGuardrail struct {
 	MemoryID int        `json:"memory_id"`
 	Kind     MemoryKind `json:"kind"`
@@ -132,6 +133,7 @@ type PitfallHygieneReport struct {
 type MaintainReport struct {
 	DuplicatesSuperseded int  `json:"duplicates_superseded"`
 	InactivePurged       int  `json:"inactive_purged"`
+	StaleAxiomsPruned    int  `json:"stale_axioms_pruned,omitempty"`
 	Vacuumed             bool `json:"vacuumed"`
 	WALCheckpointed      bool `json:"wal_checkpointed"`
 }
@@ -218,7 +220,7 @@ CREATE INDEX IF NOT EXISTS idx_shield_events_repo_branch ON shield_events(repo_i
 - `repo_id`: The canonical repository identifier (such as `nomos` or `acme-backend`).
 - `kind`: Enumeration partitioned by write provenance:
   - **Advisory Kinds** (eligible for CLI `nomos mem save`): `reflection`, `axiom`, `decision`, `fact`, `preference`, `architecture`.
-  - **Statutory Kinds** (minted strictly by 2PC `nomos task sync` after 42/42 verification): `pitfall`, `pattern`, `release`, `task`, `commit`, `review`, and `legacy_spec`.
+  - **Statutory Kinds** (minted strictly by 2PC `nomos task sync` after full DoD verification): `pitfall`, `pattern`, `release`, `task`, `commit`, `review`, and `legacy_spec`.
 - `topic`: Categorization label (such as `Architecture`, `Verification`, or `pattern:substrate/src/nomos/modules/mem`).
 - `content`: Markdown text of the reflection, pitfall fix, or verified structural blueprint.
 - `task_id`: Linked task key (`INT-734`, `SUB-1212`).
@@ -244,7 +246,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 - **Ebbinghaus Temporal Decay**: $\exp(-\lambda \times \text{age}_{\text{days}})$, with kind-specific $\lambda$ (`axiom`: $0.005$, `pattern`: $0.006$, `pitfall`: $0.008$, `reflection`: $0.02$, `release`/`task`/`commit`: $0.05$).
 - **Repository Locality Boost & Global Axiom Slot Cap**: Scoped searches (`opts.RepoID != ""` and `!opts.IncludeCrossRepo`) apply a $1.25\times$ multiplier to exact `repo_id` matches. Untyped repository queries (`opts.Kind == ""`) cap unscoped `global` `axiom` slots at $\max(1, \lfloor \text{limit} / 3 \rfloor)$ and backfill from overflow only when repository matches are sparse.
 - **Access Reinforcement & Per-Task Deduplication**: Applies $1.0 + 0.05 \times \min(\text{access\_count}, 10)$ during active worktree tasks at most once per `(task_id, memory_id)`. Passive `IDLE` orientation (`nomos handshake`, `nomos status`) and `nomos mem recall` run read-only (`SearchOptions.ReadOnly = true`) without inflating `access_count`.
-- **Recurrence-Aware Graduation & Clean-Streak Cooling (`RecallGraduationCandidates`)**: All 42 compiled Tier-C gates (`isBuiltInStructuralASTTopic`) bypass `nomos.yaml` graduation banners in Open-Core handshakes and route into `HotScopeReflex`. Policy-graduatable statutory pitfalls surface when topic recurrence $\ge 2$ or task-deduplicated `access_count >= 3`. Active head pitfalls cool out of `graduation_candidates` once `access_count >= 5` consecutive clean task recalls complete without re-tripping.
+- **Recurrence-Aware Graduation & Clean-Streak Cooling (`RecallGraduationCandidates`)**: All compiled Tier-C gates (`isBuiltInStructuralASTTopic`) bypass `nomos.yaml` graduation banners in Open-Core handshakes and route into `HotScopeReflex`. Policy-graduatable statutory pitfalls surface when topic recurrence $\ge 2$ or task-deduplicated `access_count >= 3`. Active head pitfalls cool out of `graduation_candidates` once `access_count >= 5` consecutive clean task recalls complete without re-tripping.
 - **Closed-Loop Hot-Scope AST Reflexes (`ResolveHotScopeReflex`)**: When built-in AST pitfalls in `relDir` reach recurrence $\ge 3$ with head `access_count < 5`, `ResolveHotScopeReflex` activates sensitized `EvaluateFastFileRadar` checks. Sensitized scopes tighten `V(G)` and `LOC` warnings from `80%` to `65%` and run inline `arity`, `unchecked_error_hygiene`, and `anti_shim` micro-probes. Reaching head `access_count >= 5` consecutive clean recalls cools the scope back to baseline `80%`.
 - **Symbol-Delta Pitfall Distillation (`DistillTaskLearnings`)**: When a buffered gate failure cites a repository file, 2PC sync parses verified post-fix AST symbols. Distillation prepends `Refactored <file> [<symbols>]` ahead of walkthrough prose.
 - **Unscoped One-Off Pitfall Cooling (`RecallRepoPitfalls`)**: Unscoped handshakes (`targetScope == "workspace"`) exclude `dead_end` notes, polyglot runner assertions, bare headers, pitfalls with `access_count >= 5`, and `1x` pitfalls older than `14d`. Unscoped ranking prioritizes recurring traps (`recurrence >= 2`), while scoped recall retains directory pitfalls and `dead_end` warnings.
@@ -252,6 +254,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 - **Repository Axiom Handshake Recall (`RecallRepoAxioms`)**: Handshake and task inception surface up to two active repository-scoped `axiom` records ranked by query similarity and reinforcement. Active task sessions reinforce recalled axioms at most once per `(task_id, memory_id)`.
 - **JIT Post-Edit Pitfall Recall & Trunk Pacing (`nomos hook post-tool`)**: First worktree mutation in `relDir` recalls matching directory pitfalls once via `RecallRepoPitfallsForTask` and records `relDir` in session trace. Trunk sessions (`wtRoot == ""`, `SessionID != ""`) track consecutive exploratory reads per session and emit pacing advisories at configured thresholds.
 - **Lineage & Dead-End Recall Guardrails (`RecallGuardrail`)**: `SearchWithOptions` attaches up to three `RecallGuardrail` warnings onto recalled `decision`, `axiom`, `architecture`, and `pattern` matches. Guardrails surface non-duplicate `SupersededBy` ancestors (`superseded_lineage`) and active same-topic `dead_end` or `pitfall` entries (`topic_dead_end`). `Store.Maintain` preserves non-duplicate `superseded` ancestors linked to active successors beyond the 30-day retention window while purging duplicate clones and `tombstoned` rows.
+- **Read-Time File-Reference Grounding & Drift Guardrails (`stale_reference`, `drifted_reference`)**: When `SearchOptions.RepoRoot` resolves an authoritative repository checkout, `SearchWithOptions` checks cited paths under existing top-level directories. Absent paths attach a `stale_reference` `RecallGuardrail` and demote all-absent records by `0.5x`. Existing files modified in Git after `Memory.CreatedAt` (`> 5m` grace) attach a `drifted_reference` `RecallGuardrail`. `RecallRepoAxioms` annotates axioms whose cited repository paths are all absent without dropping them. `Store.PruneStalePathMemories` automatically tombstones active repo memories whose cited paths are all absent during `Maintain`, `nomos handshake`, and `nomos task sync`.
 
 ---
 
@@ -269,6 +272,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 ### 5.2 `nomos mem recall <query>`
 - Hybrid lexical, subword feature-hash, and optional local embedding search.
 - Scoped to active repository by default to prevent cross-project pollution.
+- Passes active `RepoRoot` for read-time file grounding and displays each record's `YYYY-MM-DD` date.
 - Flags:
   - `-A, --cross-repo`: Cross-repository search across all indexed memories.
   - `-p, --project <repo>`: Explicit repository target.
@@ -303,7 +307,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 | `TC-MEM-04` | Deterministic embedding | Identical text | Yields identical 64-dimensional float vector with unit length. |
 | `TC-MEM-05` | Empty content rejection | `nomos mem save ""` | Fails closed: memory content cannot be empty. |
 | `TC-MEM-06` | Statutory provenance guard | `nomos mem save "fake" --kind pattern` or `--kind pitfall` | Fails closed (`ERR_VALIDATION_FAILED`): statutory kinds minted strictly by 2PC `nomos task sync`. |
-| `TC-MEM-07` | Positive-path pattern distillation | Clean 42/42 verified `nomos task sync` | Distills `kind="pattern"` blueprint into `mneme.db` and recalls via `verified_patterns`. |
+| `TC-MEM-07` | Positive-path pattern distillation | Clean DoD-verified `nomos task sync` | Distills `kind="pattern"` blueprint into `mneme.db` and recalls via `verified_patterns`. |
 | `TC-MEM-08` | Recurrence-aware graduation surfacing | Policy pitfall recurs `>= 2` or `access_count >= 3` (`< 5`) | Surfaced in `graduation_candidates`; built-in AST gates route to `HotScopeReflex`. |
 | `TC-MEM-09` | Memory dismissal | `nomos mem dismiss <id>` | Transitions record to `tombstoned`; excluded from active recall and `graduation_candidates`. |
 | `TC-MEM-10` | Per-task reinforcement & read-only CLI recall | Repeated `RecallRepoPitfallsForTask` in same task + `SearchOptions{ReadOnly: true}` | Increments `access_count` `+1` per distinct task and `+0` on read-only recall. |
@@ -326,6 +330,9 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 | `TC-MEM-19` | Dual-gate suppression & `dismiss --stale` | Deleted pattern scope recalled before sync, then `nomos mem dismiss --stale` | Suppressed immediately via `os.Stat` and tombstoned with receipts on `--stale`. |
 | `TC-MEM-20` | Lineage & dead-end recall guardrails | `SearchWithOptions` recalls evolved `decision` with ancestor and same-topic `dead_end` | Attaches `superseded_lineage` and `topic_dead_end` guardrails; skips duplicate clones. |
 | `TC-MEM-21` | Evolved lineage retention in `Maintain` | `Store.Maintain` evaluates `> 30d` evolved ancestor, clone, and `tombstoned` row | Preserves evolved `SupersededBy` ancestor; purges expired clones and `tombstoned` rows. |
+| `TC-MEM-22` | Stale-reference guardrail & demotion | `SearchWithOptions` and `RecallRepoAxioms` encounter deleted repo-anchored file paths | Attaches `stale_reference`, demotes all-absent record `0.5x`, annotates dead-path axiom. |
+| `TC-MEM-23` | Drifted-reference guardrail & dates | `SearchWithOptions` encounters post-creation modified file; `nomos mem recall` renders | Attaches `drifted_reference` on modified file and renders `YYYY-MM-DD` creation date. |
+| `TC-MEM-24` | Stale-path axiom auto-pruning | `Store.PruneStalePathMemories` and `Maintain` run against deleted cited path | Automatically tombstones dead-path axiom and reports `StaleAxiomsPruned`. |
 | `TC-SHIELD-01` | Repo-scoped shield event recording | `RecordShieldEvent` for `anti_cheat`, `security_airlock`, `trunk_guard`, `verified_commit` | Persists repo-scoped `shield_events` rows with zero overhead on allow paths. |
 | `TC-SHIELD-02` | Shield summary aggregation | `QueryShieldSummary(repoRoot)` | Returns lifetime and 7-day blocks, categories, commits, and lessons. |
 | `TC-SHIELD-03` | Branch catch watermark reset | `QueryBranchShieldCatches` before and after `verified_commit` | Counts branch catches since last commit and resets to `0`. |
@@ -334,7 +341,7 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 
 ## 7. Cross-Plane Traceability & DoD Verification
 
-- **Intent Lineage**: `INT-735`, `INT-855`, `INT-899`, `INT-926`, `INT-927`, `INT-1944`, `INT-1956`, `INT-1962`, `INT-1984`, `INT-2055`, `INT-2192`, `INT-2206`, `INT-2208`, `INT-2260`, `INT-2294`.
-- **Substrate SSoT**: `SUB-1213`, `SUB-1524`, `SUB-1680`, `SUB-2157`, `SUB-2203`, `SUB-2211`, `SUB-2279`, `SUB-3099`, `SUB-3383`, `SUB-3404`, `SUB-3407`, `SUB-3533`, `SUB-3851` (`substrate/src/nomos/modules/mem/*.go`, `substrate/src/nomos/modules/verify/fast_radar.go`, `substrate/cli/maintenance_hook.go`, `substrate/cli/inspectcmd/cmd_mem_dismiss.go`).
+- **Intent Lineage**: `INT-735`, `INT-855`, `INT-899`, `INT-926`, `INT-927`, `INT-1944`, `INT-1956`, `INT-1962`, `INT-1984`, `INT-2055`, `INT-2192`, `INT-2206`, `INT-2208`, `INT-2260`, `INT-2294`, `INT-2378`.
+- **Substrate SSoT**: `SUB-1213`, `SUB-1524`, `SUB-1680`, `SUB-2157`, `SUB-2203`, `SUB-2211`, `SUB-2279`, `SUB-3099`, `SUB-3383`, `SUB-3404`, `SUB-3407`, `SUB-3533`, `SUB-3851`, `SUB-4009` (`substrate/src/nomos/modules/mem/*.go`, `substrate/src/nomos/modules/verify/fast_radar.go`, `substrate/cli/maintenance_hook.go`, `substrate/cli/inspectcmd/cmd_mem.go`, `substrate/cli/inspectcmd/cmd_mem_dismiss.go`).
 - **Canonical 7x3 Matrix Coordinates**: `Cell 1.1 (boundary)`, `Cell 4.1 (intent_traceability)`, `Cell 6.2 (zero_alias)`.
 - **Deterministic Verification**: `nomos verify` executes unit tests across `substrate/src/nomos/modules/mem/` and validates Database Encapsulation and CLI zero-alias invariants with exit code `0`.

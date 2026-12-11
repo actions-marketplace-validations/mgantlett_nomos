@@ -1,5 +1,3 @@
-// Package hookcmd verifies one-time JIT directory-scoped Mneme pitfall injection
-// and session-keyed idle-trunk read-spiral pacing advisories (TC-MNM-030).
 package hookcmd
 
 import (

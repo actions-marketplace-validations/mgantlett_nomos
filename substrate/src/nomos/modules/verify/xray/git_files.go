@@ -15,7 +15,8 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
 type scanCandidate struct {
@@ -38,8 +39,34 @@ type scannedFileOutcome struct {
 	hotspot      *XrayHotspot
 }
 
-func collectRepositoryCandidates(absRoot string) ([]scanCandidate, error) {
-	if cands, ok := tryCollectGitCandidates(absRoot); ok {
+type unscannedCoverageTally struct {
+	files int
+	loc   int
+	langs map[string]int
+}
+
+func (u *unscannedCoverageTally) recordFile(lang, absPath string) {
+	if lang == "" {
+		return
+	}
+	fi, err := os.Lstat(absPath)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxScannableFileBytes {
+		return
+	}
+	data, rErr := os.ReadFile(absPath)
+	if rErr != nil {
+		return
+	}
+	u.files++
+	u.loc += countLines(data)
+	if u.langs == nil {
+		u.langs = make(map[string]int)
+	}
+	u.langs[lang]++
+}
+
+func collectRepositoryCandidates(absRoot string, tally *unscannedCoverageTally) ([]scanCandidate, error) {
+	if cands, ok := tryCollectGitCandidates(absRoot, tally); ok {
 		return cands, nil
 	}
 	var out []scanCandidate
@@ -53,7 +80,7 @@ func collectRepositoryCandidates(absRoot string) ([]scanCandidate, error) {
 			}
 			return nil
 		}
-		if cand, ok := buildWalkCandidate(absRoot, path, d); ok {
+		if cand, ok := buildWalkCandidate(absRoot, path, d, tally); ok {
 			out = append(out, cand)
 		}
 		return nil
@@ -65,12 +92,8 @@ func collectRepositoryCandidates(absRoot string) ([]scanCandidate, error) {
 	return out, nil
 }
 
-func buildWalkCandidate(absRoot, path string, d fs.DirEntry) (scanCandidate, bool) {
-	if isBundledArtifactFileName(d.Name()) {
-		return scanCandidate{}, false
-	}
-	lang := treesitter.DetectLanguage(d.Name())
-	if !codeLanguages[lang] || !isReadableRegularFile(d) {
+func buildWalkCandidate(absRoot, path string, d fs.DirEntry, tally *unscannedCoverageTally) (scanCandidate, bool) {
+	if isBundledArtifactFileName(d.Name()) || !isReadableRegularFile(d) {
 		return scanCandidate{}, false
 	}
 	rel, err := filepath.Rel(absRoot, path)
@@ -78,13 +101,20 @@ func buildWalkCandidate(absRoot, path string, d fs.DirEntry) (scanCandidate, boo
 		return scanCandidate{}, false
 	}
 	relSlash := filepath.ToSlash(rel)
-	if isBundledAssetRelPath(relSlash) {
+	if isBundledAssetRelPath(relSlash) || hasVendoredAssetPath(relSlash) {
+		return scanCandidate{}, false
+	}
+	lang := polyast.DetectLanguage(d.Name())
+	if !workspace.IsCodeLanguage(lang) {
+		if tally != nil {
+			tally.recordFile(workspace.UnscannedCodeExtLanguage(d.Name()), path)
+		}
 		return scanCandidate{}, false
 	}
 	return scanCandidate{relSlash: relSlash, lang: lang, absPath: path, prevalidated: true}, true
 }
 
-func tryCollectGitCandidates(absRoot string) ([]scanCandidate, bool) {
+func tryCollectGitCandidates(absRoot string, tally *unscannedCoverageTally) ([]scanCandidate, bool) {
 	wtRoot, err := workspace.FindWorkingTreeRoot(absRoot)
 	if err != nil || wtRoot == "" || isIgnoredSubdirOfRepo(wtRoot, absRoot) {
 		return nil, false
@@ -96,26 +126,10 @@ func tryCollectGitCandidates(absRoot string) ([]scanCandidate, bool) {
 		return nil, false
 	}
 	paths := parseUniqueGitPaths(out)
-	cands := make([]scanCandidate, 0, len(paths))
-	for _, relSlash := range paths {
-		base := filepath.Base(relSlash)
-		if hasSkippedDirSegment(relSlash) || isBundledArtifactFileName(base) || isBundledAssetRelPath(relSlash) {
-			continue
-		}
-		lang := treesitter.DetectLanguage(base)
-		if !codeLanguages[lang] {
-			continue
-		}
-		cands = append(cands, scanCandidate{
-			relSlash: relSlash,
-			lang:     lang,
-			absPath:  filepath.Join(absRoot, filepath.FromSlash(relSlash)),
-		})
-	}
-	return cands, true
+	return buildFilteredCandidatesWithCoverage(absRoot, paths, tally), true
 }
 
-func evaluateCandidatesParallel(candidates []scanCandidate, thresholds treesitter.EngineThresholds) []scannedFileOutcome {
+func evaluateCandidatesParallel(candidates []scanCandidate, thresholds polyast.EngineThresholds) []scannedFileOutcome {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -140,7 +154,7 @@ func evaluateCandidatesParallel(candidates []scanCandidate, thresholds treesitte
 	return results
 }
 
-func evaluateSingleCandidate(cand scanCandidate, thresholds treesitter.EngineThresholds) scannedFileOutcome {
+func evaluateSingleCandidate(cand scanCandidate, thresholds polyast.EngineThresholds) scannedFileOutcome {
 	if !cand.prevalidated && !isScannableRegularPath(cand.absPath) {
 		return scannedFileOutcome{}
 	}
@@ -149,11 +163,11 @@ func evaluateSingleCandidate(cand scanCandidate, thresholds treesitter.EngineThr
 		return scannedFileOutcome{}
 	}
 	loc := countLines(data)
-	if isMinifiedSourceChunk(cand.lang, loc, len(data)) {
+	if isMinifiedSourceChunk(cand.lang, loc, len(data)) || hasGeneratedFileHeader(data) || hasVendoredAssetHeader(data) {
 		return scannedFileOutcome{}
 	}
 	skipped := countSkippedTests(cand.lang, data)
-	if impact.IsTestSourceFile(cand.relSlash) {
+	if impact.IsTestSourceFile(cand.relSlash) || isXrayAuxiliaryTestFile(cand.relSlash) {
 		return scannedFileOutcome{
 			valid: true, isTest: true, relSlash: cand.relSlash,
 			lang: cand.lang, loc: loc, skippedTests: skipped, data: data,
@@ -220,6 +234,9 @@ func parseUniqueGitPaths(raw []byte) []string {
 }
 
 func hasSkippedDirSegment(relSlash string) bool {
+	if vscope.IsExcludedPolyglotDir(relSlash) {
+		return true
+	}
 	dir := filepath.ToSlash(filepath.Dir(relSlash))
 	if dir == "." || dir == "" {
 		return false

@@ -284,3 +284,86 @@ func TestScanRepository_UntypedBoundaryAndPhantomWireKey(t *testing.T) {
 		t.Fatalf("expected hotspot reason phantom_wire_keys=1, got %+v", rep.Hotspots)
 	}
 }
+
+// TestScanRepository_EntrypointToSinkReachabilityRanking verifies TC-XRAY-10.
+// @verifies TC-XRAY-10
+func TestScanRepository_EntrypointToSinkReachabilityRanking(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "reachdemo")
+	writeFile := func(rel, body string) {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile("go.mod", "module example.com/reachdemo\n\ngo 1.22\n")
+	writeFile("cmd/server/main.go", "package main\nimport \"example.com/reachdemo/internal/api\"\nfunc main() { api.Serve() }\n")
+	writeFile("internal/api/handler.go", "package api\nimport \"example.com/reachdemo/internal/db\"\nfunc Serve() { _ = db.Dial() }\n")
+	writeFile("internal/db/store.go", "package db\nimport \"crypto/tls\"\nfunc Dial() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\n")
+	writeFile("internal/legacy/dead_sink.go", "package legacy\nimport \"crypto/tls\"\nfunc Dead() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\n")
+
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.SecuritySinks != 2 || rep.ReachableSinks != 1 {
+		t.Fatalf("expected SecuritySinks=2 ReachableSinks=1, got sinks=%d reachable=%d", rep.SecuritySinks, rep.ReachableSinks)
+	}
+	storeIdx, deadIdx := -1, -1
+	for i, h := range rep.Hotspots {
+		if h.File == "internal/db/store.go" {
+			storeIdx = i
+			if h.EntrypointHops == nil || *h.EntrypointHops != 2 || !strings.Contains(h.EntrypointPath, "cmd/server/main.go") || !strings.Contains(h.EntrypointPath, "internal/db/store.go") {
+				t.Fatalf("expected store.go hops=2 path from main.go, got hops=%v path=%q", h.EntrypointHops, h.EntrypointPath)
+			}
+		}
+		if h.File == "internal/legacy/dead_sink.go" {
+			deadIdx = i
+			if h.EntrypointHops != nil {
+				t.Fatalf("expected unreached dead_sink.go EntrypointHops=nil, got %d", *h.EntrypointHops)
+			}
+		}
+	}
+	if storeIdx < 0 || deadIdx < 0 || storeIdx >= deadIdx {
+		t.Fatalf("expected reachable store.go before unreached dead_sink.go, got storeIdx=%d deadIdx=%d hotspots=%+v", storeIdx, deadIdx, rep.Hotspots)
+	}
+	if term := xray.FormatTerminal(rep); !strings.Contains(term, "2 CWE sink(s) (1 reachable)") {
+		t.Fatalf("expected terminal summary to include reachable sink count, got:\n%s", term)
+	}
+}
+
+func TestScanRepository_Wave1BPhysicsFindings(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "worker.ts"), []byte("export interface JobOptions {\n  isPending: boolean;\n  isRunning: boolean;\n  isFailed: boolean;\n}\nexport function syncAll(urls: string[]) {\n  for (const u of urls) {\n    fetch(u);\n  }\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.LoopAmplifications < 1 || rep.StateEntropyTypes < 1 {
+		t.Fatalf("expected LoopAmplifications>=1 and StateEntropyTypes>=1, got loop=%d state=%d", rep.LoopAmplifications, rep.StateEntropyTypes)
+	}
+	if len(rep.Hotspots) == 0 || rep.Hotspots[0].LoopAmplifications < 1 || rep.Hotspots[0].StateEntropyTypes < 1 {
+		t.Fatalf("expected hotspot physics counts populated, got %+v", rep.Hotspots)
+	}
+}
+
+func TestScanRepository_Wave2APhysicsFindings(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "client.py"), []byte("def fetch_it(url):\n    try:\n        return requests.get(url)\n    except OSError as err:\n        raise RuntimeError('lost')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.FlowCausalityIssues < 1 || rep.ErrorConservationIssues < 1 {
+		t.Fatalf("expected FlowCausalityIssues>=1 and ErrorConservationIssues>=1, got flow=%d err=%d", rep.FlowCausalityIssues, rep.ErrorConservationIssues)
+	}
+	if term := xray.FormatTerminal(rep); !strings.Contains(term, "Physics Signals") {
+		t.Fatalf("expected Physics Signals line in terminal xray output, got:\n%s", term)
+	}
+}

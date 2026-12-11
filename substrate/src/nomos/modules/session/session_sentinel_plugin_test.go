@@ -1,5 +1,3 @@
-// Package session verifies Sentinel CHARTER-4-BOUNDARY workspace authorization
-// for Nomos plugin repositories and downstream consumer enforcement (@intent nomos_hermetic_worktree_spec.md).
 package session
 
 import (

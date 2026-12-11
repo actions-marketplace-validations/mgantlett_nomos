@@ -1,5 +1,3 @@
-// Package session evaluates deterministic Zero-Trust Sentinel invariants across Tier 1
-// coding agent transcripts (@intent nomos_hermetic_worktree_spec.md).
 package session
 
 import (

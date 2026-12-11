@@ -1,5 +1,3 @@
-// Package cli tests pre-verify trunk rebase ordering and short-lived clean-tree
-// verification receipt reuse across pre-commit and task sync transitions.
 // @intent task_lifecycle_cli_spec.md
 // @verifies TC-SYNC-020
 package cli
@@ -68,10 +66,11 @@ func mustWriteTestFile(t *testing.T, path, content string) {
 }
 
 func syntheticPassingPipelineReport() *verify.PipelineReport {
+	n := verify.RegisteredGateCount()
 	return &verify.PipelineReport{
 		Passed:      true,
-		GatesTotal:  42,
-		GatesPassed: 42,
+		GatesTotal:  n,
+		GatesPassed: n,
 	}
 }
 
@@ -106,8 +105,9 @@ func TestVerifyReceiptCache_StagedWriteTreeHitOnCleanPostCommitHead(t *testing.T
 		t.Fatalf("expected post-commit HEAD^{tree} %s to equal pre-commit write-tree %s", headTree, stagedWriteTree)
 	}
 	rep, err := executeGateCheckForTask("SUB-101")
-	if err != nil || rep == nil || !rep.Passed || rep.GatesPassed != 42 {
-		t.Fatalf("expected executeGateCheckForTask to reuse 42/42 clean-tree receipt, got rep=%+v err=%v", rep, err)
+	want := verify.RegisteredGateCount()
+	if err != nil || rep == nil || !rep.Passed || rep.GatesPassed != want {
+		t.Fatalf("expected executeGateCheckForTask to reuse %d/%d clean-tree receipt, got rep=%+v err=%v", want, want, rep, err)
 	}
 }
 
@@ -222,7 +222,7 @@ func TestRebaseOntoTrunkBeforeVerify_DivergedRebaseAndCleanConflictAbort(t *test
 	if postHead := mustRunGit(t, wtDir, "rev-parse", constants.ValHead); postHead != preConflictHead {
 		t.Fatalf("expected clean git rebase --abort rollback to %s, got %s", preConflictHead, postHead)
 	}
-	if !isWorktreeStatusCompletelyClean(wtDir) {
+	if st := inspectWorktreePorcelain(wtDir); !st.ok || !st.clean {
 		t.Fatal("expected worktree status to remain clean after rebase --abort rollback")
 	}
 }
@@ -262,5 +262,60 @@ func TestWorkingTreeVerifyReceipt_UnstagedToPreCommitToSync(t *testing.T) {
 	mustRunGit(t, wtDir, "commit", "--no-verify", "-m", commitMsg)
 	if loadValidWorktreeVerifyReceipt(repoDir, wtDir, "SUB-105", baseNow.Add(4*time.Second)) == nil {
 		t.Fatal("expected post-commit clean HEAD^{tree} to reuse unstaged verify receipt during sync")
+	}
+}
+
+// TestVerifyReceiptCache_PreservesReceiptAcrossIdenticalTreeRewrite verifies that commit
+// rewrites preserving identical (HEAD^{tree}, trunkHEAD) retain the clean-tree receipt
+// while any tree byte drift or trunk advance invalidates fail-closed.
+// @verifies TC-SYNC-020
+func TestVerifyReceiptCache_PreservesReceiptAcrossIdenticalTreeRewrite(t *testing.T) {
+	repoDir, wtDir := initDedupTestRepoAndWorktree(t, "SUB-106")
+	t.Chdir(wtDir)
+
+	src := "package deduptest\n\n// Half halves v.\nfunc Half(v int) int { return v / 2 }\n"
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src)
+	mustRunGit(t, wtDir, "add", "-A")
+	mustRunGit(t, wtDir, "commit", "--no-verify", "-m", "[SUB-106] feat(calc): initial commit")
+
+	preTreeSHA := resolveStagedOrCleanWorktreeTreeSHA(wtDir)
+	preTrunkSHA := resolveTrunkHeadSHA(repoDir)
+	saveWorktreeVerifyReceipt(repoDir, wtDir, "SUB-106", syntheticPassingPipelineReport())
+
+	mustRunGit(t, wtDir, "commit", "--amend", "--no-verify", "-m", "[SUB-106] feat(calc): squashed commit")
+	if !preserveOrInvalidateVerifyReceiptAfterRewrite(repoDir, wtDir, preTreeSHA, preTrunkSHA) {
+		t.Fatal("expected identical HEAD^{tree} and trunkHEAD across rewrite to preserve verify receipt")
+	}
+	if rep, err := executeGateCheckForTask("SUB-106"); err != nil || rep == nil || !rep.Passed {
+		t.Fatalf("expected executeGateCheckForTask to reuse preserved receipt, got rep=%+v err=%v", rep, err)
+	}
+
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src+"\n// tree drift\n")
+	mustRunGit(t, wtDir, "add", "-A")
+	mustRunGit(t, wtDir, "commit", "--amend", "--no-verify", "-m", "[SUB-106] feat(calc): drifted tree")
+	if preserveOrInvalidateVerifyReceiptAfterRewrite(repoDir, wtDir, preTreeSHA, preTrunkSHA) {
+		t.Fatal("expected 1-byte tree OID change after rewrite to invalidate receipt fail-closed")
+	}
+	if loadValidWorktreeVerifyReceipt(repoDir, wtDir, "SUB-106", time.Now()) != nil {
+		t.Fatal("expected invalidated receipt file to be removed from cache")
+	}
+}
+
+// TestVerifyReceiptCache_PersistsAndReusesAcrossEditToCommit verifies that a passing
+// EDIT-phase working-tree verification receipt is reused by pre-commit and invalidated on 1-byte drift.
+// @verifies TC-SYNC-020
+func TestVerifyReceiptCache_PersistsAndReusesAcrossEditToCommit(t *testing.T) {
+	repoDir, wtDir := initDedupTestRepoAndWorktree(t, "SUB-107")
+	src := "package deduptest\n\n// Quad multiplies v by four.\nfunc Quad(v int) int { return v * 4 }\n"
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src)
+
+	syncVerifyCommandReceipt(repoDir, wtDir, "SUB-107", "", false, true, syntheticPassingPipelineReport())
+	if loadValidWorkingTreeVerifyReceipt(repoDir, wtDir, "SUB-107", true, time.Now()) == nil {
+		t.Fatal("expected passing receipt persisted from EDIT verify to be reusable on immediate commit")
+	}
+
+	mustWriteTestFile(t, filepath.Join(wtDir, constants.DirSubstrate, "calc.go"), src+"\n// byte drift\n")
+	if loadValidWorkingTreeVerifyReceipt(repoDir, wtDir, "SUB-107", true, time.Now()) != nil {
+		t.Fatal("expected 1-byte drift after EDIT verify to invalidate cached working-tree receipt")
 	}
 }

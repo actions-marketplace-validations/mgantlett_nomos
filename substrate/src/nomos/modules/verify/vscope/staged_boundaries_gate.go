@@ -1,4 +1,3 @@
-// Package vscope provides Definition of Done (DoD) quality gate pipeline execution.
 package vscope
 
 import (
@@ -20,62 +19,26 @@ func (g *StagedBoundariesGate) Name() string {
 
 // Evaluate runs ValidateUncommittedBoundaries against currently uncommitted files.
 func (g *StagedBoundariesGate) Evaluate(ctx *VerifyContext) (*GateResult, error) {
-	root := ResolveBoundariesRoot(ctx)
+	spec := GateIdentity{Name: g.Name()}
+	root := ResolveTargetRootOrDot(ctx)
 	stagedFiles, err := getStagedFiles(root)
 	if err != nil {
-		return &GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("failed to list uncommitted files: %v", err),
-		}, nil
+		return spec.Fail(fmt.Sprintf("failed to list uncommitted files: %v", err), ""), nil
 	}
-
 	if scratchErr := findCommittedScratchArtifact(ctx, root); scratchErr != nil {
-		return &GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  scratchErr.Error(),
-			Remedy:   "remove committed scratch artifacts (*.tmp, *.bak, *.orig, *.swp) via 'git rm <file>' and keep temporary files inside .tmp/",
-		}, nil
+		return spec.Fail(scratchErr.Error(), "remove committed scratch artifacts (*.tmp, *.bak, *.orig, *.swp) via 'git rm <file>' and keep temporary files inside .tmp/"), nil
 	}
-
 	if len(stagedFiles) == 0 {
-		return &GateResult{
-			GateName: g.Name(),
-			Passed:   true,
-			Message:  "no uncommitted files to check",
-		}, nil
+		return spec.Pass("no uncommitted files to check"), nil
 	}
-
-	repoRoot := ctx.RepoRoot
-	if repoRoot == "" {
-		repoRoot = root
+	repoRoot := root
+	if ctx != nil && ctx.RepoRoot != "" {
+		repoRoot = ctx.RepoRoot
 	}
 	if valErr := validateStagedFilesAgainstBranch(repoRoot, root, stagedFiles); valErr != nil {
-		return &GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  valErr.Error(),
-			Remedy:   "move scratch files and walkthroughs to .tmp/, and ensure mutations remain in task worktrees",
-		}, nil
+		return spec.Fail(valErr.Error(), "move scratch files and walkthroughs to .tmp/, and ensure mutations remain in task worktrees"), nil
 	}
-
-	return &GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  "no staged boundary violations detected",
-	}, nil
-}
-
-// ResolveBoundariesRoot executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
-func ResolveBoundariesRoot(ctx *VerifyContext) string {
-	if ctx != nil && ctx.WorktreePath != "" {
-		return ctx.WorktreePath
-	}
-	if ctx != nil && ctx.RepoRoot != "" {
-		return ctx.RepoRoot
-	}
-	return "."
+	return spec.Pass("no staged boundary violations detected"), nil
 }
 
 func getStagedFiles(root string) ([]string, error) {

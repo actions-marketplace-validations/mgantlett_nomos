@@ -53,6 +53,10 @@ jobs:
         run: |
           go -C substrate test ./...
 
+      - name: Run VS Code / Open VSX Extension Unit Tests
+        run: |
+          (cd packaging/vscode && node --test test/extension.test.js)
+
       - name: Verify 42 Definition of Done Quality Gates
         run: |
           nomos verify --all --strict
@@ -112,9 +116,74 @@ jobs:
           echo "release_tag=${HEAD_TAG}" >> "$GITHUB_OUTPUT"
           echo "should_release=true" >> "$GITHUB_OUTPUT"
 
+  cross_platform_smoke:
+    name: Cross-OS CLI, Hooks & Extension Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          fetch-depth: 0
+
+      - name: Fetch Nomos Release Receipts (Git Notes)
+        shell: bash
+        run: |
+          git fetch --tags --force origin || true
+          git fetch origin +refs/notes/nomos/releases:refs/notes/nomos/releases || true
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: 'substrate/go.mod'
+          cache-dependency-path: 'substrate/go.sum'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Build Nomos Binary
+        shell: bash
+        run: |
+          BIN_NAME="nomos"
+          if [ "${RUNNER_OS}" = "Windows" ]; then BIN_NAME="nomos.exe"; fi
+          CGO_ENABLED=0 go -C substrate build -o "${RUNNER_TEMP}/${BIN_NAME}" ./cmd/nomos
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+
+      - name: Run Cross-OS CLI & Hook Adapter Tests
+        shell: bash
+        run: |
+          go -C substrate test ./cmd/nomos/... ./cli/...
+
+      - name: Run VS Code / Open VSX Extension Tests
+        shell: bash
+        run: |
+          (cd packaging/vscode && node --test test/extension.test.js)
+
+      - name: Smoke-Test Windows PowerShell VS Code Hook End-to-End
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tmpRepo = Join-Path $env:RUNNER_TEMP "win-hook-smoke"
+          New-Item -ItemType Directory -Force -Path $tmpRepo | Out-Null
+          & nomos hook install --vscode --dir $tmpRepo
+          $manifest = Get-Content (Join-Path $tmpRepo ".github/hooks/nomos.json") -Raw | ConvertFrom-Json
+          $psCmd = $manifest.hooks.PreToolUse[0].powershell
+          $payload = '{"hook_event_name":"PreToolUse","toolName":"bash","toolArgs":{"command":"git commit --no-verify -m bypass"}}'
+          $out = $payload | pwsh -NoProfile -Command $psCmd
+          if ($out -notmatch '"permissionDecision"\s*:\s*"deny"') {
+            Write-Error "Expected Windows PowerShell VS Code hook deny response, got: $out"
+            exit 1
+          }
+
   goreleaser:
     name: Publish Canonical Release
-    needs: verify
+    needs: [verify, cross_platform_smoke]
     if: needs.verify.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -178,7 +247,7 @@ jobs:
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - name: Checkout repository
@@ -308,5 +377,62 @@ jobs:
             -H "Authorization: Bearer ${REG_TOKEN}" \
             -H "Content-Type: application/json" \
             --data-binary "@${PAYLOAD_FILE}"
+
+      - name: Package & Sync VS Code / Open VSX Extension (sophialabs.nomos-cli)
+        if: steps.pkg_ver.outputs.release_ready == 'true'
+        env:
+          CLEAN_VER: ${{ steps.pkg_ver.outputs.clean_ver }}
+          GH_TOKEN: ${{ github.token }}
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ ! -f packaging/vscode/package.json ]; then
+            echo "packaging/vscode/package.json not present; skipping."
+            exit 0
+          fi
+          (cd packaging/vscode && node --test test/extension.test.js)
+          VSIX_PATH="$RUNNER_TEMP/sophialabs.nomos-cli-${CLEAN_VER}.vsix"
+          (cd packaging/vscode && npx --yes @vscode/vsce package --no-dependencies -o "${VSIX_PATH}")
+          gh release upload "v${CLEAN_VER}" "${VSIX_PATH}" --clobber --repo "${GITHUB_REPOSITORY}" || true
+          if [ -n "${VSCE_PAT}" ]; then
+            if npx --yes @vscode/vsce show sophialabs.nomos-cli --json 2>/dev/null | jq -r '.versions[]?.version // empty' | grep -Fxq "${CLEAN_VER}"; then
+              echo "sophialabs.nomos-cli@${CLEAN_VER} already published on Visual Studio Marketplace; skipping."
+            else
+              set +e
+              VSCE_OUT="$(npx --yes @vscode/vsce publish --packagePath "${VSIX_PATH}" -p "${VSCE_PAT}" 2>&1)"
+              VSCE_RC=$?
+              set -e
+              printf '%s\n' "${VSCE_OUT}"
+              if [ "${VSCE_RC}" -ne 0 ]; then
+                if printf '%s\n' "${VSCE_OUT}" | grep -qiE "already exists"; then
+                  echo "sophialabs.nomos-cli@${CLEAN_VER} already uploaded to Visual Studio Marketplace (pending verification); skipping."
+                else
+                  exit "${VSCE_RC}"
+                fi
+              fi
+            fi
+          else
+            echo "::notice::VSCE_PAT not configured; skipping Visual Studio Marketplace publish."
+          fi
+          if [ -n "${OVSX_PAT}" ]; then
+            if curl -fsSL "https://open-vsx.org/api/sophialabs/nomos-cli/${CLEAN_VER}" >/dev/null 2>&1; then
+              echo "sophialabs.nomos-cli@${CLEAN_VER} already published on Open VSX Registry; skipping."
+            else
+              set +e
+              OVSX_OUT="$(npx --yes ovsx publish "${VSIX_PATH}" -p "${OVSX_PAT}" 2>&1)"
+              OVSX_RC=$?
+              set -e
+              printf '%s\n' "${OVSX_OUT}"
+              if [ "${OVSX_RC}" -ne 0 ]; then
+                if printf '%s\n' "${OVSX_OUT}" | grep -qiE "already published|already exists"; then
+                  echo "sophialabs.nomos-cli@${CLEAN_VER} already published on Open VSX Registry; skipping."
+                else
+                  exit "${OVSX_RC}"
+                fi
+              fi
+            fi
+          else
+            echo "::notice::OVSX_PAT not configured; skipping Open VSX Registry publish."
+          fi
 
 

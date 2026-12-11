@@ -85,6 +85,10 @@ func TestMaxPackageFilesDefaultAndSchema(t *testing.T) {
 	if maxPkg == nil || maxPkg.Type != "integer" || maxPkg.Minimum == nil || *maxPkg.Minimum != 1 || maxPkg.Default != float64(40) {
 		t.Fatalf("expected integer max_package_files schema node with min=1 and default=40, got %+v", maxPkg)
 	}
+	maxPkgLOC := parsed.Properties["governance"].Properties["quality_gates"].Properties["thresholds"].Properties["max_package_loc"]
+	if maxPkgLOC == nil || maxPkgLOC.Type != "integer" || maxPkgLOC.Minimum == nil || *maxPkgLOC.Minimum != 1 || maxPkgLOC.Default != float64(5000) {
+		t.Fatalf("expected integer max_package_loc schema node with min=1 and default=5000, got %+v", maxPkgLOC)
+	}
 }
 
 // @verifies TC-SSOT-07
@@ -183,5 +187,34 @@ func TestLoadConfigRejectsUnknownKeysAndDisambiguatesContractsDescriptions(t *te
 	inner := outer.Properties["contracts"]
 	if outer == nil || inner == nil || outer.Description == "" || inner.Description == "" || outer.Description == inner.Description {
 		t.Fatalf("expected distinct outer vs inner contracts descriptions, got outer=%q inner=%q", outer.Description, inner.Description)
+	}
+}
+
+func TestLocaleConfigValidationAndSchema(t *testing.T) {
+	raw, err := GenerateConfigJSONSchema()
+	if err != nil {
+		t.Fatalf("GenerateConfigJSONSchema failed: %v", err)
+	}
+	var parsed JSONSchemaNode
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal schema: %v", err)
+	}
+	locNode := parsed.Properties["locale"]
+	if locNode == nil || locNode.Type != "string" || locNode.Default != "en" || len(locNode.Enum) != 3 {
+		t.Fatalf("expected locale enum [en, pl, pt-br] with default en, got %+v", locNode)
+	}
+
+	cfg := DefaultNomosConfig()
+	cfg.Locale = "pl"
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("expected locale=pl to pass ValidateConfig, got %v", err)
+	}
+	cfg.Locale = "pt-br"
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("expected locale=pt-br to pass ValidateConfig, got %v", err)
+	}
+	cfg.Locale = "xx"
+	if err := ValidateConfig(cfg); err == nil {
+		t.Fatal("expected unsupported locale=xx to fail ValidateConfig")
 	}
 }

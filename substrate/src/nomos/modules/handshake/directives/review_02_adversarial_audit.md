@@ -37,7 +37,7 @@ Verification executes strictly during the **`REVIEW`** phase within the isolated
 ## 2. Universal Hemisphere Review Protocols
 
 ### 1. Substrate Hemisphere Protocol (`plane: "substrate"`)
-- **Empirical & Formal Verification First:** Prove behavior via `nomos verify` (42 gates), unit/integration tests, and mathematical gate integrity (`GateIntegrityProofGate`), never abstract style commentary.
+- **Empirical & Formal Verification First:** Prove behavior via `nomos verify` (21-Cell DoD suite), unit/integration tests, and mathematical gate integrity (`GateIntegrityProofGate`), never abstract style commentary.
 - **AST Quality Gates:**
   - Cyclomatic Complexity $CC \le 15$ on all modified functions (`verify.DefaultThresholds`).
   - Cognitive Debt Score $CDS \le 45$ with ReLU clamping.
@@ -58,7 +58,7 @@ Verification executes strictly during the **`REVIEW`** phase within the isolated
 ## 3. Sequential Execution Instructions
 
 1. **Deterministic Gate Suite Execution**:
-   Execute the Go-native 42-gate verification suite:
+   Execute the Go-native 21-Cell verification suite:
    ```bash
    nomos verify
    ```

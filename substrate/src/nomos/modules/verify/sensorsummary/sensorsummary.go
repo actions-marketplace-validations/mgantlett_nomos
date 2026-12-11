@@ -1,5 +1,4 @@
-// Package sensorsummary classifies gate sensor execution scopes, unindexed source extensions,
-// and diff-ratcheted orphaned testdata/example fixtures across verification reports.
+// Package sensorsummary aggregates gate sensor coverage and runs repo-wide structural anti-cheat scanners.
 // @intent nomos_intent_traceability_spec.md
 package sensorsummary
 
@@ -10,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -20,6 +20,7 @@ const (
 	ScopeStructuralVerified = "structural_verified"
 	ScopeBoundedHeuristic   = "bounded_heuristic"
 	ScopeNoFilesInScope     = "no_files_in_scope"
+	ScopeNotApplicable      = "not_applicable"
 	ScopeConfigDisabled     = "config_disabled"
 )
 
@@ -32,22 +33,16 @@ var unindexedCodeExts = map[string]bool{
 	".hs": true, ".ml": true, ".pl": true, ".groovy": true,
 }
 
-var excludedScanDirs = map[string]bool{
-	".git": true, "worktrees": true, "node_modules": true, "vendor": true,
-	"dist": true, "build": true, ".svelte-kit": true, ".venv": true,
-	"venv": true, "__pycache__": true, "testdata": true, "fixtures": true,
-	"target": true, ".next": true, ".nuxt": true, ".tmp": true,
-}
-
 var canonicalProbeSensors = map[string]string{
 	"anti_shim": "ast", "docstrings": "ast", "complexity": "ast", "max_file_loc": "ast",
-	"cognitive_debt": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
-	"unchecked_errors": "ast", "dead_code": "ast", "contract_parity": "ast",
+	"package_mass": "ast", "cognitive_debt": "ast", "structural_clones": "ast",
+	"design_slop": "ast", "loop_amplification": "ast", "call_effect_causality": "ast", "stability_gradient": "ast", "state_entropy": "ast", "temporal_compat": "ast", "wire_conservation": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
+	"unchecked_errors": "ast", "flow_causality": "ast", "error_conservation": "ast", "resource_lifecycle": "ast", "retry_idempotency": "ast", "closure_race_safety": "ast", "test_oracle_signal": "ast", "dead_code": "ast", "contract_parity": "ast",
 	"ui_anti_mask": "ast", "zero_alias": "ast", "intent_traceability": "ast",
 	"intent_steelman": "ast", "gate_integrity_proof": "ast",
 	"go_toolchain": "test_coverage", "coverage": "test_coverage",
 	"tdd": "test_coverage", "visual_regression": "test_coverage",
-	"secret": "secret", "broken_wire": "links", "forbidden_literals": "secret",
+	"secret": "secret", "cwe_sinks": "secret", "broken_wire": "links", "forbidden_literals": "secret",
 	"ip_leak": "secret", "infra_ingress": "secret",
 }
 
@@ -76,6 +71,9 @@ func ClassifyGateExecutionScope(res *vscope.GateResult, sensor string) string {
 	if res.Skipped || isDisabledGateMessage(lowMsg) {
 		return ScopeConfigDisabled
 	}
+	if res.Passed && isNotApplicableGateMessage(lowMsg) {
+		return ScopeNotApplicable
+	}
 	if res.Passed && isNoScopeGateMessage(lowMsg) {
 		return ScopeNoFilesInScope
 	}
@@ -85,6 +83,18 @@ func ClassifyGateExecutionScope(res *vscope.GateResult, sensor string) string {
 func isDisabledGateMessage(lowMsg string) bool {
 	return strings.Contains(lowMsg, "disabled in configuration") ||
 		(strings.Contains(lowMsg, "disabled") && strings.Contains(lowMsg, "skip"))
+}
+
+func isNotApplicableGateMessage(lowMsg string) bool {
+	if strings.Contains(lowMsg, "not applicable") {
+		return true
+	}
+	for _, phrase := range []string{"no cli directory detected", "no intent directory detected", "no agents.md located", "no contract schema scope detected", "no .env.example", "no frontend ui components"} {
+		if strings.Contains(lowMsg, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func isNoScopeGateMessage(lowMsg string) bool {
@@ -168,7 +178,8 @@ func shouldSkipScanDir(path, root, name string) bool {
 	if strings.HasPrefix(name, ".") && name != ".github" {
 		return true
 	}
-	return excludedScanDirs[strings.ToLower(name)]
+	lower := strings.ToLower(name)
+	return lower == "testdata" || lower == "fixtures" || workspace.IsIgnoredScanDir(name)
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -198,6 +209,7 @@ func FormatSensorSummaryLine(summary map[string]int, unindexed []string) string 
 		{ScopeStructuralVerified, "structural"},
 		{ScopeBoundedHeuristic, "heuristic"},
 		{ScopeNoFilesInScope, "out-of-scope"},
+		{ScopeNotApplicable, "n/a"},
 		{ScopeConfigDisabled, "disabled"},
 	}
 	var parts []string

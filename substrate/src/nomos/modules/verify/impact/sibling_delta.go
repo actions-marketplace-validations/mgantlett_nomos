@@ -1,4 +1,3 @@
-// Package impact provides commit-delta specification obligation isolation for parallel sibling worktrees.
 package impact
 
 import (

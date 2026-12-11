@@ -195,15 +195,34 @@ func commitBatchRecords(store TaskStore, records []TaskRecord, externalTwins [][
 	if sqlStore, ok := store.(*SQLiteTaskStore); ok {
 		return commitSQLiteBatchTx(sqlStore, records, externalTwins)
 	}
+	if memStore, ok := store.(*MemoryTaskStore); ok {
+		return commitMemoryBatch(memStore, records, externalTwins)
+	}
+	return types.NewNomosError(types.ErrCodeSubstrate, "unsupported TaskStore implementation for atomic batch commit")
+}
+
+func commitMemoryBatch(s *MemoryTaskStore, records []TaskRecord, externalTwins [][2]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, rec := range records {
-		if err := store.CreateTask(rec); err != nil {
+		if err := ValidateTaskRecord(&rec); err != nil {
 			return err
 		}
+		if _, exists := s.tasks[rec.Key]; exists {
+			return types.NewNomosError(types.ErrCodeValidationFailed, "task %s already exists", rec.Key)
+		}
+		s.tasks[rec.Key] = rec
 	}
 	for _, pair := range externalTwins {
-		if err := store.BindTwin(pair[0], pair[1]); err != nil {
-			return err
+		tA, okA := s.tasks[pair[0]]
+		tB, okB := s.tasks[pair[1]]
+		if !okA || !okB {
+			return types.NewNomosError(types.ErrCodeValidationFailed, "twin pair (%s, %s) not found", pair[0], pair[1])
 		}
+		tA.TwinKey = pair[1]
+		tB.TwinKey = pair[0]
+		s.tasks[pair[0]] = tA
+		s.tasks[pair[1]] = tB
 	}
 	return nil
 }

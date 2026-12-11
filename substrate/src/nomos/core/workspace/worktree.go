@@ -267,7 +267,6 @@ func (m *Manager) RemoveWorktree(taskID string) error {
 	return nil
 }
 
-
 // ListWorktrees inspects the repository and returns active worktrees as WorktreeSessions.
 func (m *Manager) ListWorktrees() ([]WorktreeSession, error) {
 	cmd := SafeGitCommand(m.RepoRoot, constants.ValWorktree, "list", "--porcelain")

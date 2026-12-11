@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 )
 
@@ -71,7 +72,7 @@ func TestRenderTurnZeroExecutionBrief_EmitsPathsAndObligations(t *testing.T) {
 		Obligations: []string{"TC-TSK-21", "TC-TSK-22"},
 		VerifyCmd:   "nomos verify",
 	}
-	renderTurnZeroExecutionBrief(&buf, rec)
+	taskcmd.RenderTurnZeroExecutionBrief(&buf, rec)
 	rendered := buf.String()
 	for _, token := range []string{"Turn-0 Agent Handoff Brief", "substrate/cli/**", "TC-TSK-21", "nomos verify"} {
 		if !strings.Contains(rendered, token) {
@@ -92,7 +93,7 @@ func TestVerifyTaskBoundObligations_FailsClosedWhenUnbound(t *testing.T) {
 		Plane:       "substrate",
 		Obligations: []string{"TC-TSK-21", "TC-TSK-22"},
 	}
-	err := verifyTaskBoundObligations(repoDir, rec)
+	err := taskcmd.VerifyTaskBoundObligations(repoDir, rec)
 	if err == nil || !strings.Contains(err.Error(), "TC-TSK-22") {
 		t.Fatalf("expected verifyTaskBoundObligations to reject missing TC-TSK-22, got: %v", err)
 	}
@@ -100,7 +101,7 @@ func TestVerifyTaskBoundObligations_FailsClosedWhenUnbound(t *testing.T) {
 	if err := os.WriteFile(testFile, []byte("package sample\n// @verifies TC-TSK-21\n// @verifies TC-TSK-22\n"), 0644); err != nil {
 		t.Fatalf("update sample_test.go: %v", err)
 	}
-	if err := verifyTaskBoundObligations(repoDir, rec); err != nil {
+	if err := taskcmd.VerifyTaskBoundObligations(repoDir, rec); err != nil {
 		t.Fatalf("expected bound obligations to pass, got: %v", err)
 	}
 }

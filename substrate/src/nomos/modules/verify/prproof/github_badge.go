@@ -1,4 +1,3 @@
-// Package prproof resolves GitHub remote slugs and renders live X-Ray badge links on PR receipts.
 // @intent nomos_intent_traceability_spec.md
 package prproof
 

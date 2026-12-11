@@ -8,21 +8,22 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
 var (
 	goPackageMainRe = regexp.MustCompile(`(?m)^\s*package\s+main\b`)
 	cMainFuncRe     = regexp.MustCompile(`(?m)\b(?:public\s+static\s+void\s+main|static\s+(?:async\s+)?(?:Task(?:<int>)?|void|int)\s+Main|fun\s+main|int\s+main)\s*\(`)
-	entrypointDirs  = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "scripts": true}
+	entrypointDirs  = map[string]bool{"routes": true, "pages": true, "cmd": true, "bin": true, "script": true, "scripts": true, "examples": true, "_examples": true, "docs": true, "docs_src": true}
 	jsEntryStems    = map[string]bool{"index": true, "mod": true, "main": true, "cli": true, "server": true, "app": true}
 	pyEntryBases    = map[string]bool{
 		"__main__.py": true, "main.py": true, "app.py": true, "cli.py": true,
 		"manage.py": true, "wsgi.py": true, "asgi.py": true, "setup.py": true,
 	}
 	rustEntryBases = map[string]bool{"main.rs": true, "lib.rs": true, "build.rs": true}
-	webHookBases   = map[string]bool{"service-worker.ts": true, "service-worker.js": true, "middleware.ts": true}
-	extLangMap     = map[string]string{".go": "go", ".svelte": "svelte", ".py": "python", ".rs": "rust"}
+	webHookBases     = map[string]bool{"service-worker.ts": true, "service-worker.js": true, "middleware.ts": true}
+	jsModuleSyntaxRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\b|\b(?:module\.exports|exports\.[A-Za-z_$]|require\s*\(|define\s*\()`)
 )
 
 func buildTopologyGraphState(in topologyBuildInput) *topologyGraphState {
@@ -30,7 +31,7 @@ func buildTopologyGraphState(in topologyBuildInput) *topologyGraphState {
 	adj := buildPolyglotAdjacency(in, files, idx)
 	inDeg, outDeg := computeGraphDegrees(files, adj)
 	manifestEntries := discoverManifestEntrypoints(in.absRoot, idx.fileSet)
-	prodRoots := discoverProductionRoots(in, files, idx.dirToFiles, inDeg, manifestEntries)
+	prodRoots := discoverProductionRoots(in, files, idx, inDeg, manifestEntries)
 	auxReach := computeTestSuiteReachability(in, idx, adj)
 
 	return &topologyGraphState{
@@ -63,11 +64,14 @@ func buildTopologyIndexes(in topologyBuildInput) ([]string, *topologyIndexMaps) 
 		sort.Strings(dirToFiles[d])
 	}
 	idx := &topologyIndexMaps{
-		fileSet:    fileSet,
-		dirToFiles: dirToFiles,
-		goPkgDirs:  indexGoModulePackages(in.absRoot, dirToFiles),
-		goAnchor:   selectGoPackageAnchors(dirToFiles, in.hotspotsByFile),
-		stemIndex:  stemIndex,
+		fileSet:      fileSet,
+		dirToFiles:   dirToFiles,
+		goPkgDirs:    indexGoModulePackages(in.absRoot, dirToFiles),
+		goAnchor:     selectGoPackageAnchors(dirToFiles, in.hotspotsByFile),
+		cargoCrates:  indexCargoWorkspaceCrates(in.absRoot, files),
+		jsWorkspaces: indexJSWorkspacePackages(in.absRoot, fileSet),
+		poly:         buildPolyglotTopologyIndex(in, files),
+		stemIndex:    stemIndex,
 	}
 	return files, idx
 }
@@ -87,7 +91,7 @@ func computeGraphDegrees(files []string, adj map[string][]string) (map[string]in
 func discoverProductionRoots(
 	in topologyBuildInput,
 	files []string,
-	dirToFiles map[string][]string,
+	idx *topologyIndexMaps,
 	inDeg map[string]int,
 	manifestRoots map[string]bool,
 ) []string {
@@ -99,14 +103,18 @@ func discoverProductionRoots(
 		lang := languageForTopologyFile(f, in.hotspotsByFile)
 		eco := moduleEcosystemForLanguage(lang)
 		filesByEco[eco] = append(filesByEco[eco], f)
-		if manifestRoots[f] || isExplicitLanguageEntrypoint(f, lang, in.nonTestSources[f]) {
+		if isToolingConfigRoot(f) {
+			rootSet[f] = true
+			continue
+		}
+		if manifestRoots[f] || isExplicitLanguageEntrypoint(f, lang, in.nonTestSources[f], idx.poly) {
 			explicitByEco[eco] = append(explicitByEco[eco], f)
 			rootSet[f] = true
 		}
 	}
 	for eco, ecoFiles := range filesByEco {
 		if len(explicitByEco[eco]) > 0 {
-			addRootGoExports(eco, dirToFiles, rootSet)
+			addRootGoExports(eco, idx, inDeg, rootSet)
 			continue
 		}
 		for _, f := range selectPureLibraryRoots(eco, ecoFiles, inDeg) {
@@ -121,9 +129,14 @@ func discoverProductionRoots(
 	return roots
 }
 
+func isToolingConfigRoot(relSlash string) bool {
+	base := strings.ToLower(path.Base(relSlash))
+	return workspace.IsJSConfigFilePath(relSlash) || strings.HasPrefix(base, ".eslintrc.") || strings.Contains(base, ".config.")
+}
+
 func moduleEcosystemForLanguage(lang string) string {
 	switch lang {
-	case "typescript", "svelte":
+	case "typescript", "javascript", "svelte":
 		return "web"
 	case "c", "cpp":
 		return "c_cpp"
@@ -134,14 +147,12 @@ func moduleEcosystemForLanguage(lang string) string {
 	}
 }
 
-func addRootGoExports(lang string, dirToFiles map[string][]string, rootSet map[string]bool) {
+func addRootGoExports(lang string, idx *topologyIndexMaps, inDeg map[string]int, rootSet map[string]bool) {
 	if lang != "go" {
 		return
 	}
-	for _, f := range dirToFiles["."] {
-		if strings.HasSuffix(f, ".go") {
-			rootSet[f] = true
-		}
+	if anchor := idx.goAnchor["."]; anchor != "" && inDeg[anchor] == 0 {
+		rootSet[anchor] = true
 	}
 }
 
@@ -160,10 +171,26 @@ func selectPureLibraryRoots(lang string, langFiles []string, inDeg map[string]in
 			publicZeroIn = append(publicZeroIn, f)
 		}
 	}
-	if lang == "go" && len(publicZeroIn) > 0 {
+	if (lang == "go" || lang == "jvm") && len(publicZeroIn) > 0 {
 		return publicZeroIn
 	}
+	if lang == "csharp" {
+		return selectManagedLibraryPublicFiles(langFiles)
+	}
 	return filterShallowPublicFiles(langFiles, minSlash)
+}
+
+func selectManagedLibraryPublicFiles(langFiles []string) []string {
+	var out []string
+	for _, f := range langFiles {
+		if !containsInternalSegment(f) {
+			out = append(out, f)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return langFiles[:min(1, len(langFiles))]
 }
 
 func filterShallowPublicFiles(langFiles []string, minSlash int) []string {
@@ -180,7 +207,7 @@ func filterShallowPublicFiles(langFiles []string, minSlash int) []string {
 }
 
 func containsInternalSegment(relSlash string) bool {
-	for _, seg := range strings.Split(path.Dir(relSlash), "/") {
+	for _, seg := range strings.Split(strings.ToLower(path.Dir(relSlash)), "/") {
 		if seg == "internal" || seg == "_internal" || seg == "private" {
 			return true
 		}
@@ -188,8 +215,8 @@ func containsInternalSegment(relSlash string) bool {
 	return false
 }
 
-func isExplicitLanguageEntrypoint(relSlash, lang string, src []byte) bool {
-	if hasEntrypointDirOrWebConvention(relSlash) {
+func isExplicitLanguageEntrypoint(relSlash, lang string, src []byte, pidx *polyglotTopologyIndex) bool {
+	if hasEntrypointDirOrWebConvention(relSlash) || isPolyglotFrameworkOrLibraryEntrypoint(relSlash, lang, src, pidx) {
 		return true
 	}
 	return matchesLanguageEntrypointRule(relSlash, lang, src)
@@ -203,7 +230,13 @@ func hasEntrypointDirOrWebConvention(relSlash string) bool {
 	}
 	base := path.Base(relSlash)
 	lowerBase := strings.ToLower(base)
-	if strings.HasPrefix(base, "+") || strings.Contains(lowerBase, ".config.") || webHookBases[lowerBase] {
+	if strings.HasPrefix(base, "+") || strings.Contains(lowerBase, ".config.") {
+		return true
+	}
+	if strings.HasSuffix(lowerBase, ".gradle.kts") || strings.HasSuffix(lowerBase, ".tmpl") || webHookBases[lowerBase] {
+		return true
+	}
+	if (lowerBase == "hooks.ts" || lowerBase == "hooks.js") && path.Base(path.Dir(relSlash)) == "src" {
 		return true
 	}
 	return strings.HasPrefix(lowerBase, "hooks.server.") || strings.HasPrefix(lowerBase, "hooks.client.")
@@ -215,8 +248,11 @@ func matchesLanguageEntrypointRule(relSlash, lang string, src []byte) bool {
 	switch lang {
 	case "go":
 		return goPackageMainRe.Match(src)
-	case "typescript", "svelte":
-		return strings.Count(relSlash, "/") <= 1 && jsEntryStems[stem]
+	case "typescript", "javascript", "svelte":
+		if strings.Count(relSlash, "/") <= 1 && jsEntryStems[stem] {
+			return true
+		}
+		return lang == "javascript" && !jsModuleSyntaxRe.Match(src)
 	case "python":
 		return pyEntryBases[lowerBase] || (lowerBase == "__init__.py" && strings.Count(relSlash, "/") <= 2)
 	case "rust":
@@ -230,8 +266,8 @@ func languageForTopologyFile(relSlash string, hotspots map[string]*XrayHotspot) 
 	if hs := hotspots[relSlash]; hs != nil && hs.Language != "" {
 		return hs.Language
 	}
-	if mapped, ok := extLangMap[strings.ToLower(path.Ext(relSlash))]; ok {
-		return mapped
+	if lang := workspace.LanguageByExt(relSlash); lang != "" {
+		return lang
 	}
 	return "typescript"
 }

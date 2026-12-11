@@ -1,3 +1,4 @@
+// @intent nomos_controlled_technical_english_spec.md
 // Package handshake implements JIT session orientation telemetry, CapBAC tokens,
 // and NCTE-100 prose validation enforced by compiled Go SSoT contracts.
 package handshake
@@ -22,31 +23,34 @@ type DirectivePhase types.Phase
 
 // HandshakeEvent represents JIT session orientation telemetry (#HandshakeEvent).
 type HandshakeEvent struct {
-	Seat             string            `json:"seat"`
-	Repository       string            `json:"repository"`
-	Plane            string            `json:"plane,omitempty"`
-	Phase            types.Phase       `json:"phase"`
-	ActiveTask       string            `json:"active_task,omitempty"`
-	ActiveWorktrees  []string          `json:"active_worktrees,omitempty"`
-	Assignee         string            `json:"assignee,omitempty"`
-	TokenID          string            `json:"token_id,omitempty"`
-	StepBudget       int               `json:"step_budget,omitempty"`
-	TokensUsed       int               `json:"tokens_used,omitempty"`
-	DatabasesHealthy bool              `json:"databases_healthy"`
-	GateCount        int               `json:"gate_count"`
-	ReadyWavefront   []string          `json:"ready_wavefront"`
+	Seat                 string                     `json:"seat"`
+	Repository           string                     `json:"repository"`
+	Plane                string                     `json:"plane,omitempty"`
+	Phase                types.Phase                `json:"phase"`
+	ActiveTask           string                     `json:"active_task,omitempty"`
+	ActiveWorktrees      []string                   `json:"active_worktrees,omitempty"`
+	GhostWorktrees       []string                   `json:"ghost_worktrees,omitempty"`
+	PrunedGhostWorktrees []string                   `json:"pruned_ghost_worktrees,omitempty"`
+	Assignee             string                     `json:"assignee,omitempty"`
+	TokenID              string                     `json:"token_id,omitempty"`
+	StepBudget           int                        `json:"step_budget,omitempty"`
+	TokensUsed           int                        `json:"tokens_used,omitempty"`
+	DatabasesHealthy     bool                       `json:"databases_healthy"`
+	GateCount            int                        `json:"gate_count"`
+	ReadyWavefront       []string                   `json:"ready_wavefront"`
 	Directives           []string                   `json:"directives,omitempty"`
 	RepoAxioms           []string                   `json:"repo_axioms,omitempty"`
 	LearnedPitfalls      []string                   `json:"learned_pitfalls,omitempty"`
 	VerifiedPatterns     []string                   `json:"verified_patterns,omitempty"`
-	GraduationCandidates []string                 `json:"graduation_candidates,omitempty"`
-	ImpactSummary        []string                 `json:"impact_summary,omitempty"`
+	GraduationCandidates []string                   `json:"graduation_candidates,omitempty"`
+	ImpactSummary        []string                   `json:"impact_summary,omitempty"`
 	StaleObligations     []task.StaleSpecObligation `json:"stale_obligations,omitempty"`
-	StrictMode           bool                     `json:"strict_mode"`
-	BrownfieldTopology   *BrownfieldTopologyBrief `json:"brownfield_topology,omitempty"`
-	NextActions          []types.ActionAffordance `json:"next_actions,omitempty"`
-	DeprecatedTerms      map[string]string        `json:"deprecated_terms,omitempty"`
-	Timestamp            string                   `json:"timestamp,omitempty"`
+	StrictMode           bool                       `json:"strict_mode"`
+	BrownfieldTopology   *BrownfieldTopologyBrief   `json:"brownfield_topology,omitempty"`
+	AutoArmedSurfaces    []string                   `json:"auto_armed_surfaces,omitempty"`
+	NextActions          []types.ActionAffordance   `json:"next_actions,omitempty"`
+	DeprecatedTerms      map[string]string          `json:"deprecated_terms,omitempty"`
+	Timestamp            string                     `json:"timestamp,omitempty"`
 }
 
 // DirectiveFrontmatter defines the authoritative schema for JIT directives (#DirectiveFrontmatter).
@@ -87,6 +91,7 @@ func SynthesizeDynamicHandshake(repoRoot string) (*HandshakeEvent, error) {
 		activeTask: activeTask, wtRoot: activeWorktreeRoot(treeRoot, activeTask),
 		directives: directives, wavefront: wavefront, intentTwinOff: intentTwinOff,
 	})
+	ghostRemaining, ghostPruned := ReconcileGhostWorktrees(primaryRoot)
 	event := &HandshakeEvent{
 		Seat:                 seat,
 		Repository:           filepath.Base(primaryRoot),
@@ -94,6 +99,8 @@ func SynthesizeDynamicHandshake(repoRoot string) (*HandshakeEvent, error) {
 		Phase:                phase,
 		ActiveTask:           activeTask,
 		ActiveWorktrees:      discoverActiveWorktrees(primaryRoot),
+		GhostWorktrees:       ghostRemaining,
+		PrunedGhostWorktrees: ghostPruned,
 		TokenID:              leaseID,
 		StepBudget:           stepBudget,
 		TokensUsed:           tokensUsed,
@@ -112,6 +119,7 @@ func SynthesizeDynamicHandshake(repoRoot string) (*HandshakeEvent, error) {
 		NextActions:          nextActions,
 		Timestamp:            time.Now().UTC().Format(time.RFC3339),
 	}
+	appendGraduationOrientation(event, treeRoot, primaryRoot, event.ActiveWorktrees)
 	if valErr := ValidateHandshakeEvent(event); valErr != nil {
 		return nil, valErr
 	}

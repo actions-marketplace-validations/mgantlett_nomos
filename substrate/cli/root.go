@@ -1,24 +1,23 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// Package cli wires root Cobra command dispatch, verification caching, and Day-0 workspace initialization.
 // @intent task_lifecycle_cli_spec.md
 package cli
 
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/mgantlett/nomos/substrate/cli/diag"
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
-	"github.com/mgantlett/nomos/substrate/cli/mcpcmd"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -28,65 +27,113 @@ import (
 )
 
 // RootCmdVersion defines the statutory release version of Nomos v4.
-var RootCmdVersion = "4.34.0"
+var RootCmdVersion = "4.46.0"
 
 func init() {
 	tui.ResolveAppVersion = func() string { return RootCmdVersion }
 	tui.TemplatesFS = initTemplates
-	tui.ScaffoldAmbientHooksFn = scaffoldAmbientHooks
-	tui.DetectAdapterDriftFn = detectAdapterAndStealthDrift
-	tui.RefreshLocalStealthFn = refreshLocalStealthIfPresent
 }
 
 // NewRootCmd constructs the authoritative root Cobra command for Nomos.
 func NewRootCmd() *cobra.Command {
+	resolveAndActivateStartupLocale(os.Args[1:])
 	var helpAgent bool
+	var langFlag string
 	rootCmd := &cobra.Command{
 		Use:     "nomos",
 		Version: RootCmdVersion,
-		Short:   "Deterministic execution substrate between coding agents and Git",
-		Long: `Nomos Open-Core Deterministic Execution Substrate
-Progressive guardrails between coding agents and Git: zero-write codebase X-Ray, Branch Guard on normal feat/* branches, 42 polyglot AST quality gates, receipt-gated SQLite memory, and optional isolated git worktrees.`,
+		Short:   i18n.T("cli.root.short"),
+		Long:    i18n.T("cli.root.long"),
 		Example:       tui.HelpRootExample,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
+			if langFlag != "" {
+				i18n.SetLocale(langFlag)
+			}
 			if shouldRecordCommandTelemetry(cmd) {
 				telemetry.RecordInvocationSafe("", "cli-"+cmd.Name())
 			}
 		},
 	}
-	rootCmd.SetVersionTemplate(selfupdate.FormatVersionOutput())
-	rootCmd.Flags().BoolVar(&helpAgent, "help-agent", false, "Show internal agent lifecycle and RPC commands")
+	rootCmd.SetVersionTemplate(initcmd.FormatVersionOutput())
+	rootCmd.Flags().BoolVar(&helpAgent, "help-agent", false, i18n.T("cli.root.flag.help_agent"))
+	rootCmd.PersistentFlags().StringVar(&langFlag, "lang", "", i18n.T("cli.root.flag.lang"))
 
 	agentGroup, hiddenAgentCmds := registerSubcommands(rootCmd)
-	configureRootHelp(rootCmd, &helpAgent, agentGroup, hiddenAgentCmds)
+	configureRootHelp(rootCmd, &helpAgent, &langFlag, agentGroup, hiddenAgentCmds)
 	return rootCmd
 }
 
-const (
-	defaultAgentGroupTitle  = "Cognitive Memory Commands:"
-	expandedAgentGroupTitle = "Agent Boot & Cognitive Memory Commands:"
-)
+func resolveAndActivateStartupLocale(args []string) {
+	flagVal := i18n.ExtractLangFlagFromArgs(args)
+	envVal := os.Getenv(i18n.EnvNomosLang)
+	var cfgVal string
+	if repoRoot, err := workspace.FindRepoRoot(""); err == nil && repoRoot != "" {
+		if cfg, cErr := config.LoadConfig(repoRoot); cErr == nil && cfg != nil {
+			cfgVal = cfg.Locale
+		}
+	}
+	i18n.SetLocale(i18n.ResolveLocale(flagVal, envVal, cfgVal))
+}
 
-func configureRootHelp(rootCmd *cobra.Command, helpAgent *bool, agentGroup *cobra.Group, hiddenAgentCmds []*cobra.Command) {
+const groupAgent = "agent"
+
+func applyLocalizedRootStrings(rootCmd *cobra.Command, agentGroup *cobra.Group, expandedAgent bool) {
+	rootCmd.Short = i18n.T("cli.root.short")
+	rootCmd.Long = i18n.T("cli.root.long")
+	groupKeys := map[string]string{
+		"lifecycle":   "cli.root.group.lifecycle",
+		"quality":     "cli.root.group.quality",
+		groupAgent:    "cli.root.group.agent",
+		"diagnostics": "cli.root.group.diagnostics",
+	}
+	if expandedAgent {
+		groupKeys[groupAgent] = "cli.root.group.agent_expanded"
+	}
+	for _, grp := range rootCmd.Groups() {
+		if k, ok := groupKeys[grp.ID]; ok {
+			grp.Title = i18n.T(k)
+		}
+	}
+	if agentGroup != nil {
+		agentGroup.Title = i18n.T(groupKeys[groupAgent])
+	}
+	if f := rootCmd.PersistentFlags().Lookup("lang"); f != nil {
+		f.Usage = i18n.T("cli.root.flag.lang")
+	}
+	if f := rootCmd.Flags().Lookup("help-agent"); f != nil {
+		f.Usage = i18n.T("cli.root.flag.help_agent")
+	}
+	subShortKeys := map[string]string{"init": "init.short", "xray": "xray.short", "handshake": "handshake.short"}
+	for _, sub := range rootCmd.Commands() {
+		if k, ok := subShortKeys[sub.Name()]; ok {
+			sub.Short = i18n.T(k)
+		}
+	}
+}
+
+func configureRootHelp(rootCmd *cobra.Command, helpAgent *bool, langFlag *string, agentGroup *cobra.Group, hiddenAgentCmds []*cobra.Command) {
 	bindHelpSubcommandAgentFlag(rootCmd, helpAgent)
 	defaultHelp := rootCmd.HelpFunc()
 	rootCmd.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if langFlag != nil && *langFlag != "" {
+			i18n.SetLocale(*langFlag)
+		}
+		applyLocalizedRootStrings(rootCmd, agentGroup, *helpAgent)
 		if cmd != rootCmd {
 			defaultHelp(cmd, args)
 			return
 		}
 		if *helpAgent {
-			agentGroup.Title = expandedAgentGroupTitle
 			setHiddenState(hiddenAgentCmds, false)
 			defaultHelp(cmd, args)
 			setHiddenState(hiddenAgentCmds, true)
-			agentGroup.Title = defaultAgentGroupTitle
+			agentGroup.Title = i18n.T("cli.root.group.agent")
 			return
 		}
 		defaultHelp(cmd, args)
-		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "\nAgent Lifecycle & Internal RPCs: run \"nomos --help-agent\" for handshake, hook, directive, capabilities, physics, session, and mcp commands."); err != nil {
+		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "\n"+i18n.T("cli.root.help_agent_hint")); err != nil {
 			return
 		}
 	})
@@ -131,7 +178,7 @@ func Execute() (execErr error) {
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			diag.RecordSubstrateAnomaly(repoRoot, "", "nomos", diag.AnomalyKindPanic, "cli.Execute", fmt.Sprint(rec), 0)
+			inspectcmd.RecordSubstrateAnomaly(repoRoot, "", "nomos", inspectcmd.AnomalyKindPanic, "cli.Execute", fmt.Sprint(rec), 0)
 			execErr = types.NewNomosError(types.ErrCodeCore, "recovered internal substrate panic: %v", rec).
 				WithRemedy("run 'nomos issue' to inspect and export a scrubbed local diagnostic report")
 		}
@@ -170,21 +217,21 @@ func recordRootExecutionAnomaly(repoRoot string, err error) {
 	}
 	var nErr *types.NomosError
 	if errors.As(err, &nErr) && (nErr.Code == types.ErrCodeCore || nErr.Code == types.ErrCodeSubstrate) {
-		diag.RecordSubstrateAnomaly(repoRoot, "", "nomos", diag.AnomalyKindSubstrateError, nErr.Code, nErr.Description, 0)
+		inspectcmd.RecordSubstrateAnomaly(repoRoot, "", "nomos", inspectcmd.AnomalyKindSubstrateError, nErr.Code, nErr.Description, 0)
 	}
 }
 
 func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
-	agentGroup := &cobra.Group{ID: "agent", Title: defaultAgentGroupTitle}
+	agentGroup := &cobra.Group{ID: groupAgent, Title: i18n.T("cli.root.group.agent")}
 	root.AddGroup(
-		&cobra.Group{ID: "lifecycle", Title: "Workspace & Lifecycle Commands:"},
-		&cobra.Group{ID: "quality", Title: "Quality & Invariant Verification Commands:"},
+		&cobra.Group{ID: "lifecycle", Title: i18n.T("cli.root.group.lifecycle")},
+		&cobra.Group{ID: "quality", Title: i18n.T("cli.root.group.quality")},
 		agentGroup,
-		&cobra.Group{ID: "diagnostics", Title: "Diagnostics & System Commands:"},
+		&cobra.Group{ID: "diagnostics", Title: i18n.T("cli.root.group.diagnostics")},
 	)
 
 	addCommandWithGroup(root, NewInitCmd(), "lifecycle")
-	addCommandWithGroup(root, diag.NewStatusCmd(), "lifecycle")
+	addCommandWithGroup(root, inspectcmd.NewStatusCmd(), "lifecycle")
 	addCommandWithGroup(root, NewTaskCmd(), "lifecycle")
 
 	addCommandWithGroup(root, NewVerifyCmd(), "quality")
@@ -197,19 +244,19 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	directiveCmd := inspectcmd.NewDirectiveCmd()
 	capabilitiesCmd := inspectcmd.NewCapabilitiesCmd()
 	sessionCmd := inspectcmd.NewSessionCmd()
-	mcpCmd := mcpcmd.NewMCPCmd(RootCmdVersion)
+	mcpCmd := inspectcmd.NewMCPCmd(RootCmdVersion)
 
-	addHiddenCommandWithGroup(root, handshakeCmd, "agent")
-	addHiddenCommandWithGroup(root, hookCmd, "agent")
-	addHiddenCommandWithGroup(root, directiveCmd, "agent")
-	addHiddenCommandWithGroup(root, capabilitiesCmd, "agent")
-	addCommandWithGroup(root, inspectcmd.NewMemCmd(), "agent")
-	addHiddenCommandWithGroup(root, sessionCmd, "agent")
-	addHiddenCommandWithGroup(root, mcpCmd, "agent")
+	addHiddenCommandWithGroup(root, handshakeCmd, groupAgent)
+	addHiddenCommandWithGroup(root, hookCmd, groupAgent)
+	addHiddenCommandWithGroup(root, directiveCmd, groupAgent)
+	addHiddenCommandWithGroup(root, capabilitiesCmd, groupAgent)
+	addCommandWithGroup(root, inspectcmd.NewMemCmd(), groupAgent)
+	addHiddenCommandWithGroup(root, sessionCmd, groupAgent)
+	addHiddenCommandWithGroup(root, mcpCmd, groupAgent)
 
-	addCommandWithGroup(root, diag.NewIssueCmd(), "diagnostics")
-	addCommandWithGroup(root, selfupdate.NewUpdateCmd(), "diagnostics")
-	addCommandWithGroup(root, selfupdate.NewVersionCmd(), "diagnostics")
+	addCommandWithGroup(root, inspectcmd.NewIssueCmd(), "diagnostics")
+	addCommandWithGroup(root, initcmd.NewUpdateCmd(), "diagnostics")
+	addCommandWithGroup(root, initcmd.NewVersionCmd(), "diagnostics")
 
 	tui.DiscoverPlugins(root, resolveActiveProhibitedCommands())
 	return agentGroup, []*cobra.Command{physicsCmd, handshakeCmd, hookCmd, directiveCmd, capabilitiesCmd, sessionCmd, mcpCmd}
@@ -241,11 +288,11 @@ func addHiddenCommandWithGroup(root *cobra.Command, cmd *cobra.Command, groupID 
 const staleTrapSweepWindow = 7 * 24 * time.Hour
 
 func runAutomaticSubstrateMaintenance(repoRoot string, force bool) {
-	if iErr := tui.EnsureIDEBoundarySettings(repoRoot); iErr != nil {
+	if iErr := initcmd.EnsureIDEBoundarySettings(repoRoot); iErr != nil {
 		// best-effort IDE watcher boundary protection
 	}
 	if repoRoot != "" {
-		if _, pErr := taskui.PruneWorkspaceOrphans(repoRoot, false); pErr != nil {
+		if _, pErr := taskcmd.PruneWorkspaceOrphans(repoRoot, false); pErr != nil {
 			// best-effort orphan worktree sweep
 		}
 	}
@@ -261,7 +308,7 @@ func runAutomaticSubstrateMaintenance(repoRoot string, force bool) {
 			cleanRoot := filepath.Clean(repoRoot)
 			mem.SweepRepoPitfallHygiene(store, cleanRoot, filepath.Base(cleanRoot), time.Now().UTC())
 		}
-		if _, mErr := store.Maintain(mem.MaintainOptions{}); mErr != nil {
+		if _, mErr := store.Maintain(mem.MaintainOptions{RepoRoot: repoRoot}); mErr != nil {
 			// best-effort Mneme compaction
 		}
 		if cErr := store.Close(); cErr != nil {

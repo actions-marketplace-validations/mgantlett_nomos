@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli"
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 )
 
 func TestMain_RootExecution(t *testing.T) {
@@ -40,5 +41,19 @@ func TestMain_ErrorExitAndFormatting(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "unknown flag") {
 		t.Fatalf("expected formatted CLI error on stderr, got %q", stderr.String())
+	}
+}
+
+// @verifies TC-INIT-12
+func TestMain_HookExitErrorPropagatesExitCodeTwo(t *testing.T) {
+	var stderr bytes.Buffer
+	code := run(func() error {
+		return &shellguard.HookExitError{Code: 2, Reason: "blocked by Nomos Windsurf pre-hook"}
+	}, &stderr)
+	if code != 2 {
+		t.Fatalf("expected HookExitError exit code 2, got %d", code)
+	}
+	if strings.TrimSpace(stderr.String()) != "blocked by Nomos Windsurf pre-hook" {
+		t.Fatalf("expected plain stderr reason, got %q", stderr.String())
 	}
 }

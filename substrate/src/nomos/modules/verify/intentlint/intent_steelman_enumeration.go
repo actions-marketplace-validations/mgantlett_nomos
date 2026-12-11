@@ -1,4 +1,3 @@
-// Package intentlint validates cardinal enumeration parity across Markdown lists and tables (Law 2 & Law 4).
 package intentlint
 
 import (

@@ -190,6 +190,12 @@ type FlowDecision struct {
 	Reason        string
 }
 
+// SanitizeWorkspaceExternalTaints clears untrusted external and MCP taints strictly after verified Exit 0 (#CapabilityFlowGraph).
+func SanitizeWorkspaceExternalTaints(workspaceDir string) error
+
+// CheckWorkspaceReleaseTaint blocks privileged release sinks when untrusted session taints remain active (#CapabilityFlowGraph).
+func CheckWorkspaceReleaseTaint(workspaceDir string) FlowDecision
+
 // CredentialReadPolicy defines declarative PreToolUse host and workspace credential read restrictions (#CredentialReadPolicy).
 type CredentialReadPolicy struct {
 	Mode             string
@@ -258,7 +264,11 @@ During `nomos verify`, four dedicated Definition of Done probes enforce hermetic
 
 `nomos init` and `EnsureHooksInstalled` append `*.tmp`, `*.bak`, `*.orig`, and `*.swp` to Git exclude manifests. `nomos hook pre-tool` blocks shell redirects (`>` / `>>`) targeting protected trunk paths outside `/worktrees/` and `.tmp/`. Under `--antigravity` and `--advisory-profile carbon`, `nomos hook post-tool` returns `{}` on `PostToolUse` and flushes buffered advisories on `PostInvocation`.
 
-`nomos init` and default `nomos hook install` (`--claude`, `--gemini`, `--opencode`, `--cursor`, `--user`) scaffold all five Tier 1 provider manifests. Managed sections bind between `NOMOS_OPEN_CORE_PROTOCOL_START` and `NOMOS_OPEN_CORE_PROTOCOL_END`, while vacuous parity discovery rejects with `ERR_ZERO_ASSETS_DISCOVERED`. `nomos hook` (`session-start`, `pre-tool`, `post-tool`, `stop`) accepts `--advisory-style`, `--budget-sec`, `--budget-warn-pct`, `--budget-crit-pct`, `--loop-strikes`, `--container-sandbox`, and `--hermetic-dir`, backed by `NOMOS_ADVISORY_STYLE`, `NOMOS_BUDGET_SECONDS`, `NOMOS_BUDGET_WARN_PCT`, `NOMOS_BUDGET_CRIT_PCT`, and `NOMOS_LOOP_STRIKES`. `nomos hook install --cursor` merges `.cursor/hooks.json` (`"version": 1`) at project scope or `~/.cursor/hooks.json` under `--user`. `.cursor/hooks.json` wires `sessionStart`, `preToolUse`, `beforeShellExecution`, `postToolUse`, `afterFileEdit`, and `stop` with POSIX `$PATH` discovery and `{}` fallback. `.opencode/plugins/nomos.ts` injects `nomos hook session-start` orientation once per session, enforces `nomos hook stop` on `session.idle`, and logs malformed hook JSON under `NOMOS_DEBUG_HOOKS=1`.
+`nomos init` and default `nomos hook install` (`--claude`, `--gemini`, `--opencode`, `--cursor`, `--user`) scaffold all five Tier 1 provider manifests. Managed sections bind between `NOMOS_OPEN_CORE_PROTOCOL_START` and `NOMOS_OPEN_CORE_PROTOCOL_END`, while vacuous parity discovery rejects with `ERR_ZERO_ASSETS_DISCOVERED`. `nomos hook` (`session-start`, `pre-tool`, `post-tool`, `stop`) accepts `--advisory-style`, `--budget-sec`, `--budget-warn-pct`, `--budget-crit-pct`, `--loop-strikes`, `--container-sandbox`, and `--hermetic-dir`, backed by `NOMOS_ADVISORY_STYLE`, `NOMOS_BUDGET_SECONDS`, `NOMOS_BUDGET_WARN_PCT`, `NOMOS_BUDGET_CRIT_PCT`, and `NOMOS_LOOP_STRIKES`. `nomos hook install --cursor` merges `.cursor/hooks.json` (`"version": 1`) at project scope or `~/.cursor/hooks.json` under `--user`. `.cursor/hooks.json` wires `sessionStart`, `preToolUse`, `beforeShellExecution`, `postToolUse`, `afterFileEdit`, and `stop` with POSIX `$PATH` discovery and `{}` fallback.
+
+`.opencode/plugins/nomos.ts` detects the `@opencode/plugin` host runtime at module load time. Under OpenCode v2, `default` exports a plain `{ id, setup }` object matching Effect Schema validation. Under OpenCode 1.x, `default` and `NomosGovernancePlugin` both export callable functions for `Object.entries` loaders. On OpenCode v2, `setup` caches `nomos hook session-start` per session into `session.hook("context")` for prompt-cache stability. It enforces `pre-tool` and `post-tool` via `tool.hook("execute.before")` and `tool.hook("execute.after")`, and admits `session.synthetic` continuations from `session.hook("experimental.idle")` on `stop` blocks. `shellguard` recognizes `shell` as a shell tool and matches `Exit code: 137` / `Exit code: 124` diagnostics, logging malformed JSON under `NOMOS_DEBUG_HOOKS=1`.
+
+Budget radar emits deduplicated three-stage advisories (`warnPct` baseline warning, `critPct` deliverable-flush stop-tuning warning, and a final-deadline flush warning at `max(critPct + 8, 92)%` clamped to `98%`).
 
 Session Sentinel (`CHARTER-4-BOUNDARY`) evaluates candidate workspace roots structurally. Workspaces containing `substrate/cmd/nomos` or `substrate/cmd/nomos-plugin-*` pass at `100/100 CLEAN`. External consumer workspaces reject tool calls that read external `nomos` source or sovereign packages.
 
@@ -276,9 +286,21 @@ Session Sentinel (`CHARTER-4-BOUNDARY`) evaluates candidate workspace roots stru
 
 During `EDIT`, `nomos hook post-tool` invokes `PreviewWorktreeTwinSurfaceWarning` to emit a non-latching `[Nomos Contract Radar]` advisory naming `--twin-of SUB-<N>` before commit or verify latches engage. `EvaluateLoopCircuitBreaker` resolves leading `cd <dir>` worktree roots and hashes active `worktrees/` status so worktree mutations reset runner digests. `CapabilityFlowGraph` instructs operators to run standalone `nomos verify` without `&&` shell chaining before release sinks.
 
+`EvaluateToolFlow` never clears untrusted session taints optimistically during `PreToolUse`. Only a passing `nomos verify` run (exit code `0`) invokes `SanitizeWorkspaceExternalTaints` to clear `TaintUntrustedExternal` and `TaintMCPUntrustedIngress` while preserving `TaintCredentialSource`. Release sink detection tokenizes unquoted shell segments to detect flag-prefixed and wrapped commands (`git -C <dir> push`, `/usr/bin/git push`, `env git push`) without false positives inside quoted arguments. Git `pre-push` invokes `nomos hook pre-push` (`CheckWorkspaceReleaseTaint`) so subprocess wrappers cannot bypass active session taints.
+
 `HookSessionTrace` sets `DirtyBehavioralEdits` when source mutations occur inside a workspace lacking discovered unit suites. `nomos hook stop` blocks exit until unit suites pass under `nomos verify` or post-edit execution succeeds. `FormatPlainHandshakeBannerWithRoot` emits `.tmp/tests/` regression-suite guidance when executable sources lack committed suites or under `--container-sandbox`.
 
 When a container or hermetic workspace starts with zero tracked baseline unit suites, `EvaluatePostToolHook` monitors net-new verification file creation outside `.tmp/`. On creating `tests/` or root suite files outside `.tmp/`, `nomos hook post-tool` emits a non-blocking deliverable-hygiene advisory recommending `.tmp/tests/` instead.
+
+Under `--container-sandbox` or `NOMOS_CONTAINER_SANDBOX=1`, `SandboxPolicy.DeniedPackages` blocks configured package installs, fetches, or binary executions while allowing unlisted packages. When `--budget-sec` is active, `nomos hook pre-tool` denies single Bash commands (`>= 120s` timeout) exceeding safe remaining wall-clock budget.
+
+When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-start` emits a pure-Go runtime brief covering workspace entries, resources, toolchains, and budget. Container-scoped `HookSessionTrace` and Read-Spiral pacing (`12/20/22`) persist session state and enforce a two-strike `Stop` gate bypassed below `45s` or `>= 90%` elapsed budget. Container hooks deny unredirected trailing background `&` commands and unfiltered cmdline self-kills (`shellguard.EvaluateSelfKillGuard`) on `PreToolUse`. They also emit `Exit 137` OOM and `Exit 124` timeout hints on `PostToolUse`.
+
+`shellguard` centralizes 8-vendor JSON envelope decoding and response encoding (`HookProtocolCodec` across Claude, Gemini, Cursor, Antigravity, VS Code, Codex, Windsurf, and OpenCode). `handshake` encapsulates workspace module and manifest hull synthesis, while `hookcmd` coordinates stateful session trace, loop, pacing, and boundary evaluation without overflow helper shards.
+
+During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` directories lacking a `.git` link. Empty or hidden-only ghost directories auto-prune via `PrunedGhostWorktrees`. Non-empty directories emit `GhostWorktrees` warnings without deleting files.
+
+`SanitizedGitEnv` strips ambient `GIT_*` variables except `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `GIT_SSL_CAINFO`, and `GIT_SSL_CAPATH`, while pinning `GIT_TERMINAL_PROMPT=0`. `SafeGitCommand` preserves `GIT_SSH_COMMAND` and `GIT_ASKPASS` exclusively on `fetch` and `push` subcommands. `SafeGitCommand` pins `core.fsmonitor=false` and `diff.external=` universally and pins `core.hooksPath=/dev/null` on all non-lifecycle subcommands. An in-process parser neutralizes repo-local `filter.*`, `diff.*`, `core.sshCommand`, `core.gitProxy`, and `credential.helper` keys across confined `[include]` files up to depth `4`. `SafeGitCommand` and `FindRepoRoot` reject `.git` symlinks, planted bare-repo configs, UNC paths, and `gitdir:` pointers outside canonical `worktrees/*` or `modules/*` layouts. `nomos hook pre-tool` denies `.git/` mutations, `git -c` execution overrides, `git config` execution writes, and inline `GIT_CONFIG_*` or `GIT_DIR` overrides.
 
 ---
 
@@ -301,6 +323,9 @@ When a container or hermetic workspace starts with zero tracked baseline unit su
 | `TC-FLOW-07` | Host credential store read block (`host_deny`) | `Read("~/.aws/credentials")` or `cat ~/.ssh/id_ed25519` | `"Denies host credential read on PreToolUse while permitting and tainting workspace .env."` | PASS |
 | `TC-FLOW-08` | Strict `.env` and `blocked_read_paths` deny | `credential_read_mode: strict` or `blocked_read_paths` glob | `"Denies non-template .env and blocked_read_paths reads while exempting .env.example."` | PASS |
 | `TC-FLOW-09` | Legacy `taint_only` compatibility mode | `credential_read_mode: taint_only` on `~/.aws/credentials` | `"Permits credential read and records TaintCredentialSource to block outbound egress."` | PASS |
+| `TC-FLOW-10` | Exit-0-only taint sanitization | Failed `nomos verify` vs `SanitizeWorkspaceExternalTaints` | `"Keeps taint armed on PreToolUse; clears only on Exit 0."` | PASS |
+| `TC-FLOW-11` | Shell-token release sink parser | `git -C /r push`, `env git push`, `rg 'git push'` | `"Blocks wrapped or flag-prefixed push; allows quoted search text."` | PASS |
+| `TC-FLOW-12` | Git `pre-push` IFC enforcement | `nomos hook pre-push` under active untrusted taint | `"Rejects tainted push until verified Exit 0 clears taint."` | PASS |
 | `TC-MCP-01` | Mutating MCP trunk write guard | `mcp__filesystem__write_file` on `main` | `"Denies mutating MCP write outside worktrees/."` | PASS |
 | `TC-MCP-02` | Secret token in MCP payload | `mcp__github__create_issue` with `ghp_*` token | `"Denies MCP invocation containing secret literal."` | PASS |
 | `TC-MCP-03` | Blocked MCP server policy | `MCPBoundaryPolicy{BlockedServers: ["rogue"]}` | `"Denies tool calls targeting blocked MCP server."` | PASS |
@@ -325,7 +350,7 @@ When a container or hermetic workspace starts with zero tracked baseline unit su
 | `TC-HOOK-001` | Antigravity 2.0 `PostInvocation` flush | `nomos hook post-tool --antigravity --advisory-profile carbon` | `"Returns {} on PostToolUse and flushes buffered advisories on PostInvocation."` | PASS |
 | `TC-HOOK-002` | 5-provider `init` & `hook install` parity | `nomos init` and `nomos hook install` (`--cursor`, `--user`, default) | `"Scaffolds and merges Claude, Gemini, OpenCode, Cursor (.cursor/hooks.json v1), and Antigravity hooks."` | PASS |
 | `TC-HOOK-003` | Cursor lifecycle payload normalization | `nomos hook pre-tool` (`beforeShellExecution`) and `post-tool` (`afterFileEdit`) | `"Denies unsafe Cursor shell execution via permission=deny and runs AST radar on file_path edits."` | PASS |
-| `TC-HOOK-004` | OpenCode full-lifecycle parity | `.opencode/plugins/nomos.ts` (`tool.execute.after` Turn-0 + `event` `session.idle`) | `"Injects session-start orientation once per session and enforces stop verification on session.idle."` | PASS |
+| `TC-HOOK-004` | OpenCode v1 & v2 full-lifecycle parity | `.opencode/plugins/nomos.ts` (v1 factory + v2 default `{ id, setup }` hooks) | `"Injects cached session-start context, enforces pre/post tool hooks on shell/edit, and admits synthetic continuation on idle stop blocks."` | PASS |
 | `TC-LRN-13` | Slow-step shell timeout advisory | `nomos hook post-tool` on slow shell command without `timeout` | `"Emits timeout pacing advisory and skips explicit timeout invocations."` | PASS |
 | `TC-SEN-010` | Sentinel plugin workspace authorization (`CHARTER-4-BOUNDARY`) | `EvaluateSentinel` across `substrate/cmd/nomos-plugin-*` vs consumer repo | `"Authorizes Substrate and plugin workspaces at 100/100 CLEAN and flags external consumer peeking."` | PASS |
 | `TC-MTPO-04` | PostToolUse MTPO collision steering | `nomos hook post-tool` edits file overlapping earlier active worktree | `"Injects non-blocking MTPO advisory naming predecessor task key and symbol."` | PASS |
@@ -339,8 +364,17 @@ When a container or hermetic workspace starts with zero tracked baseline unit su
 | `TC-BG-09` | Post-edit behavioral Stop gate and testless hull guidance | Source edit without tests followed by Stop vs post-edit run | `"Prompts boundary/edge-case unittest.TestCase tests in .tmp/tests/test_<module>.py, blocks un-executed source edits, and clears after behavioral run."` | PASS |
 | `TC-BG-10` | Zero-baseline container scratch suite placement advisory | Creating net-new suite file outside `.tmp/` with empty baseline | `"Emits non-blocking advisory steering scratch suites to .tmp/tests/."` | PASS |
 | `TC-BG-11` | Static heredoc SQL airlock & headless Stop cap | `cat > f.py <<'E'` with `DROP TABLE` and container `stop` | `"Permits static heredoc writes and enforces 6-strike headless refactoring mandate."` | PASS |
+| `TC-BG-12` | Declarative container `DeniedPackages` policy | `SandboxPolicy{DeniedPackages: ["blocked-pkg"]}` install vs unlisted library | `"Denies configured package installs or invocations while allowing unlisted packages."` | PASS |
+| `TC-BG-13` | Remaining-budget Bash timeout guard | `900s` Bash timeout at `40%` or `75%` elapsed vs `60s` verification | `"Denies runaway single-command timeouts exceeding remaining budget while permitting short verification."` | PASS |
+| `TC-BG-14` | `NOMOS_CONTAINER_SANDBOX` env & Turn-0 runtime brief | `NOMOS_CONTAINER_SANDBOX=1` `session-start` on uninitialized container dir vs `nomos.yaml` dir | `"Emits compact workspace, resource, toolchain, and budget brief without nomos.yaml; preserves 42-gate banner with nomos.yaml."` | PASS |
+| `TC-BG-15` | Container `HookSessionTrace` & 2-strike `Stop` gate | Un-executed source edit or syntax error on `Stop` vs `<45s` remaining budget | `"Blocks up to 2 Stop strikes until post-edit execution passes; auto-allows under deadline safety valve."` | PASS |
+| `TC-BG-16` | Container Read-Spiral pacing, background `&`, & self-SIGKILL guard | `12/20/22` reads, unredirected `python3 server.py &`, and unfiltered `ps ... \| kill` or `pkill -f` | `"Steers read spirals, denies unredirected & spawns, and blocks prompt-argv self-kills while allowing port/PID or ^-anchored kills."` | PASS |
+| `TC-BG-17` | Container OOM and timeout `PostToolUse` diagnostics | `Bash` response exiting with code `137` (`Killed`) or code `124` (`timed out`) | `"Injects 1-line deterministic OOM streaming remedy on 137 and timeout diagnosis on 124."` | PASS |
 | `TC-CMT-012` | Pre-latch `PostToolUse` Contract Radar preview | `edit_file` adds export in untwinned `SUB-*` worktree | `"Emits non-latching Contract Radar warning with --twin-of command without arming latch."` | PASS |
 | `TC-LOOP-01` | Worktree-aware loop circuit-breaker digest | Subdirectory `cwd` runs `cd worktrees/... && go test` across edits | `"Resolves worktree root and resets no-edit runner count when worktree files change."` | PASS |
+| `TC-WT-007` | Ghost worktree detection & empty pruning | Empty vs non-empty `worktrees/*` directory lacking `.git` link during `nomos handshake` | `"Auto-prunes empty/hidden-only ghost dirs cleanly and warns without deleting non-empty dirs."` | PASS |
+| `TC-WT-008` | Hostile-repo `SafeGitCommand` callback and pointer defense | Repo-local `fsmonitor`, `[include]` filter, `RUNNER_TEMP` credential include, `GIT_*` env, or `.git` symlink | `"Neutralizes repo-local and RUNNER_TEMP drivers while rejecting other escaping includes and .git pointers."` | PASS |
+| `TC-WT-009` | `PreToolUse` `.git` config and hook tamper defense | Agent mutates `.git/config` or runs `git -c core.hooksPath=/dev/null commit` | `"Denies .git mutations and shell hook or driver overrides."` | PASS |
 
 ---
 
@@ -354,4 +388,4 @@ When a container or hermetic workspace starts with zero tracked baseline unit su
    - `Cell 3.2 (hermetic_worktree)` and `Cell 3.2 (git_hygiene)` enforce worktree confinement and `SafeGitCommand` subprocess wrapping.
    - `Cell 3.3 (release_receipt)` verifies Two-Phase Commit (`2PC`) release attestation in `refs/notes/nomos/releases`.
 3. **Deterministic Verification:**
-   - Execute `nomos verify` across all 42 Definition of Done quality gates and assert exit code `0`.
+   - Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.

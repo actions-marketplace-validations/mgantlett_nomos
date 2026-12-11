@@ -46,7 +46,7 @@ Removing `cuelang.org/go v0.17.1` and its transitive OCI registry, protobuf, dec
 | :--- | :--- | :--- | :--- |
 | **Static `nomos` Binary Size** | `41,604,360` bytes (`39.68 MiB`) | `27,974,300` bytes (`26.68 MiB`) | **`-13,630,060` B (`-13.00 MiB` / `-32.8%`)** |
 | **`substrate/go.mod` Lines** | `51` lines (`133` `go.sum` lines) | `38` lines (`101` `go.sum` lines) | **`-13` modules pruned** |
-| **Direct Runtime Dependencies** | `7` direct modules | `6` direct modules (`cobra`, `lipgloss`, `termenv`, `wazero`, `yaml.v3`, `modernc.org/sqlite`) | **Zero secondary policy VM** |
+| **Direct Runtime Dependencies** | `7` direct modules | `5` direct modules (`cobra`, `lipgloss`, `termenv`, `yaml.v3`, `modernc.org/sqlite`) | **Zero secondary policy or WASM VM** |
 | **Duplicate Schema Files** | `24` manual `.cue` files | `1` Go-reflected `nomos.schema.json` (`281` lines) | **Zero manual dual-maintenance** |
 | **Editor `nomos.yaml` UX** | Manual inspection | Instant `yaml-language-server` Draft 2020-12 hover & validation | **Universal VS Code / Neovim / JetBrains support** |
 
@@ -69,6 +69,8 @@ flowchart LR
 ### 4.1 `ContractParityGate` (`Cell 4.2 (contract_parity)` - `config/schema.go` & `gates_contracts_boundary.go`)
 - `config.GenerateConfigJSONSchema()` reflects `config.EcosystemConfig` together with `config.DefaultNomosConfig()` into a canonical Draft 2020-12 JSON Schema (`additionalProperties: false`, field descriptions, numeric bounds, and default values).
 - `config.VerifyConfigJSONSchemaParity(schemaPath)` recomputes the schema in memory and fails closed if `nomos.schema.json` drifts by a single byte from `config.EcosystemConfig`.
+- `ArchitectureBoundaryRule.Bulkhead` (`bulkhead: true`) reflects into `nomos.schema.json` and activates fault-bulkhead isolation inside `ErrorConservationGate`.
+- `i18n.VerifyRepoI18nCatalogs(root)` validates key parity, placeholder parity, Polish CLDR plural forms, protected identifiers, and dash hygiene across embedded and on-disk catalogs.
 - `AuditArchitecturalEngines` verifies that required architectural invariants remain grounded across `substrate/` packages and `intent/` specifications.
 
 ### 4.2 `IntentSteelmanGate` (`Cell 4.1 (intent_steelman)` - `intent_steelman.go`)
@@ -78,6 +80,11 @@ flowchart LR
 ### 4.3 `IntentTraceabilityGate` (`Cell 4.1 (intent_traceability)` - `intent_schema_helpers.go`)
 - Enforces `@intent` docstring traceability across exported Go functions (`>= 50%` density on modified files).
 - Resolves `@intent #<TypeName>` tokens against `substrate/` `type <TypeName>` AST declarations (`go/parser`) and `<name>_spec.md` references against `intent/` specs, rejecting dangling anchors.
+- `RenderCanonicalLLMsTxt` and `VerifyDocSurfaceParity` verify `llms.txt` byte parity and `CAPABILITIES.md` count/ID parity against compiled `CapabilitiesCatalog` metadata.
+
+### 4.4 `StateEntropyGate` (`Cell 4.1 (state_entropy)` - `polyast/state_entropy.go` & `dynphys/gates_amplification_entropy.go`)
+- Enforces structural state-space orthogonality alongside `ssot` across all 12 supported code languages.
+- Rejects mutually-exclusive lifecycle boolean clusters and un-discriminated parallel nullable outcome fields without `*Config` or `*Options` type-name exemptions.
 
 ---
 
@@ -90,9 +97,20 @@ package config
 
 // EcosystemConfig defines the top-level nomos.yaml schema (#EcosystemConfig).
 type EcosystemConfig struct {
-	Project       string           `yaml:"project" json:"project"`
-	DefaultBranch string           `yaml:"default_branch" json:"default_branch"`
-	Governance    GovernanceConfig `yaml:"governance" json:"governance"`
+	Project       string              `yaml:"project" json:"project"`
+	DefaultBranch string              `yaml:"default_branch" json:"default_branch"`
+	Locale        string              `yaml:"locale,omitempty" json:"locale,omitempty"`
+	GoBuildTags   []string            `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
+	Coordination  *CoordinationConfig `yaml:"coordination,omitempty" json:"coordination,omitempty"`
+	Governance    GovernanceConfig    `yaml:"governance" json:"governance"`
+}
+
+// CoordinationConfig configures multi-seat Git-ref task claims, TTL heartbeats, and peer collision handling (#CoordinationConfig).
+type CoordinationConfig struct {
+	Mode            string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Remote          string `yaml:"remote,omitempty" json:"remote,omitempty"`
+	ClaimTTLSeconds int    `yaml:"claim_ttl_seconds,omitempty" json:"claim_ttl_seconds,omitempty"`
+	CollisionPolicy string `yaml:"collision_policy,omitempty" json:"collision_policy,omitempty"`
 }
 
 // GovernanceConfig groups boundary and quality gate policies (#GovernanceConfig).
@@ -116,7 +134,11 @@ type QualityGatesConfig struct {
 	CorpusCommand                string                     `yaml:"corpus_command,omitempty" json:"corpus_command,omitempty"`
 	PolyglotToolchains           *bool                      `yaml:"polyglot_toolchains,omitempty" json:"polyglot_toolchains,omitempty"`
 	ForbidSuppressions           *bool                      `yaml:"forbid_suppressions,omitempty" json:"forbid_suppressions,omitempty"`
+	ForbidAssertionWeakening     *bool                      `yaml:"forbid_assertion_weakening,omitempty" json:"forbid_assertion_weakening,omitempty"`
+	ApprovedTestDeletions        []string                   `yaml:"approved_test_deletions,omitempty" json:"approved_test_deletions,omitempty"`
 	ImmutableTestPaths           []string                   `yaml:"immutable_test_paths,omitempty" json:"immutable_test_paths,omitempty"`
+	AskFirstPaths                []string                   `yaml:"ask_first_paths,omitempty" json:"ask_first_paths,omitempty"`
+	FederatedConsumers           []string                   `yaml:"federated_consumers,omitempty" json:"federated_consumers,omitempty"`
 	BenchmarkRatchet             *BenchmarkRatchetConfig    `yaml:"benchmark_ratchet,omitempty" json:"benchmark_ratchet,omitempty"`
 	Exclude                      []string                   `yaml:"exclude,omitempty" json:"exclude,omitempty"`
 	IntentSourceRoots            []string                   `yaml:"intent_source_roots,omitempty" json:"intent_source_roots,omitempty"`
@@ -144,6 +166,7 @@ type ContractsBoundaryConfig struct {
 // MembraneConfig defines frontend-to-backend DTO boundary verification (#MembraneConfig).
 type MembraneConfig struct {
 	Enabled              bool     `yaml:"enabled" json:"enabled"`
+	HasEnabledOverride   bool     `yaml:"-" json:"-"`
 	FrontendRoots        []string `yaml:"frontend_roots,omitempty" json:"frontend_roots,omitempty"`
 	BackendDTORoots      []string `yaml:"backend_dto_roots,omitempty" json:"backend_dto_roots,omitempty"`
 	BanishDefensiveMasks bool     `yaml:"banish_defensive_masks,omitempty" json:"banish_defensive_masks,omitempty"`
@@ -152,11 +175,12 @@ type MembraneConfig struct {
 
 // InfraConfig defines infrastructure and environment ingress verification (#InfraConfig).
 type InfraConfig struct {
-	Enabled         bool     `yaml:"enabled" json:"enabled"`
-	IngressConfigs  []string `yaml:"ingress_configs,omitempty" json:"ingress_configs,omitempty"`
-	EnvDeclarations []string `yaml:"env_declarations,omitempty" json:"env_declarations,omitempty"`
-	PortScan        bool     `yaml:"port_scan" json:"port_scan"`
-	FailOnOrphanEnv bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
+	Enabled            bool     `yaml:"enabled" json:"enabled"`
+	HasEnabledOverride bool     `yaml:"-" json:"-"`
+	IngressConfigs     []string `yaml:"ingress_configs,omitempty" json:"ingress_configs,omitempty"`
+	EnvDeclarations    []string `yaml:"env_declarations,omitempty" json:"env_declarations,omitempty"`
+	PortScan           bool     `yaml:"port_scan" json:"port_scan"`
+	FailOnOrphanEnv    bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
 }
 
 // ThresholdsConfig captures numerical AST and test hygiene quality bounds (#ThresholdsConfig).
@@ -171,6 +195,7 @@ type ThresholdsConfig struct {
 	MaxFuncParams             int `yaml:"max_func_params,omitempty" json:"max_func_params,omitempty"`
 	MaxMagicStringDuplication int `yaml:"max_magic_string_duplication,omitempty" json:"max_magic_string_duplication,omitempty"`
 	MaxPackageFiles           int `yaml:"max_package_files,omitempty" json:"max_package_files,omitempty"`
+	MaxPackageLOC             int `yaml:"max_package_loc,omitempty" json:"max_package_loc,omitempty"`
 }
 
 // JSONSchemaNode models a deterministic JSON Schema Draft 2020-12 node (#JSONSchemaNode).
@@ -291,12 +316,18 @@ type SourceRootResolver interface {
 | `TC-ROOT-02` | `SourceRootResolver.Resolve` | File path matching `ExcludePatterns` (`vendor/**`) | **PASS** (Resolves `IsExcluded == true` for excluded tree) |
 | `TC-ROOT-03` | `SourceRootConfig.Validate` | Source root configured with unsupported language identifier | **FAIL** (`Validate()` rejects unknown `SupportedLanguage`) |
 | `TC-ROOT-04` | `PolyglotWorkspaceManifest` | Manifest with duplicate or escaping `../` root paths | **FAIL** (`Validate()` rejects path traversal and duplicate roots) |
+| `TC-SSOT-08` | `VerifyDocSurfaceParity` | `llms.txt` or `CAPABILITIES.md` drifts from compiled `CapabilitiesCatalog` | **FAIL** (Rejects count, capability ID, or `llms.txt` parity drift) |
+| `TC-I18N-01` | `i18n.ResolveLocale` | `--lang`, `NOMOS_LANG`, and `nomos.yaml` `locale` precedence evaluated | **PASS** (Resolves `flag > env > config > en` cleanly) |
+| `TC-I18N-02` | `i18n.PluralCategory` & `Tn` | Polish CLDR cardinal counts across `0, 1, 2-4, 5-21, 22-24` | **PASS** (Selects `one`, `few`, `many` forms accurately) |
+| `TC-I18N-03` | `ContractParityGate` & `VerifyCatalogParity` | Target catalog (`pl.json` or `pt-br.json`) drops key, plural, token, or uses em-dash | **FAIL** (Rejects catalog parity drift under Law 4) |
+| `TC-I18N-04` | `NewRootCmd` & `RenderVerificationSummary` | `nomos --lang pl --help` or `nomos --lang pt-br --help` executed | **PASS** (Renders localized prose while keeping CLI verbs English) |
 
 ---
 
 ## 7. Cross-Plane Traceability & DoD Verification
 
 - **Intent Lineage**: `INT-897`.
-- **Substrate SSoT**: `SUB-1672` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/gates_contracts_boundary.go`, `substrate/src/nomos/modules/verify/intent_steelman.go`, `substrate/src/nomos/modules/verify/intent_schema_helpers.go`, `nomos.schema.json`).
+- **Substrate SSoT**: `SUB-1672` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/gates_contracts_boundary.go`, `substrate/src/nomos/modules/verify/intentlint/`, `substrate/cli/inspectcmd/`, `nomos.schema.json`).
+- **Declarative Inspection Surface**: `substrate/cli/inspectcmd/` consolidates read-only MCP tool schemas, resource descriptors, and `nomos capabilities` lookups onto declarative registry tables.
 - **Canonical 7x3 Matrix Coordinates**: `Cell 4.1 (broken_wire)`, `Cell 4.1 (intent_traceability)`, `Cell 4.1 (intent_steelman)`, `Cell 4.2 (contract_parity)`, `Cell 4.3 (intent_parity)`.
 - **Deterministic Verification**: `nomos verify` enforces byte-for-byte `nomos.schema.json` parity, strict YAML frontmatter validation, and bidirectional Go AST traceability with exit code `0`.

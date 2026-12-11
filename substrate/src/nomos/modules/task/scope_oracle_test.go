@@ -76,6 +76,62 @@ func TestEvaluateTaskWriteBoundaries_HardScopeWriteFence(t *testing.T) {
 	}
 }
 
+// @verifies TC-TSK-25
+// @verifies TC-TSK-26
+func TestEvaluateTaskWritePolicy_AskFirstDenylistAndRoles(t *testing.T) {
+	repo := t.TempDir()
+	runScopeGit(t, repo, "init")
+	runScopeGit(t, repo, "config", "user.email", "test@example.com")
+	runScopeGit(t, repo, "config", "user.name", "Test")
+	writeScopeFile(t, repo, "pkg/auth/auth.go", "package auth\n")
+	writeScopeFile(t, repo, "pkg/auth/auth_test.go", "package auth\n")
+	writeScopeFile(t, repo, "migrations/001.sql", "SELECT 1;\n")
+	writeScopeFile(t, repo, "docs/guide.md", "# Guide\n")
+	runScopeGit(t, repo, "add", ".")
+	runScopeGit(t, repo, "commit", "-m", "seed")
+
+	askRec := &TaskRecord{Key: "SUB-25", Plane: "substrate"}
+	vAsk := EvaluateTaskWritePolicy(repo, "SUB-25", "migrations/001.sql", askRec, nil, []string{"migrations/**"})
+	if vAsk.Decision != WriteDecisionAsk || !strings.Contains(vAsk.Reason, "Operator Approval Required") {
+		t.Fatalf("expected ask decision on ask_first_paths, got %+v", vAsk)
+	}
+	if verifyDeny := EvaluateTaskWriteBoundaries(repo, "SUB-25", "migrations/001.sql", askRec, nil); verifyDeny != "" {
+		t.Fatalf("expected nomos verify to allow operator-approved ask_first_paths edit, got %q", verifyDeny)
+	}
+
+	denyRec := &TaskRecord{Key: "SUB-26", Plane: "substrate", ScopePaths: []string{"pkg/**"}, ExcludeScopePaths: []string{"pkg/auth/**"}}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "pkg/auth/auth.go", denyRec, nil, nil); v.Decision != WriteDecisionDeny || !strings.Contains(v.Reason, "Out-of-Scope Denylist Violation") {
+		t.Fatalf("expected denylist to override allowlist, got %+v", v)
+	}
+
+	testerRec := &TaskRecord{Key: "SUB-26", Plane: "substrate", Role: RoleTester}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "pkg/auth/auth.go", testerRec, nil, nil); v.Decision != WriteDecisionDeny || !strings.Contains(v.Reason, "Tester Role") {
+		t.Fatalf("expected tester role to deny prod edit, got %+v", v)
+	}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "pkg/auth/auth_test.go", testerRec, nil, nil); v.Decision != WriteDecisionAllow {
+		t.Fatalf("expected tester role to permit test edit, got %+v", v)
+	}
+
+	implRec := &TaskRecord{Key: "SUB-26", Plane: "substrate", Role: RoleImplementer}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "pkg/auth/auth_test.go", implRec, nil, nil); v.Decision != WriteDecisionDeny || !strings.Contains(v.Reason, "Implementer Role") {
+		t.Fatalf("expected implementer role to deny committed test edit, got %+v", v)
+	}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "pkg/auth/auth_extra_test.go", implRec, nil, nil); v.Decision != WriteDecisionAllow {
+		t.Fatalf("expected implementer role to permit net-new test, got %+v", v)
+	}
+
+	docsRec := &TaskRecord{Key: "SUB-26", Plane: "substrate", Role: RoleDocs}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "pkg/auth/auth.go", docsRec, nil, nil); v.Decision != WriteDecisionDeny || !strings.Contains(v.Reason, "Docs Role") {
+		t.Fatalf("expected docs role to deny code edit, got %+v", v)
+	}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-26", "docs/guide.md", docsRec, nil, nil); v.Decision != WriteDecisionAllow {
+		t.Fatalf("expected docs role to permit markdown edit, got %+v", v)
+	}
+	if _, err := ValidateTaskRole("bogus"); err == nil {
+		t.Fatal("expected ValidateTaskRole to reject unknown role")
+	}
+}
+
 func writeScopeFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	full := filepath.Join(root, filepath.FromSlash(rel))
@@ -91,5 +147,22 @@ func runScopeGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	if out, err := workspace.SafeGitCommand(dir, args...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+	}
+}
+
+func TestIsTestSuiteRelPath_PHPUnit(t *testing.T) {
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{path: "src/MailerTest.php", want: true},
+		{path: "src/mailer_test.php", want: true},
+		{path: "tests/Unit/ImapTest.php", want: true},
+		{path: "src/Mailer.php", want: false},
+	}
+	for _, tc := range cases {
+		if got := IsTestSuiteRelPath(tc.path); got != tc.want {
+			t.Fatalf("IsTestSuiteRelPath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
 	}
 }

@@ -1,4 +1,3 @@
-// Package sensorsummary implements diff-ratcheted orphaned testdata and fixture hygiene checks.
 // @intent nomos_intent_traceability_spec.md
 package sensorsummary
 
@@ -9,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -55,25 +55,22 @@ func ScanOrphanedFixtures(ctx *vscope.VerifyContext, root string) []string {
 }
 
 func collectCandidateFixtures(ctx *vscope.VerifyContext, root string) []string {
-	if ctx != nil && ctx.Strict {
+	if ctx != nil && ctx.IsBaseline && !ctx.Strict {
+		return nil
+	}
+	scope, diffScoped := vscope.ResolveDiffScope(ctx, root, root)
+	if !diffScoped {
 		return collectAllRepoFixtures(root)
 	}
-	if !vscope.IsWorktreeContext(ctx, root) {
+	if len(scope) == 0 {
 		return nil
 	}
-	modified := vscope.GetModifiedFilesInScope(ctx, root)
-	if len(modified) == 0 {
-		return nil
-	}
-	seen := make(map[string]bool)
 	var out []string
-	for _, m := range modified {
-		rel := normalizeFixtureRelPath(root, m)
-		if rel == "" || seen[rel] || !isCandidateFixtureRelPath(rel) {
+	for rel := range scope {
+		if !isCandidateFixtureRelPath(rel) {
 			continue
 		}
 		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && !fi.IsDir() {
-			seen[rel] = true
 			out = append(out, rel)
 		}
 	}
@@ -119,26 +116,7 @@ func shouldSkipFixtureWalkDir(path, root, name string) bool {
 	if strings.HasPrefix(low, ".") && low != ".github" {
 		return true
 	}
-	return low == "worktrees" || low == "node_modules" || low == "vendor" || low == "dist" || low == "build" || low == "__pycache__" || low == ".venv" || low == "venv"
-}
-
-func normalizeFixtureRelPath(root, raw string) string {
-	clean := strings.TrimSpace(raw)
-	if clean == "" {
-		return ""
-	}
-	if filepath.IsAbs(clean) {
-		rel, err := filepath.Rel(root, clean)
-		if err != nil {
-			return ""
-		}
-		clean = rel
-	}
-	slash := strings.TrimPrefix(filepath.ToSlash(clean), "./")
-	if strings.HasPrefix(slash, "../") {
-		return ""
-	}
-	return slash
+	return workspace.IsIgnoredScanDir(name)
 }
 
 func isCandidateFixtureRelPath(relSlash string) bool {
@@ -172,8 +150,7 @@ func isConsumerTestOrBuildFile(relSlash string) bool {
 }
 
 func isEmbedCapableSourceFile(relSlash string) bool {
-	ext := strings.ToLower(filepath.Ext(relSlash))
-	return ext == ".go" || ext == ".rs" || ext == ".ts" || ext == ".js" || ext == ".py"
+	return workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(relSlash))
 }
 
 func buildFixtureConsumerCorpus(root string, candidates []string) fixtureConsumerCorpus {

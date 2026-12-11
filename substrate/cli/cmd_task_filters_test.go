@@ -3,8 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/mgantlett/nomos/substrate/cli/diag"
-	"github.com/mgantlett/nomos/substrate/cli/selfupdate"
+	"github.com/mgantlett/nomos/substrate/cli/initcmd"
+	"github.com/mgantlett/nomos/substrate/cli/inspectcmd"
 	"strings"
 	"testing"
 
@@ -32,6 +32,7 @@ func TestTaskListAndDAG_FilterFlagsAndJSONParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer store.Close()
 	doneTS := "2026-11-02T22:00:00Z"
 	intTask, _ := store.GetTask("INT-1")
 	intTask.Status = task.StatusDone
@@ -90,7 +91,7 @@ func TestTaskListAndDAG_FilterFlagsAndJSONParity(t *testing.T) {
 		t.Fatalf("task show SUB-1 --json failed: err=%v out=%s", err, showBuf.String())
 	}
 
-	statusJSON := diag.NewStatusCmd()
+	statusJSON := inspectcmd.NewStatusCmd()
 	statusBuf := new(bytes.Buffer)
 	statusJSON.SetOut(statusBuf)
 	statusJSON.SetArgs([]string{"--json"})
@@ -98,7 +99,7 @@ func TestTaskListAndDAG_FilterFlagsAndJSONParity(t *testing.T) {
 		t.Fatalf("status --json failed: err=%v out=%s", err, statusBuf.String())
 	}
 
-	verJSON := selfupdate.NewVersionCmd()
+	verJSON := initcmd.NewVersionCmd()
 	verBuf := new(bytes.Buffer)
 	verJSON.SetOut(verBuf)
 	verJSON.SetArgs([]string{"--json"})

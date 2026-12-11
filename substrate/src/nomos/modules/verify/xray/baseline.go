@@ -15,7 +15,7 @@ import (
 
 const baselineFileNameConst = constants.FileNomosBaselineJSON
 
-// BuildBaselineManifest synthesizes an XrayBaselineManifest from a scanned XrayReport (@intent tree_sitter_ast_gate_spec.md #XrayBaselineManifest).
+// BuildBaselineManifest synthesizes an XrayBaselineManifest from a scanned XrayReport (@intent polyglot_ast_gate_spec.md #XrayBaselineManifest).
 func BuildBaselineManifest(targetDir string, rep *XrayReport) *XrayBaselineManifest {
 	if rep == nil {
 		rep = &XrayReport{ProjectName: "workspace", Grade: "A"}

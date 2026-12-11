@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
 )
 
 var (
@@ -28,6 +31,14 @@ var (
 	}
 	interactivePagersAndMonitors = map[string]bool{
 		"less": true, "more": true, "htop": true, "watch": true,
+	}
+	psFullCmdlineRe       = regexp.MustCompile(`(?i)\bps\b[^\n;|&]*(?:\baux\b|(?:^|\s)-[a-zA-Z]*f[a-zA-Z]*\b|\b(?:args|command|cmd)\b)`)
+	standaloneKillCmdRe   = regexp.MustCompile(`(?i)(?:^|[\s;|&$(` + "`" + `])(?:/bin/|/usr/bin/)?kill(?:\s|$|[;|&)])`)
+	agentSelfFilterRe     = regexp.MustCompile(`(?i)(?:grep\s+-[a-zA-Z]*v[^\n|]*(?:claude|codex|gemini|opencode|ppid|\$\$)|(?:!~|!=)[^\n|]*(?:claude|codex|gemini|opencode)|\bPPID\b|\$\$)`)
+	unsafeAnchoredAgentRe = regexp.MustCompile(`(?i)^\^/?(?:usr/bin/|bin/|usr/local/bin/)?(?:claude|node|codex|gemini|opencode|bash|sh|dash|zsh)(?:\b|$)`)
+	pkillValueFlags       = map[string]bool{
+		"-u": true, "-U": true, "-G": true, "-P": true, "-g": true,
+		"-s": true, "-t": true, "-F": true, "--signal": true, "--ns": true, "--nslist": true,
 	}
 )
 
@@ -63,7 +74,7 @@ func EvaluateBinaryReadGuard(p *HookPayload, sandboxMode bool) HookDecision {
 
 // EvaluateInteractiveCommandGuard blocks foreground interactive editors, pagers, and unbounded follow commands.
 func EvaluateInteractiveCommandGuard(cmdLine string) HookDecision {
-	for _, seg := range splitUnquotedChainSegments(cmdLine) {
+	for _, seg := range capbac.SplitUnquotedChainClauses(cmdLine) {
 		trimmed := strings.TrimSpace(seg)
 		if trimmed == "" || isBackgroundSegment(trimmed) {
 			continue
@@ -83,7 +94,7 @@ func isBackgroundSegment(seg string) bool {
 }
 
 func detectHangingForegroundSegment(seg string) string {
-	pipes := splitUnquotedPipes(seg)
+	pipes := capbac.SplitUnquotedPipes(seg)
 	if len(pipes) == 0 {
 		return ""
 	}
@@ -124,7 +135,7 @@ func SkipCommandPrefixes(words []string) int {
 	i := 0
 	for i < len(words) {
 		w := words[i]
-		if w == "sudo" || w == "env" || w == "nohup" || w == "command" {
+		if w != "timeout" && capbac.IsShellWrapperBinary(w) {
 			i++
 			continue
 		}
@@ -191,83 +202,96 @@ func pipesIntoHead(downstream []string) bool {
 	return false
 }
 
-func splitUnquotedChainSegments(cmdLine string) []string {
-	var segments []string
-	var cur strings.Builder
-	var quote byte
-	for i := 0; i < len(cmdLine); i++ {
-		nextQuote, wasQuoted := advanceQuoteState(cmdLine, i, quote)
-		quote = nextQuote
-		if wasQuoted || quote != 0 {
-			cur.WriteByte(cmdLine[i])
-			continue
-		}
-		if sepWidth := chainSeparatorWidth(cmdLine, i); sepWidth > 0 {
-			segments = append(segments, cur.String())
-			cur.Reset()
-			i += sepWidth - 1
-			continue
-		}
-		cur.WriteByte(cmdLine[i])
+// EvaluateSelfKillGuard denies broad process-cmdline kill commands that can match
+// the parent agent harness prompt argv inside benchmark containers and self-SIGKILL.
+func EvaluateSelfKillGuard(cmdLine string) HookDecision {
+	safeCmd := StripSafeFileWriteHeredocBodies(cmdLine)
+	if strings.TrimSpace(safeCmd) == "" {
+		return AllowDecision()
 	}
-	if cur.Len() > 0 {
-		segments = append(segments, cur.String())
+	for _, clause := range capbac.SplitUnquotedChainClauses(safeCmd) {
+		if offender := detectSelfKillClause(clause); offender != "" {
+			return DenyDecision(fmt.Sprintf(
+				"❌ [NOMOS INTERCEPT] Container Self-SIGKILL Guard (Law 7): Broad cmdline process kill ('%s') matches the parent agent harness prompt argv and self-terminates the session. Target the bound port ('fuser -k <port>/tcp' or 'lsof -ti :<port> | xargs -r kill'), kill a tracked child PID ('$!'), or anchor to the runtime binary ('pkill -f \"^python3 <script>\"').",
+				offender,
+			))
+		}
 	}
-	return segments
+	return AllowDecision()
 }
 
-func splitUnquotedPipes(seg string) []string {
-	var parts []string
-	var cur strings.Builder
-	var quote byte
-	for i := 0; i < len(seg); i++ {
-		nextQuote, wasQuoted := advanceQuoteState(seg, i, quote)
-		quote = nextQuote
-		if wasQuoted || quote != 0 {
-			cur.WriteByte(seg[i])
+func detectSelfKillClause(clause string) string {
+	trimmed := strings.TrimSpace(clause)
+	if trimmed == "" {
+		return ""
+	}
+	if isUnsafePsCmdlineKill(trimmed) {
+		return "ps ... | kill (unfiltered cmdline)"
+	}
+	return detectUnsafeFullCmdlinePkill(trimmed)
+}
+
+func isUnsafePsCmdlineKill(clause string) bool {
+	return psFullCmdlineRe.MatchString(clause) &&
+		standaloneKillCmdRe.MatchString(clause) &&
+		!agentSelfFilterRe.MatchString(clause)
+}
+
+func detectUnsafeFullCmdlinePkill(clause string) string {
+	clauseHasKill := standaloneKillCmdRe.MatchString(clause)
+	for _, inv := range ExtractAllContainerCommandInvocations(clause) {
+		exe := strings.ToLower(filepath.Base(strings.TrimSpace(inv.Exe)))
+		if exe != "pkill" && !(exe == "pgrep" && clauseHasKill) {
 			continue
 		}
-		if seg[i] == '|' {
-			parts = append(parts, cur.String())
-			cur.Reset()
+		if hasFullCmdlineFlag(inv.Args) && !isSafeAnchoredRuntimePattern(extractPkillPatternArg(inv.Args)) {
+			return exe + " -f"
+		}
+	}
+	return ""
+}
+
+func hasFullCmdlineFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "-f" || a == "--full" {
+			return true
+		}
+		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a[1:], "f") {
+			return true
+		}
+	}
+	return false
+}
+
+func extractPkillPatternArg(args []string) string {
+	afterDash := false
+	for i := 0; i < len(args); i++ {
+		a := strings.TrimSpace(args[i])
+		if a == "" {
 			continue
 		}
-		cur.WriteByte(seg[i])
-	}
-	if cur.Len() > 0 {
-		parts = append(parts, cur.String())
-	}
-	return parts
-}
-
-func advanceQuoteState(src string, i int, quote byte) (byte, bool) {
-	ch := src[i]
-	if quote != 0 {
-		if ch == quote && isUnescapedQuote(src, i, quote) {
-			return 0, true
+		if !afterDash && a == "--" {
+			afterDash = true
+			continue
 		}
-		return quote, true
+		if !afterDash && pkillValueFlags[a] {
+			i++
+			continue
+		}
+		if !afterDash && strings.HasPrefix(a, "-") {
+			continue
+		}
+		return strings.Trim(a, "\"'")
 	}
-	if ch == '\'' || ch == '"' {
-		return ch, false
-	}
-	return 0, false
+	return ""
 }
 
-func isUnescapedQuote(src string, i int, quote byte) bool {
-	if quote == '\'' || i == 0 {
-		return true
+func isSafeAnchoredRuntimePattern(pattern string) bool {
+	if !strings.HasPrefix(pattern, "^") || len(pattern) <= 1 {
+		return false
 	}
-	return src[i-1] != '\\'
-}
-
-func chainSeparatorWidth(src string, i int) int {
-	ch := src[i]
-	if ch == ';' || ch == '\n' {
-		return 1
-	}
-	if (ch == '&' || ch == '|') && i+1 < len(src) && src[i+1] == ch {
-		return 2
-	}
-	return 0
+	return !unsafeAnchoredAgentRe.MatchString(pattern)
 }

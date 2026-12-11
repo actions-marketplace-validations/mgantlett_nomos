@@ -81,19 +81,40 @@ function parseExpectedSha256(checksumsText, archiveName) {
 	throw new Error(`Archive ${archiveName} not found in release checksums.txt`);
 }
 
-async function fetchReleaseBytes(url) {
-	const res = await fetch(url, { headers: { 'User-Agent': 'mgantlett-nomos-npx-launcher' } });
+const DEFAULT_GITHUB_RELEASE_BASE = 'https://github.com/mgantlett/nomos/releases/download';
+const DEFAULT_DL_BASE = 'https://sophialabs.ca/dl';
+
+async function fetchReleaseBytes(url, timeoutMs = 30000) {
+	const res = await fetch(url, {
+		headers: { 'User-Agent': 'mgantlett-nomos-npx-launcher' },
+		signal: AbortSignal.timeout(timeoutMs)
+	});
 	if (!res.ok) {
 		throw new Error(`Download failed (${res.status}) for ${url}`);
 	}
 	return Buffer.from(await res.arrayBuffer());
 }
 
+async function fetchArchiveWithFallback(primaryUrl, fallbackUrl) {
+	if (!primaryUrl || primaryUrl === fallbackUrl) {
+		return fetchReleaseBytes(fallbackUrl);
+	}
+	try {
+		return await fetchReleaseBytes(primaryUrl, 8000);
+	} catch {
+		return fetchReleaseBytes(fallbackUrl);
+	}
+}
+
 async function ensureCachedBinary(target) {
-	const releaseBase = String(
-		process.env.NOMOS_RELEASE_BASE_URL ||
-			`https://github.com/mgantlett/nomos/releases/download/v${target.version}`
-	).replace(/\/+$/, '');
+	const tag = `v${target.version}`;
+	const overrideBase = String(process.env.NOMOS_RELEASE_BASE_URL || '').trim().replace(/\/+$/, '');
+	const ghBase = String(process.env.NOMOS_GITHUB_RELEASE_BASE_URL || DEFAULT_GITHUB_RELEASE_BASE).replace(/\/+$/, '');
+	const dlBase = String(process.env.NOMOS_DL_BASE_URL || DEFAULT_DL_BASE).replace(/\/+$/, '');
+	const checksumsUrl = overrideBase ? `${overrideBase}/checksums.txt` : `${ghBase}/${tag}/checksums.txt`;
+	const fallbackArchiveUrl = overrideBase ? `${overrideBase}/${target.archive}` : `${ghBase}/${tag}/${target.archive}`;
+	const primaryArchiveUrl = overrideBase ? fallbackArchiveUrl : `${dlBase}/${tag}/${target.archive}?via=npm`;
+
 	const cacheRoot = process.env.NOMOS_CACHE_DIR || path.join(os.homedir(), '.cache', 'nomos-launcher');
 	const verDir = path.join(cacheRoot, `v${target.version}-${target.goos}-${target.goarch}`);
 	const binPath = path.join(verDir, target.binName);
@@ -101,8 +122,8 @@ async function ensureCachedBinary(target) {
 
 	fs.mkdirSync(verDir, { recursive: true });
 	const [checksumsBuf, archiveBuf] = await Promise.all([
-		fetchReleaseBytes(`${releaseBase}/checksums.txt`),
-		fetchReleaseBytes(`${releaseBase}/${target.archive}`)
+		fetchReleaseBytes(checksumsUrl),
+		fetchArchiveWithFallback(primaryArchiveUrl, fallbackArchiveUrl)
 	]);
 	const expectedHex = parseExpectedSha256(checksumsBuf.toString('utf8'), target.archive);
 	const actualHex = crypto.createHash('sha256').update(archiveBuf).digest('hex').toLowerCase();

@@ -1,7 +1,6 @@
-// Package prproof implements zero-token diff AST micro-mutation probing and
-// tamper-evident Pull Request proof receipts (Law 2, Law 4, Law 7).
+// Package prproof implements PR micro-mutation proof receipts, SARIF 2.1.0 export, and deterministic autofix plans.
 // @intent nomos_intent_traceability_spec.md
-// @intent tree_sitter_ast_gate_spec.md
+// @intent polyglot_ast_gate_spec.md
 package prproof
 
 // PRProofSchemaVersion identifies the wire schema version for PRProofReceipt payloads.
@@ -68,19 +67,30 @@ type ArchitecturalIntentBrief struct {
 	ZeroMechanicalDebt bool     `json:"zero_mechanical_debt"`
 }
 
+// TestDeletionAudit summarizes deleted verification suites and test cases relative to baseRef.
+// @intent nomos_intent_traceability_spec.md #TestDeletionAudit
+type TestDeletionAudit struct {
+	DeletedFiles      []string `json:"deleted_files,omitempty"`
+	DeletedCases      []string `json:"deleted_cases,omitempty"`
+	ApprovedDeletions []string `json:"approved_deletions,omitempty"`
+	UnapprovedCount   int      `json:"unapproved_count"`
+	ApprovalRequired  bool     `json:"approval_required"`
+}
+
 // PRProofReceipt seals 42-gate posture, plane separation, debt delta, and mutation score.
 // @intent nomos_intent_traceability_spec.md #PRProofReceipt
 type PRProofReceipt struct {
-	SchemaVersion  string                    `json:"schema_version"`
-	ProjectName    string                    `json:"project_name"`
-	BaseRef        string                    `json:"base_ref"`
-	HeadCommit     string                    `json:"head_commit"`
-	GatesPassed    int                       `json:"gates_passed"`
-	GatesTotal     int                       `json:"gates_total"`
-	PlaneSummary   string                    `json:"plane_summary"`
-	DebtDelta      PRDebtDelta               `json:"debt_delta"`
-	IntentBrief    *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
-	MutationReport *DiffMutationReport       `json:"mutation_report,omitempty"`
-	Passed         bool                      `json:"passed"`
-	ReceiptSHA256  string                    `json:"receipt_sha256"`
+	SchemaVersion     string                    `json:"schema_version"`
+	ProjectName       string                    `json:"project_name"`
+	BaseRef           string                    `json:"base_ref"`
+	HeadCommit        string                    `json:"head_commit"`
+	GatesPassed       int                       `json:"gates_passed"`
+	GatesTotal        int                       `json:"gates_total"`
+	PlaneSummary      string                    `json:"plane_summary"`
+	DebtDelta         PRDebtDelta               `json:"debt_delta"`
+	IntentBrief       *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
+	TestDeletionAudit *TestDeletionAudit        `json:"test_deletion_audit,omitempty"`
+	MutationReport    *DiffMutationReport       `json:"mutation_report,omitempty"`
+	Passed            bool                      `json:"passed"`
+	ReceiptSHA256     string                    `json:"receipt_sha256"`
 }

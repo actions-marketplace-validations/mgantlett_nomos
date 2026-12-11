@@ -1,6 +1,4 @@
-// Package vscope implements the deterministic Definition of Done (DoD) quality gate pipeline.
-// It enforces Law 2 (The Non-Verbal Proof Law), proving code correctness through compilation, AST checks,
-// and mathematical invariant proofs with zero trust in conversational claims.
+// Package vscope defines VerifyContext scoping, gate result primitives, and memoized corpus source snapshots.
 package vscope
 
 import (
@@ -32,17 +30,18 @@ type GateResult struct {
 
 // VerifyContext provides contextual metadata for quality gate evaluation (#VerifyContext).
 type VerifyContext struct {
-	RepoRoot         string `json:"repo_root"`
-	WorktreePath     string `json:"worktree_path"`
-	TaskID           string `json:"task_id"`
-	CommitRange      string `json:"commit_range,omitempty"`
-	Phase            string `json:"phase"`
-	IsBaseline       bool   `json:"is_baseline"`
-	AllFiles         bool   `json:"all_files,omitempty"`
-	Strict           bool   `json:"strict,omitempty"`
-	AdvisoryDebtMode bool   `json:"advisory_debt_mode,omitempty"`
-	LayerScope       any    `json:"layer_scope,omitempty"`
-	CoverageRep      any    `json:"-"`
+	RepoRoot                        string `json:"repo_root"`
+	WorktreePath                    string `json:"worktree_path"`
+	TaskID                          string `json:"task_id"`
+	CommitRange                     string `json:"commit_range,omitempty"`
+	Phase                           string `json:"phase"`
+	IsBaseline                      bool   `json:"is_baseline"`
+	AllFiles                        bool   `json:"all_files,omitempty"`
+	Strict                          bool   `json:"strict,omitempty"`
+	AdvisoryDebtMode                bool   `json:"advisory_debt_mode,omitempty"`
+	SkipPlaneSeparationForCoupledUnion bool `json:"-"`
+	LayerScope                      any    `json:"layer_scope,omitempty"`
+	CoverageRep                     any    `json:"-"`
 }
 
 // Gate defines the interface for an invariant evaluation step.
@@ -96,10 +95,7 @@ func ResolveVerifyConfig(ctx *VerifyContext) *config.EcosystemConfig {
 }
 
 func loadVerifyConfigUncached(ctx *VerifyContext) *config.EcosystemConfig {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	root := ResolveTargetRoot(ctx)
 	if p := HasLocalConfig(root); p != "" {
 		if cfg, err := config.LoadConfig(p); err == nil && cfg != nil {
 			return cfg
@@ -288,7 +284,8 @@ func WalkTargetFiles(ctx *VerifyContext, root string, fn filepath.WalkFunc) erro
 
 	modified := GetModifiedFilesInScope(ctx, workDir)
 	if len(modified) == 0 {
-		if IsBrownfieldRatchetActive(ctx) && (HasGitMetadata(absWorkDir) || (ctx != nil && HasGitMetadata(ctx.RepoRoot))) {
+		if (ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff || IsBrownfieldRatchetActive(ctx)) &&
+			(HasGitMetadata(absWorkDir) || (ctx != nil && HasGitMetadata(ctx.RepoRoot))) {
 			return nil
 		}
 		return workspace.WalkWithExcludes(root, excludes, fn)

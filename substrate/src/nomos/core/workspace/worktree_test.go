@@ -32,7 +32,6 @@ func TestNewManager(t *testing.T) {
 	}
 }
 
-
 func TestWorktreesDir(t *testing.T) {
 	repoDir := InitHermeticGitRepo(t)
 	mgr, _ := NewManager(repoDir)

@@ -1,0 +1,199 @@
+# Canonical Polish Technical Glossary & Open-Core Locale Contract SSoT
+# Governed by INT-2482. Synchronized with Sovereign ADR-0073 shared Open-Core terms.
+
+version: "1.0.0"
+locale: "pl"
+base_locale: "en"
+plural_forms:
+  - one
+  - few
+  - many
+  - other
+
+locale_resolution_precedence:
+  - order: 1
+    source: "cli_flag"
+    key: "--lang"
+    example: "nomos verify --lang pl"
+  - order: 2
+    source: "env_var"
+    key: "NOMOS_LANG"
+    note: "CLI ignores ambient OS LANG by default so cleanroom tests and agent parsers stay deterministic."
+  - order: 3
+    source: "config_key"
+    key: "nomos.yaml:locale"
+    note: "Compiled into config.EcosystemConfig.Locale and reflected into nomos.schema.json in Wave 1."
+  - order: 4
+    source: "fallback"
+    key: "en"
+    note: "Runtime falls back to English; CI fails closed on missing keys."
+
+machine_plane_never_translate:
+  - "CLI verbs, subcommands, and flags (nomos verify, --lang, --json)"
+  - "Stable error codes (ERR_*) and numeric exit codes"
+  - "nomos.yaml keys, JSON schema fields, INT-*/SUB-* task keys, and Twin: Git trailers"
+  - "Tier 1 coding agent directives (AGENTS.md, nomos directive)"
+
+catalog_contract:
+  path: "substrate/src/nomos/core/i18n/catalogs/"
+  format: "flat dot-namespaced JSON embedded via //go:embed (zero external Go dependencies)"
+  placeholders: "named mustache tokens ({{count}}, {{path}}, {{key}})"
+  plural_schema:
+    en: ["one", "other"]
+    pl: ["one", "few", "many", "other"]
+  day_zero_scope:
+    - "root --help"
+    - "nomos init"
+    - "nomos xray"
+    - "nomos verify human summaries and remediation hints"
+    - "nomos handshake human banner"
+    - "README.pl.md"
+
+parity_gate_invariants:
+  gate_name: "I18nParityGate"
+  checks:
+    - "Key parity between en.json and pl.json (zero missing or orphaned keys)"
+    - "Placeholder token parity ({{name}} tokens match identically)"
+    - "Polish plural completeness (one, few, many, other present for every pluralized entry)"
+    - "Glossary and punctuation hygiene (protected terms preserved, zero Unicode em-dash or en-dash)"
+
+formatting_rules:
+  forbid_unicode_dashes:
+    - "U+2014"
+    - "U+2013"
+  forbid_hashtags: true
+  decimal_separator: ","
+  thousands_separator: " "
+  technical_register: "Direct, concise Polish engineering prose using second-person imperative for CLI/TUI actions."
+
+do_not_translate:
+  brands:
+    - "Nomos"
+    - "Nomos Mneme"
+  protocol_identifiers:
+    - "INT-*"
+    - "SUB-*"
+    - "CapBAC"
+    - "SSoT"
+    - "AST"
+    - "2PC"
+    - "CLI"
+    - "TUI"
+    - "PR"
+    - "JSON"
+    - "YAML"
+    - "SQLite"
+    - "FTS5"
+  git_and_dev_loanwords:
+    - "worktree"
+    - "commit"
+    - "branch"
+    - "trunk"
+    - "merge"
+    - "checkout"
+    - "diff"
+    - "hook"
+    - "token"
+    - "lint"
+
+canonical_terms:
+  verify:
+    pl: "weryfikuj"
+    noun: "weryfikacja"
+    note: "Imperative for UI/CLI action; keep subcommand 'nomos verify' untranslated."
+  quality_gate:
+    pl: "bramka jakości"
+    plural_few: "bramki jakości"
+    plural_many: "bramek jakości"
+  invariant:
+    pl: "niezmiennik"
+    plural_few: "niezmienniki"
+    plural_many: "niezmienników"
+  receipt:
+    pl: "potwierdzenie kryptograficzne"
+    short: "potwierdzenie"
+    note: "Use 'potwierdzenie' for compact CLI pills; 'potwierdzenie kryptograficzne' for release notes."
+  task:
+    pl: "zadanie"
+    plural_few: "zadania"
+    plural_many: "zadań"
+  workspace:
+    pl: "obszar roboczy"
+  repository:
+    pl: "repozytorium"
+  fail_closed:
+    pl: "blokada awaryjna (fail-closed)"
+    short: "zatrzymanie bezpieczne"
+    note: "Include 'fail-closed' in parentheses on first technical mention."
+  drift:
+    pl: "rozbieżność"
+    note: "Contract drift = 'rozbieżność kontraktu'."
+  specification:
+    pl: "specyfikacja"
+  memory:
+    pl: "pamięć"
+    note: "Nomos Mneme stays 'Nomos Mneme'; individual record = 'zapis pamięci'."
+  pitfall:
+    pl: "pułapka"
+    plural_few: "pułapki"
+    plural_many: "pułapek"
+  axiom:
+    pl: "aksjomat"
+  pattern:
+    pl: "wzorzec"
+  settings:
+    pl: "ustawienia"
+  language:
+    pl: "język"
+  onboarding:
+    pl: "wdrożenie początkowe"
+    short: "pierwsze kroki"
+  quickstart:
+    pl: "szybki start"
+  diagnostics:
+    pl: "diagnostyka"
+  telemetry:
+    pl: "telemetria"
+  handoff:
+    pl: "przekazanie zadania"
+  sync:
+    pl: "synchronizacja"
+    verb: "synchronizuj"
+  release:
+    pl: "wydanie"
+  compliance:
+    pl: "zgodność"
+  workstation:
+    pl: "stacja robocza"
+
+plural_examples:
+  file:
+    one: "{{count}} plik"
+    few: "{{count}} pliki"
+    many: "{{count}} plików"
+    other: "{{count}} pliku"
+  gate:
+    one: "{{count}} bramka"
+    few: "{{count}} bramki"
+    many: "{{count}} bramek"
+    other: "{{count}} bramki"
+  error:
+    one: "{{count}} błąd"
+    few: "{{count}} błędy"
+    many: "{{count}} błędów"
+    other: "{{count}} błędu"
+  task:
+    one: "{{count}} zadanie"
+    few: "{{count}} zadania"
+    many: "{{count}} zadań"
+    other: "{{count}} zadania"
+  violation:
+    one: "{{count}} naruszenie"
+    few: "{{count}} naruszenia"
+    many: "{{count}} naruszeń"
+    other: "{{count}} naruszenia"
+  warning:
+    one: "{{count}} ostrzeżenie"
+    few: "{{count}} ostrzeżenia"
+    many: "{{count}} ostrzeżeń"
+    other: "{{count}} ostrzeżenia"

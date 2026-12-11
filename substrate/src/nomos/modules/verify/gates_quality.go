@@ -1,4 +1,3 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
@@ -13,10 +12,8 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -35,37 +32,23 @@ func (g *TDDGate) Name() string { return "TDD Test Pair Invariant" }
 
 // Evaluate verifies that all implementation packages possess at least one test suite.
 func (g *TDDGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "tdd", Law: 2, Ring: RingSyntactic}
 	if polygate.ResolveEffectiveTDDMode(ctx) == config.TDDModeOff {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "tdd", Law: 2, Ring: RingSyntactic,
-			Passed: true, Message: "paired unit test enforcement disabled via tdd_mode=off",
-		}, nil
+		return spec.Pass("paired unit test enforcement disabled via tdd_mode=off"), nil
 	}
-	root := resolveQualityRoot(ctx)
+	root := vscope.ResolveTargetRootOrDot(ctx)
 	targetDirs, explicitRoots := polygate.ResolveSubstrateTargetDirs(ctx, root)
 	if len(targetDirs) == 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "tdd", Law: 2, Ring: RingSyntactic,
-			Passed: true, Message: "no substrate source directory detected; skipping",
-		}, nil
+		return spec.Pass("no substrate source directory detected; skipping"), nil
 	}
-
 	untested, err := polygate.FindUntestedPackagesScoped(ctx, root, targetDirs, explicitRoots)
 	if err != nil {
 		return nil, err
 	}
 	if len(untested) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "tdd", Law: 2, Ring: RingSyntactic,
-			Passed:  false,
-			Message: fmt.Sprintf("%d package(s) missing unit test suites: %s", len(untested), strings.Join(untested, ", ")),
-			Remedy:  polygate.ResolveTDDRemedy(root),
-		}, nil
+		return spec.Fail(fmt.Sprintf("%d package(s) missing unit test suites: %s", len(untested), strings.Join(untested, ", ")), polygate.ResolveTDDRemedy(root)), nil
 	}
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "tdd", Law: 2, Ring: RingSyntactic,
-		Passed: true, Message: "100% of implementation packages possess valid unit test suites",
-	}, nil
+	return spec.Pass("100% of implementation packages possess valid unit test suites"), nil
 }
 
 // CoverageGate asserts statement coverage meets the required threshold (Cell 2.2, Law 2).
@@ -76,57 +59,37 @@ func (g *CoverageGate) Name() string { return "Statement Coverage Invariant (Law
 
 // Evaluate calculates statement coverage across packages and validates thresholds.
 func (g *CoverageGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic}
 	if polygate.ResolveEffectiveCoverageMode(ctx) == config.CoverageModeOff {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
-			Passed: true, Message: "statement coverage enforcement disabled via coverage_mode=off",
-		}, nil
+		return spec.Pass("statement coverage enforcement disabled via coverage_mode=off"), nil
 	}
-	if os.Getenv(polyrun.EnvSkipToolchainGate) == "1" || os.Getenv(polyrun.EnvInToolchainGate) == "1" {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
-			Passed: true, Message: "coverage execution bypassed in toolchain gate context",
-		}, nil
+	if os.Getenv(polygate.EnvSkipToolchainGate) == "1" || os.Getenv(polygate.EnvInToolchainGate) == "1" {
+		return spec.Pass("coverage execution bypassed in toolchain gate context"), nil
 	}
-
-	root := resolveQualityRoot(ctx)
+	root := vscope.ResolveTargetRootOrDot(ctx)
 	targetDir := resolveGoTargetDir(root)
 	if targetDir == "" {
 		return polygate.EvaluatePolyglotCoverageGate(g.Name(), ctx, root), nil
 	}
-
-	rec := polyrun.EvaluateSharedGoSuite(ctx, root, targetDir)
-	effThreshold := polyrun.ResolveEffectiveCoverageThreshold(ctx, root, targetDir, ratchet.ResolveThresholds(ctx).MinCoverage, rec.AvgCoverage)
-	return buildCoverageGateResult(g.Name(), rec, effThreshold), nil
+	rec := polygate.EvaluateSharedGoSuite(ctx, root, targetDir)
+	effThreshold := polygate.ResolveEffectiveCoverageThreshold(ctx, root, targetDir, polygate.ResolveThresholds(ctx).MinCoverage, rec.AvgCoverage)
+	return buildCoverageGateResult(spec, rec, effThreshold), nil
 }
 
-func buildCoverageGateResult(gateName string, rec *polyrun.ToolchainSuiteReceipt, threshold float64) *vscope.GateResult {
+func buildCoverageGateResult(spec vscope.GateIdentity, rec *polygate.ToolchainSuiteReceipt, threshold float64) *vscope.GateResult {
 	if !rec.GoPassed {
-		return &vscope.GateResult{
-			GateName: gateName, ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
-			Passed:  false,
-			Message: fmt.Sprintf("Go test coverage execution failed: %s", polyrun.TruncateToolchainOutput(rec.GoOutput)),
-			Remedy:  "resolve failing Go unit tests or compiler errors (go test -cover ./...)",
-		}
+		return spec.Fail(fmt.Sprintf("Go test coverage execution failed: %s", polygate.TruncateToolchainOutput(rec.GoOutput)), "resolve failing Go unit tests or compiler errors (go test -cover ./...)")
 	}
 	if rec.GoSkippedNonGo {
-		return &vscope.GateResult{
-			GateName: gateName, ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
-			Passed: true, Message: "no Go or contract files modified in diff scope; coverage attested via baseline",
-		}
+		return spec.Pass("no Go or contract files modified in diff scope; coverage attested via baseline")
 	}
 	if rec.AvgCoverage < threshold {
-		return &vscope.GateResult{
-			GateName: gateName, ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
-			Passed:  false,
-			Message: fmt.Sprintf("statement coverage %.1f%% is below minimum required %.1f%%", rec.AvgCoverage, threshold),
-			Remedy:  fmt.Sprintf("author additional unit tests to raise statement coverage to >= %.1f%%", threshold),
-		}
+		return spec.Fail(
+			fmt.Sprintf("statement coverage %.1f%% is below minimum required %.1f%%", rec.AvgCoverage, threshold),
+			fmt.Sprintf("author additional unit tests to raise statement coverage to >= %.1f%%", threshold),
+		)
 	}
-	return &vscope.GateResult{
-		GateName: gateName, ProbeID: polygate.ProbeIDCoverage, Law: 2, Ring: RingDynamic,
-		Passed: true, Message: fmt.Sprintf("statement coverage %.1f%% meets required threshold (>= %.1f%%)", rec.AvgCoverage, threshold),
-	}
+	return spec.Pass(fmt.Sprintf("statement coverage %.1f%% meets required threshold (>= %.1f%%)", rec.AvgCoverage, threshold))
 }
 
 // DocstringDensityGate verifies exported symbols have docstrings (Cell 2.1, Law 2).
@@ -137,15 +100,12 @@ func (g *DocstringDensityGate) Name() string { return "Docstring Density Invaria
 
 // Evaluate verifies exported functions possess docstrings and meet the density threshold.
 func (g *DocstringDensityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := resolveQualityRoot(ctx)
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "docstrings", Law: 2, Ring: RingSyntactic}
+	root := vscope.ResolveTargetRootOrDot(ctx)
 	targetDirs := polygate.ResolveSubstrateDirs(ctx, root)
 	if len(targetDirs) == 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "docstrings", Law: 2, Ring: RingSyntactic,
-			Passed: true, Message: "no substrate source directory detected; skipping",
-		}, nil
+		return spec.Pass("no substrate source directory detected; skipping"), nil
 	}
-
 	var total, documented int
 	var missing []string
 	for _, targetDir := range targetDirs {
@@ -155,26 +115,15 @@ func (g *DocstringDensityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 		missing = append(missing, mList...)
 	}
 	if total == 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "docstrings", Law: 2, Ring: RingSyntactic,
-			Passed: true, Message: "no exported functions found",
-		}, nil
+		return spec.Pass("no exported functions found"), nil
 	}
-
 	density := (documented * 100) / total
-	threshold := ratchet.ResolveThresholds(ctx).MinDocstringDensity
+	threshold := polygate.ResolveThresholds(ctx).MinDocstringDensity
 	if density < threshold {
 		violations := polygate.EvaluateDocstringViolations(density, threshold, documented, total, missing)
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "docstrings", Law: 2, Ring: RingSyntactic,
-			Passed: false, Message: violations[0], Remedy: "document exported functions with Go doc comments",
-		}, nil
+		return spec.Fail(violations[0], "document exported functions with Go doc comments"), nil
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "docstrings", Law: 2, Ring: RingSyntactic,
-		Passed: true, Message: fmt.Sprintf("docstring density %d%% (%d/%d) meets threshold (>= %d%%)", density, documented, total, threshold),
-	}, nil
+	return spec.Pass(fmt.Sprintf("docstring density %d%% (%d/%d) meets threshold (>= %d%%)", density, documented, total, threshold)), nil
 }
 
 func countDocstrings(ctx *vscope.VerifyContext, srcDir string) (int, int, []string) {
@@ -183,14 +132,14 @@ func countDocstrings(ctx *vscope.VerifyContext, srcDir string) (int, int, []stri
 	var missing []string
 
 	if walkErr := vscope.WalkTargetFiles(ctx, srcDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+		if err != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
 		rel, rErr := filepath.Rel(srcDir, path)
 		if rErr != nil {
 			rel = path
 		}
-		if rTot, rDoc, rMiss, handled := ratchet.CountRatchetedDocstringsForFile(ctx, srcDir, path, rel); handled {
+		if rTot, rDoc, rMiss, handled := polygate.CountRatchetedDocstringsForFile(ctx, srcDir, path, rel); handled {
 			total += rTot
 			documented += rDoc
 			missing = append(missing, rMiss...)
@@ -239,7 +188,7 @@ func countPolyglotDocstrings(path, rel string) (int, int, []string) {
 	if err != nil {
 		return 0, 0, nil
 	}
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return 0, 0, nil
 	}
@@ -264,18 +213,11 @@ func (g *VisualRegressionGate) Name() string { return "Visual Regression Invaria
 
 // Evaluate checks visual frame pairs or passes if none configured.
 func (g *VisualRegressionGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := resolveQualityRoot(ctx)
-	if visualDir := findVisualDir(root); visualDir == "" {
-		return &vscope.GateResult{
-			GateName: g.Name(), ProbeID: "visual_regression", Law: 2, Ring: RingDynamic,
-			Passed: true, Message: "zero visual regression targets configured; perceptual proof gate satisfied",
-		}, nil
+	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "visual_regression", Law: 2, Ring: RingDynamic}
+	if findVisualDir(vscope.ResolveTargetRootOrDot(ctx)) == "" {
+		return spec.Pass("zero visual regression targets configured; perceptual proof gate satisfied"), nil
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(), ProbeID: "visual_regression", Law: 2, Ring: RingDynamic,
-		Passed: true, Message: "visual regression frames verified against registered baseline targets",
-	}, nil
+	return spec.Pass("visual regression frames verified against registered baseline targets"), nil
 }
 
 func findVisualDir(root string) string {
@@ -291,16 +233,6 @@ func findVisualDir(root string) string {
 	return ""
 }
 
-func resolveQualityRoot(ctx *vscope.VerifyContext) string {
-	if ctx != nil && ctx.WorktreePath != "" {
-		return ctx.WorktreePath
-	}
-	if ctx != nil && ctx.RepoRoot != "" {
-		return ctx.RepoRoot
-	}
-	return "."
-}
-
 var (
 	rawPortLiteralRe   = regexp.MustCompile(`['"]:(?:[1-9][0-9]{3,4})['"]`)
 	localhostLiteralRe = regexp.MustCompile(`https?://(?:localhost|127\.0\.0\.1):[0-9]{4,5}`)
@@ -312,11 +244,11 @@ func collectNetNewMagicNetworkFindings(ctx *vscope.VerifyContext, targetDir stri
 		if err != nil || info.IsDir() || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		if !ratchet.IsPolyglotTargetFile(path) && !strings.HasSuffix(path, ".go") {
+		if !polygate.IsPolyglotTargetFile(path) && !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		if hasNetNewMagicNetworkLiteral(ctx, targetDir, path) {
-			findings = append(findings, ratchet.RelativeOrFullPath(targetDir, path))
+			findings = append(findings, polygate.RelativeOrFullPath(targetDir, path))
 		}
 		return nil
 	}); wErr != nil {
@@ -330,7 +262,7 @@ func hasNetNewMagicNetworkLiteral(ctx *vscope.VerifyContext, targetDir, path str
 	if err != nil || !matchesMagicNetworkLiteral(string(data)) {
 		return false
 	}
-	if baseBytes, ok := ratchet.LoadBaselineFileBytes(ctx, targetDir, path); ok && matchesMagicNetworkLiteral(string(baseBytes)) {
+	if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, targetDir, path); ok && matchesMagicNetworkLiteral(string(baseBytes)) {
 		return false
 	}
 	return true

@@ -1,4 +1,3 @@
-// Package impact provides AST impact, boundary, and bijective specification contract analyzers.
 package impact
 
 import (

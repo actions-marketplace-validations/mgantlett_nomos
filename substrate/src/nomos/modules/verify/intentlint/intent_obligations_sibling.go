@@ -1,5 +1,3 @@
-// Package intentlint implements sibling worktree obligation isolation across concurrent
-// INT-*/SUB-* task pairs so independent in-flight tasks never deadlock each other.
 package intentlint
 
 import (
@@ -12,6 +10,8 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
+
+const subTaskKeyPrefix = "SUB-"
 
 // ResolveActiveWorktreeSpecRoots scopes specification paths when running inside an
 // isolated worktree, skipping Substrate AST parity inside INT-* worktrees and deferring
@@ -33,7 +33,7 @@ func ResolveActiveWorktreeSpecRoots(scanRoot string, specRoots []string) []strin
 // (@intent nomos_intent_traceability_spec.md #ContractsConfig).
 func ResolveTaskContractSpecRoots(scanRoot, taskKey string, specRoots []string) []string {
 	cleanKey := strings.TrimSpace(taskKey)
-	if !strings.HasPrefix(cleanKey, "SUB-") {
+	if !strings.HasPrefix(cleanKey, subTaskKeyPrefix) {
 		return specRoots
 	}
 	deferred := CollectActiveSiblingTwinSpecs(scanRoot, cleanKey)
@@ -47,7 +47,7 @@ func ResolveTaskContractSpecRoots(scanRoot, taskKey string, specRoots []string) 
 // ExtractWorktreeSubTaskKey returns the isolated SUB-* task key when scanRoot lies under worktrees/.
 // @intent nomos_intent_traceability_spec.md #ContractsConfig
 func ExtractWorktreeSubTaskKey(scanRoot string) string {
-	return extractWorktreePrefixedKey(scanRoot, "SUB-")
+	return extractWorktreePrefixedKey(scanRoot, subTaskKeyPrefix)
 }
 
 func extractWorktreePrefixedKey(scanRoot, prefix string) string {
@@ -74,7 +74,7 @@ func extractWorktreePrefixedKey(scanRoot, prefix string) string {
 // @intent nomos_intent_traceability_spec.md #ContractsConfig
 func CollectActiveSiblingTwinSpecs(scanRoot, activeSubKey string) map[string]bool {
 	cleanKey := strings.TrimSpace(activeSubKey)
-	if cleanKey != "" && !strings.HasPrefix(cleanKey, "SUB-") {
+	if cleanKey != "" && !strings.HasPrefix(cleanKey, subTaskKeyPrefix) {
 		return nil
 	}
 	trunkRoot := resolvePrimaryRepoRoot(scanRoot)
@@ -115,7 +115,7 @@ func addSiblingTwinSpecFiles(trunkRoot string, twins []string, ownSpecs, deferre
 // (@intent nomos_intent_traceability_spec.md #ContractsConfig).
 func CollectActiveSiblingTwinDeltas(scanRoot, activeSubKey string) *impact.SiblingDelta {
 	cleanKey := strings.TrimSpace(activeSubKey)
-	if cleanKey != "" && !strings.HasPrefix(cleanKey, "SUB-") {
+	if cleanKey != "" && !strings.HasPrefix(cleanKey, subTaskKeyPrefix) {
 		return nil
 	}
 	trunkRoot := resolvePrimaryRepoRoot(scanRoot)
@@ -153,7 +153,7 @@ func accumulateSiblingTwinDeltas(trunkRoot string, twins []string, exclude map[s
 }
 
 func isEligibleSiblingRecord(trunkRoot, scanRoot, activeSubKey string, rec task.TaskRecord) bool {
-	if rec.Key == activeSubKey || !strings.HasPrefix(rec.Key, "SUB-") {
+	if rec.Key == activeSubKey || !strings.HasPrefix(rec.Key, subTaskKeyPrefix) {
 		return false
 	}
 	if activeSubKey == "" {
@@ -179,7 +179,7 @@ func hasPhysicalTaskWorktree(trunkRoot, subKey string) bool {
 		if !ent.IsDir() {
 			continue
 		}
-		if extractWorktreePrefixedKey(filepath.Join(wtRoot, ent.Name()), "SUB-") == subKey {
+		if extractWorktreePrefixedKey(filepath.Join(wtRoot, ent.Name()), subTaskKeyPrefix) == subKey {
 			return true
 		}
 	}
@@ -188,7 +188,7 @@ func hasPhysicalTaskWorktree(trunkRoot, subKey string) bool {
 
 func collectTwinIntentKeysForSub(subKey string, tasks []task.TaskRecord) []string {
 	cleanSub := strings.TrimSpace(subKey)
-	if !strings.HasPrefix(cleanSub, "SUB-") {
+	if !strings.HasPrefix(cleanSub, subTaskKeyPrefix) {
 		return nil
 	}
 	seen := make(map[string]bool)

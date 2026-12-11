@@ -23,7 +23,7 @@ Universal AST gates prove local code hygiene and worktree isolation. However, un
 3. Functions can satisfy complexity ceilings while violating package dependency boundaries (for example, `domain/` importing `infra/`).
 
 This specification upgrades Law 4 and Law 7 to enforce deterministic **Architectural Obligation Proofs**:
-- **Executable `TC-*` Binding & Signature Parity (`SUB-2002` & `SUB-2007`):** Binds `TC-*` vectors to 11-language verification suites (`@verifies TC-*`) and matches fenced Go and polyglot contracts against source types.
+- **Executable `TC-*` Binding & Signature Parity (`SUB-2002` & `SUB-2007`):** Binds `TC-*` vectors to 12-language verification suites (`@verifies TC-*`) and matches fenced Go and polyglot contracts against source types.
 - **Trunk Spec SHA-256 Receipt Stamping (`SUB-2003` & `SUB-2007`):** Stamps referenced `@intent` specification SHA-256 digests across configured `intent_source_roots` into `ReleaseNotePayload.SpecDigests`.
 - **Declarative Architecture Boundaries (`SUB-2004`):** Enforces directional package import rules (`governance.quality_gates.architecture_boundaries`) across Go AST and polyglot files in under `5ms`.
 
@@ -33,7 +33,7 @@ This specification upgrades Law 4 and Law 7 to enforce deterministic **Architect
 
 | Law # | Law Name | Architectural Enforcement |
 | :---: | :--- | :--- |
-| **Law 1** | **Dual-Core Inversion** | Compiled Go AST and Tree-sitter analyzers verify obligations independently. |
+| **Law 1** | **Dual-Core Inversion** | Compiled Go AST and polyast analyzers verify obligations independently. |
 | **Law 2** | **Non-Verbal Proof** | `IntentTraceabilityGate` requires executable `TC-*` bindings and struct field parity. |
 | **Law 4** | **Single Source of Truth** | Specification contracts, `nomos.schema.json`, and Go AST structs maintain structural parity. |
 | **Law 5** | **Zero-Hardcoded-Path** | Obligation and boundary globs resolve dynamically from repository root. |
@@ -64,7 +64,7 @@ Exported symbols across Go and polyglot source roots (`// @intent` or `# @intent
 
 ### 3.2 `@verifies` Executable Obligation Annotations
 
-Verification suites across all 11 languages (`*_test.go`, `*.test.*`, `*.spec.*`, `test_*.*`, `*_spec.rb`, `*Test.java`, `*Test.kt`, `*Tests.cs`, `*_test.cpp`) bind directly to `TC-[A-Z0-9-]+` vectors using:
+Verification suites across all 12 languages (`*_test.go`, `*.test.*`, `*.spec.*`, `test_*.*`, `*_spec.rb`, `*Test.java`, `*Test.kt`, `*Tests.cs`, `*_test.cpp`, `*Test.php`, `*_test.php`) bind to `TC-[A-Z0-9-]+` vectors via:
 1. Explicit comment annotations (`// @verifies TC-OBL-001` or `# @verifies TC-OBL-001`), or
 2. Subtest or table-vector literals containing the canonical identifier (`"TC-OBL-001"` or `TestTC_OBL_001`).
 
@@ -114,6 +114,7 @@ type ArchitectureBoundaryRule struct {
 	From          string   `yaml:"from" json:"from"`
 	ForbidImports []string `yaml:"forbid_imports,omitempty" json:"forbid_imports,omitempty"`
 	AllowOnly     []string `yaml:"allow_only,omitempty" json:"allow_only,omitempty"`
+	Bulkhead      bool     `yaml:"bulkhead,omitempty" json:"bulkhead,omitempty"`
 }
 ```
 
@@ -178,8 +179,9 @@ type VerifyContext struct {
 	IsBaseline       bool   `json:"is_baseline"`
 	AllFiles         bool   `json:"all_files,omitempty"`
 	Strict           bool   `json:"strict,omitempty"`
-	AdvisoryDebtMode bool   `json:"advisory_debt_mode,omitempty"`
-	LayerScope       any    `json:"layer_scope,omitempty"`
+	AdvisoryDebtMode                   bool   `json:"advisory_debt_mode,omitempty"`
+	SkipPlaneSeparationForCoupledUnion bool   `json:"-"`
+	LayerScope                         any    `json:"layer_scope,omitempty"`
 	CoverageRep      any    `json:"-"`
 }
 
@@ -355,20 +357,30 @@ type ArchitecturalIntentBrief struct {
 	ZeroMechanicalDebt bool     `json:"zero_mechanical_debt"`
 }
 
+// TestDeletionAudit summarizes deleted verification suites and test cases relative to baseRef (#TestDeletionAudit).
+type TestDeletionAudit struct {
+	DeletedFiles      []string `json:"deleted_files,omitempty"`
+	DeletedCases      []string `json:"deleted_cases,omitempty"`
+	ApprovedDeletions []string `json:"approved_deletions,omitempty"`
+	UnapprovedCount   int      `json:"unapproved_count"`
+	ApprovalRequired  bool     `json:"approval_required"`
+}
+
 // PRProofReceipt seals 42-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
 type PRProofReceipt struct {
-	SchemaVersion  string                    `json:"schema_version"`
-	ProjectName    string                    `json:"project_name"`
-	BaseRef        string                    `json:"base_ref"`
-	HeadCommit     string                    `json:"head_commit"`
-	GatesPassed    int                       `json:"gates_passed"`
-	GatesTotal     int                       `json:"gates_total"`
-	PlaneSummary   string                    `json:"plane_summary"`
-	DebtDelta      PRDebtDelta               `json:"debt_delta"`
-	IntentBrief    *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
-	MutationReport *DiffMutationReport       `json:"mutation_report,omitempty"`
-	Passed         bool                      `json:"passed"`
-	ReceiptSHA256  string                    `json:"receipt_sha256"`
+	SchemaVersion     string                    `json:"schema_version"`
+	ProjectName       string                    `json:"project_name"`
+	BaseRef           string                    `json:"base_ref"`
+	HeadCommit        string                    `json:"head_commit"`
+	GatesPassed       int                       `json:"gates_passed"`
+	GatesTotal        int                       `json:"gates_total"`
+	PlaneSummary      string                    `json:"plane_summary"`
+	DebtDelta         PRDebtDelta               `json:"debt_delta"`
+	IntentBrief       *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
+	TestDeletionAudit *TestDeletionAudit        `json:"test_deletion_audit,omitempty"`
+	MutationReport    *DiffMutationReport       `json:"mutation_report,omitempty"`
+	Passed            bool                      `json:"passed"`
+	ReceiptSHA256     string                    `json:"receipt_sha256"`
 }
 
 // BuildArchitecturalIntentBrief summarizes mutated contracts, dependency shifts, and TC-* deltas against baseRef.
@@ -401,7 +413,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Extracts fenced `go`, `ts`/`typescript`, `python`, `rust`, `java`/`kotlin`, and `csharp` contract blocks from target specifications.
    - Verifies declared fields on structs, interfaces, classes, and records exist on matching source declarations during `SUB-*` verification (`INT-*` tasks declare new fields freely).
 3. **Executable `TC-*` Vector Binding (`contracts.verify_obligations: true`):**
-   - Extracts `TC-[A-Z0-9]+-[0-9]+` identifiers from Markdown tables in target specifications and scans 11-language verification suites during `SUB-*` and baseline verification.
+   - Extracts `TC-[A-Z0-9]+-[0-9]+` identifiers from Markdown tables in target specifications and scans 12-language verification suites during `SUB-*` and baseline verification.
    - Missing bindings reject execution with a HATEOAS remedy naming the unbound `TC-*` identifier and specification file.
 4. **Spec SHA-256 Stamping & Taint Detection (`ReleaseNotePayload.SpecDigests`):**
    - During `nomos task sync` for `SUB-*` tasks, Nomos hashes `@intent`-referenced specifications across `intent_source_roots` into `refs/notes/nomos/releases`.
@@ -424,12 +436,12 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - Concurrent `SUB-*` worktrees filter disjoint sibling specs and defer pending sibling `INT-*` commit deltas (added or removed `TC-*` vectors, structs, and struct fields).
 8. **CLI Invocation Flags & Complete Probe Registry (`nomos verify` / `nomos proof`):**
    - `nomos verify` and `nomos proof` accept `--base-ref`, `--baseline`, `--fast-file`, `--impact`, `--mutate-diff`, `--pr`, `--pr-output`, `--range`, `--strict`, and `--worktree` flags.
-   - Active probes include `config_immutability`, `dead_code`, `ecosystem_drift`, `gate_integrity_proof`, `infra_ingress`, `ip_leak`, `review_receipt`, `threshold_integrity`, `topology_parity`, `uasset_dependency`, `ui_anti_mask`, and `visual_regression`.
+   - Active probes include `config_immutability`, `cwe_sinks`, `dead_code`, `design_slop`, `ecosystem_drift`, `error_conservation`, `flow_causality`, `gate_integrity_proof`, `infra_ingress`, `ip_leak`, `loop_amplification`, and `package_mass`. Additional probes include `review_receipt`, `stability_gradient`, `state_entropy`, `structural_clones`, `temporal_compat`, `threshold_integrity`, `topology_parity`, `uasset_dependency`, `ui_anti_mask`, and `visual_regression`.
    - `AntiShimGate` rejects hollow return stubs with `ERR_TRIVIAL_PASS_SHIM`.
 9. **Zero-Trust PR Proof Receipts & Diff Micro-Mutation Oracle (`TC-PR-01`..`TC-SHIM-02`):**
    - `nomos verify --mutate-diff` mutates single-point Go, TypeScript/JS, and Python AST operators inside ephemeral shadow directories using zero LLM tokens.
    - Surviving behavioral mutants reject execution, catching tautological assertions that pass unchanged when branch predicates flip.
-   - `nomos verify --pr` emits Markdown or `--json` `PRProofReceipt` digests sealing 42-gate posture, plane separation, `xray` debt delta, and SHA-256 provenance.
+   - `nomos verify --pr` emits Markdown or `--json` `PRProofReceipt` digests sealing registered DoD gate posture, plane separation, `xray` debt delta, and SHA-256 provenance.
    - `EvaluateContainerPreToolHook` blocks shell and file snooping against `/tests`, `/solution`, `/logs/verifier`, `/verifier`, `/grading`, `/eval`, `/harness`, `/oracle`, and `/proc/1/environ`.
 10. **Scratch Regression Suite Discovery (`TC-COV-005`):**
    - `TDDGate`, `PolyglotToolchainGate`, and `CoverageGate` discover `.tmp/tests/` alongside `tests/` and read `requirements.txt` manifests.
@@ -463,6 +475,32 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 18. **Optional Runtime Benchmark Ratchet (`benchmark_ratchet`, `--update-bench-baseline`, `TC-BENCH-01`):**
    - When `governance.quality_gates.benchmark_ratchet` declares `command`, `GoToolchainGate` parses Go benchmark metrics (`ns/op`, `allocs/op`, `B/op`) or JSON metric maps.
    - Regressions exceeding `max_regression_pct` (default `15%`) relative to `baseline_file` trigger rejection; `nomos verify --update-bench-baseline` refreshes the recorded baseline.
+19. **Diff-Ratcheted Assertion Weakening & Suite-Deletion Approval Guard (`forbid_assertion_weakening`, `approved_test_deletions`, `TC-AGT-13`, `TC-AGT-14`, `TC-PR-04`):**
+   - With `forbid_assertion_weakening` enabled (default `true`), `AntiShimGate` compares modified suites against the Git baseline.
+   - `AntiShimGate` rejects assertion stripping, Fatal-to-Log downgrades, Go and polyglot assertion erosion, and deleted verification cases even when surviving cases pad assertions.
+   - `AntiShimGate` also rejects deleted verification suite files while permitting pure Git renames (`-M50%`), table-driven `t.Run` consolidations, and package-level `func Test*` AST migrations. During `*_test.go` deletion or sibling consolidation, `AntiShimGate` reconciles `func Test*` AST symbols and assertion counts across surviving package suites, naming missing symbols fail-closed.
+   - Legitimate removals require explicit `governance.quality_gates.approved_test_deletions` entries formatted as relative paths (`path/to/suite_test.go`) or symbol grants (`path/to/suite_test.go::TestLegacy`).
+   - `BuildPRProofReceipt` embeds `#TestDeletionAudit`, fails receipts when `ApprovalRequired` is true, and renders Suite Deletion Guard status in Markdown.
+   - Helper extractions adding `assert`, `check`, `verify`, `require`, or `expect` calls and net-new verification suites pass cleanly.
+20. **First-Class 21-Cell Probe Un-Stuffing & Dynamic `RegisteredGateCount()` (`TC-DOD-08`..`TC-DOD-11`):**
+   - `CanonicalMatrix` stays fixed at `7 Laws x 3 Defense Rings = 21 Invariant Cells`.
+   - Total registered sensor probes derive dynamically from `RegisteredGateCount()` (`58` active probes).
+   - `cwe_sinks` (`cell_7_1`) executes separately from `secret` with a dedicated CWE remediation.
+   - `package_mass` (`cell_1_1`) owns package LOC, fan-out, surgical diff ratio, and cohesion separately from `max_file_loc`.
+   - `structural_clones` and `design_slop` (`cell_1_1`) execute separately from `cognitive_debt`.
+   - `loop_amplification` (`cell_1_1`) rejects direct and transitive loop I/O sinks plus nested linear scans across 12 languages.
+   - `state_entropy` (`cell_4_1`) rejects mutually-exclusive lifecycle boolean clusters and parallel nullable outcome soup without suffix exemptions.
+   - `flow_causality` (`cell_7_2`) rejects unbounded external stream reads, missing HTTP timeouts, transitive mutex-order hazards, and unguarded async panics.
+   - `error_conservation` (`cell_7_2`) rejects causal error-entropy loss and process-terminating calls inside auxiliary bulkhead leaves.
+   - `stability_gradient` (`cell_1_1`) rejects bedrock-to-volatile package import inversions and surfaces historical Dark Matter co-change entanglement.
+   - `temporal_compat` (`cell_4_2`) rejects unapproved breaking removals across wire DTOs, JSON Schemas, CLI flags, and SQLite tables.
+   - `call_effect_causality` (`cell_1_1`) tracks k-hop transitive loop I/O, external lock-held I/O, and static ABBA lock-order cycles.
+   - `resource_lifecycle` (`cell_7_2`) enforces path-sensitive handle acquisition-to-release conservation while exempting caller ownership transfers.
+   - `retry_idempotency` (`cell_7_2`) rejects zero-backoff retry storms and non-idempotent `INSERT` mutations inside retry loops.
+   - `wire_conservation` (`cell_4_2`) verifies internal HTTP route DTO producer-to-consumer field conservation across 12 languages.
+   - `closure_race_safety` (`cell_3_2`) rejects unsynchronized concurrent closure mutations of captured outer variables across 12 languages.
+   - `test_oracle_signal` (`cell_2_2`) rejects pure mock-echo tautologies and hollow multi-mock verification oracles lacking domain assertions.
+   - `IPLeakGate` (`ip_leak`) aligns its Law 5 display metadata strictly with `cell_5_1`.
 
 ---
 
@@ -495,14 +533,24 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-MAT-01` | `CanonicalMatrix` | `CanonicalMatrixModel{Laws: 7, Rings: 3, Cells: 21}` | Enforces exact `7x3 = 21` invariant cell topology | Law 2 & Law 6 |
 | `TC-MAT-02` | `CanonicalLaws` | Statutory 1..7 law metadata registry | Binds every cell to one of the 7 laws | Law 4 |
 | `TC-MAT-03` | `InvariantCellSpec` | Cell specification with syntactic, dynamic, or cryptographic ring | Maps every sensor probe to a canonical cell coordinate | Law 2 |
-| `TC-MAT-04` | `PipelineDeclaration` | Compiled 42-gate pipeline manifest | Rejects unmapped or duplicate probe IDs | Law 6 |
-| `TC-DOD-01` | `PipelineReport` | Clean workspace evaluated across all 42 DoD gates | Returns `Passed: true` and `GatesPassed: 42` | Law 2 |
+| `TC-MAT-04` | `PipelineDeclaration` | Compiled baseline gate pipeline manifest | Rejects unmapped or duplicate probe IDs | Law 6 |
+| `TC-DOD-01` | `PipelineReport` | Clean workspace evaluated across all registered DoD gates | Returns `Passed: true` and `GatesPassed == RegisteredGateCount()` | Law 2 |
 | `TC-DOD-02` | `GateResult` | Failing gate probe evaluation | Emits actionable `Remedy` and non-zero exit code | Law 7 |
 | `TC-DOD-03` | `VerifyContext` | Worktree diff-scoped vs baseline full-repo evaluation | Scopes file set deterministically without trunk leakage | Law 3 |
 | `TC-DOD-04` | `GateSpec` | Declarative gate registry lookup | Resolves gate constructor and law/ring coordinates | Law 4 |
 | `TC-DOD-05` | `ToolchainGate` | Polyglot runner execution in isolated worktree | Executes language toolchain with `GOWORK=off` isolation | Law 2 & Law 3 |
 | `TC-DOD-06` | `BrownfieldRatchet` | Modified file evaluated in brownfield ratchet mode | Blocks new regressions while permitting legacy baseline | Law 7 |
 | `TC-DOD-07` | `PipelineReport`, `GateResult` | Workspace evaluated with active, out-of-scope, and unindexed extension files | Populates `ExecutionScope`, `SensorSummary`, and `UnindexedExtensions` cleanly | Law 2 & Law 4 |
+| `TC-DOD-08` | `CWESinksGate`, `SecretGate`, `IPLeakGate` | File with CWE sink and zero credentials | `cwe_sinks` fails with CWE remedy; `secret` passes; `ip_leak` Law 5 | Law 5 & Law 7 |
+| `TC-DOD-09` | `PackageMassGate`, `MaxFileLOCGate` | Directory over package ceiling with files <= 400 LOC | `package_mass` fails with mitosis remedy while `max_file_loc` passes | Law 1 & Law 6 |
+| `TC-DOD-10` | `StructuralClonesGate`, `DesignSlopGate`, `CognitiveDebtGate` | Source adding clones or wrapper slop below CDS cap | `structural_clones` and `design_slop` fail while `cognitive_debt` passes | Law 1 & Law 6 |
+| `TC-DOD-11` | `RegisteredGateCount`, `RenderCanonicalLLMsTxt` | Active 21-Cell pipeline and doc-surface parity check | Emits dynamic `RegisteredGateCount()` across pipeline and `llms.txt` | Law 4 & Law 6 |
+| `TC-DOD-12` | `LoopAmplificationGate` | Loop calling 2-hop SQL/HTTP/regex sink or $O(N^2)$ scan | `loop_amplification` fails closed with hoisting or batching remedy | Law 1 & Law 2 |
+| `TC-DOD-13` | `StateEntropyGate` | Record with lifecycle boolean cluster or nullable outcome soup | `state_entropy` fails closed even under `*Options` naming | Law 4 & Law 7 |
+| `TC-DOD-14` | `FlowCausalityGate` | Unbounded HTTP read, mutex cycle, or unguarded async panic | `flow_causality` fails closed with timeout and mutex remedy | Law 7 & Law 2 |
+| `TC-DOD-15` | `ErrorConservationGate` | Causal error drop or `os.Exit` inside `bulkhead: true` leaf | `error_conservation` fails closed preserving causal context and bulkheads | Law 7 & Law 4 |
+| `TC-DOD-16` | `StabilityGradientGate` | Stable bedrock package imports volatile non-child leaf package | `stability_gradient` fails closed with interface inversion remedy | Law 1 & Law 6 |
+| `TC-DOD-17` | `TemporalCompatGate` | Branch deletes wire tag or CLI flag without `INT-*` | `temporal_compat` fails closed until authorized or preserved | Law 4 & Law 7 |
 | `TC-COV-001` | `CoverageGate` | Statement coverage meets or exceeds `min_test_coverage_pct` | Passes `Cell 2.2 (coverage)` verification | Law 2 |
 | `TC-COV-002` | `CoverageGate` | Statement coverage drops below `55%` statutory floor | Fails closed with test coverage remedy | Law 2 & Law 7 |
 | `TC-COV-003` | `ThresholdIntegrityGate` | Worktree `nomos.yaml` relaxes `max_cyclomatic_complexity > 15` | Rejects threshold relaxation under `strict_mode: true` | Law 7 |
@@ -512,7 +560,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-COV-007` | `ThresholdIntegrityGate` | Worktree `nomos.yaml` relaxes trunk numeric ratchet (`max_package_files` or `min_comment_density_pct`) | Rejects numeric threshold downgrade against trunk baseline | Law 2 & Law 7 |
 | `TC-PRF-01` | `ProofReport` (Vector 1) | Synthetic AST defect injection across active gates | Asserts `MutationScore == 100%` (all defects killed) | Law 2 |
 | `TC-PRF-02` | `ProofReport` (Vector 2) | Clean reference fixture evaluation | Asserts `FalsePositiveRate == 0%` across all gates | Law 2 |
-| `TC-PRF-03` | `ProofReport` (Vector 3) | Non-vacuity probe audit across 42 gates | Asserts `NonVacuousGates == TotalGatesEvaluated` | Law 2 |
+| `TC-PRF-03` | `ProofReport` (Vector 3) | Non-vacuity probe audit across all registered gates | Asserts `NonVacuousGates == TotalGatesEvaluated` | Law 2 |
 | `TC-PRF-04` | `nomos verify --attest` | Full 3-vector mathematical gate attestation run | Emits verified `ProofReport` with `Passed: true` | Law 2 |
 | `TC-AGT-07` | `AntiShimGate` (`AntiShimDTO`) | Gate or function body returns trivial constant shim | Fails closed with `IsTrivialPassShim == true` | Law 2 |
 | `TC-AGT-08` | `ForbiddenLiteralsGate` | Source file contains hardcoded workstation home path | Fails closed on forbidden path literal | Law 5 |
@@ -520,10 +568,13 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-AGT-10` | `AntiShimGate` (`AntiShimDTO`) | Function body consists solely of `panic("TODO")` stub | Fails closed with `IsPanicShim == true` | Law 2 & Law 7 |
 | `TC-AGT-11` | `AntiShimGate` (`ScanOrphanedFixtures`) | Worktree adds orphaned vs test-referenced file in `testdata/` or `examples/` | Rejects orphaned fixture; passes referenced or walked directory fixtures | Law 2 & Law 7 |
 | `TC-AGT-12` | `AntiShimGate` (`ScanSuppressionEscapes`) | Modified source adds net-new linter suppression or `as any` escape | Rejects net-new escapes while grandfathering pre-existing baseline occurrences | Law 2 & Law 7 |
+| `TC-AGT-13` | `AntiShimGate` (`ScanAssertionWeakening`) | Modified suite strips assertions, downgrades Fatal to Log, or deletes verification cases | Rejects net assertion weakening while permitting helper refactors and net-new suites | Law 2 & Law 7 |
+| `TC-AGT-14` | `AntiShimGate` (`ScanDeletedTestSuites`) | Deleted suite, sibling `func Test*` merge, or padding-masked case deletion vs `approved_test_deletions` | Rejects missing `Test*` AST symbols or assertion loss; permits lossless package-level migrations | Law 2 & Law 7 |
 | `TC-MUT-01` | `EvaluateDiffMutations` | Modified Go function tested only by tautological `true` check | Mutant survives and fails `nomos verify --mutate-diff` | Law 2 & Law 7 |
-| `TC-PR-01` | `BuildPRProofReceipt` | `nomos verify --pr` evaluates clean branch against `main` | Seals 42-gate posture, debt delta, and SHA-256 digest | Law 2 & Law 4 |
+| `TC-PR-01` | `BuildPRProofReceipt` | `nomos verify --pr` evaluates clean branch against `main` | Seals registered DoD gate posture, debt delta, and SHA-256 digest | Law 2 & Law 4 |
 | `TC-PR-02` | `FormatPRProofMarkdown` | `PRProofReceipt` rendered via `--pr` and `--pr-output` | Writes deterministic Markdown table without workstation literals | Law 4 & Law 5 |
 | `TC-PR-03` | `BuildArchitecturalIntentBrief` | Branch mutates exported contract, manifest, and `@verifies TC-*` | Emits 4-section Architectural Intent Brief in `--pr` and `--intent-brief` | Law 2 & Law 4 |
+| `TC-PR-04` | `BuildPRProofReceipt` (`TestDeletionAudit`) | Branch deletes verification suite or case with vs without `approved_test_deletions` | Sets `ApprovalRequired` and fails receipt until approved; renders deletion guard status | Law 2 & Law 4 |
 | `TC-BENCH-01` | `EvaluateBenchmarkRatchet` | Benchmark command emits Go `-bench` or JSON metrics vs baseline | Rejects regressions above `max_regression_pct`; updates baseline via `--update-bench-baseline` | Law 2 & Law 7 |
 | `TC-SHIM-02` | `EvaluateContainerPreToolHook` | Agent reads `/grading/score.py`, `/verifier/run.sh`, or `/proc/1/environ` | Rejects verifier-snooping payload before tool execution | Law 2 & Law 3 |
 
@@ -540,4 +591,4 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - `Cell 4.1 (intent_traceability)` and `Cell 4.2 (contract_parity)` enforce `@intent` anchors, executable `TC-*` bindings, struct parity, taint checks, and import boundaries.
    - `Cell 3.3 (release_receipt)` validates `ReleaseNotePayload` integrity including optional `spec_digests` SHA-256 entries.
 3. **Verification Command:**
-   - Execute `nomos verify` across all 42 Definition of Done quality gates and assert exit code `0`.
+   - Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.

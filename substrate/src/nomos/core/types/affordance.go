@@ -117,12 +117,12 @@ func buildEditAffordances(key, wt string) []ActionAffordance {
 	actions = append(actions,
 		ActionAffordance{
 			Command: "nomos verify",
-			Summary: "Evaluate all 42 Definition of Done quality gates",
+			Summary: "Evaluate all registered Definition of Done quality gates",
 			Phase:   PhaseReview,
 		},
 		ActionAffordance{
 			Command: fmt.Sprintf(`nomos task sync %s -m "<summary>"`, key),
-			Summary: "1-turn fast release: auto-commit, run 42 DoD gates, merge to trunk, and seal Git Note",
+			Summary: "1-turn fast release: auto-commit, run all registered DoD gates, merge to trunk, and seal Git Note",
 			Phase:   PhaseSync,
 		},
 		ActionAffordance{
@@ -182,4 +182,3 @@ func walkthroughHintPath(key, wt string) string {
 	}
 	return filepath.ToSlash(filepath.Join(".tmp", fname))
 }
-

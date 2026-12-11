@@ -1,4 +1,3 @@
-// Package mem implements positive-path verified pattern distillation and Tier B graduation surfacing.
 package mem
 
 import (
@@ -10,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -125,16 +126,11 @@ func normalizePatternPath(repoRoot, raw string) string {
 }
 
 func isDistillableFile(rel string) bool {
-	if rel == "" || strings.HasPrefix(rel, ".tmp/") || strings.HasPrefix(rel, "worktrees/") {
+	if rel == "" || strings.HasPrefix(rel, ".tmp/") || strings.HasPrefix(rel, "worktrees/") || workspace.IsTypeDeclarationFile(rel) {
 		return false
 	}
-	ext := strings.ToLower(filepath.Ext(rel))
-	switch ext {
-	case ".go", ".py", ".ts", ".tsx", ".js", ".rs", ".svelte":
-		return true
-	default:
-		return false
-	}
+	lang := workspace.LanguageByExt(rel)
+	return workspace.IsCorePolyglotLanguage(lang) || lang == "svelte"
 }
 
 func isPatternTestFile(base string) bool {

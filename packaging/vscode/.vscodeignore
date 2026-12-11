@@ -1,0 +1,4 @@
+test/**
+*.test.js
+*.vsix
+.DS_Store

@@ -1,37 +1,30 @@
-// Package astdebt implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package astdebt
 
 import (
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
-// hasLocalGoWork reports whether targetDir or root uses an explicit Go workspace,
+// HasLocalGoWork reports whether targetDir or root uses an explicit Go workspace,
 // either via a direct go.work file or via the nearest ancestor go.work whose use
 // directives explicitly enroll targetDir (or root).
 func HasLocalGoWork(root, targetDir string) bool {
-	if hasDirectGoWork(root, targetDir) {
-		return true
-	}
-	return hasAncestorGoWorkUse(root, targetDir)
-}
-
-func hasDirectGoWork(root, targetDir string) bool {
 	for _, d := range []string{targetDir, root} {
 		if d != "" && isRegularGoWorkFile(filepath.Join(d, "go.work")) {
 			return true
 		}
 	}
-	return false
-}
-
-func isRegularGoWorkFile(path string) bool {
-	fi, err := os.Stat(path)
-	return err == nil && !fi.IsDir()
-}
-
-func hasAncestorGoWorkUse(root, targetDir string) bool {
 	startDir := strings.TrimSpace(targetDir)
 	if startDir == "" {
 		startDir = strings.TrimSpace(root)
@@ -40,21 +33,23 @@ func hasAncestorGoWorkUse(root, targetDir string) bool {
 		return false
 	}
 	goWorkPath := findNearestAncestorGoWork(startDir)
-	if goWorkPath == "" {
-		return false
-	}
-	return goWorkUsesTarget(goWorkPath, startDir, root)
+	return goWorkPath != "" && goWorkUsesTarget(goWorkPath, startDir, root)
 }
 
+// isRegularGoWorkFile reports whether path exists as a non-directory file.
+func isRegularGoWorkFile(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
+}
+
+// findNearestAncestorGoWork walks parent directories upward from startDir looking for go.work.
 func findNearestAncestorGoWork(startDir string) string {
 	abs, err := filepath.Abs(startDir)
 	if err != nil {
 		return ""
 	}
-	dir := filepath.Dir(abs)
-	for {
-		candidate := filepath.Join(dir, "go.work")
-		if isRegularGoWorkFile(candidate) {
+	for dir := filepath.Dir(abs); ; {
+		if candidate := filepath.Join(dir, "go.work"); isRegularGoWorkFile(candidate) {
 			return candidate
 		}
 		parent := filepath.Dir(dir)
@@ -65,36 +60,24 @@ func findNearestAncestorGoWork(startDir string) string {
 	}
 }
 
+// goWorkUsesTarget reports whether goWorkPath declares targetDir or root in its use directives.
 func goWorkUsesTarget(goWorkPath, targetDir, root string) bool {
 	workDir := filepath.Dir(goWorkPath)
-	wantTarget := canonicalGoWorkDir(targetDir)
-	wantRoot := canonicalGoWorkDir(root)
+	wantTarget, wantRoot := canonicalGoWorkDir(targetDir), canonicalGoWorkDir(root)
 	for _, relUse := range ParseGoWorkUseDirs(goWorkPath) {
-		resolved := canonicalGoWorkDir(resolveGoWorkUsePath(workDir, relUse))
-		if matchesGoWorkTarget(resolved, wantTarget, wantRoot) {
+		resolved := relUse
+		if !filepath.IsAbs(resolved) {
+			resolved = filepath.Join(workDir, filepath.FromSlash(resolved))
+		}
+		canon := canonicalGoWorkDir(resolved)
+		if canon != "" && (canon == wantTarget || (wantRoot != "" && canon == wantRoot)) {
 			return true
 		}
 	}
 	return false
 }
 
-func matchesGoWorkTarget(resolved, wantTarget, wantRoot string) bool {
-	if resolved == "" {
-		return false
-	}
-	if resolved == wantTarget {
-		return true
-	}
-	return wantRoot != "" && resolved == wantRoot
-}
-
-func resolveGoWorkUsePath(workDir, useEntry string) string {
-	if filepath.IsAbs(useEntry) {
-		return filepath.Clean(useEntry)
-	}
-	return filepath.Join(workDir, filepath.FromSlash(useEntry))
-}
-
+// canonicalGoWorkDir resolves absolute and symlink-evaluated directory paths cleanly.
 func canonicalGoWorkDir(p string) string {
 	trimmed := strings.TrimSpace(p)
 	if trimmed == "" {
@@ -110,7 +93,7 @@ func canonicalGoWorkDir(p string) string {
 	return filepath.Clean(abs)
 }
 
-// ParseGoWorkUseDirs executes deterministic astdebt verification logic (@intent tree_sitter_ast_gate_spec.md).
+// ParseGoWorkUseDirs parses single-line and block use directives from a go.work file (@intent polyglot_ast_gate_spec.md).
 func ParseGoWorkUseDirs(goWorkPath string) []string {
 	raw, err := os.ReadFile(goWorkPath)
 	if err != nil {
@@ -119,7 +102,7 @@ func ParseGoWorkUseDirs(goWorkPath string) []string {
 	var dirs []string
 	inBlock := false
 	for _, rawLine := range strings.Split(string(raw), "\n") {
-		line := strings.TrimSpace(stripGoWorkComment(rawLine))
+		line := strings.TrimSpace(polyast.StripSlashLineComment(rawLine))
 		if line == "" {
 			continue
 		}
@@ -132,78 +115,38 @@ func ParseGoWorkUseDirs(goWorkPath string) []string {
 	return dirs
 }
 
+// parseGoWorkLine extracts one use directory token and tracks parenthesized block state.
 func parseGoWorkLine(line string, inBlock bool) (string, bool) {
 	if inBlock {
-		return parseGoWorkBlockLine(line)
+		return parseGoWorkBlockEntry(line)
 	}
-	return parseGoWorkTopLine(line)
+	if !strings.HasPrefix(line, "use") {
+		return "", false
+	}
+	tail := line[len("use"):]
+	if tail == "" || (tail[0] != ' ' && tail[0] != '\t' && tail[0] != '(') {
+		return "", false
+	}
+	rest := strings.TrimSpace(tail)
+	if strings.HasPrefix(rest, "(") {
+		return parseGoWorkBlockEntry(strings.TrimSpace(rest[1:]))
+	}
+	return cleanGoWorkToken(rest), false
 }
 
-func parseGoWorkBlockLine(line string) (string, bool) {
+// parseGoWorkBlockEntry parses a single entry inside a use (...) block and detects closing ')'.
+func parseGoWorkBlockEntry(line string) (string, bool) {
 	if idx := strings.IndexByte(line, ')'); idx >= 0 {
 		return cleanGoWorkToken(line[:idx]), false
 	}
 	return cleanGoWorkToken(line), true
 }
 
-func parseGoWorkTopLine(line string) (string, bool) {
-	rest, ok := cutGoWorkUseDirective(line)
-	if !ok {
-		return "", false
-	}
-	if strings.HasPrefix(rest, "(") {
-		return parseGoWorkBlockLine(strings.TrimSpace(rest[1:]))
-	}
-	return cleanGoWorkToken(rest), false
-}
-
-func cutGoWorkUseDirective(line string) (string, bool) {
-	if !strings.HasPrefix(line, "use") {
-		return "", false
-	}
-	tail := line[len("use"):]
-	if tail == "" || !isGoWorkDirectiveSep(tail[0]) {
-		return "", false
-	}
-	return strings.TrimSpace(tail), true
-}
-
-func isGoWorkDirectiveSep(ch byte) bool {
-	return ch == ' ' || ch == '\t' || ch == '('
-}
-
-func stripGoWorkComment(line string) string {
-	inQuote := byte(0)
-	for i := 0; i < len(line); i++ {
-		inQuote = nextGoWorkQuoteState(line[i], inQuote)
-		if inQuote == 0 && isGoWorkLineCommentAt(line, i) {
-			return line[:i]
-		}
-	}
-	return line
-}
-
-func nextGoWorkQuoteState(ch, current byte) byte {
-	if current != 0 {
-		if ch == current {
-			return 0
-		}
-		return current
-	}
-	if ch == '"' || ch == '`' {
-		return ch
-	}
-	return 0
-}
-
-func isGoWorkLineCommentAt(line string, idx int) bool {
-	return line[idx] == '/' && idx+1 < len(line) && line[idx+1] == '/'
-}
-
+// cleanGoWorkToken unquotes string/raw tokens or returns the first whitespace-delimited field.
 func cleanGoWorkToken(tok string) string {
 	trimmed := strings.TrimSpace(tok)
-	if unquoted, ok := unquoteGoWorkToken(trimmed); ok {
-		return unquoted
+	if len(trimmed) >= 2 && ((trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"') || (trimmed[0] == '`' && trimmed[len(trimmed)-1] == '`')) {
+		return strings.TrimSpace(trimmed[1 : len(trimmed)-1])
 	}
 	fields := strings.Fields(trimmed)
 	if len(fields) == 0 {
@@ -212,13 +155,101 @@ func cleanGoWorkToken(tok string) string {
 	return fields[0]
 }
 
-func unquoteGoWorkToken(s string) (string, bool) {
-	if len(s) < 2 {
-		return "", false
+// VerifyNomosSchemaArtifact executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
+func VerifyNomosSchemaArtifact(root string, data []byte) string {
+	selfHostedConfigGo := filepath.Join(root, "substrate", "src", "nomos", "core", "config", "config.go")
+	if _, err := os.Stat(selfHostedConfigGo); err != nil {
+		if pErr := config.VerifyConfigJSONSchemaParity(data); pErr != nil {
+			return pErr.Error()
+		}
+		return ""
 	}
-	first, last := s[0], s[len(s)-1]
-	if (first == '"' && last == '"') || (first == '`' && last == '`') {
-		return strings.TrimSpace(s[1 : len(s)-1]), true
+	return verifySelfHostedNomosSchemaAST(selfHostedConfigGo, data)
+}
+
+// verifySelfHostedNomosSchemaAST compares config.go JSON struct tags against nomos.schema.json properties.
+func verifySelfHostedNomosSchemaAST(configGoPath string, schemaBytes []byte) string {
+	goFields, err := extractGoStructJSONTags(configGoPath)
+	if err != nil {
+		return fmt.Sprintf("failed parsing %s AST: %v", configGoPath, err)
 	}
-	return "", false
+	var rootNode config.JSONSchemaNode
+	if uErr := json.Unmarshal(schemaBytes, &rootNode); uErr != nil {
+		return fmt.Sprintf("invalid nomos.schema.json structure: %v", uErr)
+	}
+	if rootNode.Schema != config.JSONSchemaDraft202012URI {
+		return "nomos.schema.json missing canonical Draft 2020-12 $schema URI"
+	}
+	schemaProps := make(map[string]bool)
+	collectSchemaPropertyKeys(&rootNode, schemaProps)
+	missing, extra := diffBoolMapsSorted(goFields, schemaProps)
+	if len(missing) > 0 || len(extra) > 0 {
+		return fmt.Sprintf("nomos.schema.json has drifted from worktree config.EcosystemConfig AST (missing=%v, extra=%v)", missing, extra)
+	}
+	return ""
+}
+
+// diffBoolMapsSorted returns sorted keys present only in want and only in got.
+func diffBoolMapsSorted(want, got map[string]bool) ([]string, []string) {
+	var missing, extra []string
+	for k := range want {
+		if !got[k] {
+			missing = append(missing, k)
+		}
+	}
+	for k := range got {
+		if !want[k] {
+			extra = append(extra, k)
+		}
+	}
+	sort.Strings(missing)
+	sort.Strings(extra)
+	return missing, extra
+}
+
+// extractGoStructJSONTags parses all json struct field tags from a Go source file.
+func extractGoStructJSONTags(configGoPath string) (map[string]bool, error) {
+	fileAST, err := parser.ParseFile(token.NewFileSet(), configGoPath, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	tags := make(map[string]bool)
+	ast.Inspect(fileAST, func(n ast.Node) bool {
+		st, ok := n.(*ast.StructType)
+		if !ok || st.Fields == nil {
+			return true
+		}
+		for _, field := range st.Fields.List {
+			if name := parseFieldJSONTagName(field); name != "" {
+				tags[name] = true
+			}
+		}
+		return true
+	})
+	return tags, nil
+}
+
+// parseFieldJSONTagName extracts the primary JSON property key from an AST struct field tag.
+func parseFieldJSONTagName(field *ast.Field) string {
+	if field == nil || field.Tag == nil {
+		return ""
+	}
+	jsonTag := reflect.StructTag(strings.Trim(field.Tag.Value, "`")).Get("json")
+	name := strings.TrimSpace(strings.Split(jsonTag, ",")[0])
+	if name == "" || name == "-" {
+		return ""
+	}
+	return name
+}
+
+// collectSchemaPropertyKeys recursively gathers property names across a JSONSchemaNode tree.
+func collectSchemaPropertyKeys(node *config.JSONSchemaNode, out map[string]bool) {
+	if node == nil {
+		return
+	}
+	for k, child := range node.Properties {
+		out[k] = true
+		collectSchemaPropertyKeys(child, out)
+	}
+	collectSchemaPropertyKeys(node.Items, out)
 }

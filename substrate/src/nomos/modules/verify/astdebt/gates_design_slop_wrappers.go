@@ -1,4 +1,3 @@
-// Package astdebt enforces polyglot dead pass-through and one-line wrapper fragmentation checks (Law 6).
 package astdebt
 
 import (
@@ -7,206 +6,41 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 const (
-	minTrivialSinglesPerFile = 2
-	maxMultiOneLinersPy      = 2
-	maxMultiOneLinersRuby    = 2
-	maxMultiOneLinersBrace   = 3
+	minInlineIsinstanceGuardsFunc   = 3
+	minInlineIsinstanceGuardsModule = 5
+	minInlineRaiseGuardsFunc        = 4
 )
 
-type wrapperClass int
+type pyScopedFunc struct {
+	name         string
+	indent       int
+	startLine    int
+	bodyBaseLine int
+	bodyLines    []string
+}
 
-const (
-	wrapperNone wrapperClass = iota
-	wrapperDeadTopFossil
-	wrapperDeadMethod
-	wrapperSingleMiddleman
-	wrapperTrivialSingle
-	wrapperMultiOneLiner
-)
-
-type singleUseHit struct {
-	name string
-	line int
+type ifChainRun struct {
+	indent, startLine, length int
+	chainKey, label           string
+	allJump                   bool
 }
 
 var (
-	polyglotMemberRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:(?:\.|::)[A-Za-z_][A-Za-z0-9_]*)*\(`)
-	polyglotSkipWrapperN = makeWordSet("main constructor new initialize default format read write close keys items values copy clone eq fmt run render init dispose destroy toJSON toString valueOf")
+	pyAnyDefRe           = regexp.MustCompile(`^(\s*)(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+	pyIfEqVarRe          = regexp.MustCompile(`^(\s*)if\s+([A-Za-z_][A-Za-z0-9_\.]*)\s*==\s*`)
+	pyIfInVarRe          = regexp.MustCompile(`^(\s*)if\s+([A-Za-z_][A-Za-z0-9_\.]*)\s+in\s+`)
+	pyIfIsinstanceVarRe  = regexp.MustCompile(`^(\s*)if\s+isinstance\s*\(\s*([A-Za-z_][A-Za-z0-9_\.]*)\s*,`)
+	pyElseOrElifPrefixRe = regexp.MustCompile(`^(?:elif|else)\b`)
+	pyErrorHelperCallRe  = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*\.)?(?:fail|abort|reject|panic|bail|error_out|err|raise_error|validation_error)\s*\(`)
 )
 
-// isPolyglotDesignSlopExt reports whether ext participates in polyglot anti-slop wrapper scanning.
-func isPolyglotDesignSlopExt(ext string) bool {
-	switch strings.ToLower(ext) {
-	case ExtPy, ExtRB, ExtRake, ExtTS, ExtTSX, ExtJS, ExtJSX, ExtMJS, ExtCJS, ExtRS, ExtJava, ExtKT, ExtKTS, ExtCS:
-		return true
-	default:
-		return false
-	}
-}
-
-// isDesignSlopTestRelPath exempts language test suites and .d.ts declarations from production wrapper checks.
-func isDesignSlopTestRelPath(relPath string) bool {
-	if isPythonTestRelPath(relPath) {
-		return true
-	}
-	lower := strings.ToLower(filepath.ToSlash(relPath))
-	base := filepath.Base(lower)
-	if strings.HasSuffix(lower, ".d.ts") || strings.Contains(lower, "/__tests__/") || strings.Contains(lower, "/spec/") || strings.HasPrefix(lower, "spec/") {
-		return true
-	}
-	return strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") || strings.HasSuffix(base, "_test.rb") || strings.HasSuffix(base, "_spec.rb")
-}
-
-// scanPythonFileWrappers flags dead fossils, 1-caller middlemen, and 1-line helper fragmentation in Python.
-func scanPythonFileWrappers(relPath, text string, corpusCounts map[string]int) []string {
-	var out, multiNames []string
-	var singles []singleUseHit
-	for _, fn := range parseAllPyFuncs(text) {
-		cls := classifyPyOneLiner(fn, corpusCounts)
-		if msg := formatPyImmediateWrapperHit(relPath, fn, cls); msg != "" {
-			out = append(out, msg)
-		} else if cls == wrapperTrivialSingle {
-			singles = append(singles, singleUseHit{name: fn.name, line: fn.startLine})
-		} else if cls == wrapperMultiOneLiner {
-			multiNames = append(multiNames, fn.name)
-		}
-	}
-	return append(out, formatPyWrapperGroupHits(relPath, singles, multiNames)...)
-}
-
-// formatPyImmediateWrapperHit formats 0-caller fossil and 1-caller forwarding middleman diagnostics.
-func formatPyImmediateWrapperHit(relPath string, fn pyFuncBlock, cls wrapperClass) string {
-	switch cls {
-	case wrapperDeadTopFossil:
-		return fmt.Sprintf("%s:%d: dead pass-through wrapper %q has 0 callers (checkpoint fossil); delete unused shim and call target directly (Law 6)", relPath, fn.startLine, fn.name)
-	case wrapperDeadMethod:
-		return fmt.Sprintf("%s:%d: dead pass-through method %q has 0 callers (checkpoint fossil); inline expression at callsite (Law 6)", relPath, fn.startLine, fn.name)
-	case wrapperSingleMiddleman:
-		return fmt.Sprintf("%s:%d: single-caller pass-through middleman %q forwards to another call with 1 caller; inline target call directly (Law 6)", relPath, fn.startLine, fn.name)
-	default:
-		return ""
-	}
-}
-
-// formatPyWrapperGroupHits reports grouped trivial 1-caller and multi-caller Python one-liner fragmentation.
-func formatPyWrapperGroupHits(relPath string, singles []singleUseHit, multiNames []string) []string {
-	var out []string
-	if len(singles) == 1 {
-		out = append(out, fmt.Sprintf("%s:%d: single-caller one-line return helper %q has only 1 caller; inline expression directly at callsite (Law 6)", relPath, singles[0].line, singles[0].name))
-	} else if len(singles) >= minTrivialSinglesPerFile {
-		names := make([]string, len(singles))
-		for i, s := range singles {
-			names[i] = s.name
-		}
-		out = append(out, fmt.Sprintf("%s: excessive trivial wrapper fragmentation (%d single-use 1-line return helpers: %s); inline 1-line single-caller wrappers instead of fragmenting module (Law 6)", relPath, len(singles), strings.Join(names, ", ")))
-	}
-	if len(multiNames) > maxMultiOneLinersPy {
-		out = append(out, fmt.Sprintf("%s: module defines %d multi-caller one-line return micro-helpers (%s; max %d); inline trivial predicates/wrappers or consolidate into a dispatch table (Law 6)", relPath, len(multiNames), strings.Join(multiNames, ", "), maxMultiOneLinersPy))
-	}
-	return out
-}
-
-// classifyPyOneLiner classifies a Python function into dead fossil, middleman, or micro-helper buckets.
-func classifyPyOneLiner(fn pyFuncBlock, corpusCounts map[string]int) wrapperClass {
-	if isSkippablePyFunc(fn) {
-		return wrapperNone
-	}
-	execLines, bodyFossil := extractPythonExecBodyInfo(fn.bodyLines)
-	if len(execLines) != 1 || !strings.HasPrefix(execLines[0], "return ") {
-		return wrapperNone
-	}
-	retLine := execLines[0]
-	extRefs := corpusCounts[fn.name] - (countWordInLines(fn.name, fn.bodyLines) + 1)
-	if extRefs <= 0 {
-		return classifyDeadPyWrapper(fn, retLine, bodyFossil)
-	}
-	if extRefs == 1 {
-		if isPureCallForwardingReturn(retLine) {
-			return wrapperSingleMiddleman
-		}
-		return wrapperTrivialSingle
-	}
-	return wrapperMultiOneLiner
-}
-
-// classifyDeadPyWrapper checks whether an uncalled Python 1-liner is a method or compatibility fossil.
-func classifyDeadPyWrapper(fn pyFuncBlock, retLine string, bodyFossil bool) wrapperClass {
-	hasFossil := fn.hasFossilNote || bodyFossil
-	hasCallLike := strings.Contains(retLine, "(") || strings.Contains(retLine, "[")
-	if fn.indent > 0 && (hasCallLike || hasFossil) {
-		return wrapperDeadMethod
-	}
-	if fn.indent == 0 && (strings.HasPrefix(fn.name, "_") || hasFossil) && (hasCallLike || hasFossil) {
-		return wrapperDeadTopFossil
-	}
-	return wrapperNone
-}
-
-// scanPolyglotFileWrappers enforces zero-caller and multi-caller wrapper ceilings for brace/Ruby modules.
-func scanPolyglotFileWrappers(relPath string, src []byte, corpusCounts map[string]int) []string {
-	lang := treesitter.DetectLanguage(relPath)
-	funcs, err := treesitter.ExtractFunctions(lang, relPath, src)
-	if err != nil || len(funcs) == 0 {
-		return nil
-	}
-	lines := strings.Split(string(src), "\n")
-	var out, multiNames []string
-	for _, fn := range funcs {
-		retLine, bodyLines, ok := extractPolyglotSingleReturn(lang, fn, lines)
-		if !ok || polyglotSkipWrapperN[fn.Name] {
-			continue
-		}
-		extRefs := corpusCounts[fn.Name] - countWordInLines(fn.Name, bodyLines)
-		if msg, isMulti := classifyPolyglotWrapper(relPath, fn.Name, fn.Line, retLine, extRefs); msg != "" {
-			out = append(out, msg)
-		} else if isMulti {
-			multiNames = append(multiNames, fn.Name)
-		}
-	}
-	limit := resolveMultiWrapperLimit(lang)
-	if len(multiNames) > limit {
-		out = append(out, fmt.Sprintf("%s: module defines %d multi-caller one-line return micro-helpers (%s; max %d); inline trivial helpers or consolidate into a table (Law 6)", relPath, len(multiNames), strings.Join(multiNames, ", "), limit))
-	}
-	return out
-}
-
-// resolveMultiWrapperLimit selects per-language cap on multi-caller one-line helper functions.
-func resolveMultiWrapperLimit(lang string) int {
-	if lang == "ruby" {
-		return maxMultiOneLinersRuby
-	}
-	return maxMultiOneLinersBrace
-}
-
-// classifyPolyglotWrapper classifies dead private wrappers, forwarding shims, and multi-caller helpers.
-func classifyPolyglotWrapper(relPath, name string, line int, retLine string, extRefs int) (string, bool) {
-	if extRefs <= 0 {
-		if strings.HasPrefix(name, "_") && !strings.HasPrefix(name, "__") {
-			return fmt.Sprintf("%s:%d: dead private wrapper %q has 0 callers; remove unused shim (Law 6)", relPath, line, name), false
-		}
-		return "", false
-	}
-	if extRefs == 1 && isBracePassThroughCall(retLine) {
-		return fmt.Sprintf("%s:%d: single-caller pass-through middleman %q forwards directly with 1 caller; inline target call (Law 6)", relPath, line, name), false
-	}
-	return "", extRefs >= 2
-}
-
-// isBracePassThroughCall checks whether a single-return body directly forwards to another call.
-func isBracePassThroughCall(retStmt string) bool {
-	trimmed := strings.TrimSpace(strings.TrimSuffix(retStmt, ";"))
-	trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, "return "))
-	return polyglotMemberRe.MatchString(trimmed) && !strings.ContainsAny(trimmed, "+*/%<>|&^?:")
-}
-
 // extractPolyglotSingleReturn extracts a single-expression body from short Ruby or brace functions.
-func extractPolyglotSingleReturn(lang string, fn treesitter.FunctionMetric, lines []string) (string, []string, bool) {
-	startIdx := fn.Line - 1
-	endIdx := startIdx + fn.LOC - 1
+func extractPolyglotSingleReturn(lang string, fn polyast.FunctionMetric, lines []string) (string, []string, bool) {
+	startIdx, endIdx := fn.Line-1, fn.Line+fn.LOC-2
 	if startIdx < 0 || endIdx >= len(lines) || fn.LOC > 5 || hasPrecedingAttributeOrGetter(lines, startIdx) {
 		return "", nil, false
 	}
@@ -217,69 +51,330 @@ func extractPolyglotSingleReturn(lang string, fn treesitter.FunctionMetric, line
 	return extractBraceSingleReturn(span)
 }
 
-// hasPrecedingAttributeOrGetter exempts decorated getters, setters, and attributes from wrapper flags.
-func hasPrecedingAttributeOrGetter(lines []string, startIdx int) bool {
-	header := strings.TrimSpace(lines[startIdx])
-	if strings.HasPrefix(header, "get ") || strings.HasPrefix(header, "set ") {
-		return true
-	}
-	for j := startIdx - 1; j >= 0 && startIdx-j <= 2; j-- {
-		t := strings.TrimSpace(lines[j])
-		if t == "" {
-			continue
-		}
-		return strings.HasPrefix(t, "@") || strings.HasPrefix(t, "#[")
-	}
-	return false
-}
-
-// extractRubySingleReturn isolates one executable line from a short Ruby def..end block.
-func extractRubySingleReturn(span []string) (string, []string, bool) {
-	var body []string
-	for i := 1; i < len(span); i++ {
-		t := strings.TrimSpace(span[i])
-		if t != "" && t != "end" && !strings.HasPrefix(t, "#") {
-			body = append(body, t)
-		}
-	}
-	if len(body) != 1 {
-		return "", nil, false
-	}
-	return body[0], span, true
-}
-
 // extractBraceSingleReturn isolates one statement from an arrow expression or single-statement block.
 func extractBraceSingleReturn(span []string) (string, []string, bool) {
 	joined := strings.Join(span, "\n")
 	if strings.Contains(joined, "=>") && !strings.Contains(joined, "{") {
 		expr := strings.TrimSpace(joined[strings.Index(joined, "=>")+2:])
-		if expr == "" || strings.Contains(expr, "<") {
-			return "", nil, false
-		}
-		return expr, span, true
+		return expr, span, expr != "" && !strings.Contains(expr, "<")
 	}
-	openIdx := strings.IndexByte(joined, '{')
-	closeIdx := strings.LastIndexByte(joined, '}')
+	openIdx, closeIdx := strings.IndexByte(joined, '{'), strings.LastIndexByte(joined, '}')
 	if openIdx < 0 || closeIdx <= openIdx {
 		return "", nil, false
 	}
-	return singleStmtFromBraceInner(joined[openIdx+1:closeIdx], span)
-}
-
-// singleStmtFromBraceInner returns the sole uncommented statement in a brace body when non-trivial.
-func singleStmtFromBraceInner(inner string, span []string) (string, []string, bool) {
 	var stmts []string
-	for _, raw := range strings.Split(inner, "\n") {
-		code, comment := splitSlashLineCommentOutsideStrings(raw)
-		if t := strings.TrimSpace(code); t != "" || (t != "" && comment == "") {
+	for _, raw := range strings.Split(joined[openIdx+1:closeIdx], "\n") {
+		if t := strings.TrimSpace(polyast.StripSlashLineComment(raw)); t != "" {
 			stmts = append(stmts, t)
 		}
 	}
-	if len(stmts) != 1 || strings.Contains(stmts[0], "<") {
-		return "", nil, false
-	}
-	if s := stmts[0]; strings.HasPrefix(s, "return ") || !strings.HasSuffix(s, ";") {
-		return s, span, true
+	if len(stmts) == 1 && !strings.Contains(stmts[0], "<") && (strings.HasPrefix(stmts[0], "return ") || !strings.HasSuffix(stmts[0], ";")) {
+		return stmts[0], span, true
 	}
 	return "", nil, false
+}
+
+// splitAndCollectDirectPythonFuncs parses Python functions with nested def bodies zeroed out.
+func splitAndCollectDirectPythonFuncs(text string) ([]string, []pyScopedFunc) {
+	lines, rawFuncs := strings.Split(text, "\n"), polyast.ParsePythonFuncBlocks(text)
+	out := make([]pyScopedFunc, 0, len(rawFuncs))
+	for _, fn := range rawFuncs {
+		out = append(out, pyScopedFunc{name: fn.Name, indent: fn.Indent, startLine: fn.StartLine, bodyBaseLine: fn.SigEndIdx + 1, bodyLines: sliceDirectFuncBody(fn.BodyLines, fn.Indent)})
+	}
+	return lines, out
+}
+
+// sliceDirectFuncBody masks nested def suites so outer function scanners ignore inner helpers.
+func sliceDirectFuncBody(body []string, funcIndent int) []string {
+	out := make([]string, len(body))
+	for i := 0; i < len(body); i++ {
+		if m := pyAnyDefRe.FindStringSubmatch(strings.TrimSpace(body[i])); len(m) == 3 {
+			if subIndent := polyast.CountIndent(body[i]); subIndent > funcIndent {
+				i = polyast.FindPythonBlockEnd(body, i+1, subIndent) - 1
+				continue
+			}
+		}
+		out[i] = body[i]
+	}
+	return out
+}
+
+// scanPythonFuncLadders detects inline isinstance/raise guard ladders and consecutive branch chains.
+func scanPythonFuncLadders(relPath string, funcs []pyScopedFunc) []string {
+	var out []string
+	modIsGuards := 0
+	for _, fn := range funcs {
+		isGuards, raiseGuards := countInlineIsinstanceAndRaiseGuards(fn.bodyLines)
+		modIsGuards += isGuards
+		if isGuards >= minInlineIsinstanceGuardsFunc {
+			out = append(out, fmt.Sprintf("%s:%d: function %s contains %d inline 'isinstance(...): raise' guards; validate input schema once at boundary instead of repeating inline type-guard ladders", relPath, fn.startLine, fn.name, isGuards))
+		} else if raiseGuards >= minInlineRaiseGuardsFunc {
+			out = append(out, fmt.Sprintf("%s:%d: function %s contains %d inline 'if ...: raise' guards; consolidate validation into a shared helper or lookup table", relPath, fn.startLine, fn.name, raiseGuards))
+		}
+		for _, chain := range findConsecutiveBranchChains(fn.bodyLines, fn.bodyBaseLine+1) {
+			out = append(out, fmt.Sprintf("%s:%d: %d %s at same indent; consolidate into a lookup dict or match/case", relPath, chain.startLine, chain.length, chain.label))
+		}
+	}
+	if modIsGuards >= minInlineIsinstanceGuardsModule {
+		out = append(out, fmt.Sprintf("%s:1: module scatters %d inline 'isinstance(...): raise' guards across functions; centralize boundary validation into 1-2 shared validator helpers or a schema table", relPath, modIsGuards))
+	}
+	return out
+}
+
+// countInlineIsinstanceAndRaiseGuards counts immediate raise/error guards in a Python body.
+func countInlineIsinstanceAndRaiseGuards(body []string) (int, int) {
+	isGuards, raiseGuards := 0, 0
+	isRaise := func(s string) bool {
+		t := strings.TrimSpace(s)
+		return strings.HasPrefix(t, "raise ") || t == "raise" || strings.HasPrefix(t, "raise(") || pyErrorHelperCallRe.MatchString(t)
+	}
+	for i, raw := range body {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "if ") || strings.HasPrefix(trimmed, "if(") {
+			cleaned := strings.TrimSpace(polyast.StripPythonLiterals(trimmed))
+			if pyIfSuiteSatisfies(body, i, cleaned, isRaise) {
+				raiseGuards++
+				if strings.Contains(cleaned, "isinstance(") || strings.Contains(cleaned, "type(") {
+					isGuards++
+				}
+			}
+		}
+	}
+	return isGuards, raiseGuards
+}
+
+// pyIfSuiteSatisfies checks whether a Python if header's inline or first indented suite line satisfies pred.
+func pyIfSuiteSatisfies(body []string, idx int, cleaned string, pred func(string) bool) bool {
+	suite, hasColon := splitPyTopLevelColonTail(cleaned)
+	if !hasColon {
+		return false
+	}
+	if suite != "" {
+		return pred(suite)
+	}
+	ifIndent := polyast.CountIndent(body[idx])
+	for j := idx + 1; j < len(body); j++ {
+		if t := strings.TrimSpace(polyast.StripPythonLiterals(body[j])); t != "" {
+			return polyast.CountIndent(body[j]) > ifIndent && pred(t)
+		}
+	}
+	return false
+}
+
+// splitPyTopLevelColonTail locates the top-level suite colon outside nested brackets.
+func splitPyTopLevelColonTail(line string) (string, bool) {
+	depth := 0
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth = max(depth-1, 0)
+		case ':':
+			if depth == 0 {
+				return strings.TrimSpace(line[i+1:]), true
+			}
+		}
+	}
+	return "", false
+}
+
+// findConsecutiveBranchChains finds contiguous same-variable if-dispatch chains at identical indentation.
+func findConsecutiveBranchChains(body []string, startLineBase int) []ifChainRun {
+	var cur *ifChainRun
+	var chains []ifChainRun
+	isFlagged := func(r *ifChainRun) bool { return r != nil && (r.length >= 3 || (r.length >= 2 && r.allJump)) }
+	for i := 0; i < len(body); i++ {
+		trimmed := strings.TrimSpace(body[i])
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		indent := polyast.CountIndent(body[i])
+		if cur != nil && indent > cur.indent {
+			continue
+		}
+		next, nextIdx, found := stepIfChainLine(body, i, indent, trimmed, startLineBase, cur, isFlagged)
+		if found != nil {
+			chains = append(chains, *found)
+		}
+		cur, i = next, nextIdx
+	}
+	if isFlagged(cur) {
+		chains = append(chains, *cur)
+	}
+	return chains
+}
+
+// matchSameVarBranchHeader extracts a normalized chain key and label for a Python same-var if header.
+func matchSameVarBranchHeader(line string) (string, string, bool) {
+	if m := pyIfEqVarRe.FindStringSubmatch(line); len(m) == 3 {
+		return "dispatch:" + m[2], fmt.Sprintf("consecutive 'if %s ==' checks", m[2]), true
+	}
+	if m := pyIfInVarRe.FindStringSubmatch(line); len(m) == 3 {
+		return "dispatch:" + m[2], fmt.Sprintf("consecutive 'if %s == / in' checks", m[2]), true
+	}
+	if m := pyIfIsinstanceVarRe.FindStringSubmatch(line); len(m) == 3 {
+		return "is:" + m[2], fmt.Sprintf("consecutive 'if isinstance(%s, ...)' checks", m[2]), true
+	}
+	return "", "", false
+}
+
+// stepIfChainLine advances contiguous same-variable Python if-chain state across one suite block.
+func stepIfChainLine(body []string, i, indent int, trimmed string, startLineBase int, cur *ifChainRun, isFlagged func(*ifChainRun) bool) (*ifChainRun, int, *ifChainRun) {
+	if key, label, ok := matchSameVarBranchHeader(body[i]); ok {
+		blockEnd := polyast.FindPythonBlockEnd(body, i+1, indent)
+		isJump := pythonIfBlockEndsInJump(body[i:blockEnd])
+		if cur != nil && cur.indent == indent && cur.chainKey == key {
+			cur.length++
+			cur.allJump = cur.allJump && isJump
+			return cur, blockEnd - 1, nil
+		}
+		var flagged *ifChainRun
+		if isFlagged(cur) {
+			flagged = cur
+		}
+		return &ifChainRun{indent: indent, chainKey: key, label: label, startLine: startLineBase + i, length: 1, allJump: isJump}, blockEnd - 1, flagged
+	}
+	if cur != nil && indent == cur.indent && pyElseOrElifPrefixRe.MatchString(trimmed) {
+		return nil, polyast.FindPythonBlockEnd(body, i+1, indent) - 1, nil
+	}
+	if isFlagged(cur) {
+		return nil, i, cur
+	}
+	return nil, i, nil
+}
+
+// pythonIfBlockEndsInJump reports whether a Python if block ends in return, raise, break, or continue.
+func pythonIfBlockEndsInJump(block []string) bool {
+	if len(block) == 0 {
+		return false
+	}
+	if colon := strings.IndexByte(block[0], ':'); colon >= 0 {
+		if tail := strings.TrimSpace(block[0][colon+1:]); tail != "" {
+			return isPythonJumpStmt(tail)
+		}
+	}
+	lastExec := ""
+	for _, raw := range block[1:] {
+		if t := strings.TrimSpace(raw); t != "" && !strings.HasPrefix(t, "#") {
+			lastExec = t
+		}
+	}
+	return isPythonJumpStmt(lastExec)
+}
+
+// isPythonJumpStmt checks whether stmt starts with a Python control-transfer keyword.
+func isPythonJumpStmt(stmt string) bool {
+	for _, kw := range []string{"return", "raise", "break", "continue"} {
+		if stmt == kw || strings.HasPrefix(stmt, kw+" ") || strings.HasPrefix(stmt, kw+"(") {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	braceIfEqJumpHeaderRe = regexp.MustCompile(`^\s*if\s*\(\s*([A-Za-z_][A-Za-z0-9_\.]*)\s*(?:===|==)\s*[^)]+\)\s*\{\s*(?:return|throw)\b.*\}\s*$`)
+	braceReturnArrayRe    = regexp.MustCompile(`\breturn\s+\[\s*([^,\]]+)\s*,\s*([^\]]+)\s*\]\s*;?`)
+	braceIfFalseRetRe     = regexp.MustCompile(`^\s*if\s*\(.+\)\s*\{\s*return\s+(false|true)\s*;?\s*\}\s*$`)
+	braceSimpleBoolRetRe  = regexp.MustCompile(`^\s*return\s+(.+?)\s*;?\s*$`)
+	braceBoolInfixOpRe    = regexp.MustCompile(`===|!==|&&|\|\|`)
+	polyglotTupleExts     = makeWordSet(".ts .tsx .js .jsx .mjs .cjs .rb .rake")
+	polyglotNullishExts   = makeWordSet(".ts .tsx .js .jsx")
+	braceDeclarativeRules = []lineIdiomRule{
+		{re: regexp.MustCompile(`\b(?:typeof\s+[A-Za-z_][A-Za-z0-9_]*|instanceof\s+[A-Z]|is_a\?\s*\(|kind_of\?\s*\()`), guardRe: regexp.MustCompile(`\b(?:throw\s+new|throw\s+|raise\s+|bail!\s*\(|panic!\s*\(|fail\s*\(|abort\s*\()`), minCount: 5, format: "%s:1: module scatters %d inline runtime type-guard throws; centralize schema validation at the boundary"},
+		{re: regexp.MustCompile(`\bif\s*\(\s*typeof\s+[^)]+!==[^)]+\)\s*(?:\{\s*)?return\b`), minCount: 4, format: "%s:1: module repeats 'if (typeof ... !== ...): return ...' across %d checks; consolidate field validation into a declarative schema validator (Law 6)"},
+	}
+	tsNullishRules = []lineIdiomRule{
+		{re: regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_\.]*)\s*!==\s*(?:null|undefined)\s*&&\s*([A-Za-z_][A-Za-z0-9_\.]*)\s*!==\s*(?:undefined|null)\s*\?\s*([A-Za-z_][A-Za-z0-9_\.]*)\s*:`), sameGroups: 3, format: "%s:%d: verbose null+undefined ternary check; replace with nullish coalescing '??'"},
+	}
+)
+
+// scanPolyglotIdiomAndControlFlowSlop evaluates non-Python, non-Go polyglot sources for control-flow and idiom slop.
+func scanPolyglotIdiomAndControlFlowSlop(_, relPath, text string) []string {
+	ext := strings.ToLower(filepath.Ext(relPath))
+	if ext == ExtGo || ext == ExtSvelte || ext == ExtPy {
+		return nil
+	}
+	rawLines := strings.Split(text, "\n")
+	codeLines := make([]string, len(rawLines))
+	for i, raw := range rawLines {
+		codeLines[i] = polyast.StripSlashLineComment(raw)
+	}
+	out := append(evaluateDeclarativeIdiomRules(relPath, codeLines, braceDeclarativeRules), scanPolyglotEqChainAndBoolReturn(relPath, codeLines)...)
+	if polyglotTupleExts[ext] {
+		out = append(out, scanBraceArrayTupleReturns(relPath, codeLines)...)
+	}
+	if polyglotNullishExts[ext] {
+		out = append(out, evaluateDeclarativeIdiomRules(relPath, codeLines, tsNullishRules)...)
+	}
+	return out
+}
+
+// scanBraceArrayTupleReturns rejects Go-style [val, err] and [ok, val] array returns outside Go.
+func scanBraceArrayTupleReturns(relPath string, codeLines []string) []string {
+	failCnt, okCnt, firstLine := 0, 0, 0
+	for i, code := range codeLines {
+		if m := braceReturnArrayRe.FindStringSubmatch(polyglotStringLitRe.ReplaceAllString(code, "$STR")); len(m) == 3 {
+			lhs, rhs := strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
+			df1, dok1 := classifySentinelPair(lhs, rhs, true)
+			df2, dok2 := classifySentinelPair(lhs, rhs, false)
+			df, dok := max(df1, df2), max(dok1, dok2)
+			if (df > 0 || dok > 0) && firstLine == 0 {
+				firstLine = i + 1
+			}
+			failCnt += df
+			okCnt += dok
+		}
+	}
+	if failCnt > 0 && okCnt > 0 && failCnt+okCnt >= 2 {
+		return []string{fmt.Sprintf("%s:%d: uses Go-style [value, err]/[ok, value] array tuple returns; throw/raise an Error or return a typed object instead (Law 6)", relPath, firstLine)}
+	}
+	return nil
+}
+
+// scanPolyglotEqChainAndBoolReturn detects consecutive single-variable jump ifs and redundant bool-return pairs.
+func scanPolyglotEqChainAndBoolReturn(relPath string, codeLines []string) []string {
+	var out []string
+	lastVar, runLen, runStart := "", 0, 0
+	flush := func() {
+		if runLen >= 2 {
+			out = append(out, fmt.Sprintf("%s:%d: %d consecutive 'if (%s === ...)' early-return checks; consolidate into a lookup table or switch", relPath, runStart, runLen, lastVar))
+		}
+	}
+	for i, code := range codeLines {
+		trimmed := strings.TrimSpace(code)
+		if trimmed == "" {
+			continue
+		}
+		if m := braceIfEqJumpHeaderRe.FindStringSubmatch(trimmed); len(m) == 2 && m[1] == lastVar {
+			runLen++
+		} else if m := braceIfEqJumpHeaderRe.FindStringSubmatch(trimmed); len(m) == 2 {
+			flush()
+			lastVar, runLen, runStart = m[1], 1, i+1
+		} else {
+			flush()
+			lastVar, runLen, runStart = "", 0, 0
+		}
+		if i+1 < len(codeLines) {
+			if msg := checkBraceRedundantBoolPair(relPath, i, trimmed, strings.TrimSpace(codeLines[i+1])); msg != "" {
+				out = append(out, msg)
+			}
+		}
+	}
+	flush()
+	return out
+}
+
+// checkBraceRedundantBoolPair flags if-return-bool immediately followed by a boolean expression return.
+func checkBraceRedundantBoolPair(relPath string, idx int, firstTrimmed, nextTrimmed string) string {
+	m, bm := braceIfFalseRetRe.FindStringSubmatch(firstTrimmed), braceSimpleBoolRetRe.FindStringSubmatch(nextTrimmed)
+	if len(m) != 2 || len(bm) != 2 {
+		return ""
+	}
+	expr := strings.TrimSpace(bm[1])
+	if (m[1] == "true" && expr == "false") || (m[1] == "false" && expr == "true") || braceBoolInfixOpRe.MatchString(expr) {
+		return fmt.Sprintf("%s:%d: redundant 'if (...) { return %s; }' before boolean return; combine into a single boolean return expression", relPath, idx+1, m[1])
+	}
+	return ""
 }

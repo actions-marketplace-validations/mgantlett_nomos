@@ -1,4 +1,3 @@
-// Package impact detects runtime, wire, SQL, CLI flag, and non-AST coupling boundaries in modified files.
 // @intent software_physics_engine_spec.md #WorkspaceImpactReport
 package impact
 
@@ -37,9 +36,10 @@ type IndirectBoundarySignal struct {
 
 // WorkspaceImpactReport pairs 1-hop AST reverse-dependency packages with indirect boundary signals (#WorkspaceImpactReport).
 type WorkspaceImpactReport struct {
-	ModifiedFiles      []string                 `json:"modified_files"`
-	ImpactedPackages   []string                 `json:"impacted_packages"`
-	IndirectBoundaries []IndirectBoundarySignal `json:"indirect_boundaries,omitempty"`
+	ModifiedFiles      []string                  `json:"modified_files"`
+	ImpactedPackages   []string                  `json:"impacted_packages"`
+	IndirectBoundaries []IndirectBoundarySignal  `json:"indirect_boundaries,omitempty"`
+	FederatedImpacts   []FederatedConsumerSignal `json:"federated_impacts,omitempty"`
 }
 
 // ComputeWorkspaceImpactReport synthesizes 1-hop static AST impact alongside indirect runtime/wire coupling signals.
@@ -56,10 +56,12 @@ func ComputeWorkspaceImpactReport(worktreeDir string, modifiedFiles []string) *W
 		impacted = []string{}
 	}
 	boundaries := DetectIndirectBoundaries(worktreeDir, modifiedFiles)
+	federated := DetectFederatedConsumerImpacts(worktreeDir, modifiedFiles)
 	return &WorkspaceImpactReport{
 		ModifiedFiles:      modifiedFiles,
 		ImpactedPackages:   impacted,
 		IndirectBoundaries: boundaries,
+		FederatedImpacts:   federated,
 	}
 }
 
@@ -109,10 +111,10 @@ func inspectFileIndirectBoundaries(fset *token.FileSet, absPath, cleanRel string
 
 // goBoundaryAccumulator collects deduplicated indirect boundary symbols discovered in a Go AST file.
 type goBoundaryAccumulator struct {
-	routes     map[string]bool
-	sqlTables  map[string]bool
-	wireTypes  map[string]bool
-	cliFlags   map[string]bool
+	routes    map[string]bool
+	sqlTables map[string]bool
+	wireTypes map[string]bool
+	cliFlags  map[string]bool
 }
 
 // inspectGoIndirectBoundaries parses a Go source file AST to extract route, SQL, wire-tag, and CLI flag boundaries.

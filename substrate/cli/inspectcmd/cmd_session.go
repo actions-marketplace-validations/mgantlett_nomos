@@ -1,17 +1,45 @@
-// Package inspectcmd implements deterministic Cobra command dispatch, software physics telemetry,
-// session management, and terminal UI contracts for Nomos.
 package inspectcmd
 
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"io"
+	"os"
+	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/session"
 	"github.com/spf13/cobra"
 )
+
+// writeIndentedJSON marshals v as indented JSON and writes a trailing newline to out.
+func writeIndentedJSON(out io.Writer, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return types.NewNomosError(types.ErrCodeCore, "failed marshaling JSON: %v", err)
+	}
+	_, wErr := fmt.Fprintln(out, string(data))
+	return wErr
+}
+
+// nonEmptyOr returns trimmed val when non-empty, otherwise fallback.
+func nonEmptyOr(val, fallback string) string {
+	if trimmed := strings.TrimSpace(val); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}
+
+// bindSessionFlags registers shared --brain, optional --root, and --json flags on cmd.
+func bindSessionFlags(cmd *cobra.Command, brainDir, repoRoot *string, jsonOutput *bool) {
+	cmd.Flags().StringVarP(brainDir, "brain", "b", "", "Session storage or brain directory path override")
+	if repoRoot != nil {
+		cmd.Flags().StringVarP(repoRoot, "root", "r", "", "Repository root directory path override")
+	}
+	cmd.Flags().BoolVar(jsonOutput, tui.FlagNameJSON, false, "Output in machine-readable JSON format")
+}
 
 // NewSessionCmd constructs the canonical 'nomos session' command group.
 func NewSessionCmd() *cobra.Command {
@@ -24,11 +52,13 @@ can distinguish active mission contexts across AGY-IDE, AGY-CLI, Claude Code, an
 		Example: tui.HelpSessionExample,
 	}
 
-	sessionCmd.AddCommand(newSessionNameCmd())
-	sessionCmd.AddCommand(newSessionListCmd())
-	sessionCmd.AddCommand(newSessionVisualCmd())
-	sessionCmd.AddCommand(newSessionShowCmd())
-	sessionCmd.AddCommand(newSessionExportCmd())
+	sessionCmd.AddCommand(
+		newSessionNameCmd(),
+		newSessionListCmd(),
+		newSessionVisualCmd(),
+		newSessionShowCmd(),
+		newSessionExportCmd(),
+	)
 	return sessionCmd
 }
 
@@ -46,29 +76,19 @@ func newSessionListCmd() *cobra.Command {
 			if err != nil {
 				return types.NewNomosError(types.ErrCodeBoundary, "failed discovering sessions: %v", err)
 			}
-
 			if jsonOutput {
-				data, mErr := json.MarshalIndent(sessions, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling JSON: %v", mErr)
-				}
-				fmt.Println(string(data))
-				return nil
+				return writeIndentedJSON(os.Stdout, sessions)
 			}
-
 			renderSessionListTable(sessions)
 			return nil
 		},
 	}
-
-	cmd.Flags().StringVarP(&brainDir, "brain", "b", "", "Session storage or brain directory path override")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in machine-readable JSON format")
+	bindSessionFlags(cmd, &brainDir, nil, &jsonOutput)
 	return cmd
 }
 
 func newSessionVisualCmd() *cobra.Command {
-	var brainDir string
-	var repoRoot string
+	var brainDir, repoRoot string
 	var jsonOutput bool
 
 	cmd := &cobra.Command{
@@ -81,35 +101,20 @@ func newSessionVisualCmd() *cobra.Command {
 			if err != nil {
 				return types.NewNomosError(types.ErrCodeBoundary, "failed discovering sessions: %v", err)
 			}
-
 			mermaid := session.GenerateMermaidVisual(sessions)
 			if jsonOutput {
-				payload := session.SessionVisualGraph{
-					Mermaid:  mermaid,
-					Sessions: sessions,
-				}
-				data, mErr := json.MarshalIndent(payload, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling JSON: %v", mErr)
-				}
-				fmt.Println(string(data))
-				return nil
+				return writeIndentedJSON(os.Stdout, session.SessionVisualGraph{Mermaid: mermaid, Sessions: sessions})
 			}
-
 			fmt.Println(mermaid)
 			return nil
 		},
 	}
-
-	cmd.Flags().StringVarP(&brainDir, "brain", "b", "", "Session storage or brain directory path override")
-	cmd.Flags().StringVarP(&repoRoot, "root", "r", "", "Repository root directory path override")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in machine-readable JSON format for external dashboards and integrations")
+	bindSessionFlags(cmd, &brainDir, &repoRoot, &jsonOutput)
 	return cmd
 }
 
 func newSessionShowCmd() *cobra.Command {
-	var brainDir string
-	var repoRoot string
+	var brainDir, repoRoot string
 	var jsonOutput bool
 
 	cmd := &cobra.Command{
@@ -119,41 +124,122 @@ func newSessionShowCmd() *cobra.Command {
 		Example: tui.HelpSessionShowExample,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sessionID := ""
+			explicitID := ""
 			if len(args) > 0 {
-				sessionID = args[0]
+				explicitID = args[0]
 			}
-			if sessionID == "" {
-				discovered, err := session.DiscoverSessions(brainDir, repoRoot)
-				if err != nil || len(discovered) == 0 {
-					return types.NewNomosError(types.ErrCodeCore, "no active agent conversation sessions found")
-				}
-				sessionID = discovered[0].ID
+			sessionID, err := resolveSessionTargetID(brainDir, repoRoot, explicitID)
+			if err != nil {
+				return err
 			}
-
 			detail, err := session.GetSessionDetail(brainDir, repoRoot, sessionID)
 			if err != nil {
 				return types.NewNomosError(types.ErrCodeCore, "failed inspecting session %q: %v", sessionID, err)
 			}
-
 			if jsonOutput {
-				data, mErr := json.MarshalIndent(detail, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling JSON: %v", mErr)
-				}
-				fmt.Println(string(data))
-				return nil
+				return writeIndentedJSON(os.Stdout, detail)
 			}
-
 			renderSessionDetailCard(detail)
 			return nil
 		},
 	}
-
-	cmd.Flags().StringVarP(&brainDir, "brain", "b", "", "Session storage or brain directory path override")
-	cmd.Flags().StringVarP(&repoRoot, "root", "r", "", "Repository root directory path override")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in machine-readable JSON format for external dashboards and integrations")
+	bindSessionFlags(cmd, &brainDir, &repoRoot, &jsonOutput)
 	return cmd
+}
+
+func newSessionNameCmd() *cobra.Command {
+	var sessionID, brainDir string
+	var jsonOutput bool
+
+	cmd := &cobra.Command{
+		Use:   "name [NAME]",
+		Short: "Assign a human-readable title or alias to an agent conversation session",
+		Long: `Assign a human-readable title or alias to an agent conversation session.
+If no session ID is specified via --id, the currently active session is auto-discovered.`,
+		Example: tui.HelpSessionNameExample,
+		Args:    cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := extractNameFromArgs(args)
+			if name == "" {
+				return types.NewNomosError(types.ErrCodeValidationFailed, "session title/name is required (e.g. nomos session name \"Mission Refactoring\")")
+			}
+			targetID, err := resolveSessionTargetID(brainDir, "", sessionID)
+			if err != nil {
+				return err
+			}
+			meta, err := session.SaveSessionName(brainDir, targetID, name)
+			if err != nil {
+				return types.NewNomosError(types.ErrCodeCore, "failed saving session metadata: %v", err)
+			}
+			if jsonOutput {
+				return writeIndentedJSON(os.Stdout, meta)
+			}
+			renderSessionNamedCard(meta)
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&sessionID, "id", "i", "", "Target conversation session ID (defaults to active session)")
+	bindSessionFlags(cmd, &brainDir, nil, &jsonOutput)
+	return cmd
+}
+
+func newSessionExportCmd() *cobra.Command {
+	var brainDir, repoRoot string
+	var limit int
+	var jsonOutput bool
+
+	cmd := &cobra.Command{
+		Use:     "export",
+		Short:   "Export joined session trajectories, Sentinel PRM scores, receipts, and Mneme learnings",
+		Long:    tui.HelpSessionExportLong,
+		Example: tui.HelpSessionExportExample,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			records, err := session.ExportSessionDataset(brainDir, repoRoot, limit)
+			if err != nil {
+				return types.NewNomosError(types.ErrCodeBoundary, "failed exporting session dataset: %v", err)
+			}
+			out := cmd.OutOrStdout()
+			if jsonOutput {
+				return writeIndentedJSON(out, records)
+			}
+			for _, rec := range records {
+				line, mErr := json.Marshal(rec)
+				if mErr != nil {
+					return types.NewNomosError(types.ErrCodeCore, "failed marshaling JSONL record: %v", mErr)
+				}
+				if _, wErr := fmt.Fprintln(out, string(line)); wErr != nil {
+					return wErr
+				}
+			}
+			return nil
+		},
+	}
+	bindSessionFlags(cmd, &brainDir, &repoRoot, &jsonOutput)
+	cmd.Flags().IntVarP(&limit, tui.FlagNameLimit, "n", 20, "Maximum number of sessions to export")
+	return cmd
+}
+
+func resolveSessionTargetID(brainDir, repoRoot, explicitID string) (string, error) {
+	if explicitID != "" {
+		return explicitID, nil
+	}
+	discovered, err := session.DiscoverSessions(brainDir, repoRoot)
+	if err != nil || len(discovered) == 0 {
+		return "", types.NewNomosError(types.ErrCodeCore, "no active agent conversation sessions found")
+	}
+	return discovered[0].ID, nil
+}
+
+func extractNameFromArgs(args []string) string {
+	var parts []string
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "name=") {
+			return strings.TrimSpace(strings.Trim(strings.TrimPrefix(arg, "name="), "\"'"))
+		}
+		parts = append(parts, strings.Trim(arg, "\"'"))
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
 func renderSessionNamedCard(meta *session.SessionMetadata) {
@@ -206,6 +292,9 @@ func renderSessionDetailCard(detail *session.SessionDetail) {
 	if detail.WorktreePath != "" {
 		fmt.Println(tui.KvLine("Worktree", 12, tui.UiMutedStyle.Render(detail.WorktreePath)))
 	}
+	if detail.SubagentCount > 0 {
+		fmt.Println(tui.KvLine("Subagents", 12, fmt.Sprintf("%d total (%d active)", detail.SubagentCount, detail.ActiveSubagents)))
+	}
 	fmt.Println(tui.KvLine("Turn Count", 12, fmt.Sprintf("%s %s Tool Calls: %s",
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", detail.TurnCount)),
 		tui.UiMutedStyle.Render("|"),
@@ -214,9 +303,7 @@ func renderSessionDetailCard(detail *session.SessionDetail) {
 		tui.UiMutedStyle.Render(detail.LastActiveAt.Format(time.RFC3339)),
 		tui.StyleSemanticBadge(detail.Status))))
 
-	if detail.Deliberation != nil {
-		renderSessionDeliberationSection(detail.Deliberation)
-	}
+	renderSessionDeliberationSection(detail.Deliberation)
 	if detail.Sentinel != nil {
 		fmt.Println(tui.UiRuleStyle.Render("  ────────────────── Sentinel Evaluation ───────────────────"))
 		fmt.Println(tui.KvLine("Integrity", 12, fmt.Sprintf("%s (Score: %d/100)",

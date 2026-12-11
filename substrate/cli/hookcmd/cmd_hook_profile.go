@@ -1,15 +1,17 @@
-// Package hookcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package hookcmd
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 )
 
 const (
+	bedrockFanInThreshold    = 5
 	defaultBudgetWarnPct     = 75
 	defaultBudgetCritPct     = 90
 	defaultLoopStrikes       = 3
@@ -95,6 +97,16 @@ func resolveHookAdvisoryProfileWithPreset(warnFlag, critFlag, strikesFlag int, s
 	}
 }
 
+// resolveEffectiveContainerSandbox returns true when --container-sandbox is passed
+// or NOMOS_CONTAINER_SANDBOX is set to "1" or "true".
+func resolveEffectiveContainerSandbox(flagVal bool) bool {
+	if flagVal {
+		return true
+	}
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("NOMOS_CONTAINER_SANDBOX")))
+	return env == "1" || env == "true"
+}
+
 func resolveAdvisoryPreset(flagVal, envKey string) string {
 	candidate := strings.ToLower(strings.TrimSpace(flagVal))
 	if candidate == "" {
@@ -159,18 +171,33 @@ func formatBudgetCheckpointAdvisory(pct, elapsed, budgetSec int, critical bool, 
 	}
 	if style == advisoryStyleTerse {
 		if critical {
-			return fmt.Sprintf("🚨 [Nomos Budget] %d%% (%ds/%ds, %ds left): finalize and run final verification now.", pct, elapsed, budgetSec, rem)
+			return fmt.Sprintf("🚨 [Nomos Budget] %d%% (%ds/%ds, %ds left): stop tuning, write deliverables to disk, finalize and run final verification now.", pct, elapsed, budgetSec, rem)
 		}
 		return fmt.Sprintf("⏱️ [Nomos Budget] %d%% (%ds/%ds, %ds left): checkpoint working baseline now.", pct, elapsed, budgetSec, rem)
 	}
 	if critical {
 		return fmt.Sprintf(
-			"🚨 [Nomos Budget Radar] %d%% of session time budget elapsed (%ds / %ds, %ds remaining): finalize outputs, stop background scratch processes, and run final verification immediately.",
+			"🚨 [Nomos Budget Radar] %d%% of session time budget elapsed (%ds / %ds, %ds remaining): STOP exploring, tuning, or benchmarking now - write all required deliverable files to disk, stop background scratch processes, and run final end-to-end verification immediately.",
 			pct, elapsed, budgetSec, rem,
 		)
 	}
 	return fmt.Sprintf(
 		"⏱️ [Nomos Budget Radar] %d%% of session time budget elapsed (%ds / %ds, %ds remaining): commit or verify a working baseline artifact now and bound heavy commands with timeout.",
+		pct, elapsed, budgetSec, rem,
+	)
+}
+
+// formatBudgetFinalDeadlineAdvisory renders a one-shot last-chance flush warning immediately before hard timeout.
+func formatBudgetFinalDeadlineAdvisory(pct, elapsed, budgetSec int, style string) string {
+	rem := budgetSec - elapsed
+	if rem < 0 {
+		rem = 0
+	}
+	if style == advisoryStyleTerse {
+		return fmt.Sprintf("🚨 [Nomos Final Deadline] %d%% (%ds/%ds, %ds left): timeout imminent - stop tuning, write deliverables to disk, exit now.", pct, elapsed, budgetSec, rem)
+	}
+	return fmt.Sprintf(
+		"🚨 [Nomos Budget Final Deadline] %d%% of session time budget elapsed (%ds / %ds, %ds remaining): HARD TIMEOUT IMMINENT - abort all experiments and micro-optimizations immediately, persist your best working deliverable files to disk, and exit cleanly.",
 		pct, elapsed, budgetSec, rem,
 	)
 }
@@ -220,4 +247,49 @@ func formatHostHealthAdvisory(faultKey, standardMsg, style string) string {
 		}
 		return standardMsg
 	}
+}
+
+func formatBedrockPacingAdvisory(relFile string, fanIn, unverified int, style string) string {
+	if style == advisoryStyleTerse {
+		return fmt.Sprintf("⚖️ [Nomos Bedrock Pacing] %d unverified steps after high-gravity edit (%s, FanIn=%d): run 'nomos verify' now.", unverified, relFile, fanIn)
+	}
+	return fmt.Sprintf("⚖️ [Nomos Bedrock Mass Pacing] %d worktree steps elapsed since mutating high-gravity bedrock file %s (package FanIn=%d): run 'nomos verify' now before cascading further changes across callers.", unverified, relFile, fanIn)
+}
+
+func recordBedrockMutationIfHighFanIn(wsRoot, rel string, tr *HookSessionTrace) {
+	if wsRoot == "" || rel == "" || tr == nil || impact.IsTestSourceFile(rel) {
+		return
+	}
+	fanIn := measureRelFilePackageFanIn(wsRoot, rel)
+	if fanIn < bedrockFanInThreshold {
+		return
+	}
+	tr.LastBedrockFile = rel
+	if fanIn > tr.LastBedrockFanIn {
+		tr.LastBedrockFanIn = fanIn
+	}
+}
+
+func measureRelFilePackageFanIn(wsRoot, rel string) int {
+	slashRel := filepath.ToSlash(rel)
+	pkgDir := filepath.ToSlash(filepath.Dir(slashRel))
+	if strings.HasSuffix(strings.ToLower(slashRel), ".go") {
+		goRev := impact.BuildGoReverseImportIndex(wsRoot)
+		if dirs := impact.LookupGoReverseImporterDirs(wsRoot, pkgDir, goRev); len(dirs) > 0 {
+			return len(dirs)
+		}
+	}
+	impacted := impact.ComputeWorkspaceImpact(wsRoot, []string{slashRel})
+	callerDirs := make(map[string]bool, len(impacted))
+	for _, imp := range impacted {
+		s := filepath.ToSlash(imp)
+		if s == slashRel || impact.IsTestSourceFile(s) {
+			continue
+		}
+		d := filepath.ToSlash(filepath.Dir(s))
+		if d != pkgDir {
+			callerDirs[d] = true
+		}
+	}
+	return len(callerDirs)
 }

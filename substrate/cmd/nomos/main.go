@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,13 @@ func main() {
 
 func run(execFn func() error, stderr io.Writer) int {
 	if err := execFn(); err != nil {
+		var exitCoder interface{ ExitCode() int }
+		if errors.As(err, &exitCoder) && exitCoder.ExitCode() != 0 {
+			if msg := err.Error(); msg != "" {
+				fmt.Fprintln(stderr, msg)
+			}
+			return exitCoder.ExitCode()
+		}
 		fmt.Fprint(stderr, tui.FormatCLIError(err))
 		return 1
 	}

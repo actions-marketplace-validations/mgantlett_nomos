@@ -262,4 +262,3 @@ func checkPrivilegedMCPEscalation(graph *CapabilityFlowGraph, inv MCPInvocation)
 	}
 	return FlowDecision{}, false
 }
-

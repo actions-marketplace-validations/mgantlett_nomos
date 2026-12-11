@@ -1,16 +1,14 @@
-// Package cli implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
+// @intent task_lifecycle_cli_spec.md
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/taskui"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/spf13/cobra"
@@ -33,16 +31,19 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 
 	cmd.AddCommand(newTaskCreateCmd())
 	cmd.AddCommand(newTaskPairCmd())
-	cmd.AddCommand(newTaskBatchCmd())
-	cmd.AddCommand(newTaskChoreCmd())
-	cmd.AddCommand(taskui.NewTaskProjectCmd())
+	cmd.AddCommand(taskcmd.NewTaskBatchCmd())
+	cmd.AddCommand(taskcmd.NewTaskChoreCmd())
+	cmd.AddCommand(taskcmd.NewTaskProjectCmd())
 	cmd.AddCommand(newTaskStartCmd())
 	cmd.AddCommand(newTaskEditCmd())
-	cmd.AddCommand(newTaskCommitCmd())
+	cmd.AddCommand(taskcmd.NewTaskCommitCmd())
 	cmd.AddCommand(newTaskReviewCmd())
 	cmd.AddCommand(newTaskSyncCmd())
 	cmd.AddCommand(newTaskAbortCmd())
-	cmd.AddCommand(taskui.NewTaskPruneCmd())
+	cmd.AddCommand(taskcmd.NewTaskClaimCmd())
+	cmd.AddCommand(taskcmd.NewTaskHandoffCmd())
+	cmd.AddCommand(taskcmd.NewTaskTakeoverCmd())
+	cmd.AddCommand(taskcmd.NewTaskPruneCmd())
 	cmd.AddCommand(newTaskListCmd())
 	cmd.AddCommand(newTaskDAGCmd())
 	cmd.AddCommand(newTaskShowCmd())
@@ -50,7 +51,7 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 }
 
 func newTaskListCmd() *cobra.Command {
-	var opts taskui.TaskListFilterOpts
+	var opts taskcmd.TaskListFilterOpts
 
 	cmd := &cobra.Command{
 		Use:     "list",
@@ -58,29 +59,22 @@ func newTaskListCmd() *cobra.Command {
 		Long:    tui.HelpTaskListLong,
 		Example: tui.HelpTaskListExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			all := store.ListTasks()
-			tasks, fErr := taskui.ApplyTaskListFilters(all, opts)
-			if fErr != nil {
-				return fErr
-			}
-			out := cmd.OutOrStdout()
-			if opts.JSONOut {
-				data, mErr := json.MarshalIndent(tasks, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling tasks JSON: %v", mErr)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				all := store.ListTasks()
+				tasks, fErr := taskcmd.ApplyTaskListFilters(all, opts)
+				if fErr != nil {
+					return fErr
 				}
-				fmt.Fprintln(out, string(data))
+				out := cmd.OutOrStdout()
+				if opts.JSONOut {
+					return taskcmd.EmitStructuredJSON(out, tasks)
+				}
+				renderTaskList(out, tasks)
+				projFilter, allowUnassigned := taskcmd.ResolveEffectiveProjectFilter(opts.Project, opts.AllProjects)
+				scopedPool := task.FilterTasksByProject(all, projFilter, allowUnassigned)
+				taskcmd.RenderTaskListNextActions(out, tasks, len(scopedPool))
 				return nil
-			}
-			renderTaskList(out, tasks)
-			projFilter, allowUnassigned := taskui.ResolveEffectiveProjectFilter(opts.Project, opts.AllProjects)
-			scopedPool := task.FilterTasksByProject(all, projFilter, allowUnassigned)
-			taskui.RenderTaskListNextActions(out, tasks, len(scopedPool))
-			return nil
+			})
 		},
 	}
 	cmd.Flags().StringVar(&opts.Project, tui.FlagNameProject, "", "Filter tasks by repository project identifier (defaults to active repo)")
@@ -121,7 +115,7 @@ func renderTaskList(out io.Writer, tasks []task.TaskRecord) {
 }
 
 func newTaskDAGCmd() *cobra.Command {
-	var opts taskui.TaskDAGFilterOpts
+	var opts taskcmd.TaskDAGFilterOpts
 
 	cmd := &cobra.Command{
 		Use:     "dag",
@@ -129,30 +123,23 @@ func newTaskDAGCmd() *cobra.Command {
 		Long:    tui.HelpTaskDAGLong,
 		Example: tui.HelpTaskDAGExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			wf, err := store.GetWavefront()
-			if err != nil {
-				return err
-			}
-			filtered, fErr := taskui.ApplyWavefrontFilters(wf, store, opts)
-			if fErr != nil {
-				return fErr
-			}
-			out := cmd.OutOrStdout()
-			if opts.JSONOut {
-				data, mErr := json.MarshalIndent(filtered, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling wavefront JSON: %v", mErr)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				wf, err := store.GetWavefront()
+				if err != nil {
+					return err
 				}
-				fmt.Fprintln(out, string(data))
+				filtered, fErr := taskcmd.ApplyWavefrontFilters(wf, store, opts)
+				if fErr != nil {
+					return fErr
+				}
+				out := cmd.OutOrStdout()
+				if opts.JSONOut {
+					return taskcmd.EmitStructuredJSON(out, filtered)
+				}
+				renderWavefront(out, filtered)
+				taskcmd.RenderWavefrontNextActions(out, filtered)
 				return nil
-			}
-			renderWavefront(out, filtered)
-			taskui.RenderWavefrontNextActions(out, filtered)
-			return nil
+			})
 		},
 	}
 	cmd.Flags().StringVar(&opts.Project, tui.FlagNameProject, "", "Filter wavefront candidates by repository project identifier (defaults to active repo)")
@@ -179,11 +166,7 @@ func renderWavefront(out io.Writer, wf []task.WavefrontCandidate) {
 		if len(cand.OverlapsActive) > 0 {
 			meta += fmt.Sprintf(" [MTPO overlap: %s]", strings.Join(cand.OverlapsActive, ", "))
 		}
-		fmt.Fprintf(out, "  %s [%s] %s %s\n",
-			dot,
-			tui.StyleTaskKey(cand.Key),
-			tui.UiBoldValueStyle.Render(cand.Title),
-			tui.UiMutedStyle.Render(meta))
+		fmt.Fprintf(out, "  %s [%s] %s %s\n", dot, tui.StyleTaskKey(cand.Key), tui.UiBoldValueStyle.Render(cand.Title), tui.UiMutedStyle.Render(meta))
 	}
 	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 }
@@ -199,26 +182,18 @@ func newTaskShowCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := strings.ToUpper(strings.TrimSpace(args[0]))
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			t, err := store.GetTask(key)
-			if err != nil {
-				return err
-			}
-			rec := task.BuildInspectionRecord(*t, t.Dependencies, nil, "", "")
-			out := cmd.OutOrStdout()
-			if jsonOutput {
-				data, mErr := json.MarshalIndent(rec, "", "  ")
-				if mErr != nil {
-					return types.NewNomosError(types.ErrCodeCore, "failed marshaling task inspection JSON: %v", mErr)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				t, err := store.GetTask(key)
+				if err != nil {
+					return err
 				}
-				fmt.Fprintln(out, string(data))
+				rec := task.BuildInspectionRecord(*t, t.Dependencies, nil, "", "")
+				if jsonOutput {
+					return taskcmd.EmitStructuredJSON(cmd.OutOrStdout(), rec)
+				}
+				tui.RenderTaskShowCard(cmd.OutOrStdout(), rec)
 				return nil
-			}
-			tui.RenderTaskShowCard(out, rec)
-			return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOutput, tui.FlagNameJSON, false, "Emit task inspection card as structured JSON")
@@ -226,11 +201,13 @@ func newTaskShowCmd() *cobra.Command {
 }
 
 type taskPairOpts struct {
-	tier      string
-	priority  int
-	lockTests bool
-	card      tui.TaskCardFlags
-	stdin     io.Reader
+	tier        string
+	priority    int
+	lockTests   bool
+	forbidPaths []string
+	role        string
+	card        taskcmd.TaskCardFlags
+	stdin       io.Reader
 }
 
 func newTaskPairCmd() *cobra.Command {
@@ -244,60 +221,81 @@ func newTaskPairCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.stdin = cmd.InOrStdin()
-			store, err := task.NewDefaultSQLiteTaskStore()
-			if err != nil {
-				return err
-			}
-			return executeTaskPair(store, args[0], opts)
+			return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+				return executeTaskPair(store, args[0], opts)
+			})
 		},
 	}
 	cmd.Flags().StringVarP(&opts.tier, tui.FlagNameTier, "t", "T1", "Cognitive tier (T1|T2)")
 	cmd.Flags().IntVarP(&opts.priority, "priority", "r", 50, "Priority (0-100)")
 	cmd.Flags().BoolVar(&opts.lockTests, "lock-tests", false, "Freeze pre-existing committed verification suites during SUB execution")
-	tui.BindTaskCardFlags(cmd, &opts.card, true)
+	cmd.Flags().StringSliceVar(&opts.forbidPaths, "forbid-paths", nil, "Denied file/directory paths or globs for SUB exclude_scope_paths")
+	cmd.Flags().StringVar(&opts.role, "role", "", "SUB task write role boundary (implementer|tester|docs)")
+	taskcmd.BindTaskCardFlags(cmd, &opts.card, true)
 	return cmd
 }
 
 func executeTaskPair(store task.TaskStore, title string, opts taskPairOpts) error {
-	if err := tui.MaterializeCardStdin(opts.stdin, &opts.card); err != nil {
-		return tui.AttachCardRemedy(err, "pair", title, "substrate")
+	if err := taskcmd.MaterializeCardStdin(opts.stdin, &opts.card); err != nil {
+		return taskcmd.AttachCardRemedy(err, "pair", title, "substrate")
 	}
 	intIR, subIR, err := resolvePairCardIRs(title, opts.card)
 	if err != nil {
 		return err
 	}
-	intKey, err := allocateNextKey(store, "intent")
+	intKey, err := taskcmd.AllocateNextKey(store, "intent")
 	if err != nil {
 		return err
 	}
-	subKey, err := allocateNextKey(store, "substrate")
+	subKey, err := taskcmd.AllocateNextKey(store, "substrate")
 	if err != nil {
 		return err
 	}
-	deps, err := tui.ResolveValidatedDependencies(store, opts.card.DependsOn, intKey, subKey)
+	deps, err := taskcmd.ResolveValidatedDependencies(store, opts.card.DependsOn, intKey, subKey)
 	if err != nil {
 		return err
 	}
-	project := taskui.ResolveActiveTaskProject(opts.card.Project)
-	intTask := buildPairedRecordFromSpec(pairedRecordBuildSpec{key: intKey, plane: "intent", twinKey: subKey, project: project, title: title}, opts, intIR, deps)
-	subTask := buildPairedRecordFromSpec(pairedRecordBuildSpec{key: subKey, plane: "substrate", twinKey: intKey, project: project, title: title}, opts, subIR, deps)
+	role, rErr := task.ValidateTaskRole(opts.role)
+	if rErr != nil {
+		return rErr
+	}
+	project := taskcmd.ResolveActiveTaskProject(opts.card.Project)
+	intTask := buildPairedRecord(pairedRecordSpec{key: intKey, plane: "intent", twinKey: subKey, project: project, title: title}, opts, intIR, deps)
+	subTask := buildPairedRecord(pairedRecordSpec{key: subKey, plane: "substrate", twinKey: intKey, project: project, title: title}, opts, subIR, deps)
 	subTask.LockTests = opts.lockTests
-	if err := persistTwinnedPair(store, intTask, subTask); err != nil {
+	subTask.ExcludeScopePaths = task.NormalizeScopePaths(opts.forbidPaths)
+	subTask.Role = role
+	if err := taskcmd.PersistTwinnedPair(store, intTask, subTask); err != nil {
 		return err
 	}
 	if opts.card.JSONOut {
-		return emitStructuredJSON(os.Stdout, []task.TaskRecord{intTask, subTask})
+		return taskcmd.EmitStructuredJSON(os.Stdout, []task.TaskRecord{intTask, subTask})
 	}
 	renderTaskPairSuccess(intKey, subKey, title)
 	return nil
 }
 
-func resolvePairCardIRs(title string, card tui.TaskCardFlags) (*tui.ResolvedCardIR, *tui.ResolvedCardIR, error) {
+type pairedRecordSpec struct {
+	key, plane, twinKey, project, title string
+}
+
+func buildPairedRecord(spec pairedRecordSpec, opts taskPairOpts, ir *taskcmd.ResolvedCardIR, deps []string) task.TaskRecord {
+	return task.TaskRecord{
+		Key: spec.key, Plane: spec.plane, Project: spec.project, SchemaType: task.SchemaType(spec.plane),
+		Title: spec.title, Description: ir.Body, ScopePaths: ir.ScopePaths,
+		Obligations: ir.Obligations, AcceptanceCriteria: ir.AcceptanceCriteria,
+		VerifyCmd: ir.VerifyCmd, Status: task.StatusTodo,
+		Tier: task.Tier(opts.tier), Priority: opts.priority, TwinKey: spec.twinKey,
+		Dependencies: deps, Burden: ir.Burden,
+	}
+}
+
+func resolvePairCardIRs(title string, card taskcmd.TaskCardFlags) (*taskcmd.ResolvedCardIR, *taskcmd.ResolvedCardIR, error) {
 	intCard := card
 	if card.IntScope != "" {
 		intCard.Scope = card.IntScope
 	}
-	intIR, err := tui.ResolveCardIR(nil, "pair", title, "intent", intCard)
+	intIR, err := taskcmd.ResolveCardIR(nil, "pair", title, "intent", intCard)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -305,7 +303,7 @@ func resolvePairCardIRs(title string, card tui.TaskCardFlags) (*tui.ResolvedCard
 	if card.SubScope != "" {
 		subCard.Scope = card.SubScope
 	}
-	subIR, err := tui.ResolveCardIR(nil, "pair", title, "substrate", subCard)
+	subIR, err := taskcmd.ResolveCardIR(nil, "pair", title, "substrate", subCard)
 	return intIR, subIR, err
 }
 

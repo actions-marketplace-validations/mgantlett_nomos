@@ -5,10 +5,53 @@
   "description": "Deterministic configuration schema synthesized via Go reflection from config.EcosystemConfig (Law 4 Single Source of Truth).",
   "type": "object",
   "properties": {
+    "coordination": {
+      "description": "Zero-SaaS multi-seat Git-ref task claim coordination settings.",
+      "type": "object",
+      "properties": {
+        "claim_ttl_seconds": {
+          "description": "Lease expiration window in seconds for distributed task claims (minimum: 60, default: 1800).",
+          "type": "integer",
+          "default": 1800,
+          "minimum": 60
+        },
+        "collision_policy": {
+          "description": "Peer-claim overlap reaction policy: advisory (default warnings) or block (fail-closed pre-tool lockout).",
+          "type": "string",
+          "enum": [
+            "advisory",
+            "block"
+          ],
+          "default": "advisory"
+        },
+        "mode": {
+          "description": "Distributed coordination mode: local (default single-workstation ledger) or distributed (refs/nomos/claims/* CAS sync).",
+          "type": "string",
+          "enum": [
+            "local",
+            "distributed"
+          ],
+          "default": "local"
+        },
+        "remote": {
+          "description": "Git remote name used for distributed claim CAS synchronization (default: origin).",
+          "type": "string",
+          "default": "origin"
+        }
+      },
+      "additionalProperties": false
+    },
     "default_branch": {
       "description": "Protected trunk branch name (default: main).",
       "type": "string",
       "default": "main"
+    },
+    "go_build_tags": {
+      "description": "Optional Go compiler build tags passed via -tags when nomos task sync recompiles substrate binaries into GOBIN.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "governance": {
       "description": "Boundary enforcement and Definition of Done quality gate policies.",
@@ -112,6 +155,13 @@
           "description": "Static AST, test hygiene, and cross-plane verification settings.",
           "type": "object",
           "properties": {
+            "approved_test_deletions": {
+              "description": "Explicit human-approved verification suite paths, globs, or path::TestSymbol entries permitted to be deleted from baseline.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "architecture_boundaries": {
               "description": "Declarative directional package import rules enforced across Go AST and polyglot source files.",
               "type": "array",
@@ -124,6 +174,10 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "bulkhead": {
+                    "description": "Enforce fault-bulkhead process-exit and panic isolation across matching auxiliary leaf boundaries.",
+                    "type": "boolean"
                   },
                   "forbid_imports": {
                     "description": "Import path patterns disallowed from matching source files.",
@@ -142,6 +196,13 @@
                   }
                 },
                 "additionalProperties": false
+              }
+            },
+            "ask_first_paths": {
+              "description": "Workspace-relative path globs that emit a PreToolUse ask decision requiring operator approval before mutation.",
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             },
             "benchmark_ratchet": {
@@ -302,6 +363,18 @@
                 "type": "string"
               }
             },
+            "federated_consumers": {
+              "description": "Optional local sibling consumer repository paths scanned by nomos verify --impact for downstream breakage.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "forbid_assertion_weakening": {
+              "description": "Reject net assertion stripping, Fatal-to-Log downgrades, and test-case deletion in modified pre-existing test suites (default: true).",
+              "type": "boolean",
+              "default": true
+            },
             "forbid_suppressions": {
               "description": "Reject net-new linter suppression pragmas and type-escape hatches in modified non-test source files (default: true).",
               "type": "boolean",
@@ -435,6 +508,12 @@
                   "default": 40,
                   "minimum": 1
                 },
+                "max_package_loc": {
+                  "description": "Maximum non-test source lines of code per package directory (statutory: 5000).",
+                  "type": "integer",
+                  "default": 5000,
+                  "minimum": 1
+                },
                 "min_clone_lines": {
                   "description": "Minimum AST line span flagged as a structural Type-2 clone.",
                   "type": "integer",
@@ -472,6 +551,16 @@
         }
       },
       "additionalProperties": false
+    },
+    "locale": {
+      "description": "Display language for human-facing CLI output: en (default), pl (Polish), or pt-br (Brazilian Portuguese).",
+      "type": "string",
+      "enum": [
+        "en",
+        "pl",
+        "pt-br"
+      ],
+      "default": "en"
     },
     "project": {
       "description": "Canonical repository or project identifier.",

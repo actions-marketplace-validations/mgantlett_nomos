@@ -43,6 +43,8 @@ func (s *SQLiteTaskStore) CreateTask(t TaskRecord) error {
 
 	depJSON := marshalStringSlice(t.Dependencies)
 	pathsJSON := marshalStringSlice(t.ScopePaths)
+	excludeJSON := marshalStringSlice(t.ExcludeScopePaths)
+	roleNorm := strings.ToLower(strings.TrimSpace(t.Role))
 	oblJSON := marshalStringSlice(t.Obligations)
 	acJSON := marshalStringSlice(t.AcceptanceCriteria)
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -61,14 +63,14 @@ func (s *SQLiteTaskStore) CreateTask(t TaskRecord) error {
 
 	query := `INSERT INTO tasks (
 		key, plane, project, schema_type, title, description,
-		scope_paths, lock_tests, obligations, acceptance_criteria, verify_cmd,
+		scope_paths, exclude_scope_paths, role, lock_tests, obligations, acceptance_criteria, verify_cmd,
 		status, tier, priority, created_at, updated_at, completed_at,
 		dependencies, twin_key, arc_id, intent_delta, burden, context_burden, arch_layer
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err := s.db.Exec(query,
 		t.Key, t.Plane, t.Project, string(t.SchemaType), t.Title, t.Description,
-		pathsJSON, boolToSQLiteInt(t.LockTests), oblJSON, acJSON, t.VerifyCmd,
+		pathsJSON, excludeJSON, roleNorm, boolToSQLiteInt(t.LockTests), oblJSON, acJSON, t.VerifyCmd,
 		string(t.Status), string(t.Tier), t.Priority, t.CreatedAt, t.UpdatedAt,
 		t.CompletedAt, depJSON, t.TwinKey, t.ArcID,
 		t.IntentDelta, t.Burden, t.ContextBurden, t.ArchLayer,
@@ -83,7 +85,7 @@ func (s *SQLiteTaskStore) CreateTask(t TaskRecord) error {
 }
 
 const selectTaskColumns = `SELECT id, key, plane, project, schema_type, title, description,
-	scope_paths, lock_tests, obligations, acceptance_criteria, verify_cmd,
+	scope_paths, exclude_scope_paths, role, lock_tests, obligations, acceptance_criteria, verify_cmd,
 	status, tier, priority, created_at, updated_at, completed_at, dependencies,
 	twin_key, arc_id, intent_delta, burden, context_burden, arch_layer FROM tasks`
 
@@ -113,13 +115,15 @@ func (s *SQLiteTaskStore) UpdateTask(t TaskRecord) error {
 
 	depJSON := marshalStringSlice(t.Dependencies)
 	pathsJSON := marshalStringSlice(t.ScopePaths)
+	excludeJSON := marshalStringSlice(t.ExcludeScopePaths)
+	roleNorm := strings.ToLower(strings.TrimSpace(t.Role))
 	oblJSON := marshalStringSlice(t.Obligations)
 	acJSON := marshalStringSlice(t.AcceptanceCriteria)
 	t.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 
 	query := `UPDATE tasks SET
 		project = ?, schema_type = ?, title = ?, description = ?,
-		scope_paths = ?, lock_tests = ?, obligations = ?, acceptance_criteria = ?, verify_cmd = ?,
+		scope_paths = ?, exclude_scope_paths = ?, role = ?, lock_tests = ?, obligations = ?, acceptance_criteria = ?, verify_cmd = ?,
 		status = ?, tier = ?, priority = ?, updated_at = ?, completed_at = ?, dependencies = ?,
 		twin_key = ?, arc_id = ?, intent_delta = ?, burden = ?,
 		context_burden = ?, arch_layer = ?
@@ -127,7 +131,7 @@ func (s *SQLiteTaskStore) UpdateTask(t TaskRecord) error {
 
 	res, err := s.db.Exec(query,
 		t.Project, string(t.SchemaType), t.Title, t.Description,
-		pathsJSON, boolToSQLiteInt(t.LockTests), oblJSON, acJSON, t.VerifyCmd,
+		pathsJSON, excludeJSON, roleNorm, boolToSQLiteInt(t.LockTests), oblJSON, acJSON, t.VerifyCmd,
 		string(t.Status), string(t.Tier), t.Priority, t.UpdatedAt, t.CompletedAt, depJSON,
 		t.TwinKey, t.ArcID, t.IntentDelta, t.Burden,
 		t.ContextBurden, t.ArchLayer, t.Key,
@@ -262,7 +266,7 @@ func scanTaskRow(scanner rowScanner) (*TaskRecord, error) {
 	)
 	err := scanner.Scan(
 		&row.nullID, &rec.Key, &rec.Plane, &row.project, &row.schemaType, &rec.Title, &row.desc,
-		&row.pathsJSON, &row.lockTests, &row.oblJSON, &row.acJSON, &row.verifyCmd,
+		&row.pathsJSON, &row.excludeJSON, &row.role, &row.lockTests, &row.oblJSON, &row.acJSON, &row.verifyCmd,
 		&row.status, &row.tier, &row.priority, &rec.CreatedAt, &rec.UpdatedAt,
 		&row.completedAt, &row.depJSON, &row.twinKey, &row.arcID,
 		&row.intentDelta, &row.burden, &row.ctxBurden, &row.archLayer,
@@ -282,6 +286,8 @@ type scannedTaskRow struct {
 	schemaType  sql.NullString
 	desc        sql.NullString
 	pathsJSON   sql.NullString
+	excludeJSON sql.NullString
+	role        sql.NullString
 	lockTests   sql.NullInt64
 	oblJSON     sql.NullString
 	acJSON      sql.NullString
@@ -305,6 +311,8 @@ func mapScannedFields(rec *TaskRecord, row *scannedTaskRow) {
 	}
 	rec.Description = row.desc.String
 	rec.ScopePaths = unmarshalStringSlice(row.pathsJSON)
+	rec.ExcludeScopePaths = unmarshalStringSlice(row.excludeJSON)
+	rec.Role = strings.ToLower(strings.TrimSpace(row.role.String))
 	rec.LockTests = row.lockTests.Valid && row.lockTests.Int64 != 0
 	rec.Obligations = unmarshalStringSlice(row.oblJSON)
 	rec.AcceptanceCriteria = unmarshalStringSlice(row.acJSON)
@@ -370,5 +378,3 @@ func (s *SQLiteTaskStore) BindTwin(keyA, keyB string) error {
 	}
 	return s.UpdateTask(*tB)
 }
-
-

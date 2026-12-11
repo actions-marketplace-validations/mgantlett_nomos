@@ -1,5 +1,6 @@
 // Package config provides declarative configuration management, dynamic path discovery,
 // and compiled Go Single Source of Truth (SSoT) structures reflected to nomos.schema.json.
+// @intent go_ssot_and_json_schema_spec.md
 package config
 
 import (
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 	"gopkg.in/yaml.v3"
 )
 
@@ -82,6 +84,7 @@ type ContractsConfig struct {
 // MembraneConfig defines membrane boundary verification.
 type MembraneConfig struct {
 	Enabled              bool     `yaml:"enabled" json:"enabled"`
+	HasEnabledOverride   bool     `yaml:"-" json:"-"`
 	FrontendRoots        []string `yaml:"frontend_roots,omitempty" json:"frontend_roots,omitempty"`
 	BackendDTORoots      []string `yaml:"backend_dto_roots,omitempty" json:"backend_dto_roots,omitempty"`
 	BanishDefensiveMasks bool     `yaml:"banish_defensive_masks,omitempty" json:"banish_defensive_masks,omitempty"`
@@ -90,11 +93,12 @@ type MembraneConfig struct {
 
 // InfraConfig defines infrastructure and environment ingress verification.
 type InfraConfig struct {
-	Enabled         bool     `yaml:"enabled" json:"enabled"`
-	IngressConfigs  []string `yaml:"ingress_configs,omitempty" json:"ingress_configs,omitempty"`
-	EnvDeclarations []string `yaml:"env_declarations,omitempty" json:"env_declarations,omitempty"`
-	PortScan        bool     `yaml:"port_scan" json:"port_scan"`
-	FailOnOrphanEnv bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
+	Enabled            bool     `yaml:"enabled" json:"enabled"`
+	HasEnabledOverride bool     `yaml:"-" json:"-"`
+	IngressConfigs     []string `yaml:"ingress_configs,omitempty" json:"ingress_configs,omitempty"`
+	EnvDeclarations    []string `yaml:"env_declarations,omitempty" json:"env_declarations,omitempty"`
+	PortScan           bool     `yaml:"port_scan" json:"port_scan"`
+	FailOnOrphanEnv    bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
 }
 
 // ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries.
@@ -117,6 +121,7 @@ type ThresholdsConfig struct {
 	MaxFuncParams             int `yaml:"max_func_params,omitempty" json:"max_func_params,omitempty"`
 	MaxMagicStringDuplication int `yaml:"max_magic_string_duplication,omitempty" json:"max_magic_string_duplication,omitempty"`
 	MaxPackageFiles           int `yaml:"max_package_files,omitempty" json:"max_package_files,omitempty"`
+	MaxPackageLOC             int `yaml:"max_package_loc,omitempty" json:"max_package_loc,omitempty"`
 }
 
 // ArchitectureBoundaryRule declares directional import obligations for source globs (#ArchitectureBoundaryRule).
@@ -125,6 +130,7 @@ type ArchitectureBoundaryRule struct {
 	From          string   `yaml:"from" json:"from"`
 	ForbidImports []string `yaml:"forbid_imports,omitempty" json:"forbid_imports,omitempty"`
 	AllowOnly     []string `yaml:"allow_only,omitempty" json:"allow_only,omitempty"`
+	Bulkhead      bool     `yaml:"bulkhead,omitempty" json:"bulkhead,omitempty"`
 }
 
 // BenchmarkRatchetConfig defines opt-in runtime benchmark regression enforcement (#BenchmarkRatchetConfig).
@@ -149,7 +155,11 @@ type QualityGatesConfig struct {
 	CorpusCommand                string                     `yaml:"corpus_command,omitempty" json:"corpus_command,omitempty"`
 	PolyglotToolchains           *bool                      `yaml:"polyglot_toolchains,omitempty" json:"polyglot_toolchains,omitempty"`
 	ForbidSuppressions           *bool                      `yaml:"forbid_suppressions,omitempty" json:"forbid_suppressions,omitempty"`
+	ForbidAssertionWeakening     *bool                      `yaml:"forbid_assertion_weakening,omitempty" json:"forbid_assertion_weakening,omitempty"`
+	ApprovedTestDeletions        []string                   `yaml:"approved_test_deletions,omitempty" json:"approved_test_deletions,omitempty"`
 	ImmutableTestPaths           []string                   `yaml:"immutable_test_paths,omitempty" json:"immutable_test_paths,omitempty"`
+	AskFirstPaths                []string                   `yaml:"ask_first_paths,omitempty" json:"ask_first_paths,omitempty"`
+	FederatedConsumers           []string                   `yaml:"federated_consumers,omitempty" json:"federated_consumers,omitempty"`
 	BenchmarkRatchet             *BenchmarkRatchetConfig    `yaml:"benchmark_ratchet,omitempty" json:"benchmark_ratchet,omitempty"`
 	Exclude                      []string                   `yaml:"exclude,omitempty" json:"exclude,omitempty"`
 	IntentSourceRoots            []string                   `yaml:"intent_source_roots,omitempty" json:"intent_source_roots,omitempty"`
@@ -157,32 +167,6 @@ type QualityGatesConfig struct {
 	ArchitectureBoundaries       []ArchitectureBoundaryRule `yaml:"architecture_boundaries,omitempty" json:"architecture_boundaries,omitempty"`
 	Contracts                    *ContractsBoundaryConfig   `yaml:"contracts,omitempty" json:"contracts,omitempty"`
 	Thresholds                   ThresholdsConfig           `yaml:"thresholds" json:"thresholds"`
-}
-
-// EffectiveIntentTwinMode returns normalized intent_twin_mode, defaulting to "off" (@intent: #QualityGatesConfig).
-func (q *QualityGatesConfig) EffectiveIntentTwinMode() string {
-	if q == nil {
-		return IntentTwinModeOff
-	}
-	norm := strings.ToLower(strings.TrimSpace(q.IntentTwinMode))
-	if norm == "" {
-		return IntentTwinModeOff
-	}
-	return norm
-}
-
-// IntentTwinModeRank returns the strictness rank (0=off, 1=feat, 2=strict) and validity (@intent: #QualityGatesConfig).
-func IntentTwinModeRank(mode string) (int, bool) {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "", IntentTwinModeOff:
-		return 0, true
-	case IntentTwinModeFeat:
-		return 1, true
-	case IntentTwinModeStrict:
-		return 2, true
-	default:
-		return -1, false
-	}
 }
 
 // GetContractsBoundary returns active contract boundary config.
@@ -199,17 +183,29 @@ type GovernanceConfig struct {
 	QualityGates QualityGatesConfig `yaml:"quality_gates" json:"quality_gates"`
 }
 
+// CoordinationConfig configures multi-seat Git-ref task claims, TTL heartbeats, and peer collision handling (#CoordinationConfig).
+type CoordinationConfig struct {
+	Mode            string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Remote          string `yaml:"remote,omitempty" json:"remote,omitempty"`
+	ClaimTTLSeconds int    `yaml:"claim_ttl_seconds,omitempty" json:"claim_ttl_seconds,omitempty"`
+	CollisionPolicy string `yaml:"collision_policy,omitempty" json:"collision_policy,omitempty"`
+}
+
 // EcosystemConfig is the authoritative SSoT Go structure matching nomos.yaml.
 type EcosystemConfig struct {
-	Project       string           `yaml:"project" json:"project"`
-	DefaultBranch string           `yaml:"default_branch" json:"default_branch"`
-	Governance    GovernanceConfig `yaml:"governance" json:"governance"`
+	Project       string              `yaml:"project" json:"project"`
+	DefaultBranch string              `yaml:"default_branch" json:"default_branch"`
+	Locale        string              `yaml:"locale,omitempty" json:"locale,omitempty"`
+	GoBuildTags   []string            `yaml:"go_build_tags,omitempty" json:"go_build_tags,omitempty"`
+	Coordination  *CoordinationConfig `yaml:"coordination,omitempty" json:"coordination,omitempty"`
+	Governance    GovernanceConfig    `yaml:"governance" json:"governance"`
 }
 
 // DefaultNomosConfig returns a clean, downstream-safe baseline configuration (@intent intent.md go_ssot_and_json_schema_spec.md #EcosystemConfig).
 func DefaultNomosConfig() *EcosystemConfig {
 	polyglot := true
 	forbidSuppressions := true
+	forbidAssertionWeakening := true
 	return &EcosystemConfig{
 		Project:       constants.AppName,
 		DefaultBranch: "main",
@@ -218,9 +214,10 @@ func DefaultNomosConfig() *EcosystemConfig {
 				Enforce: true,
 			},
 			QualityGates: QualityGatesConfig{
-				StrictMode:         true,
-				PolyglotToolchains: &polyglot,
-				ForbidSuppressions: &forbidSuppressions,
+				StrictMode:               true,
+				PolyglotToolchains:       &polyglot,
+				ForbidSuppressions:       &forbidSuppressions,
+				ForbidAssertionWeakening: &forbidAssertionWeakening,
 				Thresholds: ThresholdsConfig{
 					MaxCognitiveDebtScore:     45,
 					MaxCyclomaticComplexity:   15,
@@ -232,6 +229,7 @@ func DefaultNomosConfig() *EcosystemConfig {
 					MaxFuncParams:             8,
 					MaxMagicStringDuplication: 10,
 					MaxPackageFiles:           40,
+					MaxPackageLOC:             5000,
 				},
 			},
 		},
@@ -258,6 +256,7 @@ func LoadConfig(path string) (*EcosystemConfig, error) {
 		return nil, fmt.Errorf("failed parsing config yaml: %w", err)
 	}
 	cfg.Governance.QualityGates.HasForbiddenLiteralsOverride = hasExplicitForbiddenLiteralsKey(data)
+	applyContractEnableOverrides(data, cfg)
 	return cfg, nil
 }
 
@@ -380,5 +379,8 @@ func validateGovernanceModes(cfg *EcosystemConfig) error {
 	if !IsValidIsolationMode(cfg.Governance.Boundary.IsolationMode) {
 		return fmt.Errorf("isolation_mode must be worktree or branch, got %q", cfg.Governance.Boundary.IsolationMode)
 	}
-	return nil
+	if !i18n.IsValidLocale(cfg.Locale) {
+		return fmt.Errorf("locale must be en, pl, or pt-br, got %q", cfg.Locale)
+	}
+	return ValidateCoordinationConfig(cfg.Coordination)
 }

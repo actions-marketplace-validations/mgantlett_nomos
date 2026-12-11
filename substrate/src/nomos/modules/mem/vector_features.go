@@ -1,4 +1,3 @@
-// Package mem implements the Nomos Mneme receipt-gated episodic memory system.
 package mem
 
 import (

@@ -100,4 +100,3 @@ func RecordReleaseNote(repoRoot, ref string, payload ReleaseNotePayload) error {
 	}
 	return nil
 }
-

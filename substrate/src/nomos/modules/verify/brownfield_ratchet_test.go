@@ -203,14 +203,14 @@ func TestPackageFanOutGate_StrictAndBrownfieldRatchet(t *testing.T) {
 	// Touching an existing file in a 42-file brownfield directory passes without growing file count.
 	mustWriteGoFixture(t, filepath.Join(wt, "pkg", "crowded", "f00.go"), "package crowded\n// Fn0 updated.\nfunc Fn0() int { return 2 }\n")
 	ctx := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: wt, TaskID: "SUB-1", Phase: "REVIEW"}
-	resPass, err := (&MaxFileLOCGate{}).Evaluate(ctx)
+	resPass, err := (&PackageMassGate{}).Evaluate(ctx)
 	if err != nil || !resPass.Passed {
 		t.Fatalf("expected brownfield 42-file dir to pass without net-new files, got %+v err=%v", resPass, err)
 	}
 
 	// Adding a 43rd file in brownfield mode exceeds baseline ceiling 42 and fails closed!
 	mustWriteGoFixture(t, filepath.Join(wt, "pkg", "crowded", "f42.go"), "package crowded\n// Fn42 doc.\nfunc Fn42() int { return 3 }\n")
-	resGrow, err := (&MaxFileLOCGate{}).Evaluate(ctx)
+	resGrow, err := (&PackageMassGate{}).Evaluate(ctx)
 	if err != nil || resGrow.Passed {
 		t.Fatalf("expected 43rd file in 42-file brownfield dir to fail closed, got %+v", resGrow)
 	}
@@ -218,7 +218,7 @@ func TestPackageFanOutGate_StrictAndBrownfieldRatchet(t *testing.T) {
 
 	// Strict mode enforces statutory ceiling 40 even without net-new growth.
 	ctxStrict := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: wt, TaskID: "SUB-1", Phase: "REVIEW", Strict: true}
-	resStrict, err := (&MaxFileLOCGate{}).Evaluate(ctxStrict)
+	resStrict, err := (&PackageMassGate{}).Evaluate(ctxStrict)
 	if err != nil || resStrict.Passed {
 		t.Fatalf("expected strict mode to enforce max 40 package files, got %+v", resStrict)
 	}

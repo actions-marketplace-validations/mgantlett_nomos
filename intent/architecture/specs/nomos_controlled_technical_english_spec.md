@@ -303,6 +303,8 @@ type HandshakeEvent struct {
 	Phase                types.Phase                `json:"phase"`
 	ActiveTask           string                     `json:"active_task,omitempty"`
 	ActiveWorktrees      []string                   `json:"active_worktrees,omitempty"`
+	GhostWorktrees       []string                   `json:"ghost_worktrees,omitempty"`
+	PrunedGhostWorktrees []string                   `json:"pruned_ghost_worktrees,omitempty"`
 	Assignee             string                     `json:"assignee,omitempty"`
 	TokenID              string                     `json:"token_id,omitempty"`
 	StepBudget           int                        `json:"step_budget,omitempty"`
@@ -319,6 +321,7 @@ type HandshakeEvent struct {
 	StaleObligations     []task.StaleSpecObligation `json:"stale_obligations,omitempty"`
 	StrictMode           bool                       `json:"strict_mode"`
 	BrownfieldTopology   *BrownfieldTopologyBrief   `json:"brownfield_topology,omitempty"`
+	AutoArmedSurfaces    []string                   `json:"auto_armed_surfaces,omitempty"`
 	NextActions          []types.ActionAffordance   `json:"next_actions,omitempty"`
 	DeprecatedTerms      map[string]string          `json:"deprecated_terms,omitempty"`
 	Timestamp            string                     `json:"timestamp,omitempty"`

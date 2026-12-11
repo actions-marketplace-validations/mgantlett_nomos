@@ -3,7 +3,7 @@ package verify
 import (
 	"context"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"os/exec"
@@ -27,7 +27,7 @@ func TestPG01PureJSNodeCheckAndTestRunner(t *testing.T) {
 	if err := os.WriteFile(badJS, []byte("function add(a, b { return a + b; }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := polyrun.VerifyJSAndTypeScriptToolchain(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}, dir); fail == nil {
+	if _, fail := polygate.VerifyJSAndTypeScriptToolchain(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}, dir); fail == nil {
 		t.Fatalf("expected pure JS syntax error to fail node --check")
 	}
 
@@ -38,7 +38,7 @@ func TestPG01PureJSNodeCheckAndTestRunner(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "math.test.js"), []byte(testJS), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := polyrun.VerifyJSAndTypeScriptToolchain(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}, dir); fail == nil {
+	if _, fail := polygate.VerifyJSAndTypeScriptToolchain(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}, dir); fail == nil {
 		t.Fatalf("expected failing node --test suite to fail toolchain gate")
 	}
 
@@ -46,7 +46,7 @@ func TestPG01PureJSNodeCheckAndTestRunner(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "math.test.js"), []byte(passTestJS), 0644); err != nil {
 		t.Fatal(err)
 	}
-	label, fail := polyrun.VerifyJSAndTypeScriptToolchain(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}, dir)
+	label, fail := polygate.VerifyJSAndTypeScriptToolchain(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir}, dir)
 	if fail != nil || !strings.Contains(label, "JavaScript(node+test)") {
 		t.Fatalf("expected passing pure JS toolchain with JavaScript(node+test), got label=%q fail=%v", label, fail)
 	}
@@ -68,7 +68,7 @@ func TestPG02PythonUnittestFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, astdebt.DirTests, "test_calc.py"), []byte(failSuite), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := polyrun.RunPythonUnittestFallback(context.Background(), pyBin, dir, nil); fail == nil {
+	if _, fail := polygate.RunPythonUnittestFallback(context.Background(), pyBin, dir, nil); fail == nil {
 		t.Fatalf("expected failing unittest suite to fail")
 	}
 
@@ -76,7 +76,7 @@ func TestPG02PythonUnittestFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, astdebt.DirTests, "test_calc.py"), []byte(passSuite), 0644); err != nil {
 		t.Fatal(err)
 	}
-	label, fail := polyrun.RunPythonUnittestFallback(context.Background(), pyBin, dir, nil)
+	label, fail := polygate.RunPythonUnittestFallback(context.Background(), pyBin, dir, nil)
 	if fail != nil || !strings.Contains(label, "unittest") {
 		t.Fatalf("expected passing unittest fallback, got label=%q fail=%v", label, fail)
 	}
@@ -92,7 +92,7 @@ func TestPG03NativeToolchainDiscoveryHelpers(t *testing.T) {
 	if err := os.WriteFile(csProj, []byte(`<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	projects, hasSDK := polyrun.FindCSharpProjects(dir)
+	projects, hasSDK := polygate.FindCSharpProjects(dir)
 	if len(projects) != 1 || projects[0] != csProj || !hasSDK {
 		t.Fatalf("expected nested .csproj %s with test SDK, got projects=%v hasSDK=%v", csProj, projects, hasSDK)
 	}
@@ -103,14 +103,14 @@ func TestPG03NativeToolchainDiscoveryHelpers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(rsDir, "src", "lib.rs"), []byte("pub fn ok() -> bool { true }\n#[cfg(test)]\nmod tests { #[test] fn it_works() { assert!(super::ok()); } }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if !polyrun.HasRustTests(rsDir) {
+	if !polygate.HasRustTests(rsDir) {
 		t.Fatalf("expected inline #[test] in Rust crate to be detected")
 	}
 }
 
 func TestPG04PolyglotCoverageGateEvaluation(t *testing.T) {
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
 	t.Run("LCOV_And_SimpleCov_Reports", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(dir, astdebt.DirCoverage), 0755); err != nil {
@@ -291,8 +291,8 @@ func TestSwitchableTDDAndCoverageModesAndLiveProbes(t *testing.T) {
 	})
 
 	t.Run("NodeLiveV8Coverage_And_CoverageModes", func(t *testing.T) {
-		t.Setenv(polyrun.EnvInToolchainGate, "")
-		t.Setenv(polyrun.EnvSkipToolchainGate, "")
+		t.Setenv(polygate.EnvInToolchainGate, "")
+		t.Setenv(polygate.EnvSkipToolchainGate, "")
 		if _, err := exec.LookPath("node"); err != nil {
 			t.Skip("node not installed")
 		}
@@ -336,8 +336,8 @@ func mustWriteVerifyFile(t *testing.T, path, content string) {
 
 // @verifies TC-COV-005
 func TestScratchTestsDirectoryDiscoveryAndCoverage(t *testing.T) {
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed")
 	}
@@ -373,8 +373,8 @@ func TestScratchTestsDirectoryDiscoveryAndCoverage(t *testing.T) {
 
 // @verifies TC-COV-005
 func TestDiffScopedPythonCoverageIgnoresUntouchedFixtures(t *testing.T) {
-	t.Setenv(polyrun.EnvInToolchainGate, "")
-	t.Setenv(polyrun.EnvSkipToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvSkipToolchainGate, "")
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed")
 	}

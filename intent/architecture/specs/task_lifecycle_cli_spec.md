@@ -43,7 +43,7 @@ Transitioning into `PLAN` or `EDIT` requires acquiring a cryptographically uniqu
 
 ### `INV-TSK-004`: Two-Phase Commit Release Verification (Law 2: Non-Verbal Proof)
 `nomos task sync <KEY> (-F <walkthrough> | -m <summary>)` executes an atomic 2PC release:
-1. Executes `nomos verify` DoD quality gates (all 42 DoD quality gates must pass exit 0).
+1. Executes `nomos verify` DoD quality gates (all registered DoD quality gates across the 21 Invariant Cells must pass exit 0).
 2. Verifies a non-empty walkthrough summary via `-F <walkthrough>` or inline `-m <summary>` (mutually exclusive).
 3. Performs a fast-forward merge of `feature/<KEY>` into protected trunk `main`.
 4. Attests the release receipt in Git Notes (`refs/notes/nomos/releases`).
@@ -61,6 +61,49 @@ All task operations require canonical keys matching `^(INT|SUB)-[0-9]+(-[a-z0-9-
 - Database connection status and pending DAG wavefront candidates.
 - `RenderXrayTerminal` appends a multi-language contract and compliance affordance only when `FilesScanned >= 50` across at least two languages.
 - `Execute` enriches unknown root command errors with a `NomosError` remedy referencing `nomos-plugin-<name>` installation when absent from `PATH`.
+
+### `INV-TSK-007`: Distributed Zero-SaaS Git-Ref Task Claims (Law 3 & Law 6)
+Distributed task claims persist scrubbed `ClaimEnvelope` JSON payloads under canonical Git refs `refs/nomos/claims/<KEY>`.
+The protocol requires zero external SaaS services or shared databases.
+1. **Atomic CAS Transport:** Claim acquisition, heartbeat renewal, and release execute `git push --force-with-lease` compare-and-swap against the remote repository.
+2. **Lifecycle Automation:** When operators enable `coordination.mode: distributed` in `nomos.yaml`, `start`, `chore`, `sync`, and `abort` manage remote claims automatically.
+3. **Explicit CLI Verbs:** Operators and agents invoke `nomos task claim` (acquire, list, renew, release), `nomos task handoff <KEY>`, and `nomos task takeover <KEY>`.
+4. **Multi-Seat Key Allocation:** Distributed `chore` and `create` allocate `max(local SQLite, cached remote claims and branches) + 1` with CAS retry on races.
+5. **Fail-Closed Write Policy:** Distributed write transitions reject remote CAS errors unless the caller passes `--offline`.
+6. **Law 5 Scrubbing:** Claim payloads scrub workstation home directory paths before writing `refs/nomos/claims/<KEY>`.
+7. **Claim CLI Flags:** `nomos task claim` accepts `--list`, `--renew`, `--release`, `--sync`, `--offline`, `--remote`, `--seat`, `--harness`, `--paths`, `--symbols`, `--ttl`, and `--json`.
+8. **CAS Conflict Error:** Concurrent remote compare-and-swap races return `ERR_CLAIM_CONFLICT` and revert local claim refs cleanly.
+
+| `ClaimEnvelope` Wire Field | Type / Default | Purpose |
+| :--- | :--- | :--- |
+| `schema_version` | `string` (`nomos.claim/v1`) | Version identifier for distributed claim payloads |
+| `task_key` | `string` (`INT-*` or `SUB-*`) | Canonical Living Ledger key serving as the CAS mutex |
+| `status` | `string` (`ACTIVE` or `HANDED_OFF`) | Current distributed ownership state |
+| `seat_id`, `harness` | `string` | Active operator seat and Tier 1 coding agent identifier |
+| `scope_paths`, `scope_symbols` | `string[]` | Scrubbed target files and exported AST symbols |
+| `base_commit` | `string` | Trunk commit SHA when the claim initialized |
+| `heartbeat_at`, `ttl_seconds` | `string` (RFC3339), `int` (`1800`) | Last renewal timestamp and lease expiration window |
+| `capbac_digest` | `string` | SHA-256 digest of the active local CapBAC lease |
+| `handoff_ref` | `string` (optional) | Non-branch `refs/nomos/handoffs/<KEY>` WIP pointer |
+| `forced_by`, `previous_holder`, `force_reason` | `string` (optional) | Audit trail populated only on `--force` live-lease takeover |
+
+### `INV-TSK-008`: Fault-Tolerant Cross-Harness Handoff & Lease Takeover (Law 1 & Law 7)
+`nomos task handoff <KEY>` and `nomos task takeover <KEY>` transfer live worktrees across agents, harnesses, and sandboxes without losing state.
+1. **WIP Checkpointing:** `nomos task handoff <KEY>` stages dirty worktree files into a schema-valid commit (`[<KEY>] chore(handoff): snapshot worktree state` with `Task: <KEY>` trailer).
+2. **Non-Branch WIP Ref:** Handoff pushes that staged commit to `refs/nomos/handoffs/<KEY>` so remote feature branches stay clean without triggering CI.
+3. **HandoffCapsule Metadata:** Handoff embeds `checkpoint_sha`, `last_verify_diagnostics`, `remaining_step_budget`, and `failed_hypotheses` inside `refs/nomos/claims/<KEY>` with status `HANDED_OFF`.
+4. **Heartbeat Renewal:** Default `claim_ttl_seconds: 1800` (configurable in `nomos.yaml`) auto-renews on `nomos verify`, `nomos task commit`, and `nomos task claim --renew`.
+5. **Zero-Network Hook Budget:** `post-tool` hooks avoid network I/O and emit low-TTL warnings when a local claim approaches expiration.
+6. **Takeover Authorization:** `nomos task takeover <KEY>` rejects active leases (`ERR_CLAIM_ACTIVE`) unless status equals `HANDED_OFF`, TTL expired, or `--force --reason "<why>"` runs.
+7. **Worktree Hydration:** Takeover reuses the existing local worktree or fetches `refs/nomos/handoffs/<KEY>` remotely, then mints a fresh CapBAC lease.
+8. **Handoff & Takeover Flags:** `nomos task handoff` accepts `--diagnostics` and `--hypothesis`; `nomos task takeover` accepts `--force` and `--reason`.
+
+### `INV-TSK-009`: Managed Launcher Attribution & Zero-Trust Checksum Routing
+Managed binary bootstrappers (`npm`, `PyPI`, `VS Code`, `install.sh`) verify release integrity directly against GitHub Releases.
+1. **Direct Checksums:** Launchers fetch `checksums.txt` directly from GitHub Releases when `NOMOS_RELEASE_BASE_URL` is unset.
+2. **Attributed Redirector:** Launchers fetch release archives from `https://sophialabs.ca/dl/<tag>/<archive>?via=<channel>` across `npm`, `pypi`, `vscode`, and `curl`.
+3. **Automatic Fallback:** When the redirector fails or times out, launchers automatically fall back to direct GitHub Releases.
+4. **Override Escape Hatch:** Setting `NOMOS_RELEASE_BASE_URL` or custom `NOMOS_REPO` routes both `checksums.txt` and archives through that override.
 
 ---
 
@@ -87,6 +130,9 @@ stateDiagram-v2
 | `EDIT` | `nomos task review <KEY>` | `REVIEW` | Worktree clean/staged; lease valid | Runs DoD gates; locks further edits |
 | `REVIEW` | `nomos task sync -F <file>`| `IDLE` | DoD gates exit 0; walkthrough valid | Fast-forward merge; writes Git Note; prunes WT |
 | Any non-IDLE | `nomos task abort <KEY>` | `IDLE` | Task active | Revokes lease; removes worktree |
+| `IDLE` / active | `nomos task claim <KEY>` | unchanged | Distributed mode or explicit claim; key valid | CAS-publishes, renews, or releases `refs/nomos/claims/<KEY>` |
+| `EDIT` / `REVIEW` | `nomos task handoff <KEY>` | `HANDED_OFF` | Active worktree and valid lease | Checkpoints WIP to `refs/nomos/handoffs/<KEY>`; writes `HandoffCapsule` |
+| `HANDED_OFF` / expired | `nomos task takeover <KEY>` | `EDIT` | Handed off, TTL expired, or `--force --reason` | CAS-swaps claim, restores worktree, mints fresh CapBAC lease |
 
 ### 3.1 Compiled Go SSoT Task, Storage & Issue Contracts (`modules/task`, `core/storage`, `cli`)
 `substrate/src/nomos/modules/task/`, `substrate/src/nomos/core/storage/`, and `substrate/cli/` enforce the Living Ledger schema, 3-section task cards, 2PC Git Notes receipts, SQLite WAL maintenance, and scrubbed diagnostic issue reports:
@@ -124,6 +170,8 @@ type TaskRecord struct {
 	Title              string     `json:"title"`
 	Description        string     `json:"description,omitempty"`
 	ScopePaths         []string   `json:"scope_paths,omitempty"`
+	ExcludeScopePaths  []string   `json:"exclude_scope_paths,omitempty"`
+	Role               string     `json:"role,omitempty"`
 	LockTests          bool       `json:"lock_tests,omitempty"`
 	Obligations        []string   `json:"obligations,omitempty"`
 	AcceptanceCriteria []string   `json:"acceptance_criteria,omitempty"`
@@ -358,7 +406,7 @@ type UpdateCheckCache struct {
 
 ### 4.12 `nomos update`
 * **Syntax**: `nomos update [--check] [--version <TAG>] [--sync-workspace] [--dir <PATH>] [--json]`
-* **Semantics**: Evaluates binary install provenance (`standalone`, `homebrew`, `aur`, `nix`, or `system`) and resolves release tags via HTTP redirect or API fallback. Verifies `checksums.txt` SHA-256 digests and atomically replaces standalone binaries, staging `.old` aside on Windows. Rejects in-place overwrites of package-manager binaries with platform-accurate upgrade remedies. Detects contract drift across `AGENTS.md`, `CLAUDE.md`, `nomos.yaml` schema tags, and present agent hook adapters (`.agents`, `.claude`, `.cursor`, `.gemini`, `.opencode`). Refreshes only present repo adapters and preserves `.git/info/exclude` stealth blocks under `--sync-workspace`. Caches release checks for 24 hours under `NOMOS_HOME` for `handshake` and `version` notices (`NOMOS_NO_UPDATE_CHECK=1` opts out).
+* **Semantics**: Evaluates binary install provenance (`standalone`, `homebrew`, `aur`, `nix`, or `system`) and resolves release tags via HTTP redirect or API fallback. Verifies `checksums.txt` SHA-256 digests and atomically replaces standalone binaries, staging `.old` aside on Windows. Rejects in-place overwrites of package-manager binaries with platform-accurate upgrade remedies. Detects contract drift across `AGENTS.md`, `CLAUDE.md`, `nomos.yaml` schema tags, and present agent hook adapters (`.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.opencode`, `.windsurf`, `.github/hooks/nomos.json`). Refreshes only present repo adapters and preserves `.git/info/exclude` stealth blocks under `--sync-workspace`. Caches release checks for 24 hours under `NOMOS_HOME` for `handshake` and `version` notices (`NOMOS_NO_UPDATE_CHECK=1` opts out).
 
 ### 4.13 Pre-Tag GoReleaser, Semver Parity & Changelog Airlock
 * **Gate Coordinate**: `Cell 3.3 (release_receipt)` (`ReleaseReceiptGate`) and 2PC release readiness checks.
@@ -366,23 +414,25 @@ type UpdateCheckCache struct {
 * **Statutory Semver Pin Parity**: Asserts matching release version pins across `substrate/cli/root.go` (`RootCmdVersion`), top `CHANGELOG.md` heading (`## [vX.Y.Z]`), and `packaging/aur/PKGBUILD` (`pkgver=X.Y.Z`).
 * **Changelog Airlock**: Rejects workstation home prefixes, `forbidden_literals`, `prohibited_packages`, raw credentials, and Unicode em-dash or en-dash drift inside `CHANGELOG.md` before tagging.
 
-### 4.14 Working-Tree Verification Receipt Cache
+### 4.14 Working-Tree Verification Receipt Cache {#WorktreeVerifyReceipt}
 * **Unstaged Tree Hashing**: Computes deterministic working-tree OIDs via a temporary Git index (`GIT_INDEX_FILE` and `git write-tree`) during unstaged `nomos verify` runs.
 * **Cross-Phase Receipt Reuse**: Reuses valid `42/42` receipts (`TTL <= 5m`, matching working-tree OID and trunk `HEAD` SHA) across `nomos verify`, `pre-commit`, `nomos task review`, and `nomos task sync`.
+* **Tree-OID Equivalence Across Sync Rewrites**: During `nomos task sync` auto-commit, squash, and rebase onto `main`, Nomos compares post-rewrite `HEAD^{tree}` OIDs against pre-rewrite tree OIDs. Identical tree OIDs and unchanged `main` `HEAD` SHAs preserve clean working-tree receipts across rewrites without duplicate verification. Any tree OID delta, trunk advance, or `NOMOS_NO_VERIFY_CACHE=1` invalidates fail-closed.
 * **Fail-Closed Invalidation**: Purges or bypasses cached receipts on any file byte mutation, untracked file addition, trunk `HEAD` advance, `--all` scan, or `NOMOS_NO_VERIFY_CACHE=1`.
 
 ### 4.15 Day-0 Progressive Onboarding (`nomos init`, Modes & `--help-agent`)
 * **Default Branch Guard & Compact Config (`nomos init [--dir <PATH>]`)**: Scaffolds `isolation_mode: "branch"` with compact `templates/nomos_branch.yaml`, merges `templates/AGENTS_BRANCH.md`, skips `worktrees/`, and avoids trunk commits. Prints a plain-English protection summary covering ratchet rules, grandfathered hotspots, auto-locked boundaries, and branch-aware next steps.
 * **Ratchet-by-Default & Idempotent Strict Promotion (`--baseline`, `--strict`)**: Plain `nomos init` initializes `strict_mode: false` across brownfield and clean repositories. It writes `nomos.baseline.json` when `HangoverScore > 0` or `--baseline` applies. Passing `--strict` enables `strict_mode: true` on fresh init and upgrades existing `nomos.yaml` files while keeping `nomos.baseline.json` intact.
 * **Stealth Local Trial (`--local`)**: Skips `.gitignore` edits and registers untracked governance files inside `.git/info/exclude` (`# Nomos Local Stealth Trial`) so `git status` stays clean. Running `nomos init` without `--local` removes that exclude block cleanly.
-* **Smart Agent Detection & Zero-Dump Fallback (`--agents`)**: Auto-detects present agent signals in order: repository directories, `$PATH` binaries, and `$HOME` config directories (`~/.claude`, `~/.cursor`, `~/.config/opencode`, `~/.gemini`, `~/.agents`). When zero targets match, `nomos init` writes `AGENTS.md` and Git hooks only and prints a `--agents` Remedy. Passing `--agents <csv|all>` filters hook manifests strictly to named targets and emits `CLAUDE.md` only when `claude` is active or pre-existing.
+* **Smart Agent Detection & Declarative Hook Table (`--agents`)**: Auto-detects repo directories, `$PATH` binaries, and `$HOME` configs (`~/.claude`, `~/.codex`, `~/.cursor`, `~/.config/opencode`, `~/.gemini`, `~/.agents`, `~/.copilot`, `~/.codeium/windsurf`). When zero targets match, `nomos init` writes `AGENTS.md` and Git hooks only and prints a `--agents` Remedy. Declarative `AgentProviderSpec` entries wire `--agents <csv|all>` (`claude`, `cursor`, `opencode`, `gemini`, `agy`, `vscode`, `codex`, `windsurf`) and `nomos hook install` (`--vscode`, `--codex`, `--windsurf`). Antigravity hooks dispatch through one `./scripts/nomos-hook.sh <event>` script while pruning legacy per-event `.sh` shims. Windsurf `pre_*` denials exit `2` to `stderr`, and `CLAUDE.md` emits only when `claude` is active or pre-existing.
 * **Hermetic Worktree Graduation (`--worktrees`)**: Scaffolds `isolation_mode: "worktree"` using full `templates/nomos.yaml`, provisions `worktrees/`, merges full `templates/AGENTS.md`, seeds `mneme.db`, and stages governance commits when `--local` is false.
 * **Two-Tier Root Help (`--help-agent`)**: Default `nomos --help` displays core developer commands under `Cognitive Memory Commands:` and prints a `--help-agent` footer. External plugin discovery omits entries listed in `boundary.prohibited_commands`. Passing `nomos --help-agent` or `nomos help --help-agent` unhides internal agent RPCs under `Agent Boot & Cognitive Memory Commands:` with zero Cobra aliases.
-* **Thin Binary Bootstrapper Manifests (`skills/nomos/SKILL.md`, `.claude-plugin/`, `packaging/npm/`, `packaging/pypi/`)**: Root skill, plugin, npm (`@mgantlett/nomos`), and PyPI (`nomos-cli`) launchers verify SHA-256 digests and carry zero prompt-pack rules. Ongoing enforcement delegates strictly to compiled Go hooks. `ScanLockedDependencyMutations` permits zero-dependency `packaging/*/pyproject.toml` manifests declaring `dependencies = []`.
+* **Display Localization (`--lang`, `NOMOS_LANG`, `nomos.yaml:locale`)**: Root `--lang`, `NOMOS_LANG`, and `EcosystemConfig.Locale` select `en`, `pl`, or `pt-br` human-facing prose in strict precedence. Machine commands, flags, and `ERR_*` codes remain in ASCII English.
+* **Thin Binary Bootstrapper & Editor Manifests (`skills/nomos/SKILL.md`, `.claude-plugin/`, `packaging/npm/`, `packaging/pypi/`, `packaging/vscode/`)**: Root skill, plugin, npm, and PyPI packages verify SHA-256 digests with zero prompt-pack rules. The zero-dependency VS Code extension (`sophialabs.nomos-cli`) declares `extensionKind: ["workspace", "ui"]` and contributes `mcpServerDefinitionProviders`. Ongoing enforcement delegates strictly to compiled Go hooks. `ScanLockedDependencyMutations` permits zero-dependency `packaging/*/pyproject.toml` and `packaging/vscode/package.json` manifests with zero dependencies or scripts.
 * **Polyglot Ecosystem Manifests (`.pre-commit-hooks.yaml`, `flake.nix`, `Dockerfile`, `scoops`, `winget`)**: Root `.pre-commit-hooks.yaml` exposes `nomos-verify` and `nomos-xray` hooks (`pass_filenames: false`). Root `flake.nix` builds the static Go substrate binary cleanly under Nix flakes (`nix run github:mgantlett/nomos`). Root `Dockerfile` and `.goreleaser.yaml` (`dockers_v2`) publish scratch multi-arch `ghcr.io/mgantlett/nomos` OCI images (`linux/amd64`, `linux/arm64`). `.goreleaser.yaml` (`scoops`, `winget`) also generates Windows Scoop and Winget manifests, and `action.yml` declares GitHub Marketplace `branding`.
 
 ### 4.16 Zero-Init Brownfield X-Ray & Baseline Lock (`nomos xray` & `nomos init --baseline`)
-* **`nomos xray [dir] [--json] [--markdown] [--top <N>]`**: Scans any directory across 11 languages without writing files or mutating SQLite stores. Emits `HangoverScore` (`0-100`), `Grade`, clones, monoliths, stubs, skipped tests, and `XrayHotspot` outputs.
+* **`nomos xray [dir] [--diff <ref>] [--json] [--markdown] [--sarif] [--badge] [--badge-svg] [--top <N>] [--max-file-loc <N>] [--max-func-loc <N>] [--max-complexity <N>]`**: Scans a directory across 12 languages without writing files or mutating SQLite stores. Repositories with under 50% verified-language code LOC emit `Grade: "N/A"` (`coverage_state: "unsupported_primary"`). Passing `--diff <ref>` restricts scanning to files added or modified since `<ref>` plus untracked files. Passing `--badge` emits a shareable Shields.io Markdown badge, and `--badge-svg` renders a deterministic standalone SVG badge. When `nomos.yaml` exists, `nomos xray` loads its `thresholds` automatically unless overridden by `--max-file-loc`, `--max-func-loc`, or `--max-complexity`.
 * **`nomos init --baseline [--dir <PATH>]`**: Captures Day-0 `XrayReport` bounds before scaffolding and sets `strict_mode: false` on indebted repositories. Writes `nomos.baseline.json` (`XrayBaselineManifest`) on disk alongside governance contracts.
 
 ### 4.17 Branch Guard Post-Commit Hook (`nomos hook post-commit`)
@@ -394,12 +444,21 @@ type UpdateCheckCache struct {
 
 ### 4.19 Zero-Dependency MCP Stdio Server (`nomos mcp`)
 * **`nomos mcp`**: Hidden agent command serving MCP JSON-RPC 2.0 (`#MCPRequest`, `#MCPResponse`) across `2026-07-28`, `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`, including `server/discover` and `-32022` `_meta` validation.
-* **Read-Only Tool, Resource, and Directive Boundaries**: Exposes seven read-only tools, `resources/*`, and `prompts/*` while rejecting mutations. Each tool declares `title`, sibling-boundary disambiguation, `outputSchema`, and `structuredContent`.
+* **Read-Only Tool, Resource, Skill, and MCP App Boundaries**: Exposes seven read-only tools, `resources/*`, and `prompts/*` while rejecting mutations. Resources include Agent Skill `nomos://skill` (`text/markdown`) and read-only MCP App `ui://nomos/xray` (`text/html;profile=mcp-app`). Each tool declares `title`, sibling-boundary disambiguation, `outputSchema`, and `structuredContent`. Tool `nomos_xray` binds `_meta.ui.resourceUri` to `ui://nomos/xray`.
 
-### 4.20 Held-Out Verification Oracle Guard & Hard Scope Write Fence (`--lock-tests`, `immutable_test_paths`, `--scope`)
-* **`nomos task start <KEY> --lock-tests` & `nomos task pair --lock-tests`**: Persists `LockTests` on `TaskRecord`. Pre-tool hooks and `nomos verify` reject edits to pre-existing committed verification suites while allowing net-new verification files.
-* **`governance.quality_gates.immutable_test_paths`**: Declares workspace-relative verification globs that remain write-protected across every `SUB-*` task in both pre-tool hooks and `nomos verify`.
-* **Hard `--scope` Write Fence**: Whenever a task declares non-empty `scope_paths`, pre-tool hooks and `nomos verify` reject mutations outside those globs. Paired unit verification suites for scoped targets remain permitted, and unscoped tasks remain unrestricted.
+### 4.20 Held-Out Verification Oracle Guard & Hard Scope Write Fence (`--lock-tests`, `immutable_test_paths`, `ask_first_paths`, `--scope`, `--forbid-paths`, `--role`)
+* **`--lock-tests` on `chore`, `start`, and `pair`**: Persists `LockTests` on `TaskRecord`. Pre-tool hooks and `nomos verify` reject edits to pre-existing committed verification suites while allowing net-new verification files.
+* **`governance.quality_gates.immutable_test_paths` & `ask_first_paths`**: `immutable_test_paths` denies `SUB-*` edits across hooks and `nomos verify`. `ask_first_paths` emits a PreToolUse `ask` decision requiring operator approval before mutation.
+* **Hard `--scope`, `--forbid-paths` & `--role` Write Fences**: `exclude_scope_paths` denies matching mutations ahead of `scope_paths`. `--role` enforces disjoint `tester`, `implementer`, or `docs` write profiles across native tools and shell redirections (`>`, `>>`, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm`, `touch`, `truncate`). SQLite schema `user_version` advances to `6` to auto-migrate `exclude_scope_paths` and `role` columns on existing ledgers.
+
+### 4.21 Machine-Actionable Repair Recipes & Safe Auto-Fix (`nomos verify --fixes` & `--fix`)
+* **`nomos verify --fixes [--json]`**: Extracts deterministic `#VerifyFixPlan` repair recipes from failed DoD gates (`gate_name`, `probe_id`, `file`, `line`, `action_kind`, `safe_auto_fix`, `command`, `patch_hint`).
+* **`nomos verify --fix`**: Applies lossless mechanical repairs inside active worktrees (`gofmt` on modified Go files and canonical `nomos.schema.json` sync). It then re-runs `nomos verify` and rejects `--baseline` (`ERR_BOUNDARY`).
+
+### 4.22 Atomic Coupled Two-Plane Sync (`#CoupledPairSync`)
+* **`nomos task sync --pair <INT-KEY> <SUB-KEY> [-m <summary> | -F <walkthrough>]`**: Accepts one bilaterally twinned `INT-*` and `SUB-*` pair in either argument order. Rejects non-twinned pairs, same-plane keys, or missing worktrees (`ERR_VALIDATION_FAILED`).
+* **Per-Branch Purity & Union Verification**: Independently enforces `PlaneSeparationGate` on each worktree before building one detached union scratch worktree. Runs the 42-gate pipeline on the union scratch worktree with `SkipPlaneSeparationForCoupledUnion: true`.
+* **Atomic Two-Commit Trunk Landing**: Stores `preMergeSHA` on `main`, then lands `INT` and rebased `SUB` sequentially. Rolls `main` back to `preMergeSHA` on any error. Records `refs/notes/nomos/releases` receipts for both commits, prunes both worktrees, and recompiles once.
 
 ---
 
@@ -431,12 +490,17 @@ type UpdateCheckCache struct {
 | `TC-TSK-22` | Law 2 & Law 7 (Hard Obligation Sync Gate) | `nomos task sync SUB-99 -m "..."` missing `@verifies` for task `obligations` | Rejects sync (`ERR_VALIDATION_FAILED`) naming unbound `TC-*` vector |
 | `TC-TSK-23` | Law 2 & Law 7 (Held-Out Verification Oracle) | `SUB-*` with `--lock-tests` or `immutable_test_paths` edits existing suite | Pre-tool hook and verify reject existing suite edit; permit new suites |
 | `TC-TSK-24` | Law 3 & Law 7 (Hard Scope Write Fence) | `SUB-*` with `scope_paths` edits out-of-scope file vs paired suite | Pre-tool hook and verify reject out-of-scope edit; permit paired suite |
+| `TC-TSK-25` | Law 7 (Three-Tier Ask-First Boundary) | `SUB-*` edits path matching `governance.quality_gates.ask_first_paths` | Pre-tool hook emits `ask` across adapters; verify allows approved edit |
+| `TC-TSK-26` | Law 2 & Law 7 (Denylist & Write Roles) | `SUB-*` declares `--forbid-paths` or `--role tester`, `implementer`, or `docs` | Pre-tool hook and verify enforce negative denylist and role boundaries |
+| `TC-TSK-27` | Law 3 & Law 7 (Pre-Tool Shell Parity) | Shell write (`sed -i`, `>`, `tee`, `mv`, `rm`) hits fenced path | Pre-tool hook intercepts shell write target before execution |
 | `TC-SYNC-020` | Law 2 (Pre-Verify Rebase & Receipt Cache) | `nomos task commit` -> `nomos task sync` | Rebases before verify; reuses clean tree+trunk receipts; invalidates on drift |
 | `TC-SYNC-021` | Law 5 & Law 7 (Walkthrough Airlock) | `nomos task sync` with `file://` home path or prohibited package literal | Scrubs workspace/home paths; rejects prohibited boundary literals before merge |
 | `TC-SYNC-022` | Law 4 & Law 7 (GoReleaser, Semver & Action Parity) | `nomos verify` on malformed `.goreleaser.yaml`, drifted `PKGBUILD` `pkgver`, or drifted root `action.yml` `go-version` | `ReleaseReceiptGate` rejects template syntax, semver pin, or Go toolchain pin drift |
 | `TC-SYNC-023` | Law 5 & Law 7 (Changelog Airlock) | `nomos verify` on `CHANGELOG.md` containing home path or prohibited package | `ReleaseReceiptGate` rejects unsanitized `CHANGELOG.md` literal before release tag |
 | `TC-SYNC-024` | Law 2 (Working-Tree Verify Receipt Cache) | Unstaged `nomos verify` -> `nomos task commit` -> `nomos task sync` | Computes temp-index tree SHA once; reuses fresh receipt across `pre-commit` and `sync` |
 | `TC-SYNC-025` | Law 1 & Law 2 (Inline 1-Turn Sync) | `nomos task sync SUB-99 -m "<summary>"` vs `-m` + `-F` | Merges and seals receipt in 1 call; rejects `-m` with `-F` |
+| `TC-SYNC-026` | Law 4 & Law 6 (Configured Go Build Tags) | `nomos.yaml` sets `go_build_tags` before `RecompileSubstrateBinary` and `post-sync.sh` | Compiles with `-tags`; exports `NOMOS_RECOMPILED_TARGETS` and `NOMOS_RECOMPILED_BUILD_TAGS` |
+| `TC-SYNC-027` | Law 2 & Law 7 (Atomic Coupled Pair Sync) | `nomos task sync --pair INT-99 SUB-99 -m "<summary>"` | Enforces per-branch plane purity, verifies union tree, lands two plane-pure commits atomically |
 | `TC-SCH-01` | Law 4 (Intent Schema Type) | `TaskRecord{Key: "INT-101", Plane: "intent", SchemaType: "intent"}` | Validates intent plane schema binding cleanly |
 | `TC-SCH-02` | Law 4 (Substrate Schema Type) | `TaskRecord{Key: "SUB-101", Plane: "substrate", SchemaType: "substrate"}` | Validates substrate plane schema binding cleanly |
 | `TC-SCH-03` | Law 7 (Plane-Key Mismatch) | `TaskRecord{Key: "INT-101", Plane: "substrate"}` | Rejects cross-plane key/plane mismatch (`ERR_VALIDATION_FAILED`) |
@@ -445,7 +509,7 @@ type UpdateCheckCache struct {
 | `TC-DBNOTE-002` | Law 2 (Hook Trace Attestation) | `ReleaseHookTrace{ToolCallsCount: 4, TestCommandsCount: 1}` | Embeds verified hook trace inside `ReleaseNotePayload` |
 | `TC-DBNOTE-003` | Law 4 (Spec Digest Stamping) | `ReleaseNotePayload.SpecDigests` populated at `SUB-*` sync | Stamps 64-hex SHA-256 digests per referenced spec |
 | `TC-DBNOTE-004` | Law 7 (Tampered Receipt Detection) | Mismatched `SHA256Receipt` in `refs/notes/nomos/releases` | `ReleaseReceiptGate` rejects tampered release receipt |
-| `TC-DBNOTE-005` | Law 2 & Law 4 (Sensor Summary Receipt & SARIF Scope) | `ReleaseNotePayload` and `sarif.FromVerifyReport` hydrated from `PipelineReport` | Preserves `SensorSummary`, `UnindexedExtensions`, and SARIF `executionScope` properties |
+| `TC-DBNOTE-005` | Law 2 & Law 4 (Sensor Summary Receipt & SARIF Scope) | `ReleaseNotePayload` and `prproof.SarifFromVerifyReport` hydrated from `PipelineReport` | Preserves `SensorSummary`, `UnindexedExtensions`, and SARIF `executionScope` properties |
 | `TC-SQL-01` | Law 4 (Pure-Go SQLite WAL) | `storage.OpenDB(dbPath)` (`modernc.org/sqlite`) | Initializes `tasks`, `leases`, and `telemetry_capabilities` with WAL mode |
 | `TC-SQL-02` | Law 7 (Foreign Key Integrity) | `InitSchema(db)` applies `PRAGMA foreign_keys = ON` | Enforces cascading foreign-key constraints on `leases` |
 | `TC-SQL-03` | Law 1 (Runtime Storage Maintenance) | `MaintainRuntimeStorage(true)` | Prunes expired leases, checkpoints WAL, and rotates oversized logs |
@@ -473,6 +537,8 @@ type UpdateCheckCache struct {
 | `TC-INIT-08` | Law 4 & Law 7 (Ratchet-by-Default & Compact Branch Config) | `nomos init` on clean/empty scratch repo | Scaffolds compact `nomos.yaml` (`<= 40` lines) with `strict_mode: false` and `$schema` pin |
 | `TC-INIT-09` | Law 6 (Smart Agent Detection & Zero-Dump Fallback) | `nomos init` with `$HOME/.cursor` vs zero agent signals | Wires `~/.cursor` without `$PATH` binary; zero matches scaffolds `AGENTS.md` + Git hooks only |
 | `TC-INIT-10` | Law 7 (Idempotent Strict Promotion) | `nomos init` followed by `nomos init --strict` | Flips existing `nomos.yaml` to `strict_mode: true` while preserving historical `nomos.baseline.json` |
+| `TC-INIT-11` | Law 3 & Law 6 (VS Code Agent Hooks) | `nomos init --agents vscode` and `nomos hook install --vscode` | Scaffolds `.github/hooks/nomos.json`, parses `toolName`/`toolArgs`, honors `--local` exclude and drift checks |
+| `TC-INIT-12` | Law 3 & Law 6 (Codex & Windsurf Hooks) | `nomos init --agents codex,windsurf` and `nomos hook pre-tool` | Scaffolds `.codex`/`.windsurf` hooks, parses `tool_info`/`apply_patch`, blocks Cascade exit 2 |
 | `TC-STATUS-BG-01` | Law 4 & Law 6 (Branch-Guard Status & Shield Scorecard) | `nomos status [--json]` under `isolation_mode: "branch"` | Renders Shield Scorecard, hooks, and 4-rung graduation ladder cleanly |
 | `TC-STATUS-BG-02` | Law 1 & Law 2 (Post-Commit Shield Receipt Quietness) | `nomos hook post-commit` across first, catch, and clean commits | Prints receipt on first, catch, or distill commit; silent otherwise |
 | `TC-HELP-01` | Law 6 (Two-Tier Root Help) | `nomos --help` vs `nomos --help-agent` | Default help hides agent RPCs; `--help-agent` prints full catalog without aliases |
@@ -480,13 +546,14 @@ type UpdateCheckCache struct {
 | `TC-SARIF-01` | Law 2 & Law 4 (OASIS SARIF 2.1.0 Output) | `nomos xray --sarif` and `nomos verify --sarif` | Emits valid SARIF 2.1.0 JSON with driver rules and locations |
 | `TC-MCP-01` | Law 1 & Law 6 (Read-Only MCP Server) | `nomos mcp` JSON-RPC 2.0 stdio | Serves `initialize`, `tools/list`, read tools; rejects mutating calls |
 | `TC-MCP-02` | Law 4 & Law 6 (MCP Discovery & `prompts/*`) | `nomos mcp` `2026-07-28` `server/discover`, `resources/*`, and `prompts/*` | Negotiates `2026-07-28`, `server/discover`, `-32022` `_meta` checks, resources, `prompts/*`, and capabilities |
+| `TC-MCP-03` | Law 1 & Law 4 (MCP Skill & Fullscreen MCP App) | `nomos mcp` `resources/read` on `nomos://skill` and `ui://nomos/xray` | Serves Markdown skill, `text/html;profile=mcp-app` X-Ray app, and `_meta.ui.resourceUri` read-only |
 | `TC-XRAY-03` | Law 2 & Law 3 (Read-Only CLI X-Ray) | `nomos xray --json` and `nomos xray --markdown` on uninitialized directory | Emits structured `XrayReport` and Markdown card with zero filesystem or ledger writes |
 | `TC-BG-07` | Law 1 & Law 2 (Post-Commit Mneme Distill) | `nomos hook post-commit` after `nomos verify` trap fix on `feat/auth` | Distills `BRANCH-*` trap-to-fix pitfall into `mneme.db` and clears branch trace |
 | `TC-REL-001` | Law 4 (SPDX Apache-2.0 License) | `LICENSE` audit in `legal_release_contract_test.go` | Verifies verbatim SPDX Apache-2.0 text and appendix |
 | `TC-REL-005` | Law 4 (Third-Party Notice Parity) | `THIRD_PARTY_NOTICES.md` and `.goreleaser.yaml` archive audit | Covers direct `go.mod` dependencies and bundles notices |
 | `TC-REL-006` | Law 6 (Trademark & Logo Carve-Out) | `NOTICE` corporate attribution audit | Preserves trademark shield and logo carve-out cleanly |
 | `TC-REL-007` | Law 7 (DCO Contribution Provenance) | `CONTRIBUTING.md` and PR template audit | Requires Developer Certificate of Origin sign-off |
-| `TC-REL-009` | Law 2 (Verify-Before-Release CI) | `.github/workflows` unified pipeline audit | Executes unit suites and 42 DoD gates before GoReleaser |
+| `TC-REL-009` | Law 2 (Verify-Before-Release CI) | `.github/workflows` unified pipeline audit | Executes unit suites and all registered DoD gates before GoReleaser |
 | `TC-REL-010` | Law 5 (POSIX Uninstall Script) | `uninstall.sh` static shell audit | Purges canonical `NOMOS_HOME` under POSIX `sh` |
 | `TC-REL-011` | Law 6 (Open-Core Issue Template) | `.github/ISSUE_TEMPLATE` bug report audit | Excludes sovereign plugins and lists Tier 1 environments |
 | `TC-REL-012` | Law 4 (Open-Core README Provenance) | `README.md` open-core architecture audit | Links `arXiv:2610.32285` and receipt-gated memory cleanly |
@@ -506,7 +573,7 @@ type UpdateCheckCache struct {
 | CapBAC task lease enforcement (`capbac.Lease`) | `substrate/src/nomos/core/capbac/lease.go` | `Cell 1.3 (capbac_lease)` |
 | Worktree lifecycle, 2PC sync & Git Notes receipts | `substrate/cli/cmd_task.go`, `substrate/cli/cmd_task_sync.go`, `substrate/src/nomos/modules/task/git_notes.go` | `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)` |
 | Ambient provider lifecycle hooks (`nomos hook`) | `substrate/cli/hookcmd/` | `Cell 1.2 (phase_discipline)`, `Cell 3.2 (hermetic_worktree)` |
-| OASIS SARIF 2.1.0 & offline CI workflow scaffolding (`#SarifLog`) | `substrate/src/nomos/modules/verify/sarif/sarif.go`, `substrate/cli/selfupdate/cmd_init_ci.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 6.3 (canonical_singularity)` |
-| Zero-dependency read-only MCP stdio server (`#MCPRequest`, `#MCPResponse`) | `substrate/cli/mcpcmd/mcp.go`, `substrate/cli/mcpcmd/mcp_tools.go` | `Cell 1.3 (capbac_lease)`, `Cell 6.3 (canonical_singularity)` |
+| OASIS SARIF 2.1.0 & offline CI workflow scaffolding (`#SarifLog`) | `substrate/src/nomos/modules/verify/prproof/sarif.go`, `substrate/cli/initcmd/cmd_init_ci.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 6.3 (canonical_singularity)` |
+| Zero-dependency read-only MCP stdio server (`#MCPRequest`, `#MCPResponse`) | `substrate/cli/inspectcmd/mcp.go`, `substrate/cli/inspectcmd/mcp_tools.go` | `Cell 1.3 (capbac_lease)`, `Cell 6.3 (canonical_singularity)` |
 
-Run `nomos verify` to execute all 42 Definition of Done quality gates and confirm exit code `0`.
+Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.

@@ -2,6 +2,7 @@
 package workspace
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,31 +12,21 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 )
 
-// SanitizedGitEnv returns the current operating system environment stripped of all Git hook variables.
-// This prevents child git processes from accidentally inheriting host repository context.
+// SanitizedGitEnv returns the current operating system environment scrubbed of untrusted GIT_* overrides.
+// Only data-only identity and TLS CA variables are retained, and GIT_TERMINAL_PROMPT=0 is pinned.
 func SanitizedGitEnv() []string {
-	var env []string
-	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "GIT_DIR=") ||
-			strings.HasPrefix(e, "GIT_WORK_TREE=") ||
-			strings.HasPrefix(e, "GIT_INDEX_FILE=") ||
-			strings.HasPrefix(e, "GIT_OBJECT_DIRECTORY=") ||
-			strings.HasPrefix(e, "GIT_ALTERNATE_OBJECT_DIRECTORIES=") ||
-			strings.HasPrefix(e, "GIT_COMMON_DIR=") ||
-			strings.HasPrefix(e, "GIT_PREFIX=") ||
-			strings.HasPrefix(e, "NOMOS_COMMIT_IN_PROGRESS=") {
-			continue
-		}
-		env = append(env, e)
-	}
-	return env
+	return sanitizeGitEnvForSubcmd("")
 }
 
-// SafeGitCommand creates an *exec.Cmd targeting the specified directory with sanitized environment variables.
+// SafeGitCommand creates an *exec.Cmd targeting dir with hostile-repo config pins and scrubbed environment.
 func SafeGitCommand(dir string, args ...string) *exec.Cmd {
-	cmd := exec.Command("git", args...)
+	hardenedArgs, env, err := prepareHardenedGitInvocation(dir, args)
+	if err != nil {
+		return &exec.Cmd{Path: "git", Args: append([]string{"git"}, args...), Dir: dir, Err: err}
+	}
+	cmd := exec.Command("git", hardenedArgs...)
 	cmd.Dir = dir
-	cmd.Env = SanitizedGitEnv()
+	cmd.Env = env
 	return cmd
 }
 
@@ -45,9 +36,30 @@ func RunSafeGit(dir string, args ...string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
+// SafeGitCommandContext creates a context-bounded *exec.Cmd targeting dir with hostile-repo config pins and scrubbed environment.
+func SafeGitCommandContext(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	hardenedArgs, env, err := prepareHardenedGitInvocation(dir, args)
+	if err != nil {
+		return &exec.Cmd{Path: "git", Args: append([]string{"git"}, args...), Dir: dir, Err: err}
+	}
+	cmd := exec.CommandContext(ctx, "git", hardenedArgs...)
+	cmd.Dir = dir
+	cmd.Env = env
+	return cmd
+}
+
+// RunSafeGitContext executes a context-bounded git command in dir with a scrubbed environment.
+func RunSafeGitContext(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := SafeGitCommandContext(ctx, dir, args...)
+	return cmd.CombinedOutput()
+}
+
 // FindRepoRoot discovers the root git repository directory containing the primary .git directory,
-// correctly resolving through transient worktrees and subdirectories.
+// rejecting hostile .git symlinks and escaping gitdir pointers before invoking git.
 func FindRepoRoot(startDir string) (string, error) {
+	if _, topoErr := validateSafeDotGitTopology(startDir, constants.CmdRevParse, nil); topoErr != nil {
+		return "", topoErr
+	}
 	if root, err := findGitCommonDir(startDir); err == nil {
 		return root, nil
 	}
@@ -86,7 +98,7 @@ func findGitCommonDir(startDir string) (string, error) {
 		gitCommon = filepath.Join(base, gitCommon)
 	}
 	repoRoot := filepath.Clean(filepath.Dir(gitCommon))
-	if _, statErr := os.Stat(filepath.Join(repoRoot, ".git")); statErr == nil {
+	if isGitDir(repoRoot) {
 		return repoRoot, nil
 	}
 	return "", types.NewNomosError(types.ErrCodeBoundary, "git common dir invalid")
@@ -113,9 +125,10 @@ func walkUpForGitDir(startDir string) (string, error) {
 	return "", types.NewNomosError(types.ErrCodeBoundary, "unable to determine repository root")
 }
 
+// isGitDir reports whether dir contains a real, non-symlink .git directory.
 func isGitDir(dir string) bool {
-	fi, statErr := os.Stat(filepath.Join(dir, ".git"))
-	return statErr == nil && fi.IsDir()
+	fi, statErr := os.Lstat(filepath.Join(dir, gitDirName))
+	return statErr == nil && fi.Mode()&os.ModeSymlink == 0 && fi.IsDir()
 }
 
 // TestingHelper abstracts testing.TB without requiring testing package imports in production code.

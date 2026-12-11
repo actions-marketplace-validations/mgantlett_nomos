@@ -1,4 +1,3 @@
-// Package prproof builds the 15-Second Architectural Intent Brief for human merge-gate decisions (Law 2 & Law 4).
 // @intent nomos_intent_traceability_spec.md
 package prproof
 

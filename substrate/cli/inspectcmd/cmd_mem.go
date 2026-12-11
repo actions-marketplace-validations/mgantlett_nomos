@@ -1,22 +1,25 @@
-// Package inspectcmd implements Tier 1 agent adapters, software physics telemetry,
-// release readiness, upgrades, and CLI command dispatch contracts.
 package inspectcmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/spf13/cobra"
 )
+
+func bindMemScopeFlags(cmd *cobra.Command, project *string, jsonOutput *bool) {
+	cmd.Flags().StringVarP(project, tui.FlagNameProject, "p", "", "Repository identifier or path override")
+	cmd.Flags().BoolVar(jsonOutput, tui.FlagNameJSON, false, "Output structured JSON")
+}
 
 // NewMemCmd creates the authoritative 'nomos mem' command hierarchy.
 func NewMemCmd() *cobra.Command {
@@ -27,11 +30,7 @@ func NewMemCmd() *cobra.Command {
 axioms, and architectural decisions with hybrid subword, lexical, and optional local embedding recall.`,
 		Example: tui.HelpMemExample,
 	}
-
-	cmd.AddCommand(NewMemSaveCmd())
-	cmd.AddCommand(newMemRecallCmd())
-	cmd.AddCommand(newMemListCmd())
-	cmd.AddCommand(newMemDismissCmd())
+	cmd.AddCommand(NewMemSaveCmd(), newMemRecallCmd(), newMemListCmd(), newMemDismissCmd())
 	return cmd
 }
 
@@ -39,21 +38,16 @@ axioms, and architectural decisions with hybrid subword, lexical, and optional l
 func NewMemSaveCmd() *cobra.Command {
 	var kind, topic, project string
 	var jsonOutput bool
-
 	cmd := &cobra.Command{
-		Use:     "save <content>",
-		Short:   "Save knowledge reflection or lesson into Nomos Mneme",
-		Long:    tui.HelpMemSaveLong,
-		Example: tui.HelpMemSaveExample,
-		Args:    cobra.ExactArgs(1),
+		Use: "save <content>", Short: "Save knowledge reflection or lesson into Nomos Mneme",
+		Long: tui.HelpMemSaveLong, Example: tui.HelpMemSaveExample, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMemSave(cmd.OutOrStdout(), args[0], kind, topic, project, jsonOutput)
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", string(mem.KindReflection), "Advisory kind of memory (reflection, axiom, decision)")
 	cmd.Flags().StringVar(&topic, "topic", "General", "Topic identifier")
-	cmd.Flags().StringVarP(&project, tui.FlagNameProject, "p", "", "Repository identifier (defaults to active repo)")
-	cmd.Flags().BoolVar(&jsonOutput, tui.FlagNameJSON, false, "Emit saved memory record as structured JSON")
+	bindMemScopeFlags(cmd, &project, &jsonOutput)
 	return cmd
 }
 
@@ -61,31 +55,13 @@ func runMemSave(out io.Writer, content, kind, topic, project string, jsonOutput 
 	if vErr := mem.ValidateAdvisoryWriteKind(mem.MemoryKind(kind)); vErr != nil {
 		return vErr
 	}
-	store, err := mem.NewStore(config.ResolveMnemeDBPath())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// safe to continue
-		}
-	}()
-
-	repoID := project
-	if repoID == "" {
-		repoID = ResolveCurrentRepoID()
-	}
-	m := &mem.Memory{RepoID: repoID, Kind: mem.MemoryKind(kind), Topic: topic, Content: content}
-	if err := store.Save(m); err != nil {
+	m := &mem.Memory{RepoID: nonEmptyOr(project, ResolveCurrentRepoID()), Kind: mem.MemoryKind(kind), Topic: topic, Content: content}
+	if err := withMnemeStore(func(store *mem.Store) error { return store.Save(m) }); err != nil {
 		return err
 	}
 	if jsonOutput {
-		if data, mErr := json.MarshalIndent(m, "", "  "); mErr == nil {
-			fmt.Fprintln(out, string(data))
-			return nil
-		}
+		return writeIndentedJSON(out, m)
 	}
-
 	fmt.Printf("🧠 %s #%d saved [%s/%s]: %s\n",
 		tui.UiSuccessStyle.Render("Nomos Mneme memory"), m.ID,
 		tui.UiSubstrateStyle.Render(m.RepoID), tui.UiValueStyle.Render(m.Topic),
@@ -96,201 +72,148 @@ func runMemSave(out io.Writer, content, kind, topic, project string, jsonOutput 
 	return nil
 }
 
-type recallArgs struct {
-	topic, kind, project string
-	limit                int
-	jsonOutput           bool
-	crossRepo            bool
-}
-
-func runMemRecall(query string, r recallArgs) error {
-	store, err := mem.NewStore(config.ResolveMnemeDBPath())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// safe to continue
-		}
-	}()
-
-	repoID := r.project
-	if !r.crossRepo && repoID == "" {
-		repoID = ResolveCurrentRepoID()
-	}
-
-	opts := mem.SearchOptions{
-		Limit:            r.limit,
-		Kind:             mem.MemoryKind(r.kind),
-		Topic:            r.topic,
-		RepoID:           repoID,
-		IncludeCrossRepo: r.crossRepo,
-		ReadOnly:         true,
-	}
-	results, err := store.SearchWithOptions(query, opts)
-	if err != nil {
-		return err
-	}
-
-	if r.jsonOutput {
-		data, mErr := json.MarshalIndent(results, "", "  ")
-		if mErr != nil {
-			return types.NewNomosError(types.ErrCodeCore, "failed marshaling json: %v", mErr)
-		}
-		fmt.Println(string(data))
-		return nil
-	}
-
-	renderRecallResults(query, results)
-	return nil
-}
-
 func newMemRecallCmd() *cobra.Command {
-	var r recallArgs
+	var topic, kind, project string
+	var limit int
+	var jsonOutput, crossRepo bool
 	cmd := &cobra.Command{
-		Use:     "recall <query>",
-		Short:   "Search Nomos Mneme memory using hybrid subword and lexical relevance",
-		Long:    tui.HelpMemRecallLong,
-		Example: tui.HelpMemRecallExample,
-		Args:    cobra.ExactArgs(1),
+		Use: "recall <query>", Short: "Search Nomos Mneme memory using hybrid subword and lexical relevance",
+		Long: tui.HelpMemRecallLong, Example: tui.HelpMemRecallExample, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemRecall(args[0], r)
+			repoID := project
+			if !crossRepo && repoID == "" {
+				repoID = ResolveCurrentRepoID()
+			}
+			opts := mem.SearchOptions{
+				Limit: limit, Kind: mem.MemoryKind(kind), Topic: topic,
+				RepoID: repoID, RepoRoot: resolveRecallRepoRoot(repoID, crossRepo),
+				IncludeCrossRepo: crossRepo, ReadOnly: true,
+			}
+			return execMemRecallCmd(cmd.OutOrStdout(), args[0], opts, jsonOutput)
 		},
 	}
-	cmd.Flags().StringVar(&r.topic, "topic", "", "Filter memories by topic")
-	cmd.Flags().StringVar(&r.kind, "kind", "", "Filter memories by kind")
-	cmd.Flags().StringVarP(&r.project, tui.FlagNameProject, "p", "", "Filter memories by repository ID")
-	cmd.Flags().BoolVarP(&r.crossRepo, "cross-repo", "A", false, "Search across all repositories")
-	cmd.Flags().IntVarP(&r.limit, tui.FlagNameLimit, "n", 5, "Maximum matches to return")
-	cmd.Flags().BoolVar(&r.jsonOutput, tui.FlagNameJSON, false, "Output results in JSON format")
+	cmd.Flags().StringVar(&topic, "topic", "", "Filter memories by topic")
+	cmd.Flags().StringVar(&kind, "kind", "", "Filter memories by kind")
+	cmd.Flags().BoolVarP(&crossRepo, "cross-repo", "A", false, "Search across all repositories")
+	cmd.Flags().IntVarP(&limit, tui.FlagNameLimit, "n", 5, "Maximum matches to return")
+	bindMemScopeFlags(cmd, &project, &jsonOutput)
 	return cmd
 }
 
-func renderRecallResults(query string, results []*mem.SearchResult) {
-	fmt.Printf("%s %s\n",
-		tui.RenderBrandTitle("🧠 Nomos Mneme Episodic Recall:"),
-		tui.UiBoldValueStyle.Render(fmt.Sprintf("%q", query)))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
+func execMemRecallCmd(out io.Writer, query string, opts mem.SearchOptions, jsonOutput bool) error {
+	var results []*mem.SearchResult
+	if err := withMnemeStore(func(store *mem.Store) error {
+		var sErr error
+		results, sErr = store.SearchWithOptions(query, opts)
+		return sErr
+	}); err != nil {
+		return err
+	}
+	if jsonOutput {
+		return writeIndentedJSON(out, results)
+	}
+	renderRecallResults(out, query, results)
+	return nil
+}
+
+func resolveRecallRepoRoot(repoID string, crossRepo bool) string {
+	if crossRepo {
+		return ""
+	}
+	root, err := workspace.FindRepoRoot("")
+	if err != nil {
+		return ""
+	}
+	clean := filepath.Clean(root)
+	if strings.TrimSpace(repoID) != "" && !strings.EqualFold(filepath.Base(clean), strings.TrimSpace(repoID)) {
+		return ""
+	}
+	return clean
+}
+
+func renderRecallResults(out io.Writer, query string, results []*mem.SearchResult) {
+	fmt.Fprintf(out, "%s %s\n%s\n", tui.RenderBrandTitle("🧠 Nomos Mneme Episodic Recall:"),
+		tui.UiBoldValueStyle.Render(fmt.Sprintf("%q", query)), tui.UiRule(tui.RuleNarrow))
 	if len(results) == 0 {
-		fmt.Printf("  %s\n", tui.UiMutedStyle.Render("No matching memories found."))
-		fmt.Println(tui.UiRule(tui.RuleNarrow))
+		fmt.Fprintf(out, "  %s\n%s\n", tui.UiMutedStyle.Render("No matching memories found."), tui.UiRule(tui.RuleNarrow))
 		return
 	}
 	for i, r := range results {
-		fmt.Printf("  %s %s %s %s\n",
-			tui.UiMutedStyle.Render(fmt.Sprintf("%d.", i+1)),
-			tui.UiSuccessStyle.Render(fmt.Sprintf("[%.2f]", r.Score)),
-			tui.UiCommandStyle.Render(fmt.Sprintf("#%d", r.Memory.ID)),
-			tui.UiLabelStyle.Render(fmt.Sprintf("(%s · %s)", r.Memory.Kind, r.Memory.Topic)))
-		fmt.Printf("     %s\n", tui.UiValueStyle.Render(r.Snippet))
+		meta := fmt.Sprintf("(%s · %s)", r.Memory.Kind, r.Memory.Topic)
+		if !r.Memory.CreatedAt.IsZero() {
+			meta = fmt.Sprintf("(%s · %s · %s)", r.Memory.Kind, r.Memory.Topic, r.Memory.CreatedAt.UTC().Format("2006-01-02"))
+		}
+		fmt.Fprintf(out, "  %s %s %s %s\n     %s\n",
+			tui.UiMutedStyle.Render(fmt.Sprintf("%d.", i+1)), tui.UiSuccessStyle.Render(fmt.Sprintf("[%.2f]", r.Score)),
+			tui.UiCommandStyle.Render(fmt.Sprintf("#%d", r.Memory.ID)), tui.UiLabelStyle.Render(meta),
+			tui.UiValueStyle.Render(r.Snippet))
 		for _, g := range r.Guardrails {
-			fmt.Printf("     %s %s\n",
+			fmt.Fprintf(out, "     %s %s\n",
 				tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  [%s #%d]", g.Relation, g.MemoryID)),
 				tui.UiMutedStyle.Render(g.Summary))
 		}
 	}
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
-	fmt.Printf("%s\n", tui.UiFooterStyle.Render(fmt.Sprintf("Found %d relevant memory record(s)", len(results))))
+	fmt.Fprintf(out, "%s\n%s\n", tui.UiRule(tui.RuleNarrow),
+		tui.UiFooterStyle.Render(fmt.Sprintf("Found %d relevant memory record(s)", len(results))))
 }
 
-type listArgs struct {
-	taskID, kind, topic, project, status string
-	listAll, jsonOutput                  bool
-	limit                                int
+func newMemListCmd() *cobra.Command {
+	var taskID, kind, topic, project, status string
+	var listAll, jsonOutput bool
+	var limit int
+	cmd := &cobra.Command{
+		Use: "list", Short: "List and inspect stored Nomos Mneme memories",
+		Long: tui.HelpMemListLong, Example: tui.HelpMemListExample,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			statusFilter, sErr := resolveMemListStatusFilter(status)
+			if sErr != nil {
+				return sErr
+			}
+			repoID := project
+			if !listAll && repoID == "" {
+				repoID = ResolveCurrentRepoID()
+			}
+			return execMemListCmd(cmd.OutOrStdout(), mem.MemoryFilter{
+				TaskID: taskID, Kind: mem.MemoryKind(kind), Topic: topic,
+				Status: statusFilter, RepoID: repoID, IncludeCrossRepo: listAll, Limit: limit,
+			}, jsonOutput)
+		},
+	}
+	cmd.Flags().StringVar(&taskID, "task", "", "Filter by task ID")
+	cmd.Flags().StringVar(&kind, "kind", "", "Filter by kind")
+	cmd.Flags().StringVar(&topic, "topic", "", "Filter by topic")
+	cmd.Flags().StringVar(&status, "status", string(mem.StatusActive), "Filter by lifecycle status (active, superseded, tombstoned, or all)")
+	cmd.Flags().BoolVarP(&listAll, "all", "A", false, "Show memories across all repositories")
+	cmd.Flags().IntVarP(&limit, tui.FlagNameLimit, "n", 20, "Maximum records to return")
+	bindMemScopeFlags(cmd, &project, &jsonOutput)
+	return cmd
 }
 
-func runMemList(out io.Writer, l listArgs) error {
-	statusFilter, sErr := resolveMemListStatusFilter(l.status)
-	if sErr != nil {
-		return sErr
-	}
-	repoID := l.project
-	if !l.listAll && repoID == "" {
-		repoID = ResolveCurrentRepoID()
-	}
-
-	store, err := mem.NewStore(config.ResolveMnemeDBPath())
-	if err != nil {
+func execMemListCmd(out io.Writer, filter mem.MemoryFilter, jsonOutput bool) error {
+	var memories []*mem.Memory
+	if err := withMnemeStore(func(store *mem.Store) error {
+		var qErr error
+		memories, qErr = store.Query(filter)
+		return qErr
+	}); err != nil {
 		return err
 	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// safe to continue
-		}
-	}()
-
-	filter := mem.MemoryFilter{
-		TaskID:           l.taskID,
-		Kind:             mem.MemoryKind(l.kind),
-		Topic:            l.topic,
-		Status:           statusFilter,
-		RepoID:           repoID,
-		IncludeCrossRepo: l.listAll,
-		Limit:            l.limit,
+	if jsonOutput {
+		return writeIndentedJSON(out, memories)
 	}
-	memories, err := store.Query(filter)
-	if err != nil {
-		return err
-	}
-
-	if l.jsonOutput {
-		data, mErr := json.MarshalIndent(memories, "", "  ")
-		if mErr != nil {
-			return types.NewNomosError(types.ErrCodeCore, "failed marshaling json: %v", mErr)
-		}
-		fmt.Fprintln(out, string(data))
-		return nil
-	}
-
 	renderMemoryList(out, memories)
 	return nil
 }
 
-func newMemListCmd() *cobra.Command {
-	var l listArgs
-	cmd := &cobra.Command{
-		Use:     "list",
-		Short:   "List and inspect stored Nomos Mneme memories",
-		Long:    tui.HelpMemListLong,
-		Example: tui.HelpMemListExample,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemList(cmd.OutOrStdout(), l)
-		},
-	}
-	cmd.Flags().StringVar(&l.taskID, "task", "", "Filter by task ID")
-	cmd.Flags().StringVar(&l.kind, "kind", "", "Filter by kind")
-	cmd.Flags().StringVar(&l.topic, "topic", "", "Filter by topic")
-	cmd.Flags().StringVar(&l.status, "status", string(mem.StatusActive), "Filter by lifecycle status (active, superseded, tombstoned, or all)")
-	cmd.Flags().StringVarP(&l.project, tui.FlagNameProject, "p", "", "Filter by repository ID")
-	cmd.Flags().BoolVarP(&l.listAll, "all", "A", false, "Show memories across all repositories")
-	cmd.Flags().IntVarP(&l.limit, tui.FlagNameLimit, "n", 20, "Maximum records to return")
-	cmd.Flags().BoolVar(&l.jsonOutput, tui.FlagNameJSON, false, "Output results in JSON format")
-	return cmd
-}
-
 func renderMemoryList(out io.Writer, memories []*mem.Memory) {
-	fmt.Fprintf(out, "%s %s\n",
-		tui.RenderBrandTitle("🧠 Nomos Mneme Memory Records"),
-		tui.UiMutedStyle.Render(fmt.Sprintf("(%d found)", len(memories))))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
+	fmt.Fprintf(out, "%s %s\n%s\n", tui.RenderBrandTitle("🧠 Nomos Mneme Memory Records"),
+		tui.UiMutedStyle.Render(fmt.Sprintf("(%d found)", len(memories))), tui.UiRule(tui.RuleWide))
 	if len(memories) == 0 {
-		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("No matching memories found."))
-		fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
+		fmt.Fprintf(out, "  %s\n%s\n", tui.UiMutedStyle.Render("No matching memories found."), tui.UiRule(tui.RuleWide))
 		return
 	}
 	for _, m := range memories {
-		taskStr := m.TaskID
-		if taskStr == "" {
-			taskStr = "-"
-		}
-		repoTag := m.RepoID
-		if repoTag == "" {
-			repoTag = "global"
-		}
-		statusTag := string(m.Status)
-		if statusTag == "" {
-			statusTag = string(mem.StatusActive)
-		}
+		taskStr := nonEmptyOr(m.TaskID, "-")
 		snippet := strings.ReplaceAll(m.Content, "\n", " ")
 		if len(snippet) > 60 {
 			snippet = snippet[:57] + "..."
@@ -298,8 +221,8 @@ func renderMemoryList(out io.Writer, memories []*mem.Memory) {
 		fmt.Fprintf(out, "  %s %s %s %s %s %s: %s\n",
 			tui.PadStyled(fmt.Sprintf("#%d", m.ID), 6, tui.UiCommandStyle),
 			tui.PadStyled("["+string(m.Kind)+"]", 12, tui.UiIntentStyle),
-			tui.PadStyled("["+statusTag+"]", 12, tui.UiMutedStyle),
-			tui.PadStyled("["+repoTag+"]", 14, tui.UiSubstrateStyle),
+			tui.PadStyled("["+nonEmptyOr(string(m.Status), string(mem.StatusActive))+"]", 12, tui.UiMutedStyle),
+			tui.PadStyled("["+nonEmptyOr(m.RepoID, "global")+"]", 14, tui.UiSubstrateStyle),
 			tui.PadStyled("["+taskStr+"]", 10, tui.TaskKeyStyleFor(taskStr)),
 			tui.PadStyled("("+m.Topic+")", 22, tui.UiLabelStyle),
 			tui.UiValueStyle.Render(snippet))
@@ -307,14 +230,156 @@ func renderMemoryList(out io.Writer, memories []*mem.Memory) {
 	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
 }
 
+func newMemDismissCmd() *cobra.Command {
+	var stale, jsonOutput bool
+	var project string
+	cmd := &cobra.Command{
+		Use: "dismiss [id...]", Short: "Dismiss graduated or obsolete Nomos Mneme memory records",
+		Long: tui.HelpMemDismissLong, Example: tui.HelpMemDismissExample, Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if stale {
+				if len(args) > 0 {
+					return types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine explicit memory IDs with --stale")
+				}
+				return runMemDismissStale(cmd.OutOrStdout(), project, jsonOutput)
+			}
+			return runMemDismiss(cmd.OutOrStdout(), args, jsonOutput)
+		},
+	}
+	cmd.Flags().BoolVar(&stale, "stale", false, "Sweep and tombstone orphaned filesystem-scoped pitfalls and patterns")
+	bindMemScopeFlags(cmd, &project, &jsonOutput)
+	return cmd
+}
+
+func runMemDismissStale(out io.Writer, project string, jsonOutput bool) error {
+	repoRoot, repoID, err := resolveDismissStaleTarget(project)
+	if err != nil {
+		return err
+	}
+	dismissed := []*mem.Memory{}
+	if sErr := withMnemeStore(func(store *mem.Store) error {
+		if res := mem.DismissStaleRepoMemories(store, repoRoot, repoID, time.Now().UTC()); res != nil {
+			dismissed = res
+		}
+		if _, mErr := store.Maintain(mem.MaintainOptions{}); mErr != nil {
+			// Best-effort compaction after stale sweep.
+		}
+		return nil
+	}); sErr != nil {
+		return sErr
+	}
+	return emitDismissResult(out, dismissed, repoID, jsonOutput)
+}
+
+func runMemDismiss(out io.Writer, rawArgs []string, jsonOutput bool) error {
+	ids, err := parseMemoryDismissIDs(rawArgs)
+	if err != nil {
+		return err
+	}
+	dismissed := make([]*mem.Memory, 0, len(ids))
+	if sErr := withMnemeStore(func(store *mem.Store) error {
+		for _, id := range ids {
+			rec, dErr := store.Dismiss(id)
+			if dErr != nil {
+				return dErr
+			}
+			dismissed = append(dismissed, rec)
+		}
+		return nil
+	}); sErr != nil {
+		return sErr
+	}
+	return emitDismissResult(out, dismissed, "", jsonOutput)
+}
+
+func emitDismissResult(out io.Writer, dismissed []*mem.Memory, staleRepoID string, jsonOutput bool) error {
+	if jsonOutput {
+		return writeIndentedJSON(out, dismissed)
+	}
+	if len(dismissed) == 0 && staleRepoID != "" {
+		fmt.Fprintf(out, "✅ %s in %s\n",
+			tui.UiSuccessStyle.Render("Zero stale filesystem-scoped memories found"),
+			tui.UiSubstrateStyle.Render(staleRepoID))
+		return nil
+	}
+	for _, rec := range dismissed {
+		fmt.Fprintf(out, "🗃️  %s #%d [%s/%s] (%s)\n",
+			tui.UiSuccessStyle.Render("Dismissed memory"), rec.ID,
+			tui.UiSubstrateStyle.Render(rec.RepoID), tui.UiValueStyle.Render(rec.Topic),
+			tui.UiMutedStyle.Render(string(rec.Status)))
+	}
+	return nil
+}
+
+func resolveDismissStaleTarget(project string) (string, string, error) {
+	trimmed := strings.TrimSpace(project)
+	if trimmed == "" {
+		clean := filepath.Clean(resolveTargetDir(""))
+		return clean, filepath.Base(clean), nil
+	}
+	if fi, err := os.Stat(trimmed); err == nil && fi.IsDir() {
+		if abs, aErr := filepath.Abs(trimmed); aErr == nil {
+			return abs, filepath.Base(abs), nil
+		}
+	}
+	if curRoot, err := workspace.FindRepoRoot(""); err == nil {
+		cleanCur := filepath.Clean(curRoot)
+		if strings.EqualFold(filepath.Base(cleanCur), trimmed) {
+			return cleanCur, filepath.Base(cleanCur), nil
+		}
+		sibling := filepath.Join(filepath.Dir(cleanCur), trimmed)
+		if fi, sErr := os.Stat(sibling); sErr == nil && fi.IsDir() {
+			return sibling, filepath.Base(sibling), nil
+		}
+	}
+	return "", "", types.NewNomosError(types.ErrCodeValidationFailed, "repository checkout not found for %q", trimmed).
+		WithRemedy("pass an active repository checkout directory or run inside the target repository")
+}
+
+func parseMemoryDismissIDs(rawArgs []string) ([]int, error) {
+	seen := make(map[int]bool, len(rawArgs))
+	var ids []int
+	for _, raw := range rawArgs {
+		for _, tok := range strings.Split(raw, ",") {
+			clean := strings.TrimPrefix(strings.TrimSpace(tok), "#")
+			if clean == "" {
+				continue
+			}
+			id, err := strconv.Atoi(clean)
+			if err != nil || id <= 0 {
+				return nil, types.NewNomosError(types.ErrCodeValidationFailed, "invalid memory ID %q: must be a positive integer", tok).
+					WithRemedy("run 'nomos mem list' to inspect valid numeric memory IDs")
+			}
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil, types.NewNomosError(types.ErrCodeValidationFailed, "at least one numeric memory ID or --stale is required")
+	}
+	return ids, nil
+}
+
+func resolveMemListStatusFilter(raw string) (mem.MemoryStatus, error) {
+	switch s := strings.ToLower(strings.TrimSpace(raw)); s {
+	case "", string(mem.StatusActive):
+		return mem.StatusActive, nil
+	case string(mem.StatusSuperseded), string(mem.StatusTombstoned):
+		return mem.MemoryStatus(s), nil
+	case "all":
+		return "", nil
+	default:
+		return "", types.NewNomosError(types.ErrCodeValidationFailed,
+			"invalid memory status %q: expected active, superseded, tombstoned, or all", raw)
+	}
+}
+
 // ResolveCurrentRepoID executes deterministic inspectcmd verification logic (@intent task_lifecycle_cli_spec.md).
 func ResolveCurrentRepoID() string {
-	if repoRoot, err := workspace.FindRepoRoot(""); err == nil {
-		return filepath.Base(filepath.Clean(repoRoot))
+	if root := resolveTargetDir(""); root != "." {
+		return filepath.Base(filepath.Clean(root))
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "nomos"
-	}
-	return filepath.Base(filepath.Clean(cwd))
+	return "nomos"
 }

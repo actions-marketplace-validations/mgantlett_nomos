@@ -144,3 +144,31 @@ func TestCompoundHeredocAndTmpScratchTestsAllowed(t *testing.T) {
 		}
 	}
 }
+
+// @verifies TC-BG-16
+func TestContainerSelfKillGuardCLI(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	ws := t.TempDir()
+
+	outDeny := executeHookCmd(t, []string{"pre-tool", "--container-sandbox"}, map[string]any{
+		"session_id":      "self-kill-deny",
+		"hook_event_name": "PreToolUse",
+		"cwd":             ws,
+		"tool_name":       "Bash",
+		"tool_input":      map[string]any{"command": `ps -eo pid,args | grep "[t]rajectory_api" | awk '{print $1}' | xargs -r kill -9`},
+	})
+	if !strings.Contains(outDeny, `"deny"`) || !strings.Contains(outDeny, "Container Self-SIGKILL Guard") {
+		t.Fatalf("expected container self-SIGKILL guard deny, got %s", outDeny)
+	}
+
+	outAllow := executeHookCmd(t, []string{"pre-tool", "--container-sandbox"}, map[string]any{
+		"session_id":      "self-kill-allow",
+		"hook_event_name": "PreToolUse",
+		"cwd":             ws,
+		"tool_name":       "Bash",
+		"tool_input":      map[string]any{"command": `lsof -ti :8765 | xargs -r kill -9`},
+	})
+	if strings.Contains(outAllow, `"deny"`) {
+		t.Fatalf("expected port-targeted lsof kill to be allowed, got %s", outAllow)
+	}
+}

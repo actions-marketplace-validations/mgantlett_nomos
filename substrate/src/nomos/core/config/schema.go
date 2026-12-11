@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
 )
 
 const (
@@ -36,6 +38,8 @@ type JSONSchemaNode struct {
 var configFieldDescriptions = map[string]string{
 	"project":                      "Canonical repository or project identifier.",
 	"default_branch":               "Protected trunk branch name (default: main).",
+	"locale":                       "Display language for human-facing CLI output: en (default), pl (Polish), or pt-br (Brazilian Portuguese).",
+	"go_build_tags":                "Optional Go compiler build tags passed via -tags when nomos task sync recompiles substrate binaries into GOBIN.",
 	"governance":                   "Boundary enforcement and Definition of Done quality gate policies.",
 	"boundary":                     "Package import and CLI command boundary protections.",
 	"enforce":                      "Enforce declared boundary constraints during verification.",
@@ -63,7 +67,11 @@ var configFieldDescriptions = map[string]string{
 	"corpus_command":               "Optional shell command executed during GoToolchainGate to assert zero regressions against a reference corpus.",
 	"polyglot_toolchains":          "Enable automatic polyglot test/linter toolchain discovery.",
 	"forbid_suppressions":          "Reject net-new linter suppression pragmas and type-escape hatches in modified non-test source files (default: true).",
+	"forbid_assertion_weakening":   "Reject net assertion stripping, Fatal-to-Log downgrades, and test-case deletion in modified pre-existing test suites (default: true).",
+	"approved_test_deletions":      "Explicit human-approved verification suite paths, globs, or path::TestSymbol entries permitted to be deleted from baseline.",
 	"immutable_test_paths":         "Workspace-relative verification suite globs that remain write-protected across every SUB-* task.",
+	"ask_first_paths":              "Workspace-relative path globs that emit a PreToolUse ask decision requiring operator approval before mutation.",
+	"federated_consumers":          "Optional local sibling consumer repository paths scanned by nomos verify --impact for downstream breakage.",
 	"benchmark_ratchet":            "Opt-in runtime benchmark regression gate enforcing bounded latency and allocation budgets.",
 	"command":                      "Shell command executed to collect Go -bench or JSON runtime metrics.",
 	"baseline_file":                "Workspace-relative JSON file recording pinned benchmark baseline metrics (default: nomos.bench.baseline.json).",
@@ -76,6 +84,7 @@ var configFieldDescriptions = map[string]string{
 	"from":                         "Workspace-relative source file glob governed by this boundary rule.",
 	"forbid_imports":               "Import path patterns disallowed from matching source files.",
 	"allow_only":                   "Exclusive allowlist of permitted import path patterns for matching source files.",
+	"bulkhead":                     "Enforce fault-bulkhead process-exit and panic isolation across matching auxiliary leaf boundaries.",
 	"contracts":                    "Contract schema parity, UI membrane, and ingress boundaries.",
 	"spec_roots":                   "Intent specification directories audited for contract grounding.",
 	"schema_files":                 "Generated JSON Schema artifacts verified for Go SSoT byte parity.",
@@ -105,6 +114,12 @@ var configFieldDescriptions = map[string]string{
 	"max_func_params":              "Maximum parameter count per function signature (statutory: 8).",
 	"max_magic_string_duplication": "Maximum repeated string literal occurrences per package.",
 	"max_package_files":            "Maximum non-test source files per package directory (statutory: 40).",
+	"max_package_loc":              "Maximum non-test source lines of code per package directory (statutory: 5000).",
+	"coordination":                 "Zero-SaaS multi-seat Git-ref task claim coordination settings.",
+	"mode":                         "Distributed coordination mode: local (default single-workstation ledger) or distributed (refs/nomos/claims/* CAS sync).",
+	"remote":                       "Git remote name used for distributed claim CAS synchronization (default: origin).",
+	"claim_ttl_seconds":            "Lease expiration window in seconds for distributed task claims (minimum: 60, default: 1800).",
+	"collision_policy":             "Peer-claim overlap reaction policy: advisory (default warnings) or block (fail-closed pre-tool lockout).",
 }
 
 // GenerateConfigJSONSchema synthesizes the deterministic Draft 2020-12 JSON Schema
@@ -198,6 +213,17 @@ func applyStringEnumMetadata(name string, propNode *JSONSchemaNode) {
 	case "isolation_mode":
 		propNode.Enum = []string{IsolationModeWorktree, IsolationModeBranch}
 		propNode.Default = IsolationModeWorktree
+	case "mode":
+		propNode.Enum = []string{CoordinationModeLocal, CoordinationModeDistributed}
+		propNode.Default = CoordinationModeLocal
+	case "remote":
+		propNode.Default = DefaultCoordinationRemote
+	case "collision_policy":
+		propNode.Enum = []string{CollisionPolicyAdvisory, CollisionPolicyBlock}
+		propNode.Default = CollisionPolicyAdvisory
+	case "locale":
+		propNode.Enum = []string{i18n.LocaleEN, i18n.LocalePL, i18n.LocalePTBR}
+		propNode.Default = i18n.LocaleEN
 	}
 }
 
@@ -284,5 +310,11 @@ func applyNumericBounds(fieldName string, node *JSONSchemaNode) {
 	}
 	if strings.HasPrefix(fieldName, "max_") || strings.HasPrefix(fieldName, "min_") {
 		node.Minimum = &one
+		return
+	}
+	if fieldName == "claim_ttl_seconds" {
+		minTTL := MinClaimTTLSeconds
+		node.Minimum = &minTTL
+		node.Default = DefaultClaimTTLSeconds
 	}
 }

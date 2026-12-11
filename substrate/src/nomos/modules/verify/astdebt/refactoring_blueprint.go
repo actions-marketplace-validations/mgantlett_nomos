@@ -1,4 +1,3 @@
-// Package astdebt implements Go and polyglot function seam extraction and file decomposition blueprints.
 package astdebt
 
 import (
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // MaxFunctionParams defines the maximum parameter arity before requiring a cohesive struct (#Thresholds).
@@ -74,11 +74,7 @@ func countGoFuncParams(fn *ast.FuncDecl) int {
 	}
 	count := 0
 	for _, field := range fn.Type.Params.List {
-		if len(field.Names) == 0 {
-			count++
-		} else {
-			count += len(field.Names)
-		}
+		count += max(len(field.Names), 1)
 	}
 	return count
 }
@@ -149,10 +145,7 @@ func collectStmtInputs(stmt ast.Stmt) []string {
 		}
 		return true
 	})
-	if len(list) > 4 {
-		return list[:4]
-	}
-	return list
+	return list[:min(len(list), 4)]
 }
 
 // countGoLogicalOps counts logical && and || operators inside a Go block body.
@@ -198,11 +191,8 @@ func prescribePolyglotFunctionSeams(filePath string, src []byte, funcLine int) [
 // sliceLanguageFuncBody returns lines spanning the function starting at startIdx and its final line index.
 func sliceLanguageFuncBody(ext string, lines []string, startIdx int) ([]string, int) {
 	if ext == ExtPy {
-		sigEnd := findPyDefSignatureEnd(lines, startIdx, maxInt(strings.IndexByte(lines[startIdx], '('), 0))
-		end := findPythonBlockEnd(lines, sigEnd+1, countLeadingIndentCols(lines[startIdx])) - 1
-		if end < startIdx {
-			end = startIdx
-		}
+		sigEnd := polyast.AdvancePySignatureEnd(lines, startIdx)
+		end := max(polyast.FindPythonBlockEnd(lines, sigEnd+1, polyast.CountIndent(lines[startIdx]))-1, startIdx)
 		return lines[startIdx : end+1], end
 	}
 	if ext == ExtRB || ext == ExtRake {
@@ -227,50 +217,22 @@ func sliceRubyFuncBody(lines []string, startIdx int) ([]string, int) {
 	return lines[startIdx:maxIdx], maxIdx - 1
 }
 
-// sliceBraceFuncBody slices lines across balanced outer braces outside strings and // comments.
+// sliceBraceFuncBody slices lines across balanced outer braces outside strings and comments.
 func sliceBraceFuncBody(lines []string, startIdx int) ([]string, int) {
-	depth, started, maxIdx := 0, false, MinInt(len(lines), startIdx+160)
-	for i := startIdx; i < maxIdx; i++ {
-		for _, ch := range stripStringsAndSlashComment(lines[i]) {
-			if ch == '{' {
-				depth++
-				started = true
-			} else if ch == '}' {
-				depth--
-			}
+	maxIdx := MinInt(len(lines), startIdx+160)
+	cleanSpan := strings.Split(polyast.StripCLikeLiterals(strings.Join(lines[startIdx:maxIdx], "\n"), true), "\n")
+	depth, started := 0, false
+	for off, cleaned := range cleanSpan {
+		opens, closes := strings.Count(cleaned, "{"), strings.Count(cleaned, "}")
+		if opens > 0 {
+			started = true
 		}
+		depth += opens - closes
 		if started && depth <= 0 {
-			return lines[startIdx : i+1], i
+			return lines[startIdx : startIdx+off+1], startIdx + off
 		}
 	}
 	return lines[startIdx:maxIdx], maxIdx - 1
-}
-
-// stripStringsAndSlashComment strips quotes and // line comments for brace depth counting.
-func stripStringsAndSlashComment(line string) string {
-	code, comment := splitSlashLineCommentOutsideStrings(line)
-	if comment != "" && strings.TrimSpace(code) == "" {
-		return ""
-	}
-	var b strings.Builder
-	quote, escaped := byte(0), false
-	for i := 0; i < len(code); i++ {
-		if escaped {
-			escaped = false
-			continue
-		}
-		ch := code[i]
-		if quote != 0 {
-			quote, escaped = stepSingleQuoteByte(ch, quote)
-			continue
-		}
-		if ch == '"' || ch == '\'' || ch == '`' {
-			quote = ch
-			continue
-		}
-		b.WriteByte(ch)
-	}
-	return b.String()
 }
 
 // extractPolyglotSubBlockSeams identifies oversized branch or loop blocks inside a polyglot function.
@@ -283,8 +245,7 @@ func extractPolyglotSubBlockSeams(bodyLines []string, funcStartLine int) []strin
 			continue
 		}
 		branches, endRel := measureSubBlockExtent(bodyLines, i)
-		span := endRel - i + 1
-		if branches >= 3 || span >= 12 {
+		if span := endRel - i + 1; branches >= 3 || span >= 12 {
 			seams = append(seams, fmt.Sprintf("[SEAM lines %d-%d (%s block, +%d complexity, %d LOC) -> extract pure helper]", funcStartLine+i, funcStartLine+endRel, m, branches, span))
 			i = endRel
 		}
@@ -295,13 +256,13 @@ func extractPolyglotSubBlockSeams(bodyLines []string, funcStartLine int) []strin
 // measureSubBlockExtent counts branches and line extent until indentation dedents or closes.
 func measureSubBlockExtent(bodyLines []string, startRel int) (int, int) {
 	branches := len(polyglotBranchTokenRe.FindAllStringIndex(strings.TrimSpace(bodyLines[startRel]), -1))
-	endRel, baseIndent := startRel, countLeadingIndentCols(bodyLines[startRel])
+	endRel, baseIndent := startRel, polyast.CountIndent(bodyLines[startRel])
 	for j := startRel + 1; j < len(bodyLines); j++ {
 		jt := strings.TrimSpace(bodyLines[j])
 		if jt == "" {
 			continue
 		}
-		curIndent := countLeadingIndentCols(bodyLines[j])
+		curIndent := polyast.CountIndent(bodyLines[j])
 		if curIndent <= baseIndent && jt != "}" && jt != "end" {
 			break
 		}
@@ -331,8 +292,7 @@ func PrescribeFileDecomposition(root, relPath string, src []byte, currentLOC, cu
 		parts = append(parts, delta)
 	}
 	if rep, err := AnalyzeFileDebt(relPath, src, maxComp, maxFuncLOC); err == nil && rep != nil && len(rep.Functions) > 0 {
-		fns := make([]FunctionDebt, len(rep.Functions))
-		copy(fns, rep.Functions)
+		fns := append([]FunctionDebt(nil), rep.Functions...)
 		sort.Slice(fns, func(i, j int) bool { return (fns[i].Complexity*4 + fns[i].LOC) > (fns[j].Complexity*4 + fns[j].LOC) })
 		for i := 0; i < MinInt(3, len(fns)); i++ {
 			fn := fns[i]
@@ -359,10 +319,7 @@ func computeGitBaselineDelta(root, relPath string, currentLOC, currentCDS, maxCo
 	if rep, dErr := AnalyzeFileDebt(cleanRel, out, maxComp, maxFuncLOC); dErr == nil && rep != nil {
 		mainCDS = rep.DebtScore
 	}
-	shortRef := baseRef
-	if len(shortRef) > 8 {
-		shortRef = shortRef[:8]
-	}
+	shortRef := baseRef[:min(len(baseRef), 8)]
 	msg := fmt.Sprintf("[BASELINE %s: %d LOC, %d CDS | ΔLOC %+d, ΔCDS %+d]", shortRef, mainLOC, mainCDS, currentLOC-mainLOC, currentCDS-mainCDS)
 	if mainLOC > 400 || mainCDS > 45 {
 		msg += fmt.Sprintf(" [RATCHET: restore ΔLOC <= 0 and ΔCDS <= 0 relative to baseline (%d LOC, %d CDS)]", mainLOC, mainCDS)
@@ -372,7 +329,7 @@ func computeGitBaselineDelta(root, relPath string, currentLOC, currentCDS, maxCo
 
 // resolveGitDefaultMergeBase finds the merge-base commit hash against trunk branch candidates.
 func resolveGitDefaultMergeBase(root string) string {
-	for _, ref := range []string{"main", "origin/main", "master", "origin/master"} {
+	for _, ref := range workspace.DefaultBaseBranchRefs() {
 		if out, err := workspace.RunSafeGit(root, "merge-base", "HEAD", ref); err == nil {
 			if sha := strings.TrimSpace(string(out)); sha != "" {
 				return sha
@@ -380,12 +337,4 @@ func resolveGitDefaultMergeBase(root string) string {
 		}
 	}
 	return "main"
-}
-
-// maxInt returns the larger of two integer values.
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

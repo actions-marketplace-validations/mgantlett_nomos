@@ -132,3 +132,35 @@ func TestSecretGateGitIgnoredBuildDirsVsUnignoredDirs(t *testing.T) {
 		t.Fatalf("expected unignored build/deploy.sh secret leak to fail closed")
 	}
 }
+
+func TestSecretGateSkipsCWESinksInConfiguredExcludesWhileCatchingRealKeys(t *testing.T) {
+	dir := t.TempDir()
+	nomosYAML := "project: demo\ngovernance:\n  quality_gates:\n    strict_mode: true\n    exclude:\n      - \"static/bundled\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "nomos.yaml"), []byte(nomosYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bundledDir := filepath.Join(dir, "static", "bundled")
+	if err := os.MkdirAll(bundledDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundledDir, "chunk.js"), []byte("export const a = { rejectUnauthorized: false };\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g := &SecretGate{}
+	res, err := g.Evaluate(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir})
+	if err != nil || !res.Passed {
+		t.Fatalf("expected excluded bundle CWE pattern to be skipped by SecretGate, got passed=%v msg=%q err=%v", res.Passed, res.Message, err)
+	}
+	cweRes, cweErr := (&CWESinksGate{}).Evaluate(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir})
+	if cweErr != nil || !cweRes.Passed {
+		t.Fatalf("expected excluded bundle CWE pattern to be skipped by CWESinksGate, got passed=%v msg=%q err=%v", cweRes.Passed, cweRes.Message, cweErr)
+	}
+	syntheticKey := "AKIA" + "IOSFODNN7EXAMPLE"
+	if err := os.WriteFile(filepath.Join(bundledDir, "key.js"), []byte(`const k = "`+syntheticKey+`";`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := g.Evaluate(&vscope.VerifyContext{RepoRoot: dir, WorktreePath: dir})
+	if err != nil || res2.Passed {
+		t.Fatalf("expected real secret key inside excluded dir to still fail closed, got passed=%v err=%v", res2.Passed, err)
+	}
+}

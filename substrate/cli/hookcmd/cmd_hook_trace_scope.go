@@ -1,64 +1,52 @@
-// Package hookcmd provides worktree root resolution, bounded slice helpers, and test-command classifiers.
 package hookcmd
 
 import (
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
-	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 )
 
-const maxAutomatedTestWalkFiles = 256
+var nonZeroExitCodeRe = regexp.MustCompile(`(?i)(?:exited\s+with\s+(?:code|status)\s+[1-9][0-9]*|exit\s+(?:code|status)\s+[1-9][0-9]*)`)
 
-var behavioralTestSkipDirs = map[string]bool{
-	".git": true, ".venv": true, "venv": true, "node_modules": true,
-	"__pycache__": true, "vendor": true, ".nomos": true, "worktrees": true,
-	".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true,
-}
-
-var executableSourceExts = map[string]bool{
-	".py": true, ".js": true, ".ts": true, ".tsx": true, ".jsx": true,
-	".mjs": true, ".cjs": true, ".rb": true, ".rake": true, ".rs": true,
-	".java": true, ".kt": true, ".kts": true, ".cs": true,
+func isBehavioralExecExt(pathOrExt string) bool {
+	ext := strings.ToLower(filepath.Ext(pathOrExt))
+	if ext == "" && strings.HasPrefix(pathOrExt, ".") {
+		ext = strings.ToLower(pathOrExt)
+	}
+	if ext == ".rake" {
+		return true
+	}
+	lang := workspace.LanguageByExt(ext)
+	return lang != "" && lang != "go" && lang != "c" && lang != "cpp" && workspace.IsCodeLanguage(lang)
 }
 
 func appendUniqueBounded(items []string, candidate string, limit int) []string {
-	if candidate == "" || len(items) >= limit {
+	if candidate == "" || len(items) >= limit || containsTraceItem(items, candidate) {
 		return items
-	}
-	for _, existing := range items {
-		if existing == candidate {
-			return items
-		}
 	}
 	return append(items, candidate)
 }
 
 func isRecognizedTestCommand(cmdLine string) bool {
-	lower := strings.ToLower(cmdLine)
-	for _, tok := range []string{
+	return hasAnySubstring(strings.ToLower(cmdLine),
 		"go test", "pytest", "py.test", "cargo test", "npm test",
 		"pnpm test", "yarn test", "vitest", "jest", "bun test",
 		"unittest", "ctest", "nomos verify", "nomos task review",
-	} {
-		if strings.Contains(lower, tok) {
-			return true
-		}
-	}
-	return false
+	)
 }
 
-// resolveWorktreeTraceRoot extracts the enclosing '/worktrees/<name>' root when operating in a task worktree.
 func resolveWorktreeTraceRoot(p *shellguard.HookPayload, hermeticDir string) string {
-	candidates := []string{hermeticDir, p.TargetFile, p.Cwd}
-	candidates = append(candidates, p.WorkspacePaths...)
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
+	candidates := append([]string{hermeticDir, p.TargetFile, p.Cwd}, p.WorkspacePaths...)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
 	for _, raw := range candidates {
 		if strings.TrimSpace(raw) == "" {
 			continue
 		}
-		norm := shellguard.NormalizeCanonicalPath(raw, baseCwd)
-		if wt := extractEnclosingWorktreeRoot(norm); wt != "" {
+		if wt := extractEnclosingWorktreeRoot(shellguard.NormalizeCanonicalPath(raw, baseCwd)); wt != "" {
 			return wt
 		}
 	}
@@ -72,9 +60,6 @@ func extractEnclosingWorktreeRoot(slashPath string) string {
 		return ""
 	}
 	rest := slashPath[idx+len(marker):]
-	if rest == "" {
-		return ""
-	}
 	seg := rest
 	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
 		seg = rest[:slash]
@@ -90,7 +75,7 @@ func isExecutableSourceRelPath(rel string) bool {
 	if slash == "" || strings.HasPrefix(slash, ".tmp/") || isAutomatedTestRelPath(slash) {
 		return false
 	}
-	return executableSourceExts[filepath.Ext(slash)]
+	return isBehavioralExecExt(slash)
 }
 
 func anyExecutableSourceRel(rels []string) bool {
@@ -118,123 +103,140 @@ func anyExecutableSourceAbs(wsRoot string, absPaths []string) bool {
 }
 
 func isAutomatedTestRelPath(lowerSlash string) bool {
-	base := filepath.Base(lowerSlash)
-	if strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py") {
-		return true
+	return workspace.IsPolyglotTestPath(lowerSlash) ||
+		strings.HasPrefix(lowerSlash, ".tmp/tests/") || strings.HasPrefix(lowerSlash, ".tmp/test/") ||
+		strings.Contains(lowerSlash, "/.tmp/tests/") || strings.Contains(lowerSlash, "/.tmp/test/")
+}
+
+func isBehavioralExecShellCommand(cmdLine string) bool {
+	head := stripShellHeredocBody(cmdLine)
+	if head == "" || isNomosVerificationCommand(head) {
+		return false
 	}
-	for _, sfx := range []string{"_test.go", "_test.py", "_test.rb", "_test.rs", ".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", "test.java", "tests.java", "test.cs", "tests.cs"} {
-		if strings.HasSuffix(base, sfx) {
-			return true
-		}
-	}
-	for _, dirTok := range []string{"tests/", "test/", "__tests__/", "spec/", ".tmp/tests/", ".tmp/test/"} {
-		if strings.HasPrefix(lowerSlash, dirTok) || strings.Contains(lowerSlash, "/"+dirTok) {
+	for _, seg := range strings.Split(head, "&&") {
+		if isBehavioralExecSegment(seg) {
 			return true
 		}
 	}
 	return false
 }
 
-func hasWorkspaceAutomatedTests(wsRoot string) bool {
-	if strings.TrimSpace(wsRoot) == "" {
-		return false
-	}
-	cleanRoot := filepath.Clean(wsRoot)
-	for _, sub := range []string{filepath.Join(".tmp", "tests"), filepath.Join(".tmp", "test"), "tests", "test", "__tests__", "spec"} {
-		if dirContainsTestSource(filepath.Join(cleanRoot, sub)) {
-			return true
-		}
-	}
-	return walkRootForAutomatedTests(cleanRoot)
-}
-
-func dirContainsTestSource(dir string) bool {
-	found := false
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d == nil || found {
-			return nil
-		}
-		if d.IsDir() {
-			if behavioralTestSkipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if executableSourceExts[strings.ToLower(filepath.Ext(d.Name()))] || strings.HasSuffix(strings.ToLower(d.Name()), "_test.go") {
-			found = true
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return found
-}
-
-func walkRootForAutomatedTests(cleanRoot string) bool {
-	found := false
-	seen := 0
-	_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d == nil || found {
-			return nil
-		}
-		if d.IsDir() {
-			if path != cleanRoot && (behavioralTestSkipDirs[d.Name()] || d.Name() == ".tmp") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		seen++
-		if seen > maxAutomatedTestWalkFiles {
-			return fs.SkipAll
-		}
-		rel, rErr := filepath.Rel(cleanRoot, path)
-		if rErr == nil && isAutomatedTestRelPath(strings.ToLower(filepath.ToSlash(rel))) {
-			found = true
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return found
-}
-
-func isBehavioralExecShellCommand(cmdLine string) bool {
-	trimmed := strings.TrimSpace(cmdLine)
+func isBehavioralExecSegment(seg string) bool {
+	trimmed := strings.TrimSpace(seg)
 	if trimmed == "" || isNomosVerificationCommand(trimmed) {
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	for _, syntaxOnly := range []string{"py_compile", "node --check", "tsc --noemit", "cargo check", "ruff check", "ruff format", "black "} {
-		if strings.Contains(lower, syntaxOnly) {
-			return false
-		}
+	if hasAnySubstring(lower, "py_compile", "node --check", "tsc --noemit", "cargo check", "ruff check", "ruff format", "black ") {
+		return false
 	}
 	if isRecognizedTestCommand(trimmed) {
 		return true
 	}
-	for _, tok := range []string{"python ", "python3 ", "uv run", "node ", "tsx ", "ruby ", "cargo run", ".venv/bin/python"} {
-		if strings.Contains(lower, tok) {
-			return true
-		}
+	return hasAnySubstring(lower,
+		"python ", "python3 ", "uv run", "node ", "tsx ", "ruby ", "cargo run",
+		"go run", "bash ", "sh ", "make ", "ctest", "./", "/app/", ".venv/bin/python",
+	)
+}
+
+func stripShellHeredocBody(cmdLine string) string {
+	trimmed := strings.TrimSpace(cmdLine)
+	if idx := strings.Index(trimmed, "<<"); idx != -1 {
+		return strings.TrimSpace(trimmed[:idx])
 	}
-	return false
+	return trimmed
 }
 
 func hasBehavioralExecutionFailure(resp string) bool {
-	if hasFailedVerificationResponse(resp) {
+	if hasFailedVerificationResponse(resp) || nonZeroExitCodeRe.MatchString(resp) {
 		return true
 	}
-	lower := strings.ToLower(resp)
-	return hasAnySubstring(lower,
-		"traceback (most recent call last)",
-		"assertionerror",
-		"syntaxerror",
-		"exited with code ",
-		"exit status ",
-	)
+	return hasAnySubstring(strings.ToLower(resp), "traceback (most recent call last)", "assertionerror", "syntaxerror")
+}
+
+func resolveContainerSessionTraceScope(p *shellguard.HookPayload) (string, string) {
+	if p == nil {
+		return "", ""
+	}
+	baseCwd := shellguard.FirstNonEmpty(p.Cwd, shellguard.ResolveWorkspaceDir(p, ""))
+	if baseCwd == "" || baseCwd == "." {
+		baseCwd = containerDefaultWorkdir
+	}
+	canonRoot := shellguard.NormalizeCanonicalPath(baseCwd, "/")
+	if canonRoot == "" {
+		return "", ""
+	}
+	sess := shellguard.FirstNonEmpty(strings.TrimSpace(p.SessionID), "default")
+	return "/__nomos_container_trace__/" + strings.TrimPrefix(canonRoot, "/") + "/" + sess, canonRoot
+}
+
+func seedInitialWorkspaceDigests(wsRoot string) map[string]string {
+	cands := shellguard.ListWorkspaceDirtyCandidateFiles(wsRoot)
+	if len(cands) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(cands))
+	for _, rel := range cands {
+		if dig := shellguard.ComputeFileContentDigest(filepath.Join(wsRoot, filepath.FromSlash(rel))); dig != "" {
+			out[rel] = dig
+		}
+	}
+	return out
+}
+
+func resolveTraceScopeWithContainer(p *shellguard.HookPayload, hermeticDir string, containerSandbox bool) (string, string, string) {
+	if wtRoot := resolveWorktreeTraceRoot(p, hermeticDir); wtRoot != "" {
+		return wtRoot, wtRoot, ""
+	}
+	if key, root, lbl := resolveBranchGuardScopeFromPayload(p, hermeticDir); key != "" || lbl != "" {
+		return key, root, lbl
+	}
+	if containerSandbox && hermeticDir == "" {
+		cKey, cRoot := resolveContainerSessionTraceScope(p)
+		return cKey, cRoot, ""
+	}
+	return "", "", ""
+}
+
+func isContainerTraceKey(traceKey string) bool {
+	return strings.HasPrefix(traceKey, "/__nomos_container_trace__/")
+}
+
+func isContainerExecutableRelPath(rel string) bool {
+	slash := strings.ToLower(filepath.ToSlash(strings.TrimSpace(rel)))
+	if slash == "" || strings.HasPrefix(slash, ".tmp/") || isAutomatedTestRelPath(slash) {
+		return false
+	}
+	if isBehavioralExecExt(slash) {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(slash)) {
+	case ".go", ".c", ".cpp", ".cc", ".cxx", ".rs", ".sh":
+		return true
+	default:
+		return false
+	}
+}
+
+func markContainerShellMutations(tr *HookSessionTrace, traceKey, wsRoot, cmdLine string, changedAbs []string) {
+	if tr == nil || !isContainerTraceKey(traceKey) || len(changedAbs) == 0 {
+		return
+	}
+	if isNomosVerificationCommand(cmdLine) || hasTrailingBehavioralSubcommand(cmdLine) {
+		return
+	}
+	prefix := strings.TrimRight(filepath.ToSlash(wsRoot), "/") + "/"
+	for _, absPath := range changedAbs {
+		rel := strings.TrimPrefix(filepath.ToSlash(absPath), prefix)
+		if isContainerExecutableRelPath(rel) {
+			tr.DirtyBehavioralEdits = true
+		}
+	}
 }
 
 func hasTrailingBehavioralSubcommand(cmdLine string) bool {
 	last := ""
-	for _, chunk := range strings.FieldsFunc(cmdLine, func(r rune) bool { return r == '\n' }) {
+	for _, chunk := range strings.Split(stripShellHeredocBody(cmdLine), "\n") {
 		for _, part := range strings.Split(chunk, "&&") {
 			if t := strings.TrimSpace(part); t != "" {
 				last = t
@@ -244,5 +246,50 @@ func hasTrailingBehavioralSubcommand(cmdLine string) bool {
 	if last == "" || strings.Contains(last, ">") || strings.Contains(strings.ToLower(last), "tee ") {
 		return false
 	}
-	return isBehavioralExecShellCommand(last)
+	return isBehavioralExecSegment(last)
+}
+
+func loadOrSyncStopTrace(traceKey, wsRoot string) *HookSessionTrace {
+	tr := loadHookSessionTrace(traceKey)
+	if tr == nil {
+		if isContainerTraceKey(traceKey) || wsRoot == "" {
+			return nil
+		}
+		return seedStopTraceFromDirtyGit(traceKey, wsRoot)
+	}
+	if wsRoot != "" {
+		syncStopTraceShellChanges(traceKey, wsRoot, tr)
+	}
+	return tr
+}
+
+func seedStopTraceFromDirtyGit(traceKey, wsRoot string) *HookSessionTrace {
+	dirty := shellguard.ListGitDirtySourceFiles(wsRoot)
+	if len(dirty) == 0 {
+		return nil
+	}
+	seeded := HookSessionTrace{
+		WorktreeRoot:         wsRoot,
+		MutatedFiles:         dirty,
+		DirtyUnverifiedEdits: true,
+		DirtyBehavioralEdits: anyExecutableSourceRel(dirty) && !handshake.HasWorkspaceAutomatedTests(wsRoot),
+	}
+	refreshTraceObservedDigests(wsRoot, &seeded)
+	if path := resolveTraceStateFilePath(traceKey); path != "" {
+		saveHookSessionTrace(path, seeded)
+	}
+	return &seeded
+}
+
+func syncStopTraceShellChanges(traceKey, wsRoot string, tr *HookSessionTrace) {
+	changed := discoverShellMutatedFiles(wsRoot, tr)
+	if len(changed) == 0 {
+		return
+	}
+	if anyExecutableSourceAbs(wsRoot, changed) && !handshake.HasWorkspaceAutomatedTests(wsRoot) {
+		tr.DirtyBehavioralEdits = true
+	}
+	if path := resolveTraceStateFilePath(traceKey); path != "" {
+		saveHookSessionTrace(path, *tr)
+	}
 }

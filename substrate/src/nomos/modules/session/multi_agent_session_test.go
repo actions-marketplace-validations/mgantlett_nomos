@@ -156,6 +156,7 @@ func TestMultiAgentSession_DeepDetailInspection(t *testing.T) {
 
 // TestMultiAgentSession_SessionNaming tests metadata assignment across all providers.
 func TestMultiAgentSession_SessionNaming(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
 	tempRoot := t.TempDir()
 
 	opencodeRoot := filepath.Join(tempRoot, "opencode", "storage")

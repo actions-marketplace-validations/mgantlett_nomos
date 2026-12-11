@@ -25,7 +25,7 @@ version: 4.0.0
 ## 1. Executive Summary & Problem Statement
 In open-core Nomos, protected trunk branches (`main`) are physically read-only. Tier 1 coding agents operate under strict phase discipline, moving sequentially through `PLAN` $\rightarrow$ `EDIT` $\rightarrow$ `REVIEW` $\rightarrow$ `SYNC` $\rightarrow$ `LEARN`. Bypassing this pipeline via raw `git commit` or `--no-verify` bypasses is strictly forbidden.
 
-This directive codifies the canonical agentic mutation lifecycle, governing hermetic worktree isolation (`worktrees/<repo>-<KEY>`), structured commit schema validation, and 2-phase commit (2PC) atomic releases across The Seven Laws & 21 Invariant Cells Suite (42 DoD Quality Gates).
+This directive codifies the canonical agentic mutation lifecycle, governing hermetic worktree isolation (`worktrees/<repo>-<KEY>`), structured commit schema validation, and 2-phase commit (2PC) atomic releases across The Seven Laws & 21 Invariant Cells Suite (all registered DoD Quality Gates).
 
 ```mermaid
 graph LR

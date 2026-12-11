@@ -1,5 +1,4 @@
-// Package impact enforces declarative polyglot architecture import boundaries
-// across Go AST and Tree-sitter source files in <5ms (Law 7).
+// Package impact evaluates 1-hop AST blast radius, architecture boundaries, reachability, and security scans.
 package impact
 
 import (
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 var (
@@ -22,10 +22,12 @@ var (
 	esCallImportRe   = regexp.MustCompile(`\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)`)
 	pyFromImportRe   = regexp.MustCompile(`(?m)^\s*from\s+([A-Za-z0-9_.]+)\s+import\b`)
 	pyBareImportRe   = regexp.MustCompile(`(?m)^\s*import\s+([A-Za-z0-9_.]+)`)
-	rustUseRe        = regexp.MustCompile(`(?m)^\s*use\s+([A-Za-z0-9_:]+)`)
+	rustUseRe        = regexp.MustCompile(`(?m)^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([A-Za-z0-9_:]+)`)
 	jvmDotImportRe   = regexp.MustCompile(`(?m)^\s*(?:import|using)\s+(?:static\s+)?([A-Za-z0-9_.]+)`)
 	rubyRequireRe    = regexp.MustCompile(`(?m)^\s*require(?:_relative)?\s+['"]([^'"]+)['"]`)
 	cIncludeImportRe = regexp.MustCompile(`(?m)^\s*#\s*include\s+[<"]([^>"]+)[>"]`)
+	phpUseImportRe   = regexp.MustCompile(`(?m)^\s*use\s+(?:function\s+|const\s+)?([A-Za-z0-9_\\]+)`)
+	phpReqImportRe   = regexp.MustCompile(`\b(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?['"]([^'"]+)['"]`)
 )
 
 // EvaluateArchitectureBoundaries checks Go AST and polyglot import statements against
@@ -223,19 +225,23 @@ func extractGoASTImports(fullPath string) []string {
 }
 
 func extractLexicalImportsByExt(ext, src string) []string {
-	switch ext {
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte":
+	if workspace.IsWebScriptOrSvelteExt(ext) {
 		return collectRegexCaptures(src, esFromImportRe, esCallImportRe)
-	case ".py":
-		return collectRegexCaptures(src, pyFromImportRe, pyBareImportRe)
-	case ".rs":
-		return collectRegexCaptures(src, rustUseRe)
-	case ".java", ".kt", ".kts", ".cs":
-		return collectRegexCaptures(src, jvmDotImportRe)
-	case ".rb":
-		return collectRegexCaptures(src, rubyRequireRe)
-	case ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp":
+	}
+	if workspace.IsCFamilyExt(ext) {
 		return collectRegexCaptures(src, cIncludeImportRe)
+	}
+	switch workspace.LanguageByExt(ext) {
+	case "python":
+		return collectRegexCaptures(src, pyFromImportRe, pyBareImportRe)
+	case "rust":
+		return collectRegexCaptures(src, rustUseRe)
+	case "java", "kotlin", "csharp":
+		return collectRegexCaptures(src, jvmDotImportRe)
+	case "ruby":
+		return collectRegexCaptures(src, rubyRequireRe)
+	case "php":
+		return collectRegexCaptures(src, phpUseImportRe, phpReqImportRe)
 	default:
 		return nil
 	}
@@ -291,7 +297,7 @@ func serializeBoundaryRule(r config.ArchitectureBoundaryRule) string {
 	allow := append([]string(nil), r.AllowOnly...)
 	sort.Strings(forbid)
 	sort.Strings(allow)
-	return fmt.Sprintf("%s|%s|%s", strings.TrimSpace(r.From), strings.Join(forbid, ","), strings.Join(allow, ","))
+	return fmt.Sprintf("%s|%s|%s|%t", strings.TrimSpace(r.From), strings.Join(forbid, ","), strings.Join(allow, ","), r.Bulkhead)
 }
 
 type numericThresholdBound struct {
@@ -317,6 +323,7 @@ func CheckThresholdsDowngrade(trunkCfg, wtCfg *config.EcosystemConfig) string {
 		{"min_clone_lines", tt.MinCloneLines, wt.MinCloneLines, false},
 		{"max_magic_string_duplication", tt.MaxMagicStringDuplication, wt.MaxMagicStringDuplication, false},
 		{"max_package_files", tt.MaxPackageFiles, wt.MaxPackageFiles, false},
+		{"max_package_loc", tt.MaxPackageLOC, wt.MaxPackageLOC, false},
 		{"min_comment_density_pct", tt.MinCommentDensityPct, wt.MinCommentDensityPct, true},
 		{"min_test_coverage_pct", tt.MinTestCoveragePct, wt.MinTestCoveragePct, true},
 	}

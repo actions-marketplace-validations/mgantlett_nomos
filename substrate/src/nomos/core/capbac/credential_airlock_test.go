@@ -187,4 +187,3 @@ func TestCredentialReadAirlock_DifferentialNearMissAndOrdinaryWork(t *testing.T)
 		}
 	}
 }
-

@@ -6,43 +6,41 @@ import (
 	"testing"
 )
 
-func TestSaveAndReadSessionName(t *testing.T) {
+// @verifies TC-SES-10
+func TestSaveAndReadSessionName_NomosOwnedZeroVendorWrites(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
 	tempBrain := t.TempDir()
 	sessID := "f9745978-78c4-4ffa-a21a-0375b0ae9998"
 	sessDir := filepath.Join(tempBrain, sessID)
-	if err := os.MkdirAll(sessDir, 0755); err != nil {
+	if err := os.MkdirAll(sessDir, 0o755); err != nil {
 		t.Fatalf("failed to create temp sess dir: %v", err)
 	}
 
-	// 1. Initial read should be empty
 	if name := readSessionCustomName(sessDir); name != "" {
-		t.Errorf("expected empty name, got %q", name)
+		t.Fatalf("expected empty initial name, got %q", name)
 	}
 
-	// 2. Save session name
 	meta, err := SaveSessionName(tempBrain, sessID, "Cache Layer Refactor")
 	if err != nil {
 		t.Fatalf("SaveSessionName failed: %v", err)
 	}
-	if meta.Name != "Cache Layer Refactor" {
-		t.Errorf("expected name %q, got %q", "Cache Layer Refactor", meta.Name)
+	if meta.Name != "Cache Layer Refactor" || meta.ID != sessID {
+		t.Fatalf("unexpected metadata: %+v", meta)
 	}
-	if meta.ID != sessID {
-		t.Errorf("expected id %q, got %q", sessID, meta.ID)
+	if _, statErr := os.Stat(filepath.Join(sessDir, SessionMetaFileName)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected zero writes inside vendor brain directory, found %s", SessionMetaFileName)
 	}
-
-	// 3. Read back via readSessionCustomName
-	readBack := readSessionCustomName(sessDir)
-	if readBack != "Cache Layer Refactor" {
-		t.Errorf("expected readBack %q, got %q", "Cache Layer Refactor", readBack)
+	if got := readSessionCustomName(sessDir); got != "Cache Layer Refactor" {
+		t.Fatalf("expected readSessionCustomName %q, got %q", "Cache Layer Refactor", got)
 	}
 
-	// 4. Overwrite session name
-	_, err = SaveSessionName(tempBrain, sessID, "Updated Session Name")
-	if err != nil {
-		t.Fatalf("SaveSessionName overwrite failed: %v", err)
+	pinned := true
+	taskKey := "SUB-4180"
+	patched, pErr := SaveSessionMetadata(tempBrain, sessID[:8], SessionMetadataPatch{Pinned: &pinned, TaskKey: &taskKey})
+	if pErr != nil {
+		t.Fatalf("SaveSessionMetadata prefix patch failed: %v", pErr)
 	}
-	if updated := readSessionCustomName(sessDir); updated != "Updated Session Name" {
-		t.Errorf("expected %q, got %q", "Updated Session Name", updated)
+	if !patched.Pinned || patched.TaskKey != "SUB-4180" || patched.Name != "Cache Layer Refactor" {
+		t.Fatalf("unexpected patched metadata: %+v", patched)
 	}
 }

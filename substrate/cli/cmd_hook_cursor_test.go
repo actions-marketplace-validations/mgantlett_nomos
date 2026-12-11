@@ -1,5 +1,3 @@
-// Package cli_test verifies Cursor hook manifest scaffolding, 5-provider install
-// parity, additive JSON merging, and Cursor lifecycle payload normalization.
 // @intent intent.md
 // @intent nomos_hermetic_worktree_spec.md
 package cli_test
@@ -9,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -29,6 +28,7 @@ func unmarshalJSONObject(t *testing.T, raw string) map[string]any {
 func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(homeDir, "xdg"))
 
 	projDir := t.TempDir()
@@ -37,14 +37,17 @@ func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawAll), &allReceipt); err != nil {
 		t.Fatalf("unmarshal all-provider receipt: %v", err)
 	}
-	if allReceipt.Scope != "project" || len(allReceipt.Targets) != 5 {
-		t.Fatalf("expected 5 project targets, got %+v", allReceipt)
+	if allReceipt.Scope != "project" || len(allReceipt.Targets) != 8 {
+		t.Fatalf("expected 8 project targets, got %+v", allReceipt)
 	}
 	expectedSuffixes := []string{
 		filepath.Join(".claude", "settings.json"),
 		filepath.Join(".gemini", "settings.json"),
 		filepath.Join(".opencode", "plugins", "nomos.ts"),
 		filepath.Join(".cursor", "hooks.json"),
+		filepath.Join(".github", "hooks", "nomos.json"),
+		filepath.Join(".codex", "hooks.json"),
+		filepath.Join(".windsurf", "hooks.json"),
 		filepath.Join(".agents", "hooks.json"),
 	}
 	for _, suffix := range expectedSuffixes {
@@ -66,6 +69,7 @@ func TestHookInstall_FiveProviderDefaultParity(t *testing.T) {
 func TestHookInstall_CursorAdditiveMergeAndFallback(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 
 	cursorProj := t.TempDir()
 	cursorManifestPath := filepath.Join(cursorProj, ".cursor", "hooks.json")
@@ -127,6 +131,9 @@ func assertCursorManifestStructure(t *testing.T, raw []byte) {
 
 func verifyCursorMissingBinaryFallback(t *testing.T, manifestPath string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
 	shBin, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("LookPath(sh): %v", err)

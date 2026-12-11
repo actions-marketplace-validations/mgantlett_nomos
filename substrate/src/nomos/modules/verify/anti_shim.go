@@ -1,11 +1,10 @@
-// Package verify implements the deterministic Definition of Done (DoD) quality gate pipeline.
 package verify
 
 import (
 	"context"
 	"fmt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"go/ast"
@@ -16,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
 // AntiShimDTO defines the AST shape extracted by the Go substrate (#AntiShimDTO).
@@ -161,55 +160,65 @@ func (g *AntiShimGate) Name() string {
 	return "Anti-Shim AST Invariant"
 }
 
+type antiShimPolicy struct {
+	forbiddenShims     []string
+	approvedDeletions  []string
+	forbidSuppressions bool
+	forbidWeakening    bool
+}
+
 // Evaluate walks workspace Go and polyglot source files and validates functions against anti-shim bounds.
 func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	root := ctx.WorktreePath
-	if root == "" {
-		root = ctx.RepoRoot
-	}
+	spec := vscope.GateIdentity{Name: g.Name()}
+	root := vscope.ResolveTargetRoot(ctx)
 	cfg := vscope.ResolveVerifyConfig(ctx)
-	forbiddenShims := cfg.Governance.QualityGates.ForbiddenShims
-	forbidSuppressions := cfg.Governance.QualityGates.IsForbidSuppressionsEnabled()
-
+	policy := antiShimPolicy{
+		forbiddenShims:     cfg.Governance.QualityGates.ForbiddenShims,
+		approvedDeletions:  cfg.Governance.QualityGates.ApprovedTestDeletions,
+		forbidSuppressions: cfg.Governance.QualityGates.IsForbidSuppressionsEnabled(),
+		forbidWeakening:    cfg.Governance.QualityGates.IsForbidAssertionWeakeningEnabled(),
+	}
 	var violations []string
-
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || !ratchet.IsPolyglotTargetFile(path) {
+		if walkErr != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
-		violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, forbiddenShims, forbidSuppressions)...)
+		violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, policy)...)
 		return nil
 	})
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "failed walking scope for anti-shim: %v", err)
 	}
-	violations = append(violations, sensorsummary.ScanOrphanedFixtures(ctx, root)...)
-
-	if len(violations) > 0 {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   false,
-			Message:  fmt.Sprintf("detected %d anti-shim violation(s): %s", len(violations), strings.Join(violations, "; ")),
-			Remedy:   "implement real algorithmic logic, eliminate panic/empty shims and suppression escapes, and bind every testdata/examples fixture to a test or go:embed consumer",
-		}, nil
+	if policy.forbidWeakening && ctx != nil && !ctx.IsBaseline {
+		violations = append(violations, sensorsummary.ScanDeletedTestSuites(ctx, root, policy.approvedDeletions)...)
 	}
-
-	return &vscope.GateResult{GateName: g.Name(), Passed: true, Message: "zero anti-shim violations detected"}, nil
+	if ctx != nil && !ctx.IsBaseline {
+		violations = append(violations, sensorsummary.EvaluateInstructionDriftScoped(ctx, root, cfg.Governance.QualityGates.StrictMode)...)
+	}
+	violations = append(violations, sensorsummary.ScanOrphanedFixtures(ctx, root)...)
+	if len(violations) > 0 {
+		return spec.Fail(
+			fmt.Sprintf("detected %d anti-shim violation(s): %s", len(violations), strings.Join(violations, "; ")),
+			"implement real algorithmic logic, restore deleted/weakened tests (or record explicit approval in governance.quality_gates.approved_test_deletions), eliminate panic/empty shims and suppression escapes, and bind every testdata/examples fixture",
+		), nil
+	}
+	return spec.Pass("zero anti-shim violations detected"), nil
 }
 
-func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, forbiddenShims []string, forbidSuppressions bool) []string {
+func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, policy antiShimPolicy) []string {
 	relPath, rErr := filepath.Rel(root, path)
 	if rErr != nil {
 		relPath = path
 	}
-	fileViolations := collectLiveAntiShimViolations(ctx, root, path, relPath, forbiddenShims, forbidSuppressions)
-	return ratchet.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
+	fileViolations := collectLiveAntiShimViolations(ctx, root, path, relPath, policy.forbiddenShims, policy.forbidSuppressions)
+	filtered := polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
 		baseOut := scanCoverageAndImportFallbackViolations(root, relPath, baseBytes)
-		if forbidSuppressions {
+		baseOut = append(baseOut, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, baseBytes)...)
+		if policy.forbidSuppressions {
 			baseOut = append(baseOut, sensorsummary.ScanSuppressionEscapes(relPath, baseBytes)...)
 		}
-		tempOut := ratchet.ScanTempBaselineViolations(path, baseBytes, func(tmpPath string) []string {
-			out := scanCustomForbiddenShims(tmpPath, relPath, forbiddenShims)
+		tempOut := polygate.ScanTempBaselineViolations(path, baseBytes, func(tmpPath string) []string {
+			out := scanCustomForbiddenShims(tmpPath, relPath, policy.forbiddenShims)
 			if !strings.HasSuffix(path, ".go") {
 				return append(out, scanPolyglotAntiShim(tmpPath, relPath)...)
 			}
@@ -217,12 +226,23 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, fo
 		})
 		return append(baseOut, tempOut...)
 	})
+	if policy.forbidWeakening && ctx != nil && !ctx.IsBaseline {
+		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, path); ok {
+			if curBytes, cErr := os.ReadFile(path); cErr == nil {
+				filtered = append(filtered, sensorsummary.ScanAssertionWeakeningWithApprovals(relPath, baseBytes, curBytes, policy.approvedDeletions)...)
+				filtered = append(filtered, sensorsummary.ScanChestertonsFenceStripping(relPath, baseBytes, curBytes)...)
+				filtered = append(filtered, sensorsummary.ScanSingleLineBooleanGolfDelta(relPath, baseBytes, curBytes)...)
+			}
+		}
+	}
+	return filtered
 }
 
 func collectLiveAntiShimViolations(ctx *vscope.VerifyContext, root, path, relPath string, forbiddenShims []string, forbidSuppressions bool) []string {
 	fileViolations := scanCustomForbiddenShims(path, relPath, forbiddenShims)
 	if raw, rErr := os.ReadFile(path); rErr == nil {
 		fileViolations = append(fileViolations, scanCoverageAndImportFallbackViolations(root, relPath, raw)...)
+		fileViolations = append(fileViolations, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, raw)...)
 		if forbidSuppressions {
 			fileViolations = append(fileViolations, sensorsummary.ScanSuppressionEscapes(relPath, raw)...)
 		}
@@ -318,7 +338,7 @@ func scanPolyglotAntiShim(path, relPath string) []string {
 	if err != nil {
 		return nil
 	}
-	engine, err := treesitter.GetDefaultEngine()
+	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
 		return nil
 	}
@@ -343,5 +363,7 @@ func scanCoverageAndImportFallbackViolations(root, relPath string, raw []byte) [
 		return nil
 	}
 	out := astdebt.CheckCoverageExclusionDirectives(relPath, raw)
-	return append(out, astdebt.CheckManifestImportFallbacks(root, relPath, raw)...)
+	out = append(out, astdebt.CheckManifestImportFallbacks(root, relPath, raw)...)
+	out = append(out, astdebt.CheckCeremonialMagicByteShims(relPath, raw)...)
+	return append(out, sensorsummary.ScanInlineScriptGolf(relPath, raw)...)
 }

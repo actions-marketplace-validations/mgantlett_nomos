@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyrun"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/ratchet"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -66,7 +66,7 @@ func TestUpstreamSurgicalRatchetAllowsInlineEditAndBlocksCollateralMove(t *testi
 	if err != nil || !locRes.Passed {
 		t.Fatalf("expected upstream inline edit to pass MaxFileLOCGate, got res=%+v err=%v", locRes, err)
 	}
-	radarRes, err := EvaluateFastFileRadar(repo, filepath.Join(repo, "parser.go"))
+	radarRes, err := sensorsummary.EvaluateFastFileRadar(repo, filepath.Join(repo, "parser.go"))
 	if err != nil || len(radarRes.Breaches) > 0 {
 		t.Fatalf("expected zero FastFileRadar breaches in ratchet_mode=upstream, got %+v err=%v", radarRes, err)
 	}
@@ -81,9 +81,9 @@ func TestUpstreamSurgicalRatchetAllowsInlineEditAndBlocksCollateralMove(t *testi
 		t.Fatalf("write extra.go: %v", err)
 	}
 	ctx2 := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo, TaskID: "SUB-99"}
-	moveRes, err := (&MaxFileLOCGate{}).Evaluate(ctx2)
+	moveRes, err := (&PackageMassGate{}).Evaluate(ctx2)
 	if err != nil || moveRes.Passed || !strings.Contains(moveRes.Message, "collateral extraction of baseline function ExistingHelper") {
-		t.Fatalf("expected collateral extraction to fail MaxFileLOCGate, got res=%+v err=%v", moveRes, err)
+		t.Fatalf("expected collateral extraction to fail PackageMassGate, got res=%+v err=%v", moveRes, err)
 	}
 }
 
@@ -102,11 +102,11 @@ func TestUpstreamSurgicalRatchetRejectsForeignCopyrightEmail(t *testing.T) {
 	}
 
 	ctx := &vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo, TaskID: "SUB-99"}
-	res, err := (&MaxFileLOCGate{}).Evaluate(ctx)
+	res, err := (&PackageMassGate{}).Evaluate(ctx)
 	if err != nil || res.Passed || !strings.Contains(res.Message, "third-party copyright email <maintainer@upstream.dev>") {
 		t.Fatalf("expected foreign copyright email on net-new file to fail, got res=%+v err=%v", res, err)
 	}
-	radar, rErr := EvaluateFastFileRadar(repo, newPath)
+	radar, rErr := sensorsummary.EvaluateFastFileRadar(repo, newPath)
 	if rErr != nil || len(radar.Breaches) == 0 {
 		t.Fatalf("expected FastFileRadar to flag foreign copyright email on net-new file, got %+v err=%v", radar, rErr)
 	}
@@ -120,7 +120,7 @@ func TestCheckGoSwitchDefaultOrderRejectsNonTerminalDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse bad.go: %v", err)
 	}
-	hits := ratchet.CheckGoSwitchDefaultOrder(node, fset, "bad.go")
+	hits := polygate.CheckGoSwitchDefaultOrder(node, fset, "bad.go")
 	if len(hits) != 1 || !strings.Contains(hits[0], "bad.go:4: non-terminal default clause") {
 		t.Fatalf("expected non-terminal default violation at bad.go:4, got %v", hits)
 	}
@@ -131,14 +131,14 @@ func TestCheckGoSwitchDefaultOrderRejectsNonTerminalDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse good.go: %v", err)
 	}
-	if hits2 := ratchet.CheckGoSwitchDefaultOrder(node2, fset2, "good.go"); len(hits2) != 0 {
+	if hits2 := polygate.CheckGoSwitchDefaultOrder(node2, fset2, "good.go"); len(hits2) != 0 {
 		t.Fatalf("expected terminal default to pass cleanly, got %v", hits2)
 	}
 }
 
 // @verifies TC-TS-18
 func TestCorpusCommandGateFailsClosedOnRegression(t *testing.T) {
-	t.Setenv(polyrun.EnvInToolchainGate, "")
+	t.Setenv(polygate.EnvInToolchainGate, "")
 	failCfg := "project: sample\ndefault_branch: main\ngovernance:\n  boundary:\n    enforce: true\n  quality_gates:\n    strict_mode: false\n    corpus_command: \"echo 'regression in _apt' >&2; exit 1\"\n"
 	repo := initUpstreamGitRepo(t, "contrib@example.org", map[string]string{
 		"nomos.yaml": failCfg,

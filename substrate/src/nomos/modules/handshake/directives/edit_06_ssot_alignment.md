@@ -24,7 +24,7 @@ version: 4.0.0
 ## 1. Executive Summary & Problem Statement
 Over successive development waves, the Intent Plane and Substrate Plane risk architectural drift: exported symbols change without Intent updates, deprecated terms linger in comments, or ADR task linkages become orphaned.
 
-This directive codifies the **SSoT Reconciliation Protocol**, which deterministically restores cross-plane parity between living Markdown specifications and the compiled Go Substrate. Governed by **Law 4 (The Single Source of Truth Law)**, this protocol ensures zero drift across schemas, AST symbols, and The Seven Laws & 21 Invariant Cells Suite (42 Definition of Done Quality Gates).
+This directive codifies the **SSoT Reconciliation Protocol**, which deterministically restores cross-plane parity between living Markdown specifications and the compiled Go Substrate. Governed by **Law 4 (The Single Source of Truth Law)**, this protocol ensures zero drift across schemas, AST symbols, and The Seven Laws & 21 Invariant Cells Suite (All Registered Definition of Done Quality Gates).
 
 ```mermaid
 flowchart LR

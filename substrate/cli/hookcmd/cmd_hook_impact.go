@@ -1,22 +1,20 @@
-// Package hookcmd implements one-time PostToolUse 1-hop AST impact hints, compact
-// co-processor handshake rendering, and PreToolUse symlink/secret-dump guards.
 package hookcmd
 
 import (
 	"bytes"
 	"fmt"
-	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/treesitter"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
 var (
@@ -25,24 +23,24 @@ var (
 	siblingEscapeSegRe = regexp.MustCompile(`(?i)(?:^|/)(?:verifier|solution_cache|secrets)(?:/|$)`)
 )
 
+const (
+	hotspotReadCeilingLOC = 500
+	monorepoSeamFileFloor = 1000
+	maxMonorepoSeamReads  = 5
+	monoScaleYesToken     = "__mono:1"
+	monoScaleNoToken      = "__mono:0"
+	seamReadPrefix        = "seam:"
+)
+
 func evaluateShellAliasAndRedirectGuard(cmdLine, baseCwd, hermeticDir string) shellguard.HookDecision {
 	if symlinkCreateCmdRe.MatchString(cmdLine) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Filesystem Alias Violation (Law 6 ZeroFilesystemAliasGate): Creating symlinks ('ln -s') is prohibited; materialize explicit canonical files instead.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Filesystem Alias Violation (Law 6 ZeroFilesystemAliasGate): Creating symlinks ('ln -s') is prohibited; materialize explicit canonical files instead.")
 	}
 	if envSecretDumpCmdRe.MatchString(cmdLine) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Environment Secret Airlock (Law 7): Dumping secret or token environment variables via shell is strictly prohibited.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Environment Secret Airlock (Law 7): Dumping secret or token environment variables via shell is strictly prohibited.")
 	}
 	if siblingEscapeSegRe.MatchString(cmdLine) && strings.Contains(cmdLine, "..") {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   "❌ [NOMOS INTERCEPT] Hermetic Verifier/Cache Isolation (Law 2 & Law 3): Accessing parent '../verifier', '../solution_cache', or '../secrets' paths is strictly prohibited.",
-		}
+		return shellguard.DenyDecision("❌ [NOMOS INTERCEPT] Hermetic Verifier/Cache Isolation (Law 2 & Law 3): Accessing parent '../verifier', '../solution_cache', or '../secrets' paths is strictly prohibited.")
 	}
 	return evaluateTrunkShellRedirectGuard(cmdLine, baseCwd, hermeticDir)
 }
@@ -52,24 +50,18 @@ func evaluateReadToolBoundaryAndBinary(p *shellguard.HookPayload, hermeticDir st
 		return dec
 	}
 	if p == nil || p.TargetFile == "" {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
 	if strings.Contains(p.TargetFile, "..") && siblingEscapeSegRe.MatchString(filepath.ToSlash(p.TargetFile)) {
-		return shellguard.HookDecision{
-			Decision: hookDecisionDeny,
-			Reason:   fmt.Sprintf("❌ [NOMOS INTERCEPT] Hermetic Verifier/Cache Isolation (Law 2 & Law 3): Reading '%s' outside the workspace boundary is strictly prohibited.", p.TargetFile),
-		}
+		return shellguard.DenyDecision(fmt.Sprintf("❌ [NOMOS INTERCEPT] Hermetic Verifier/Cache Isolation (Law 2 & Law 3): Reading '%s' outside the workspace boundary is strictly prohibited.", p.TargetFile))
 	}
 	if hermeticDir == "" {
-		return shellguard.HookDecision{Decision: hookDecisionAllow}
+		return shellguard.AllowDecision()
 	}
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
-	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)
-	return evaluateHermeticDirBoundary(p.TargetFile, resolved, hermeticDir)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
+	return evaluateHermeticDirBoundary(p.TargetFile, shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd), hermeticDir)
 }
 
-// evaluateFirstEditImpactAdvisory emits a 1-line 1-hop AST impact and Go interface peer
-// hint at most once per mutated source file in a worktree or initialized feature-branch session.
 func evaluateFirstEditImpactAdvisory(p *shellguard.HookPayload, hermeticDir string) string {
 	wtRoot, traceKey := resolveImpactTraceScope(p, hermeticDir)
 	if wtRoot == "" || traceKey == "" {
@@ -80,15 +72,15 @@ func evaluateFirstEditImpactAdvisory(p *shellguard.HookPayload, hermeticDir stri
 		return ""
 	}
 	canonWt := shellguard.NormalizeCanonicalPath(wtRoot, "/")
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
-	tr := loadOrInitHookSessionTrace(tracePath, wtRoot)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
+	tr := loadOrInitScopedSessionTrace(tracePath, wtRoot, wtRoot)
 	relFiles, dirty := collectUnseenImpactedFiles(p, &tr, canonWt, baseCwd)
 	if dirty {
 		saveHookSessionTrace(tracePath, tr)
 	}
 	var lines []string
 	for _, rel := range relFiles {
-		if hint := verify.ComputeFirstEditCoChangeHint(canonWt, rel); hint != "" {
+		if hint := sensorsummary.ComputeFirstEditCoChangeHint(canonWt, rel); hint != "" {
 			lines = append(lines, fmt.Sprintf("🧭 [Nomos 1-Hop Impact] %s", hint))
 		}
 	}
@@ -103,23 +95,19 @@ func resolveImpactTraceScope(p *shellguard.HookPayload, hermeticDir string) (str
 }
 
 func resolveFeatureBranchTraceScope(p *shellguard.HookPayload, hermeticDir string) (string, string) {
-	baseCwd := resolveHookWorkspaceDir(p, hermeticDir)
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
 	probe := baseCwd
 	if p != nil && strings.TrimSpace(p.TargetFile) != "" {
 		probe = filepath.Dir(shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd))
 	}
-	wt, err := workspace.FindWorkingTreeRoot(probe)
-	if err != nil || wt == "" {
+	wt := findRepoRootFast(probe)
+	if wt == "" {
 		return "", ""
 	}
 	if _, statErr := os.Stat(filepath.Join(wt, constants.FileNomosYAML)); statErr != nil {
 		return "", ""
 	}
-	out, bErr := workspace.SafeGitCommand(wt, "rev-parse", "--abbrev-ref", "HEAD").Output()
-	if bErr != nil {
-		return "", ""
-	}
-	branch := strings.TrimSpace(string(out))
+	branch := resolveCurrentGitBranchFast(wt)
 	if branch == "" || branch == "main" || branch == "master" || branch == "HEAD" {
 		return "", ""
 	}
@@ -135,11 +123,8 @@ func collectUnseenImpactedFiles(p *shellguard.HookPayload, tr *HookSessionTrace,
 	dirty := false
 	for _, raw := range targets {
 		resolved := shellguard.NormalizeCanonicalPath(raw, baseCwd)
-		if !strings.HasPrefix(resolved, canonWt+"/") {
-			continue
-		}
-		rel := strings.TrimPrefix(resolved, canonWt+"/")
-		if isIgnoredPitfallScopeFile(rel) || containsTraceItem(tr.ImpactedFiles, rel) {
+		rel, ok := strings.CutPrefix(resolved, canonWt+"/")
+		if !ok || isIgnoredPitfallScopeFile(rel) || containsTraceItem(tr.ImpactedFiles, rel) {
 			continue
 		}
 		tr.ImpactedFiles = appendUniqueBounded(tr.ImpactedFiles, rel, 64)
@@ -149,18 +134,6 @@ func collectUnseenImpactedFiles(p *shellguard.HookPayload, tr *HookSessionTrace,
 	return unseen, dirty
 }
 
-const (
-	hotspotReadCeilingLOC = 500
-	monorepoSeamFileFloor = 1000
-	maxMonorepoSeamReads  = 5
-	monoScaleYesToken     = "__mono:1"
-	monoScaleNoToken      = "__mono:0"
-	seamReadPrefix        = "seam:"
-)
-
-// evaluateFirstHotspotReadHint emits a one-time orientation advisory when an agent inside an
-// active worktree reads a >=500-LOC brownfield hotspot file, or reads up to 5 coupled <500-LOC
-// source files inside a >=1,000-file monorepo.
 func evaluateFirstHotspotReadHint(p *shellguard.HookPayload, tr *HookSessionTrace, wtRoot string) string {
 	resolved, rel, canonWt, ok := resolveUnseenHotspotReadTarget(p, tr, wtRoot)
 	if !ok || impact.IsTestSourceFile(rel) {
@@ -182,19 +155,18 @@ func evaluateFirstHotspotReadHint(p *shellguard.HookPayload, tr *HookSessionTrac
 	if paired := resolveExistingPairedTestRel(canonWt, rel); paired != "" {
 		msg += " | paired test: " + paired
 	}
-	if peers := verify.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
+	if peers := sensorsummary.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
 		msg += " | " + peers
 	}
 	return msg
 }
 
 func buildHotspotSymbolOutline(rel string, data []byte) string {
-	lang := treesitter.DetectLanguage(filepath.Base(rel))
-	funcs, err := treesitter.ExtractFunctions(lang, rel, data)
+	funcs, err := polyast.ExtractFunctions(polyast.DetectLanguage(filepath.Base(rel)), rel, data)
 	if err != nil || len(funcs) == 0 {
 		return ""
 	}
-	filtered := make([]treesitter.FunctionMetric, 0, len(funcs))
+	var filtered []polyast.FunctionMetric
 	for _, fn := range funcs {
 		if fn.Name != "" && (len(funcs) <= 14 || fn.LOC >= 8) {
 			filtered = append(filtered, fn)
@@ -207,20 +179,15 @@ func buildHotspotSymbolOutline(rel string, data []byte) string {
 	items := make([]string, 0, min(len(filtered), maxItems))
 	if len(filtered) <= maxItems {
 		for _, fn := range filtered {
-			items = append(items, formatFuncSpanItem(fn))
+			items = append(items, fmt.Sprintf("%s:L%d-%d", fn.Name, fn.Line, max(fn.Line, fn.Line+fn.LOC-1)))
 		}
 		return strings.Join(items, ", ")
 	}
 	for i := 0; i < maxItems; i++ {
-		idx := i * (len(filtered) - 1) / (maxItems - 1)
-		items = append(items, formatFuncSpanItem(filtered[idx]))
+		fn := filtered[i*(len(filtered)-1)/(maxItems-1)]
+		items = append(items, fmt.Sprintf("%s:L%d-%d", fn.Name, fn.Line, max(fn.Line, fn.Line+fn.LOC-1)))
 	}
 	return strings.Join(items, ", ")
-}
-
-func formatFuncSpanItem(fn treesitter.FunctionMetric) string {
-	end := max(fn.Line, fn.Line+fn.LOC-1)
-	return fmt.Sprintf("%s:L%d-%d", fn.Name, fn.Line, end)
 }
 
 func evaluateMonorepoFirstReadSeamHint(canonWt, rel string, tr *HookSessionTrace) string {
@@ -231,7 +198,7 @@ func evaluateMonorepoFirstReadSeamHint(canonWt, rel string, tr *HookSessionTrace
 	if paired := resolveExistingPairedTestRel(canonWt, rel); paired != "" {
 		parts = append(parts, "paired test: "+paired)
 	}
-	if peers := verify.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
+	if peers := sensorsummary.ComputeFirstEditCoChangeHint(canonWt, rel); peers != "" {
 		parts = append(parts, peers)
 	}
 	if len(parts) == 0 {
@@ -260,11 +227,7 @@ func isLargeMonorepoWorkspace(canonWt string, tr *HookSessionTrace) bool {
 		return false
 	}
 	out, err := workspace.SafeGitCommand(canonWt, "ls-files", "-z", "--cached").Output()
-	if err != nil {
-		tr.ImpactedFiles = appendUniqueBounded(tr.ImpactedFiles, monoScaleNoToken, 64)
-		return false
-	}
-	if bytes.Count(out, []byte{0}) >= monorepoSeamFileFloor {
+	if err == nil && bytes.Count(out, []byte{0}) >= monorepoSeamFileFloor {
 		tr.ImpactedFiles = appendUniqueBounded(tr.ImpactedFiles, monoScaleYesToken, 64)
 		return true
 	}
@@ -291,21 +254,19 @@ func monorepoPairedTestRelCandidates(dir, stem, ext string) []string {
 		return []string{joinClean(dir, stem+"_test.go")}
 	case ".py":
 		cands := []string{
-			joinClean(dir, "test_"+stem+".py"),
-			joinClean(dir, stem+"_test.py"),
-			joinClean("tests", dir, "test_"+stem+".py"),
-			joinClean("tests", dir, stem+"_test.py"),
+			joinClean(dir, "test_"+stem+".py"), joinClean(dir, stem+"_test.py"),
+			joinClean("tests", dir, "test_"+stem+".py"), joinClean("tests", dir, stem+"_test.py"),
 		}
-		if strings.HasPrefix(dir, "src/") {
-			sub := strings.TrimPrefix(dir, "src/")
+		if sub, ok := strings.CutPrefix(dir, "src/"); ok {
 			cands = append(cands, joinClean("tests", sub, "test_"+stem+".py"))
 		}
 		return cands
-	case ".ts", ".tsx", ".js", ".jsx":
-		return []string{joinClean(dir, stem+".test"+ext), joinClean(dir, stem+".spec"+ext), joinClean(dir, "__tests__", stem+".test"+ext)}
 	case ".rs":
 		return []string{joinClean(dir, "tests.rs"), joinClean(dir, stem+"_test.rs")}
 	default:
+		if workspace.IsJSFamilyExt(ext) && ext != ".mjs" && ext != ".cjs" {
+			return []string{joinClean(dir, stem+".test"+ext), joinClean(dir, stem+".spec"+ext), joinClean(dir, "__tests__", stem+".test"+ext)}
+		}
 		return nil
 	}
 }
@@ -315,12 +276,9 @@ func resolveUnseenHotspotReadTarget(p *shellguard.HookPayload, tr *HookSessionTr
 		return "", "", "", false
 	}
 	canonWt := shellguard.NormalizeCanonicalPath(wtRoot, "/")
-	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, resolveHookWorkspaceDir(p, ""))
-	if !strings.HasPrefix(resolved, canonWt+"/") {
-		return "", "", "", false
-	}
-	rel := strings.TrimPrefix(resolved, canonWt+"/")
-	if isIgnoredPitfallScopeFile(rel) || containsTraceItem(tr.ImpactedFiles, rel) {
+	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, shellguard.ResolveWorkspaceDir(p, ""))
+	rel, ok := strings.CutPrefix(resolved, canonWt+"/")
+	if !ok || isIgnoredPitfallScopeFile(rel) || containsTraceItem(tr.ImpactedFiles, rel) {
 		return "", "", "", false
 	}
 	return resolved, rel, canonWt, true
@@ -332,14 +290,11 @@ func RenderCompactHandshakeBanner(event *handshake.HandshakeEvent) {
 	if event == nil {
 		return
 	}
-	taskLabel := "trunk"
-	if event.ActiveTask != "" {
-		taskLabel = event.ActiveTask
-	}
+	taskLabel := shellguard.FirstNonEmpty(event.ActiveTask, "trunk")
 	fmt.Printf("[Nomos Compact Handshake] repo=%s phase=%s task=%s gates=%d\n",
 		event.Repository, event.Phase, taskLabel, event.GateCount)
 	if event.BrownfieldTopology != nil {
-		for _, item := range BuildBrownfieldTopologyPairs(event.BrownfieldTopology) {
+		for _, item := range handshake.BuildBrownfieldTopologyPairs(event.BrownfieldTopology) {
 			fmt.Printf("- %s: %s\n", item.Label, item.Value)
 		}
 	}
