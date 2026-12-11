@@ -94,7 +94,7 @@ func classifyGoHandleCall(f *IndexedFile, as *ast.AssignStmt, call *ast.CallExpr
 	if firstVar == "" || firstVar == "_" {
 		return goHandleAcq{}, false
 	}
-	return classifyGoPrimaryHandle(firstVar, cal.qual, cal.name, line, idx)
+	return classifyGoPrimaryHandle(firstVar, cal.qual, cal.name, call.Args, line, idx)
 }
 
 func classifyGoCancelHandle(as *ast.AssignStmt, qual, name string, line, idx int) (goHandleAcq, bool) {
@@ -111,11 +111,11 @@ func classifyGoCancelHandle(as *ast.AssignStmt, qual, name string, line, idx int
 	return goHandleAcq{varName: cancelVar, kind: "context.CancelFunc", closeVerb: cancelVar + "()", line: line, assignIdx: idx}, true
 }
 
-func classifyGoPrimaryHandle(varName, qual, name string, line, idx int) (goHandleAcq, bool) {
+func classifyGoPrimaryHandle(varName, qual, name string, args []ast.Expr, line, idx int) (goHandleAcq, bool) {
 	if qual == "os" && (name == "Open" || name == "Create" || name == "OpenFile") {
 		return goHandleAcq{varName: varName, kind: "file", closeVerb: "Close()", line: line, assignIdx: idx}, true
 	}
-	if qual != "regexp" && (name == "Query" || name == "QueryContext") {
+	if isGoSQLRowsQueryCall(qual, name, args) {
 		return goHandleAcq{varName: varName, kind: "sql.Rows", closeVerb: "Close()", line: line, assignIdx: idx}, true
 	}
 	if qual == "time" && name == "NewTicker" {
@@ -125,6 +125,27 @@ func classifyGoPrimaryHandle(varName, qual, name string, line, idx int) (goHandl
 		return goHandleAcq{varName: varName, kind: "http.Response.Body", closeVerb: varName + ".Body.Close()", line: line, assignIdx: idx}, true
 	}
 	return goHandleAcq{}, false
+}
+
+func isGoSQLRowsQueryCall(qual, name string, args []ast.Expr) bool {
+	if (name != "Query" && name != "QueryContext") || len(args) == 0 {
+		return false
+	}
+	if qual == "regexp" || strings.EqualFold(qual, "url") {
+		return false
+	}
+	return !isStructFilterArg(args[0])
+}
+
+func isStructFilterArg(expr ast.Expr) bool {
+	if _, ok := expr.(*ast.CompositeLit); ok {
+		return true
+	}
+	if un, ok := expr.(*ast.UnaryExpr); ok {
+		_, isLit := un.X.(*ast.CompositeLit)
+		return isLit
+	}
+	return false
 }
 
 func isGoHTTPResponseCall(qual, name string) bool {
@@ -167,6 +188,8 @@ func checkGoNodeReleasesHandle(n ast.Node, acq goHandleAcq) bool {
 		return isFieldOwnershipTransfer(x, acq.varName)
 	case *ast.CallExpr:
 		return isGoReleaseCall(x, acq)
+	case *ast.RangeStmt:
+		return acq.kind == "sql.Rows" && exprListContainsIdent([]ast.Expr{x.X}, acq.varName)
 	}
 	return false
 }

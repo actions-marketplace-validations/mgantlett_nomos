@@ -202,7 +202,7 @@ func checkLoopCallEffect(idx *CorpusIndex, summaries map[string]*effectSummary, 
 		return Finding{}, false
 	}
 	sub := summaries[callee.ID]
-	if sub == nil || sub.HopDist < 1 || sub.SinkEffect&(EffectSQL|EffectNetIO) == 0 {
+	if sub == nil || sub.HopDist < 1 || sub.SinkEffect&(EffectSQL|effectNetRead) == 0 {
 		return Finding{}, false
 	}
 	key := fmt.Sprintf("%s:%d:%s", fn.File, cs.Line, callee.Name)
@@ -219,7 +219,12 @@ func checkLoopCallEffect(idx *CorpusIndex, summaries map[string]*effectSummary, 
 
 func isCLIBatchPath(rel string) bool {
 	low := strings.ToLower(rel)
-	return strings.Contains(low, "/cmd/") || strings.HasPrefix(low, "cmd/") || strings.Contains(low, "/cli/") || strings.Contains(low, "/scripts/")
+	for _, seg := range []string{"/cmd/", "/cli/", "/scripts/", "/ship/"} {
+		if strings.Contains(low, seg) {
+			return true
+		}
+	}
+	return strings.HasPrefix(low, "cmd/")
 }
 
 func buildEffectWitness(idx *CorpusIndex, summaries map[string]*effectSummary, startName, calleeID string) []string {

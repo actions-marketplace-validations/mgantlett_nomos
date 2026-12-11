@@ -312,3 +312,73 @@ func (h *Handler) LockedNetCall(u string) {
 			sawTagFP, sawSQLiteLockFP, sawCrossPkgLoop, sawLockedNet, findings)
 	}
 }
+
+func TestInterprocDogfoodPrecisionCalibrations(t *testing.T) {
+	sources := map[string][]byte{
+		"pkg/fanout/wg.go": []byte(`package fanout
+import "sync"
+func DisjointFanOut() (int, int) {
+	var a, b int
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); a = 1 }()
+	go func() { defer wg.Done(); b = 2 }()
+	wg.Wait()
+	return a, b
+}
+func SharedWriterRace() int {
+	var shared int
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); shared = 1 }()
+	go func() { defer wg.Done(); shared = 2 }()
+	wg.Wait()
+	return shared
+}
+`),
+		"pkg/http/handler.go": []byte(`package handler
+import "net/http"
+type Filter struct { Topic string }
+type Store struct{}
+func (s *Store) Query(f Filter) ([]string, error) { return nil, nil }
+func Serve(w http.ResponseWriter, r *http.Request, st *Store) {
+	q := r.URL.Query()
+	_ = q.Get("id")
+	recs, _ := st.Query(Filter{Topic: "a"})
+	for _, x := range recs {
+		_ = x
+	}
+}
+`),
+		"pkg/pump/loop.go": []byte(`package pump
+import "database/sql"
+func runSQL(db *sql.DB) { _ = db.QueryRow("SELECT 1") }
+func handleEvent(db *sql.DB) { runSQL(db) }
+func EventPump(db *sql.DB, ch <-chan int) {
+	for {
+		select {
+		case <-ch:
+			handleEvent(db)
+		}
+	}
+}
+`),
+		"web/chat.ts": []byte(`async function fetchStream(url: string) { return fetch(url); }
+async function streamDialogue(url: string) { return fetchStream(url); }
+export async function dispatch(items: any[]) {
+	const hist = items.filter((m) => !!m).map((m) => ({ role: m.role }));
+	return await streamDialogue('/api/chat');
+}
+`),
+	}
+	rep := ScanAll(sources)
+	if len(rep.ResourceLeaks) != 0 {
+		t.Fatalf("expected 0 resource leaks on URL.Query/struct-filter Query, got %+v", rep.ResourceLeaks)
+	}
+	if len(rep.CallEffects) != 0 {
+		t.Fatalf("expected 0 call effects on event pump & TS .filter().map() before fetch, got %+v", rep.CallEffects)
+	}
+	if len(rep.ClosureRaces) != 2 || rep.ClosureRaces[0].Symbol != "SharedWriterRace" {
+		t.Fatalf("expected SharedWriterRace flagged and DisjointFanOut exempt, got %+v", rep.ClosureRaces)
+	}
+}

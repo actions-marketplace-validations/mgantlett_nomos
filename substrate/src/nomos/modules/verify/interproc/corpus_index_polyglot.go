@@ -18,6 +18,9 @@ var (
 	sqlSinkRe       = regexp.MustCompile(`\b(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Select|execute|executemany|fetchone|fetchall|prepare)\s*\(`)
 	netSinkRe       = regexp.MustCompile(`\b(?:http\.(?:Get|Post|PostForm|Head)|(?:client|httpClient|hc)\.Do|fetch|axios\.(?:get|post|put|patch|delete)|requests\.(?:get|post|put|patch|delete)|httpx\.(?:get|post|put|delete)|reqwest::(?:get|Client)|SendAsync|HttpClient)\s*\(`)
 	diskSinkRe      = regexp.MustCompile(`\b(?:os\.(?:ReadFile|WriteFile|Open|OpenFile|Create|Stat)|fs\.(?:readFileSync|writeFileSync|readFile|writeFile|openSync)|File::open|File::create|fopen|file_get_contents|file_put_contents)\s*\(`)
+	netReadSinkRe   = regexp.MustCompile(`\b(?:http\.(?:Get|Head)|fetch|axios\.get|requests\.get|httpx\.get|reqwest::get)\s*\(`)
+	netWriteHintRe  = regexp.MustCompile(`(?i)\b(?:POST|PUT|PATCH|DELETE)\b|sendBeacon`)
+	polyEventPumpRe = regexp.MustCompile(`\b(?:while\s*\(\s*true\s*\)|while\s+True\s*:)|reader\.read\s*\(`)
 )
 
 func indexPolyglotFileFuncs(f *IndexedFile, idx *CorpusIndex) {
@@ -121,23 +124,60 @@ func leadingSpaces(line string) int {
 
 func scanPolyFuncBody(f *IndexedFile, fn *FuncNode, start, end int) {
 	var held []string
-	loopDepth := 0
+	var loopFloors []int
+	braceDepth, isEventPump := 0, false
+	isIndent := f.Lang == "python" || f.Lang == "ruby"
 	for i := start; i <= end && i < len(f.Lines); i++ {
 		line := polyBodyLineSegment(f.Lines[i], i == start, f.Lang)
 		if line == "" {
 			continue
 		}
-		fn.DirectEffects |= detectPolyLineEffects(line)
+		fn.DirectEffects |= detectPolyLineEffects(line, rawLineAt(f.RawLines, i))
 		held = updatePolyLocks(fn, i+1, line, held)
-		isLoopStart := polyLoopLineRe.MatchString(line)
-		if isLoopStart {
-			loopDepth++
+		isLoopLine := polyLoopLineRe.MatchString(line)
+		if isLoopLine && polyEventPumpRe.MatchString(line) {
+			isEventPump = true
 		}
-		recordPolyLineCalls(fn, i+1, line, loopDepth > 0, held)
-		if loopDepth > 0 && strings.Contains(line, "}") && !isLoopStart {
-			loopDepth--
+		delta := countLineBraceDelta(line)
+		if isLoopLine && (delta > 0 || isIndent) {
+			loopFloors = append(loopFloors, braceDepth)
+		}
+		recordPolyLineCalls(fn, i+1, line, len(loopFloors) > 0 || isLoopLine, isEventPump, held)
+		braceDepth += delta
+		loopFloors, isEventPump = popClosedPolyLoops(loopFloors, braceDepth, isIndent, isEventPump)
+	}
+}
+
+func rawLineAt(lines []string, idx int) string {
+	if idx >= 0 && idx < len(lines) {
+		return lines[idx]
+	}
+	return ""
+}
+
+func countLineBraceDelta(line string) int {
+	delta := 0
+	for _, ch := range line {
+		if ch == '{' {
+			delta++
+		} else if ch == '}' {
+			delta--
 		}
 	}
+	return delta
+}
+
+func popClosedPolyLoops(floors []int, braceDepth int, isIndent, isEventPump bool) ([]int, bool) {
+	if isIndent {
+		return floors, isEventPump
+	}
+	for len(floors) > 0 && braceDepth <= floors[len(floors)-1] {
+		floors = floors[:len(floors)-1]
+	}
+	if len(floors) == 0 {
+		isEventPump = false
+	}
+	return floors, isEventPump
 }
 
 func polyBodyLineSegment(line string, isHeader bool, lang string) string {
@@ -154,13 +194,16 @@ func polyBodyLineSegment(line string, isHeader bool, lang string) string {
 	return ""
 }
 
-func detectPolyLineEffects(line string) EffectMask {
+func detectPolyLineEffects(line, rawLine string) EffectMask {
 	var eff EffectMask
 	if sqlSinkRe.MatchString(line) {
 		eff |= EffectSQL
 	}
 	if netSinkRe.MatchString(line) {
 		eff |= EffectNetIO
+		if netReadSinkRe.MatchString(line) && !netWriteHintRe.MatchString(rawLine) {
+			eff |= effectNetRead
+		}
 	}
 	if diskSinkRe.MatchString(line) {
 		eff |= EffectDiskIO
@@ -185,9 +228,9 @@ func updatePolyLocks(fn *FuncNode, lineNum int, line string, held []string) []st
 	return held
 }
 
-func recordPolyLineCalls(fn *FuncNode, lineNum int, line string, inLoop bool, held []string) {
+func recordPolyLineCalls(fn *FuncNode, lineNum int, line string, inLoop, isEventPump bool, held []string) {
 	inFanOut := polyFanOutRe.MatchString(line)
-	inPoll := polyPollLoopRe.MatchString(line)
+	inPoll := isEventPump || polyPollLoopRe.MatchString(line)
 	for _, cm := range polyCallExprRe.FindAllStringSubmatch(line, -1) {
 		callee := cm[2]
 		if callSkipTokens[callee] || callee == fn.Name {

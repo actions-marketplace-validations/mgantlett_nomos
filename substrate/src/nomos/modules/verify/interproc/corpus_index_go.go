@@ -83,9 +83,9 @@ func walkGoControlStmt(wctx goWalkCtx, stmt ast.Stmt, held []string) []string {
 			walkGoStmt(wctx, s.Else, held)
 		}
 	case *ast.ForStmt:
-		walkGoLoopBlock(wctx, s.Pos(), s.End(), s.Body, held)
+		walkGoLoopBlock(wctx, s.Pos(), s.End(), s.Body, held, isGoEventPumpFor(s))
 	case *ast.RangeStmt:
-		walkGoLoopBlock(wctx, s.Pos(), s.End(), s.Body, held)
+		walkGoLoopBlock(wctx, s.Pos(), s.End(), s.Body, held, false)
 	case *ast.BlockStmt:
 		walkGoBlock(wctx, s, held)
 	case *ast.SwitchStmt:
@@ -102,11 +102,43 @@ func walkGoControlStmt(wctx goWalkCtx, stmt ast.Stmt, held []string) []string {
 	return held
 }
 
-func walkGoLoopBlock(wctx goWalkCtx, start, end token.Pos, body *ast.BlockStmt, held []string) {
+func walkGoLoopBlock(wctx goWalkCtx, start, end token.Pos, body *ast.BlockStmt, held []string, isEventPump bool) {
 	loopCtx := wctx
 	loopCtx.inLoop = true
-	loopCtx.inPollLoop = wctx.inPollLoop || isGoPollLoop(wctx.file, start, end)
+	loopCtx.inPollLoop = wctx.inPollLoop || isEventPump || isGoPollLoop(wctx.file, start, end)
 	walkGoBlock(loopCtx, body, held)
+}
+
+func isGoEventPumpFor(s *ast.ForStmt) bool {
+	if s == nil || s.Init != nil || s.Cond != nil || s.Post != nil {
+		return false
+	}
+	return isGoEventPumpBody(s.Body)
+}
+
+func isGoEventPumpBody(body *ast.BlockStmt) bool {
+	if body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		if _, ok := n.(*ast.SelectStmt); ok {
+			found = true
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok {
+			name := splitGoCallee(call.Fun).name
+			if name == "ReadMessage" || name == "Accept" || name == "ReadJSON" {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
 }
 
 func walkGoStmtSlice(wctx goWalkCtx, stmts []ast.Stmt, held []string) []string {
@@ -168,7 +200,7 @@ func recordGoCallEffect(wctx goWalkCtx, call *ast.CallExpr, held []string) []str
 	if cal.name == "" {
 		return held
 	}
-	if eff := classifyGoDirectEffect(cal.qual, cal.name, len(call.Args)); eff != EffectNone {
+	if eff := classifyGoDirectEffect(wctx.file, wctx.fn, cal.qual, cal.name, len(call.Args)); eff != EffectNone {
 		wctx.fn.DirectEffects |= eff
 		return held
 	}
@@ -248,18 +280,29 @@ func splitGoCallee(fun ast.Expr) goCallee {
 	return goCallee{}
 }
 
-func classifyGoDirectEffect(qual, name string, argCount int) EffectMask {
+func classifyGoDirectEffect(f *IndexedFile, fn *FuncNode, qual, name string, argCount int) EffectMask {
 	qLow := strings.ToLower(qual)
 	if isGoSQLMethod(name) && qLow != "regexp" && argCount > 0 {
 		return EffectSQL
 	}
 	if isGoNetMethod(name) && isGoHTTPQualifier(qLow) {
+		if name == "Get" || name == "Head" || (name == "Do" && funcUsesGoHTTPGet(f, fn)) {
+			return EffectNetIO | effectNetRead
+		}
 		return EffectNetIO
 	}
 	if isGoDiskMethod(name) && (qLow == "os" || qLow == "ioutil") {
 		return EffectDiskIO
 	}
 	return EffectNone
+}
+
+func funcUsesGoHTTPGet(f *IndexedFile, fn *FuncNode) bool {
+	if f == nil || fn == nil || fn.StartLine < 1 || fn.EndLine > len(f.RawLines) {
+		return false
+	}
+	body := strings.Join(f.RawLines[fn.StartLine-1:fn.EndLine], "\n")
+	return strings.Contains(body, "http.MethodGet") || strings.Contains(body, `"GET"`)
 }
 
 func isGoSQLMethod(name string) bool {

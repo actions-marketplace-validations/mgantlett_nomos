@@ -28,23 +28,69 @@ func ScanClosureRaces(idx *CorpusIndex) []Finding {
 	return sortFindings(findings)
 }
 
+type goClosureWrite struct {
+	target string
+	line   int
+	kind   string
+	inLoop bool
+	isRMW  bool
+}
+
 func scanGoClosureRaces(f *IndexedFile) []Finding {
 	var out []Finding
 	for _, fn := range f.Funcs {
 		if fn.GoDecl == nil || fn.GoDecl.Body == nil {
 			continue
 		}
-		outerVars := collectGoDeclaredVars(fn.GoDecl)
-		ast.Inspect(fn.GoDecl.Body, func(n ast.Node) bool {
-			lit := extractGoSpawnedFuncLit(n)
-			if lit == nil || lit.Body == nil {
-				return true
-			}
-			out = append(out, checkGoSpawnedClosure(f, fn.Name, lit, outerVars)...)
-			return false
+		out = append(out, scanGoFuncClosureRaces(f, fn)...)
+	}
+	return out
+}
+
+func scanGoFuncClosureRaces(f *IndexedFile, fn *FuncNode) []Finding {
+	outerVars := collectGoDeclaredVars(fn.GoDecl)
+	var writes []goClosureWrite
+	writersPerVar := make(map[string]int)
+	collectGoSpawnedWrites(f, fn.GoDecl.Body, outerVars, false, &writes, writersPerVar)
+	var out []Finding
+	for _, w := range writes {
+		if !w.inLoop && w.kind != "map" && !w.isRMW && writersPerVar[w.target] < 2 {
+			continue
+		}
+		out = append(out, Finding{
+			File: f.Path, Line: w.line, Kind: "closure_capture_race", Symbol: fn.Name,
+			Detail: fmt.Sprintf("spawned goroutine mutates captured outer %s %q without mutex or atomic synchronization", w.kind, w.target),
 		})
 	}
 	return out
+}
+
+func collectGoSpawnedWrites(f *IndexedFile, node ast.Node, outerVars map[string]bool, inLoop bool, writes *[]goClosureWrite, writers map[string]int) {
+	if node == nil {
+		return
+	}
+	ast.Inspect(node, func(n ast.Node) bool {
+		if n == nil {
+			return false
+		}
+		if fs, ok := n.(*ast.ForStmt); ok && n != node {
+			collectGoSpawnedWrites(f, fs.Body, outerVars, true, writes, writers)
+			return false
+		}
+		if rs, ok := n.(*ast.RangeStmt); ok && n != node {
+			collectGoSpawnedWrites(f, rs.Body, outerVars, true, writes, writers)
+			return false
+		}
+		if lit := extractGoSpawnedFuncLit(n); lit != nil && lit.Body != nil {
+			cw := inspectGoSpawnedClosureWrites(f, lit, outerVars, inLoop)
+			*writes = append(*writes, cw...)
+			for _, w := range cw {
+				writers[w.target]++
+			}
+			return false
+		}
+		return true
+	})
 }
 
 func extractGoSpawnedFuncLit(n ast.Node) *ast.FuncLit {
@@ -103,23 +149,20 @@ func recordGoLocalDecl(n ast.Node, vars map[string]bool) {
 	}
 }
 
-func checkGoSpawnedClosure(f *IndexedFile, fnName string, lit *ast.FuncLit, outerVars map[string]bool) []Finding {
+func inspectGoSpawnedClosureWrites(f *IndexedFile, lit *ast.FuncLit, outerVars map[string]bool, inLoop bool) []goClosureWrite {
 	if goBlockHasSyncGuard(lit.Body) {
 		return nil
 	}
 	locals := collectClosureLocals(lit)
-	var out []Finding
+	var out []goClosureWrite
 	reported := make(map[string]bool)
 	ast.Inspect(lit.Body, func(n ast.Node) bool {
-		target, line, kind := detectGoUnsyncedMutation(f, n, outerVars, locals)
-		if target == "" || reported[target] {
+		w := detectGoUnsyncedMutation(f, n, outerVars, locals, inLoop)
+		if w.target == "" || reported[w.target] {
 			return true
 		}
-		reported[target] = true
-		out = append(out, Finding{
-			File: f.Path, Line: line, Kind: "closure_capture_race", Symbol: fnName,
-			Detail: fmt.Sprintf("spawned goroutine mutates captured outer %s %q without mutex or atomic synchronization", kind, target),
-		})
+		reported[w.target] = true
+		out = append(out, w)
 		return true
 	})
 	return out
@@ -158,44 +201,58 @@ func collectClosureLocals(lit *ast.FuncLit) map[string]bool {
 	return locals
 }
 
-func detectGoUnsyncedMutation(f *IndexedFile, n ast.Node, outerVars, locals map[string]bool) (string, int, string) {
+func detectGoUnsyncedMutation(f *IndexedFile, n ast.Node, outerVars, locals map[string]bool, inLoop bool) goClosureWrite {
 	switch x := n.(type) {
 	case *ast.AssignStmt:
-		if x.Tok == token.DEFINE {
-			return "", 0, ""
+		if x.Tok != token.DEFINE {
+			return checkGoAssignMutation(f, x, outerVars, locals, inLoop)
 		}
-		return checkGoAssignMutation(f, x, outerVars, locals)
 	case *ast.IncDecStmt:
 		if id, ok := x.X.(*ast.Ident); ok && outerVars[id.Name] && !locals[id.Name] {
-			return id.Name, f.GoFset.Position(x.Pos()).Line, "variable"
+			return goClosureWrite{target: id.Name, line: f.GoFset.Position(x.Pos()).Line, kind: "variable", inLoop: inLoop, isRMW: true}
 		}
 	case *ast.CallExpr:
-		if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "delete" && len(x.Args) > 0 {
-			if mID, ok := x.Args[0].(*ast.Ident); ok && outerVars[mID.Name] && !locals[mID.Name] {
-				return mID.Name, f.GoFset.Position(x.Pos()).Line, "map"
-			}
-		}
+		return checkGoDeleteMutation(f, x, outerVars, locals, inLoop)
 	}
-	return "", 0, ""
+	return goClosureWrite{}
 }
 
-func checkGoAssignMutation(f *IndexedFile, as *ast.AssignStmt, outerVars, locals map[string]bool) (string, int, string) {
+func checkGoDeleteMutation(f *IndexedFile, x *ast.CallExpr, outerVars, locals map[string]bool, inLoop bool) goClosureWrite {
+	id, ok := x.Fun.(*ast.Ident)
+	if !ok || id.Name != "delete" || len(x.Args) == 0 {
+		return goClosureWrite{}
+	}
+	if mID, ok := x.Args[0].(*ast.Ident); ok && outerVars[mID.Name] && !locals[mID.Name] {
+		return goClosureWrite{target: mID.Name, line: f.GoFset.Position(x.Pos()).Line, kind: "map", inLoop: inLoop, isRMW: true}
+	}
+	return goClosureWrite{}
+}
+
+func checkGoAssignMutation(f *IndexedFile, as *ast.AssignStmt, outerVars, locals map[string]bool, inLoop bool) goClosureWrite {
 	line := f.GoFset.Position(as.Pos()).Line
+	isRMW := as.Tok != token.ASSIGN || isAppendSelfAssign(as)
 	for _, lhs := range as.Lhs {
 		if id, ok := lhs.(*ast.Ident); ok && outerVars[id.Name] && !locals[id.Name] {
-			return id.Name, line, "variable"
+			return goClosureWrite{target: id.Name, line: line, kind: "variable", inLoop: inLoop, isRMW: isRMW}
 		}
-		// Flag map writes outerMap[k] = v only when key is non-integer-index heuristic (string/struct key);
-		// skip pre-allocated disjoint slice writes out[idx] = v where idx is a local/param.
 		if idxExpr, ok := lhs.(*ast.IndexExpr); ok {
-			if baseID, ok := idxExpr.X.(*ast.Ident); ok && outerVars[baseID.Name] && !locals[baseID.Name] {
-				if isLikelyMapKey(idxExpr.Index, locals) {
-					return baseID.Name, line, "map"
-				}
+			if baseID, ok := idxExpr.X.(*ast.Ident); ok && outerVars[baseID.Name] && !locals[baseID.Name] && isLikelyMapKey(idxExpr.Index, locals) {
+				return goClosureWrite{target: baseID.Name, line: line, kind: "map", inLoop: inLoop, isRMW: true}
 			}
 		}
 	}
-	return "", 0, ""
+	return goClosureWrite{}
+}
+
+func isAppendSelfAssign(as *ast.AssignStmt) bool {
+	for _, rhs := range as.Rhs {
+		if call, ok := rhs.(*ast.CallExpr); ok {
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "append" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isLikelyMapKey(indexExpr ast.Expr, locals map[string]bool) bool {

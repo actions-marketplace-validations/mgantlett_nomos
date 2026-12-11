@@ -19,6 +19,8 @@ const (
 	EffectDiskIO
 )
 
+var effectNetRead EffectMask = 1 << 4
+
 // String formats an EffectMask into a compact human-readable label.
 func (m EffectMask) String() string {
 	var parts []string
