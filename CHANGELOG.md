@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.46.0] - 2026-12-11
+
+> Promote 52 -> 58 pure-Go probes with 6 12-language 3rd-order inter-procedural physics engines; Sync machined owl icon into VS Code extension media; Align machined owl brand mark and 58-probe v1.5 hero blueprint in intent assets; Exempt async fan-out, deadline/turn loops, and CIDR checks in `loop_amplification` (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`.
+
+### Intent & Specifications
+- **Align machined owl brand mark and 58-probe v1.5 hero blueprint in intent assets (`INT-2598`)**: Align machined owl brand mark, unified emblem, and 58-probe hero blueprint.
+
+### Verification & Quality Gates (`nomos verify`, `README.md`)
+- **Promote 52 -> 58 pure-Go probes with 6 12-language 3rd-order inter-procedural physics engines (`INT-2591`, `SUB-4433`)**: Implement verify/interproc 6 probes across 12 languages, register 58/58 gates, wire xray + baseline, pass 58/58 DoD gates and 0/100 Grade A.
+- **Exempt async fan-out, deadline/turn loops, and CIDR checks in `loop_amplification` (`INT-2579`, `SUB-4413`)**: ScanCorpusLoopAmplifications exempts goroutine/Promise fan-out, Go deadline and causal turn loops, and O(1) CIDR Contains(ip).
+- **Require non-empty SQL args on Query() and exempt daemon ticker and retry loops in `loop_amplification` (`INT-2578`, `SUB-4411`)**: 0-arg url.Query() and daemon/retry loops exempt while preserving all 12-language SQL/HTTP/regex/quadratic tests and 52/52 gates.
+- **Refine JS/TS string lookup, toggle-flag state entropy, baseline exclude, SvelteKit/Vite roots, and hexagonal dark-matter mediation (`INT-2574`, `SUB-4406`)**: Refine loop string receivers, 2-token lifecycle poles, baseline exclude, SvelteKit/Vite roots, and hexagonal dark-matter mediation.
+
+### Release & Packaging
+- **Sync machined owl icon into VS Code extension media (`SUB-4448`)**: Sync machined owl icon into VS Code extension packaging.
+- **Recognize custom WebSocket frame reader loops as event pumps (`SUB-4442`)**.
+- **Calibrate WaitGroup disjoint slots, URL.Query args, and select event loops (`SUB-4439`)**: Calibrate WaitGroup disjoint slots, Query handles, polyglot callback depth, and read-vs-webhook loop I/O.
+- **Preserve `temporal_compat` contracts across subpackage mitosis and subdir xray (`SUB-4425`)**: Subpackage relocation of `wire_dto`, `cli_flag`, and `sqlite_schema` contracts produces 0 false positives and subdir xray resolves git root cleanly while genuine removals still fail closed.
+
+---
+
 ## [v4.45.0] - 2026-12-10
 
 > `stability_gradient`, local Git-tag `temporal_compat`, Dark Matter X-Ray, CapBAC pacing, and Mneme pruning; Align `README.md` to 52 probes and Software Physics X-Ray signals; Add PHP test suffixes to scope oracle and deterministic 12-language doc parity guard; Align 12-language PHP parity and pure-Go polyast across specs and open-core docs (Apache 2.0)
