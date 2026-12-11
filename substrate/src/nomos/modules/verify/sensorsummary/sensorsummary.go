@@ -36,8 +36,8 @@ var unindexedCodeExts = map[string]bool{
 var canonicalProbeSensors = map[string]string{
 	"anti_shim": "ast", "docstrings": "ast", "complexity": "ast", "max_file_loc": "ast",
 	"package_mass": "ast", "cognitive_debt": "ast", "structural_clones": "ast",
-	"design_slop": "ast", "loop_amplification": "ast", "stability_gradient": "ast", "state_entropy": "ast", "temporal_compat": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
-	"unchecked_errors": "ast", "flow_causality": "ast", "error_conservation": "ast", "dead_code": "ast", "contract_parity": "ast",
+	"design_slop": "ast", "loop_amplification": "ast", "call_effect_causality": "ast", "stability_gradient": "ast", "state_entropy": "ast", "temporal_compat": "ast", "wire_conservation": "ast", "magic_strings": "ast", "magic_string_duplication": "ast",
+	"unchecked_errors": "ast", "flow_causality": "ast", "error_conservation": "ast", "resource_lifecycle": "ast", "retry_idempotency": "ast", "closure_race_safety": "ast", "test_oracle_signal": "ast", "dead_code": "ast", "contract_parity": "ast",
 	"ui_anti_mask": "ast", "zero_alias": "ast", "intent_traceability": "ast",
 	"intent_steelman": "ast", "gate_integrity_proof": "ast",
 	"go_toolchain": "test_coverage", "coverage": "test_coverage",

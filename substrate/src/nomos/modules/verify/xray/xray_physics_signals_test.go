@@ -54,6 +54,23 @@ func TestScanRepository_Wave2BPhysicsFindings(t *testing.T) {
 	}
 }
 
+func TestScanRepository_InterprocPhysicsFindings(t *testing.T) {
+	root := t.TempDir()
+	mustWriteXrayFile(t, filepath.Join(root, "go.mod"), "module example.com/ip\n\ngo 1.24\n")
+	mustWriteXrayFile(t, filepath.Join(root, "pkg/io/leak.go"), "package io\nimport \"os\"\nfunc Leak(p string) error {\n\tf, err := os.Open(p)\n\tif err != nil {\n\t\treturn err\n\t}\n\t_ = f.Name()\n\treturn nil\n}\n")
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.ResourceLifecycleLeaks < 1 {
+		t.Fatalf("expected ResourceLifecycleLeaks>=1, got %d", rep.ResourceLifecycleLeaks)
+	}
+	term := xray.FormatTerminal(rep)
+	if !strings.Contains(term, "3rd-Order Physics") || !strings.Contains(term, "1 resource leak") {
+		t.Fatalf("expected 3rd-Order Physics line in terminal output, got:\n%s", term)
+	}
+}
+
 func mustWriteXrayFile(t *testing.T, p, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {

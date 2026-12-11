@@ -254,8 +254,9 @@ func ValidateWorktreeIntentTwin(worktreeDir, commitMsg, mode string) string {
 		}
 		return ""
 	}
+	activeLedger := loadActiveLedgerTaskKeySet()
 	for _, twinKey := range twinKeys {
-		if provErr := verifyIntentTwinProvenance(worktreeDir, subjectKey, twinKey); provErr != "" {
+		if provErr := verifyIntentTwinProvenance(worktreeDir, subjectKey, twinKey, activeLedger); provErr != "" {
 			return provErr
 		}
 	}
@@ -345,8 +346,8 @@ func ResolveIntentTwinMode(ctx *vscope.VerifyContext) string {
 	return cfg.Governance.QualityGates.EffectiveIntentTwinMode()
 }
 
-func verifyIntentTwinProvenance(worktreeDir, subjectKey, twinKey string) string {
-	if hasGitCommitForTaskKey(worktreeDir, twinKey) || hasLedgerTaskRecord(twinKey) {
+func verifyIntentTwinProvenance(worktreeDir, subjectKey, twinKey string, activeLedger map[string]bool) string {
+	if hasGitCommitForTaskKey(worktreeDir, twinKey) || activeLedger[strings.TrimSpace(twinKey)] {
 		return ""
 	}
 	return fmt.Sprintf(

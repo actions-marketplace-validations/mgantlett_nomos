@@ -81,7 +81,7 @@ Every single-repository governance capability ships locally in the open-source `
 - **Zero-Footprint Stealth Trial (`nomos init --local`):** Registers generated configs and hooks in `.git/info/exclude` instead of `.gitignore`, leaving `git status` 100% clean while you evaluate solo; promote anytime with `nomos init`.
 
 ### 2. What Runs Invisibly Underneath Every Agent Turn (`0` Commands to Learn)
-- **Protected `main` & Automatic `feat/*` Verification:** Default `isolation_mode: "branch"` blocks direct `main`/`master` writes and config/hook tampering (`nomos.yaml`, `nomos.baseline.json`, `.git/hooks/*`). Plain `git commit` on `feat/*` runs `52` deterministic quality & Software Physics gates across **Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, and PHP** in `~460ms` (`~24ms` single-file radar, `0` LLM tokens). It catches skipped/deleted tests (`t.Skip`, `@pytest.mark.skip`, `#[ignore]`, `xit`, `@Disabled`, `[Fact(Skip=...)]`), hollow stubs (`todo!()`, `pass`, `NotImplementedError`), `>60 LOC` functions (`400 LOC` file ceiling), `O(N^2)` loop amplifications, lock-order/unbounded-I/O breaches, `architecture_boundaries`, and `strict_types`.
+- **Protected `main` & Automatic `feat/*` Verification:** Default `isolation_mode: "branch"` blocks direct `main`/`master` writes and config/hook tampering (`nomos.yaml`, `nomos.baseline.json`, `.git/hooks/*`). Plain `git commit` on `feat/*` runs `58` deterministic quality & Software Physics gates across **Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, and PHP** in `~460ms` (`~24ms` single-file radar, `0` LLM tokens). It catches skipped/deleted tests (`t.Skip`, `@pytest.mark.skip`, `#[ignore]`, `xit`, `@Disabled`, `[Fact(Skip=...)]`), hollow stubs (`todo!()`, `pass`, `NotImplementedError`), `>60 LOC` functions (`400 LOC` file ceiling), `O(N^2)` loop amplifications, lock-order/unbounded-I/O breaches, `architecture_boundaries`, and `strict_types`.
 - **`~4ms` Pre-Tool Security Airlock & Loop Breaker (`nomos hook`):** Denies agent reads of `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gcloud`, `.netrc`, `.npmrc`, `.pypirc`, blocks cloud metadata SSRF (`169.254.169.254`), rejects unverified "tests pass" claims, and halts 3 consecutive non-progressing tool failures before burning context windows.
 - **Verified-Only Episodic Memory (`mneme.db` / `nomos mcp`):** `.git/hooks/post-commit` distills `trap -> fix` lessons into pure-Go SQLite (`mneme.db`, `<50ms` lexical/vector recall + read-only `stdio` MCP via `nomos mcp`) only after verification passes, so broken attempts never poison future agent sessions.
 
@@ -220,7 +220,7 @@ Across `108` paired zero-hint brownfield episodes (`54` Stock vs. `54` Nomos `v4
 
 </details>
 
-> **Complete Capabilities & Subsystem Map (Page 0 SSoT):** Inspect every engine, CLI subcommand/flag, `nomos.yaml` contract, MCP schema, and all `52` gate `ProbeID`s in [`CAPABILITIES.md`](CAPABILITIES.md) or on Developer Docs at [**sophialabs.ca/docs/specs/capabilities**](https://sophialabs.ca/docs/specs/capabilities).
+> **Complete Capabilities & Subsystem Map (Page 0 SSoT):** Inspect every engine, CLI subcommand/flag, `nomos.yaml` contract, MCP schema, and all `58` gate `ProbeID`s in [`CAPABILITIES.md`](CAPABILITIES.md) or on Developer Docs at [**sophialabs.ca/docs/specs/capabilities**](https://sophialabs.ca/docs/specs/capabilities).
 
 <details>
 <summary><b>Expand Architecture Blueprint, Worktrees (`INT`/`SUB`), Full 16-Command CLI & MCP Surface</b></summary>
@@ -233,7 +233,7 @@ Across `108` paired zero-hint brownfield episodes (`54` Stock vs. `54` Nomos `v4
 
 When your team scales beyond single-branch workflows (`nomos init --worktrees`):
 - **Hermetic Worktree Isolation:** Direct edits in the root checkout fail closed; `nomos task chore` / `nomos task start` mints `capbac.Lease` capabilities inside disposable `worktrees/<repo>-<task>` sandboxes (`PLAN -> EDIT -> REVIEW -> SYNC -> LEARN`).
-- **Two-Plane Spec-vs-Code Separation (`INT`/`SUB`) & `2PC` Sync:** Separates human specifications (`INT-*`) from substrate implementation (`SUB-*`). `nomos task sync` runs `52` gates, verifies `MTPO` serialisability, fast-forwards `main`, records a SHA-256 Git Notes receipt (`refs/notes/nomos/releases` + `SpecDigests`), and prunes the worktree.
+- **Two-Plane Spec-vs-Code Separation (`INT`/`SUB`) & `2PC` Sync:** Separates human specifications (`INT-*`) from substrate implementation (`SUB-*`). `nomos task sync` runs `58` gates, verifies `MTPO` serialisability, fast-forwards `main`, records a SHA-256 Git Notes receipt (`refs/notes/nomos/releases` + `SpecDigests`), and prunes the worktree.
 - **Multi-Worktree AST Collision Radar (`MTPO`), `HotScopeReflex` & `NCTE-100`:** `nomos physics` computes AST File Mass, viscosity, and live exported symbol hulls (`GREEN`/`YELLOW`/`RED`) across active sandboxes. `HotScopeReflex` tightens `PostToolUse` radar (`80% -> 65%`) in pitfall-dense directories, and `nomos directive --lint` enforces clear controlled English in `intent/` specs.
 - **Zero-SaaS Distributed Task Claims & Cross-Harness Takeover:** Enable `coordination.mode: distributed` in `nomos.yaml` to coordinate seats across laptops and sandboxes via `nomos task claim`, `nomos task handoff`, and `nomos task takeover`, with ambient peer-claim radar in `nomos handshake`, `nomos physics`, and `post-tool` hooks.
 
@@ -241,7 +241,7 @@ When your team scales beyond single-branch workflows (`nomos init --worktrees`):
 | :--- | :--- | :--- |
 | **Brownfield X-Ray, Indirect Control & Hooks** | `nomos xray [--markdown \| --sarif]`, `nomos init [--local \| --ci \| --worktrees \| --strict]`, `nomos handshake`, `nomos hook install \| session-start \| pre-tool \| post-tool \| stop \| post-commit` (`--container-sandbox`, `--hermetic-dir`) | [`CAPABILITIES.md`](CAPABILITIES.md) · [`intent.md`](intent/intent.md) · [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) |
 | **Worktrees, `$ref` Batch DAG, `MTPO` & 2PC** | `nomos task chore \| pair \| batch \| create \| dag \| start \| edit \| commit \| review \| sync \| abort \| claim \| handoff \| takeover \| list \| show \| project \| prune`, `nomos physics` | [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) · [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) · [`software_physics_engine_spec.md`](intent/architecture/specs/software_physics_engine_spec.md) |
-| **52-Gate DoD, Software Physics, PR & Proofs** | `nomos verify [--pr] [--mutate-diff] [--sarif] [--impact] [--range] [--fast-file]`, `nomos verify proof`, `nomos status`, `nomos capabilities [probe_id]` | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) |
+| **58-Gate DoD, Software Physics, PR & Proofs** | `nomos verify [--pr] [--mutate-diff] [--sarif] [--impact] [--range] [--fast-file]`, `nomos verify proof`, `nomos status`, `nomos capabilities [probe_id]` | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) |
 | **NCTE-100 Directives, Egress & Schema SSoT** | `nomos directive [--lint \| --lexicon \| --term]`, `nomos update [--check \| --sync-workspace]`, [`nomos.schema.json`](nomos.schema.json) (`ratchet_mode: "upstream"`, `egress_mode`, `credential_read_mode`, `contracts.membrane` / `infra`) | [`nomos_controlled_technical_english_spec.md`](intent/architecture/specs/nomos_controlled_technical_english_spec.md) · [`go_ssot_and_json_schema_spec.md`](intent/architecture/specs/go_ssot_and_json_schema_spec.md) |
 | **Mneme Memory, MCP & Sentinel PRM Sessions** | `nomos mem save \| recall \| list \| dismiss [--stale]`, `nomos session list \| show \| name \| visual \| export` (RLVR/DPO/SFT JSONL + `SentinelScorecard`), `nomos mcp` (`7` tools, `3` `nomos://` resources, `3` prompts), `nomos issue`, `nomos version`, `nomos completion` | [`mneme_memory_spec.md`](intent/architecture/specs/mneme_memory_spec.md) · [`software_physics_engine_spec.md`](intent/architecture/specs/software_physics_engine_spec.md) |
 
@@ -251,21 +251,21 @@ When your team scales beyond single-branch workflows (`nomos init --worktrees`):
 </details>
 
 <details>
-<summary><b>Expand The 7 Laws of Nomos (`7x3 = 21` Cells · All `52` Gate `ProbeID`s)</b></summary>
+<summary><b>Expand The 7 Laws of Nomos (`7x3 = 21` Cells · All `58` Gate `ProbeID`s)</b></summary>
 
 <br />
 
-Full 21-cell / 52-probe breakdown in [`CAPABILITIES.md`](CAPABILITIES.md) ([Developer Docs](https://sophialabs.ca/docs/specs/capabilities)) and [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md):
+Full 21-cell / 58-probe breakdown in [`CAPABILITIES.md`](CAPABILITIES.md) ([Developer Docs](https://sophialabs.ca/docs/specs/capabilities)) and [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md):
 
 | Law | Name | Ring 1 (`Syntactic`) | Ring 2 (`Dynamic`) | Ring 3 (`Cryptographic`) |
 | :---: | :--- | :--- | :--- | :--- |
-| **1** | **Dual-Core Inversion** | `complexity`, `max_file_loc`, `package_mass`, `cognitive_debt`, `structural_clones`, `design_slop`, `loop_amplification`, `stability_gradient`, `boundary`, `ui_anti_mask` | `phase_discipline` | `capbac_lease` |
-| **2** | **Non-Verbal Proof** | `tdd`, `anti_shim`, `docstrings`, `dead_code`, `uasset_dependency` | `go_toolchain`, `coverage`, `visual_regression` | `review_receipt`, `gate_integrity_proof` |
-| **3** | **Hermetic Worktree** | `staged_boundaries` | `hermetic_worktree`, `git_hygiene`, `ecosystem_drift` | `release_receipt` |
-| **4** | **Single Source of Truth** | `broken_wire`, `intent_traceability`, `intent_steelman`, `state_entropy` | `contract_parity`, `temporal_compat` | `intent_parity` |
+| **1** | **Dual-Core Inversion** | `complexity`, `max_file_loc`, `package_mass`, `cognitive_debt`, `structural_clones`, `design_slop`, `loop_amplification`, `stability_gradient`, `call_effect_causality`, `boundary`, `ui_anti_mask` | `phase_discipline` | `capbac_lease` |
+| **2** | **Non-Verbal Proof** | `tdd`, `anti_shim`, `docstrings`, `dead_code`, `uasset_dependency` | `go_toolchain`, `coverage`, `visual_regression`, `test_oracle_signal` | `review_receipt`, `gate_integrity_proof` |
+| **3** | **Hermetic Worktree** | `staged_boundaries` | `hermetic_worktree`, `git_hygiene`, `ecosystem_drift`, `closure_race_safety` | `release_receipt` |
+| **4** | **Single Source of Truth** | `broken_wire`, `intent_traceability`, `intent_steelman`, `state_entropy` | `contract_parity`, `temporal_compat`, `wire_conservation` | `intent_parity` |
 | **5** | **Zero Hardcoded Paths** | `forbidden_literals`, `ip_leak`, `magic_strings`, `magic_string_duplication` | `infra_ingress` | `topology_parity` |
 | **6** | **Canonical Singularity** | `commit_schema` | `zero_alias`, `zero_filesystem_alias` | `canonical_singularity` |
-| **7** | **Fail-Closed Pre-Flight** | `secret`, `cwe_sinks`, `config_immutability`, `plane_separation` | `unchecked_errors`, `flow_causality`, `error_conservation` | `threshold_integrity` |
+| **7** | **Fail-Closed Pre-Flight** | `secret`, `cwe_sinks`, `config_immutability`, `plane_separation` | `unchecked_errors`, `flow_causality`, `error_conservation`, `resource_lifecycle`, `retry_idempotency` | `threshold_integrity` |
 
 </details>
 
@@ -273,7 +273,7 @@ Full 21-cell / 52-probe breakdown in [`CAPABILITIES.md`](CAPABILITIES.md) ([Deve
 
 ## Open-Core Boundary
 
-Nomos is **100% open-source under the Apache License, Version 2.0** with zero telemetry, zero cloud account requirements, and zero crippled CLI commands. Every single-developer and single-repository governance capability runs locally out of the box: `nomos xray` brownfield audits, `nomos init` baseline ratcheting, 52 polyglot AST checks across 21 Invariant Cells, pre-tool security airlocks, isolated Git worktrees, **Receipt-Gated Episodic Memory** in local `mneme.db`, PR diff-mutation proofs, and 2PC Git Notes sync (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`intent/intent.md`](intent/intent.md)).
+Nomos is **100% open-source under the Apache License, Version 2.0** with zero telemetry, zero cloud account requirements, and zero crippled CLI commands. Every single-developer and single-repository governance capability runs locally out of the box: `nomos xray` brownfield audits, `nomos init` baseline ratcheting, 58 polyglot AST checks across 21 Invariant Cells, pre-tool security airlocks, isolated Git worktrees, **Receipt-Gated Episodic Memory** in local `mneme.db`, PR diff-mutation proofs, and 2PC Git Notes sync (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`intent/intent.md`](intent/intent.md)).
 
 An optional commercial **Sovereign** distribution from SophiaLabs adds multi-seat team coordination, visual workbench tooling, and headless local-GPU worker orchestration ([editions](https://sophialabs.ca/editions) · [overview](https://sophialabs.ca/sovereign)).
 

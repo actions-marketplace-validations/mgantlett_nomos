@@ -9,6 +9,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/interproc"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/physast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
@@ -170,10 +171,11 @@ func applyPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayRe
 		hs.Reasons = appendCountReason(hs.Reasons, "flow_causality", hs.FlowCausalityIssues)
 		hs.Reasons = appendCountReason(hs.Reasons, "error_conservation", hs.ErrorConservationIssues)
 	}
-	applyWave2BPhysicsFindings(absRoot, sources, rep, hotspots)
+	applyStructuralAndTemporalPhysicsFindings(absRoot, sources, rep, hotspots)
+	applyInterprocPhysicsFindings(sources, rep, hotspots)
 }
 
-func applyWave2BPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+func applyStructuralAndTemporalPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
 	for _, sg := range physast.ScanCorpusStabilityGradient(sources) {
 		rep.InvertedGravityImports++
 		if hs := hotspots[sg.File]; hs != nil {
@@ -196,6 +198,32 @@ func applyWave2BPhysicsFindings(absRoot string, sources map[string][]byte, rep *
 	for _, hs := range hotspots {
 		hs.Reasons = appendCountReason(hs.Reasons, "inverted_gravity", hs.InvertedGravityImports)
 		hs.Reasons = appendCountReason(hs.Reasons, "temporal_breaking", hs.TemporalBreakingChanges)
+	}
+}
+
+func applyInterprocPhysicsFindings(sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
+	suite := interproc.ScanAll(sources)
+	tally := func(items []interproc.Finding, repDst *int, hsInc func(*XrayHotspot)) {
+		for _, it := range items {
+			*repDst++
+			if hs := hotspots[it.File]; hs != nil {
+				hsInc(hs)
+			}
+		}
+	}
+	tally(suite.CallEffects, &rep.TransitiveCallEffects, func(h *XrayHotspot) { h.TransitiveCallEffects++ })
+	tally(suite.ResourceLeaks, &rep.ResourceLifecycleLeaks, func(h *XrayHotspot) { h.ResourceLifecycleLeaks++ })
+	tally(suite.RetryIdempotency, &rep.RetryIdempotencyIssues, func(h *XrayHotspot) { h.RetryIdempotencyIssues++ })
+	tally(suite.WireConservation, &rep.WireConservationDrifts, func(h *XrayHotspot) { h.WireConservationDrifts++ })
+	tally(suite.ClosureRaces, &rep.ClosureRaceHazards, func(h *XrayHotspot) { h.ClosureRaceHazards++ })
+	tally(suite.TestOracleSignals, &rep.MockTheaterTests, func(h *XrayHotspot) { h.MockTheaterTests++ })
+	for _, hs := range hotspots {
+		hs.Reasons = appendCountReason(hs.Reasons, "call_effect_causality", hs.TransitiveCallEffects)
+		hs.Reasons = appendCountReason(hs.Reasons, "resource_lifecycle", hs.ResourceLifecycleLeaks)
+		hs.Reasons = appendCountReason(hs.Reasons, "retry_idempotency", hs.RetryIdempotencyIssues)
+		hs.Reasons = appendCountReason(hs.Reasons, "wire_conservation", hs.WireConservationDrifts)
+		hs.Reasons = appendCountReason(hs.Reasons, "closure_race_safety", hs.ClosureRaceHazards)
+		hs.Reasons = appendCountReason(hs.Reasons, "test_oracle_signal", hs.MockTheaterTests)
 	}
 }
 
@@ -229,6 +257,8 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.LoopAmplifications*5 + rep.StateEntropyTypes*5 +
 		rep.FlowCausalityIssues*6 + rep.ErrorConservationIssues*5 +
 		rep.InvertedGravityImports*6 + rep.TemporalBreakingChanges*7 + len(rep.DarkMatterPairs)*3 +
+		rep.TransitiveCallEffects*6 + rep.ResourceLifecycleLeaks*6 + rep.RetryIdempotencyIssues*6 +
+		rep.WireConservationDrifts*7 + rep.ClosureRaceHazards*7 + rep.MockTheaterTests*5 +
 		rep.UntypedBoundaryReads*6 +
 		rep.PhantomWireKeys*8 +
 		rep.UnreachedFiles*5

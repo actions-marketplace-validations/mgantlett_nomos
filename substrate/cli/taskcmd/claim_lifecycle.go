@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
@@ -89,6 +90,9 @@ func AllocateNextKeyDistributed(store task.TaskStore, repoRoot, plane string, of
 // with up to 3 CAS-collision retries before persisting the Living Ledger record.
 func AutoAcquireChoreClaimWithRetry(store task.TaskStore, repoRoot string, rec task.TaskRecord, offline bool) (*task.TaskRecord, error) {
 	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 && !offline {
+			time.Sleep(time.Duration(attempt*25) * time.Millisecond)
+		}
 		key, err := AllocateNextKeyDistributed(store, repoRoot, rec.Plane, offline)
 		if err != nil {
 			return nil, err

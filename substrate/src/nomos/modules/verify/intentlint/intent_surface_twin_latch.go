@@ -192,6 +192,32 @@ func hasBoundIntentTwinForSubTask(worktreeDir, taskKey string) bool {
 	return subj == taskKey && len(twins) > 0
 }
 
+func loadActiveLedgerTaskKeySet() map[string]bool {
+	keys := make(map[string]bool)
+	dbPath := config.ResolveGlobalDBPath()
+	if strings.TrimSpace(dbPath) == "" {
+		return keys
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		return keys
+	}
+	db, err := storage.OpenDB(dbPath)
+	if err != nil {
+		return keys
+	}
+	defer func() {
+		if cErr := db.Close(); cErr != nil {
+			return
+		}
+	}()
+	for _, rec := range task.NewSQLiteTaskStore(db).ListTasks() {
+		if rec.Status != task.StatusAborted {
+			keys[strings.TrimSpace(rec.Key)] = true
+		}
+	}
+	return keys
+}
+
 func lookupLedgerTaskRecord(taskKey string) *task.TaskRecord {
 	dbPath := config.ResolveGlobalDBPath()
 	if strings.TrimSpace(dbPath) == "" {

@@ -19,7 +19,7 @@ type: spec
 
 ## 1. Purpose & End-to-End Subsystem Topology
 
-While [`README.md`](README.md) focuses on the 30-second Day-0 onboarding path (`nomos xray .` -> `nomos init`), this **Page 0 Capabilities & Subsystem Map** serves as the single exhaustive engineering catalog for developers and visiting AI agents. Every single-repository governance capability below ships locally inside the `~20 MB` static Go `nomos` binary (`66` compiled capability descriptors: `8` architectural engines, `16` CLI root commands, `5` ambient lifecycle hook interceptors, `16` embedded Just-In-Time playbooks, and `7` Laws x `3` Defense Rings = `21` Invariant Cells = `52` deterministic quality gate probes).
+While [`README.md`](README.md) focuses on the 30-second Day-0 onboarding path (`nomos xray .` -> `nomos init`), this **Page 0 Capabilities & Subsystem Map** serves as the single exhaustive engineering catalog for developers and visiting AI agents. Every single-repository governance capability below ships locally inside the `~20 MB` static Go `nomos` binary (`66` compiled capability descriptors: `8` architectural engines, `16` CLI root commands, `5` ambient lifecycle hook interceptors, `16` embedded Just-In-Time playbooks, and `7` Laws x `3` Defense Rings = `21` Invariant Cells = `58` deterministic quality gate probes).
 
 ```mermaid
 flowchart TB
@@ -44,7 +44,7 @@ flowchart TB
         direction LR
         WT["Workspace Isolation<br/>(feat/* OR worktrees/ · SafeGit)"]
         MTPO["Software Physics & MTPO<br/>(FileMass · Viscosity · CCD · Seq)"]
-        DoD["52-Gate DoD & Mutation Oracle<br/>(7x3=21 Cells · --mutate-diff · SARIF)"]
+        DoD["58-Gate DoD & Mutation Oracle<br/>(7x3=21 Cells · --mutate-diff · SARIF)"]
         WT --> MTPO --> DoD
     end
 
@@ -59,7 +59,7 @@ flowchart TB
 
     IntentPlane -->|"Physics · Specs · TC-* Obligations"| AgentBoundary
     AgentBoundary -->|"CapBAC-Leased Edits & Diffs"| ExecutionCore
-    ExecutionCore -->|"Pass 52/52 -> Notes · Fail -> GateTrap"| Persistence
+    ExecutionCore -->|"Pass 58/58 -> Notes · Fail -> GateTrap"| Persistence
     Persistence -->|"Scoped Recall & Sensitize 65%"| AgentBoundary
 ```
 
@@ -104,16 +104,16 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 - **Key Mechanics:**
   - **Procedural 6-Phase State Machine:** Locks workspace mutability across `IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN` with canonical key singularity (`^(INT|SUB)-[0-9]+`).
   - **1-Turn Chore & Symbolic `$ref` Batch Compiler:** `nomos task chore` provisions an `EDIT` sandbox in one turn; `nomos task batch` compiles multi-node `TaskBatchManifest` JSON subgraphs (`$ref`, `twin_of`) in a single atomic SQLite transaction with cycle rejection.
-  - **Atomic 2PC Sync & Non-Repudiation Receipts:** `nomos task sync` runs `52/52` gates + `MTPO` serializability, fast-forwards `main`, stamps `ReleaseNotePayload` (`SHA256Receipt`, `HookTrace`, `SpecDigests`) into `refs/notes/nomos/releases`, prunes the worktree, and runs bounded WAL/lease maintenance (`RuntimeMaintainReport`).
-- **Subsystem Connections:** Mints leases in **Engine 02**, allocates `MTPO` sequence numbers in **Engine 08**, triggers `52`-gate verification in **Engine 04**, and mints verified `pitfall`/`pattern` memories into **Engine 06**.
+  - **Atomic 2PC Sync & Non-Repudiation Receipts:** `nomos task sync` runs `58/58` gates + `MTPO` serializability, fast-forwards `main`, stamps `ReleaseNotePayload` (`SHA256Receipt`, `HookTrace`, `SpecDigests`) into `refs/notes/nomos/releases`, prunes the worktree, and runs bounded WAL/lease maintenance (`RuntimeMaintainReport`).
+- **Subsystem Connections:** Mints leases in **Engine 02**, allocates `MTPO` sequence numbers in **Engine 08**, triggers `58`-gate verification in **Engine 04**, and mints verified `pitfall`/`pattern` memories into **Engine 06**.
 
 ### Engine 04: DoD 7x3 Gate Matrix and Obligation Compiler
 - **Spec Charter & Code Roots:** [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) · `substrate/src/nomos/modules/verify`, `intentlint`, `sensorsummary`, `polygate`, `prproof`, `impact`
-- **Purpose:** Evaluates `52` deterministic sensor probes in a bounded 6-goroutine pool (`~361ms` diff verify on `3.60M` LOC), structured as **7 Laws x 3 Defense Rings (`syntactic`, `dynamic`, `cryptographic`) = 21 Invariant Cells**.
+- **Purpose:** Evaluates `58` deterministic sensor probes in a bounded 6-goroutine pool (`~361ms` diff verify on `3.60M` LOC), structured as **7 Laws x 3 Defense Rings (`syntactic`, `dynamic`, `cryptographic`) = 21 Invariant Cells**.
 - **Key Mechanics:**
   - **Architectural Obligation Proofs & 3-Pillar Wire-Drift:** Enforces `@intent` AST anchors, `@verifies TC-*` 12-language test bindings, bijective spec-to-AST struct parity (`strict_types`), SHA-256 `SpecDigests` taint checks, `<5ms` directional `architecture_boundaries`, frontend-backend DTO drift + untyped DTO boundary reads + phantom wire-key sensors & `ui_anti_mask` (`contracts.membrane`), and `.env.example` / multi-seat port checks (`contracts.infra`).
   - **Zero-Token Diff Micro-Mutation Oracle (`--mutate-diff`) & PR Receipts (`--pr`):** Mutates newly added conditionals/operators/returns across Go, TS/JS, and Python in ephemeral shadow copies to reject tautological tests, sealing `PRProofReceipt` + OASIS SARIF 2.1.0 (`--sarif`).
-  - **1-Hop Blast Radius & 3-Vector Mathematical Self-Proof:** `nomos verify --impact` maps reverse-dependency callers and paired tests; `nomos verify proof` attests `100%` mutant kill sensitivity, `0%` false-positive rate, and AST non-vacuity across all 52 `Evaluate()` methods.
+  - **1-Hop Blast Radius & 3-Vector Mathematical Self-Proof:** `nomos verify --impact` maps reverse-dependency callers and paired tests; `nomos verify proof` attests `100%` mutant kill sensitivity, `0%` false-positive rate, and AST non-vacuity across all 58 `Evaluate()` methods.
 - **Subsystem Connections:** Invoked by Git `pre-commit`/`pre-push` hooks, `nomos task review | sync` (**Engine 03**), `action.yml` CI gates, and `nomos_verify_impact` in `nomos mcp`.
 
 ### Engine 05: Pure-Go Polyglot AST and X-Ray Engine
@@ -128,7 +128,7 @@ Every compiled package in `substrate/` maps 1-to-1 onto one of the **8 Architect
 
 ### Engine 06: Nomos Mneme Receipt-Gated Memory Engine
 - **Spec Charter & Code Roots:** [`mneme_memory_spec.md`](intent/architecture/specs/mneme_memory_spec.md) · `substrate/src/nomos/modules/mem`
-- **Purpose:** Prevents repeated agent mistakes across sessions without context bloat or unverified memory poisoning by gating statutory `trap -> fix` lessons behind `52/52` verified commits in pure-Go SQLite (`mneme.db`).
+- **Purpose:** Prevents repeated agent mistakes across sessions without context bloat or unverified memory poisoning by gating statutory `trap -> fix` lessons behind `58/58` verified commits in pure-Go SQLite (`mneme.db`).
 - **Key Mechanics & Formulas:**
   - **Statutory Write-Provenance Firewall:** Restricts manual CLI `nomos mem save` to advisory kinds (`reflection`, `axiom`, `decision`), while statutory kinds (`pitfall`, `pattern`, `release`, `task`, `commit`, `review`) are minted exclusively by verified `2PC` sync or `post-commit` hooks.
   - **Zero-CGO 64-Dim Subword Hashing & Hybrid Recall (`<50ms`):** Projects `camelCase`/`snake_case`/path tokens and character 4-grams via domain-separated SHA-256 into unit vectors (with optional `LOCAL_EMBEDDING_URL` neural vectors), ranked by:
@@ -178,8 +178,8 @@ Nomos exposes a **2-tier CLI surface** with zero command aliases (`ZeroAliasGate
 
 | Command | Flags & Options | Purpose & Subsystem Connections |
 | :--- | :--- | :--- |
-| **`nomos verify [path]`** | `-A, --all`, `--strict`, `--fast-file <file>`, `--impact`, `--pr`, `--pr-output <file>`, `--mutate-diff`, `--base-ref <ref>`, `--range <rev..rev>`, `--sarif`, `--baseline`, `-w, --worktree`, `--json` | Evaluates all `52` DoD gates in a bounded 6-goroutine pool (`~361ms` diff verify on `3.60M` LOC; `~24ms` `--fast-file` single-file radar). Supports 1-hop AST reverse-dependency blast radius (`--impact`), zero-token shadow AST micro-mutation probing across Go, TS/JS, and Python (`--mutate-diff`), SHA-256 sealed PR proof tables (`--pr`), pre-push commit-range audits (`--range`), and OASIS SARIF 2.1.0 (`--sarif`). |
-| **`nomos verify proof [path]`** | `--json` | Runs the **Three Mathematical Gate Integrity Vectors** across local or external codebases: (1) Synthetic AST Defect Mutation Sensitivity (`MutationScore == 100%`), (2) Clean Reference Metamorphic Invariance (`FalsePositiveRate == 0%`), and (3) AST Anti-Vacuity Audit across all 52 `Evaluate()` methods. |
+| **`nomos verify [path]`** | `-A, --all`, `--strict`, `--fast-file <file>`, `--impact`, `--pr`, `--pr-output <file>`, `--mutate-diff`, `--base-ref <ref>`, `--range <rev..rev>`, `--sarif`, `--baseline`, `-w, --worktree`, `--json` | Evaluates all `58` DoD gates in a bounded 6-goroutine pool (`~361ms` diff verify on `3.60M` LOC; `~24ms` `--fast-file` single-file radar). Supports 1-hop AST reverse-dependency blast radius (`--impact`), zero-token shadow AST micro-mutation probing across Go, TS/JS, and Python (`--mutate-diff`), SHA-256 sealed PR proof tables (`--pr`), pre-push commit-range audits (`--range`), and OASIS SARIF 2.1.0 (`--sarif`). |
+| **`nomos verify proof [path]`** | `--json` | Runs the **Three Mathematical Gate Integrity Vectors** across local or external codebases: (1) Synthetic AST Defect Mutation Sensitivity (`MutationScore == 100%`), (2) Clean Reference Metamorphic Invariance (`FalsePositiveRate == 0%`), and (3) AST Anti-Vacuity Audit across all 58 `Evaluate()` methods. |
 | **`nomos physics`** | `--json` | Computes real-time AST File Mass $M(f)$, Shannon/Rabin-Karp viscosity, `WorktreeHull` exported/imported symbol envelopes, and Continuous Collision Detection (`GREEN`, `YELLOW`, `RED`) across concurrent active worktrees. |
 
 ### 3.3 Living Ledger Task & 2PC Lifecycle Commands (`nomos task` - All 15 Subcommands)
@@ -194,8 +194,8 @@ Nomos exposes a **2-tier CLI surface** with zero command aliases (`ZeroAliasGate
 | **`task start <KEY>`** | `--edit`, `--json` | Transitions `IDLE -> PLAN` (or `IDLE -> EDIT` with `--edit`), locks trunk, creates `worktrees/<repo>-<KEY>`, and mints a step-budgeted `CapBACLease`. |
 | **`task edit <KEY>`** | `--json` | Transitions `PLAN -> EDIT`, unlocking worktree source mutations. |
 | **`task commit [KEY]`** | `-m, --message`, `-F, --file`, `--rationale`, `--mechanics`, `-a, --all`, `-d` | Stages changes and creates a **Golden Conventional Commit** (`[<KEY>] <type>(<scope>): <summary>` <= 72 runes) hydrated with rationale prose and RFC 822 `Task:` / `Twin:` Git trailers. |
-| **`task review <KEY>`** | `--json` | Transitions `EDIT -> REVIEW`, freezing code mutations and running all 52 DoD gates. |
-| **`task sync <KEY>`** | `-m, --message` OR `-F, --file` (mutually exclusive), `--json` | **Atomic Two-Phase Commit (`2PC`) Release:** Runs 52/52 DoD gates + `MTPO` serializability check, unlocks trunk, fast-forwards `main`, seals `ReleaseNotePayload` (`SHA256Receipt`, `HookTrace`, `SpecDigests`) into `refs/notes/nomos/releases`, distills Mneme `pitfall`/`pattern` records, revokes lease, and prunes the worktree (`REVIEW -> IDLE`). |
+| **`task review <KEY>`** | `--json` | Transitions `EDIT -> REVIEW`, freezing code mutations and running all 58 DoD gates. |
+| **`task sync <KEY>`** | `-m, --message` OR `-F, --file` (mutually exclusive), `--json` | **Atomic Two-Phase Commit (`2PC`) Release:** Runs 58/58 DoD gates + `MTPO` serializability check, unlocks trunk, fast-forwards `main`, seals `ReleaseNotePayload` (`SHA256Receipt`, `HookTrace`, `SpecDigests`) into `refs/notes/nomos/releases`, distills Mneme `pitfall`/`pattern` records, revokes lease, and prunes the worktree (`REVIEW -> IDLE`). |
 | **`task abort <KEY>`** | `-h` | Revokes active `CapBACLease`, removes the transient worktree and unmerged branch, and resets workspace phase to `IDLE`. |
 | **`task list`** | `--pending`, `--status`, `--plane`, `-A`, `--limit`, `--json` | Lists and filters Living Ledger task records. |
 | **`task show <KEY>`** | `--json` | Renders the full Living Ledger task card, twin lineage, and `TC-*` obligation status. |
@@ -208,7 +208,7 @@ Nomos exposes a **2-tier CLI surface** with zero command aliases (`ZeroAliasGate
 | :--- | :--- | :--- |
 | **`nomos hook`** | `install`, `session-start`, `pre-tool`, `post-tool`, `stop`, `post-commit` · Flags: `--hermetic-dir`, `--container-sandbox`, `--loop-strikes <2..10>`, `--budget-sec`, `--budget-warn-pct`, `--budget-crit-pct`, `--advisory-profile <standard\|carbon>`, `--advisory-style <standard\|terse>` | Zero-jq/zero-bash compiled Go stdin JSON interceptors across **Claude Code, Cursor, OpenCode, Gemini CLI, and Antigravity**. Enforces `~4ms` PreToolUse boundary/credential/egress/MCP/container guards, `PostToolUse` in-memory AST & `HotScopeReflex` radar + loop/budget circuit breakers, `Stop` anti-phantom verification, and `post-commit` Branch Guard Mneme distillation. |
 | **`nomos handshake`** | `--json` | Boot-time orientation RPC: repairs `.git/info/exclude` & Git hooks, validates `CapBACLease` tokens, recalls top 2 repo `axiom`s + 3 `pitfall`s + 3 `pattern`s, and emits phase-specific `Next Actions`. |
-| **`nomos capabilities [id]`** | `--type <hook\|directive\|engine\|gate\|cli\|all>`, `--json` | Introspects all `66` active substrate capabilities (`5` hooks, `16` directives, `8` engines, `21` cells / `52` probes, `16` CLI commands), persists SQLite invocation telemetry (`CapabilityMetrics`), and returns full law/ring/threshold/remedy metadata for any `probe_id`. |
+| **`nomos capabilities [id]`** | `--type <hook\|directive\|engine\|gate\|cli\|all>`, `--json` | Introspects all `66` active substrate capabilities (`5` hooks, `16` directives, `8` engines, `21` cells / `58` probes, `16` CLI commands), persists SQLite invocation telemetry (`CapabilityMetrics`), and returns full law/ring/threshold/remedy metadata for any `probe_id`. |
 | **`nomos directive [name]`** | `--lint <file.md>`, `--lexicon`, `--domain <lifecycle\|verification\|isolation\|memory\|steering>`, `--term <word>`, `--json` | Reads the `16` embedded phase-routed JIT playbooks, queries the `36`-term `NCTE-100` Succinct Action Lexicon, or audits Markdown specs against `NCTE-100` sentence/modal/passive-voice bounds (`--lint`). |
 | **`nomos mem`** | `save <content>` (`--kind`, `--topic`, `-p`, `--json`) · `recall <query>` (`-A, --cross-repo`, `--kind`, `--topic`, `-p`, `-n`, `--json`) · `list` (`--status`, `-A`, `-p`, `-n`, `--json`) · `dismiss [id...]` (`--stale`, `-p`, `--json`) | Receipt-gated pure-Go SQLite episodic memory (`mneme.db`). Enforces the Statutory Write Firewall (`pitfall`/`pattern`/`release`/`review` minted strictly by verified commits; CLI `save` restricted to advisory `reflection`/`axiom`/`decision`), `<50ms` hybrid subword + lexical recall, and `--stale` dead-scope sweeps. |
 | **`nomos session`** | `list` (`-b`, `--json`) · `show [id]` (`-b`, `-r`, `--json`) · `name [title]` (`-i`, `-b`, `--json`) · `visual` (`-b`, `-r`, `--json`) · `export` (`-n`, `-b`, `-r`, `--json`) | Multi-provider conversation discovery and process grading across AGY, Claude Code, OpenCode, Cursor, and Gemini CLI. Infers 7-stage causal trajectories (`BOOT -> RELEASE`), computes `DeliberationMetrics` and **`SentinelScorecard`** (`0-100` PRM score), renders Mermaid topologies (`visual`), and exports joined **RLVR / DPO / SFT JSONL datasets** (`export`). |
@@ -216,23 +216,23 @@ Nomos exposes a **2-tier CLI surface** with zero command aliases (`ZeroAliasGate
 
 ---
 
-## 4. Complete 7x3 = 21 Invariant Cell & 52 DoD Quality Gate Matrix
+## 4. Complete 7x3 = 21 Invariant Cell & 58 DoD Quality Gate Matrix
 
-Every `nomos verify` run evaluates **52 deterministic sensor probes** organized across **7 Statutory Laws** and **3 Orthogonal Defense Rings** (`syntactic`, `dynamic`, `cryptographic`):
+Every `nomos verify` run evaluates **58 deterministic sensor probes** organized across **7 Statutory Laws** and **3 Orthogonal Defense Rings** (`syntactic`, `dynamic`, `cryptographic`):
 
-| Law | Cell (`Ring`) | Canonical `ProbeID`s (`52` Total) | Exact Verification Invariant |
+| Law | Cell (`Ring`) | Canonical `ProbeID`s (`58` Total) | Exact Verification Invariant |
 | :---: | :--- | :--- | :--- |
-| **Law 1**<br/>*Dual-Core Inversion* | `cell_1_1` (`syntactic`) | `complexity`, `max_file_loc`, `package_mass`, `cognitive_debt`, `structural_clones`, `design_slop`, `loop_amplification`, `stability_gradient`, `boundary`, `ui_anti_mask` | Enforces per-function $V(G)$ (`<=15` brace / `<=10` indent) & `<=60` LOC, `<=400` file LOC, package mass/fan-out/cohesion, `CDS <= 45`, Type-2/Type-3 structural clones, design-slop hygiene, 12-language transitive loop amplification (`loop_amplification`), directional stability-gradient gravity (`stability_gradient`), `architecture_boundaries`, and UI anti-mask checks (`membrane`). |
+| **Law 1**<br/>*Dual-Core Inversion* | `cell_1_1` (`syntactic`) | `complexity`, `max_file_loc`, `package_mass`, `cognitive_debt`, `structural_clones`, `design_slop`, `loop_amplification`, `stability_gradient`, `call_effect_causality`, `boundary`, `ui_anti_mask` | Enforces per-function $V(G)$ (`<=15` brace / `<=10` indent) & `<=60` LOC, `<=400` file LOC, package mass/fan-out/cohesion, `CDS <= 45`, Type-2/Type-3 structural clones, design-slop hygiene, 12-language loop amplification (`loop_amplification`), directional stability-gradient gravity (`stability_gradient`), k-hop inter-procedural call-effect & ABBA lock-cycle causality (`call_effect_causality`), `architecture_boundaries`, and UI anti-mask checks (`membrane`). |
 | | `cell_1_2` (`dynamic`) | `phase_discipline` | Verifies workspace mutations adhere strictly to `IDLE -> PLAN -> EDIT -> REVIEW -> SYNC`. |
 | | `cell_1_3` (`cryptographic`) | `capbac_lease` | Verifies active worktree mutations hold a cryptographically valid, unexhausted `CapBACLease`. |
 | **Law 2**<br/>*Non-Verbal Proof* | `cell_2_1` (`syntactic`) | `tdd`, `anti_shim`, `docstrings`, `dead_code`, `uasset_dependency` | Enforces paired unit tests (`strict`/`ratchet`/`diff` + `.tmp/tests`), blocks `t.Skip`/`@Disabled`/`#[ignore]`/deleted assertions/trivial stubs (`ERR_TRIVIAL_PASS_SHIM`), enforces `>=10%` docstring density, prunes dead code, and validates binary asset references. |
-| | `cell_2_2` (`dynamic`) | `go_toolchain`, `coverage`, `visual_regression` | Executes isolated polyglot build/test/lint/vuln runners (`GOWORK=off` + `corpus_command`), enforces `>=55%` statement coverage + greenfield relational boundary-mutant spot-checks, and checks perceptual UI baselines. |
+| | `cell_2_2` (`dynamic`) | `go_toolchain`, `coverage`, `visual_regression`, `test_oracle_signal` | Executes isolated polyglot build/test/lint/vuln runners (`GOWORK=off` + `corpus_command`), enforces `>=55%` statement coverage + greenfield relational boundary-mutant spot-checks, checks perceptual UI baselines, and rejects mock-echo tautologies and hollow multi-mock test oracles (`test_oracle_signal`). |
 | | `cell_2_3` (`cryptographic`) | `review_receipt`, `gate_integrity_proof` | Validates non-empty walkthrough/review artifacts and attests `100%` mutant kill sensitivity, `0%` FPR, and non-vacuity across gates. |
 | **Law 3**<br/>*Hermetic Worktree* | `cell_3_1` (`syntactic`) | `staged_boundaries` | Rejects staged files escaping active task `scope_paths` or worktree roots. |
-| | `cell_3_2` (`dynamic`) | `hermetic_worktree`, `git_hygiene`, `ecosystem_drift` | Blocks direct trunk mutations, rejects stray scratch files outside `.tmp/` & raw `exec.Command("git")` bypasses, and blocks unapproved lockfile mutations (`lock_dependencies`). |
+| | `cell_3_2` (`dynamic`) | `hermetic_worktree`, `git_hygiene`, `ecosystem_drift`, `closure_race_safety` | Blocks direct trunk mutations, rejects stray scratch files outside `.tmp/` & raw `exec.Command("git")` bypasses, blocks unapproved lockfile mutations (`lock_dependencies`), and detects unsynchronized concurrent closure-capture mutations (`closure_race_safety`). |
 | | `cell_3_3` (`cryptographic`) | `release_receipt` | Verifies trunk release commits carry SHA-256 `ReleaseNotePayload` attestations in `refs/notes/nomos/releases`. |
 | **Law 4**<br/>*Single Source of Truth* | `cell_4_1` (`syntactic`) | `broken_wire`, `intent_traceability`, `intent_steelman`, `state_entropy` | Audits Markdown/relative links, verifies `@intent` AST anchors + `@verifies TC-*` 12-language test bindings + normative registry surjection + stale `SpecDigests`, validates `NCTE-100` spec structure, and rejects mutually-exclusive lifecycle boolean clusters and nullable outcome soup (`state_entropy`). |
-| | `cell_4_2` (`dynamic`) | `contract_parity`, `temporal_compat` | Enforces bijective spec-to-AST struct/type signature parity (`strict_types`), [`nomos.schema.json`](nomos.schema.json) reflection parity, backend-to-frontend DTO parity + untyped DTO boundary-read / phantom wire-key checks (`membrane.fail_on_contract_drift`), and local Git `t-1 -> t` breaking wire/JSON-Schema/CLI/SQLite compatibility (`temporal_compat`). |
+| | `cell_4_2` (`dynamic`) | `contract_parity`, `temporal_compat`, `wire_conservation` | Enforces bijective spec-to-AST struct/type signature parity (`strict_types`), [`nomos.schema.json`](nomos.schema.json) reflection parity, backend-to-frontend DTO parity + untyped DTO boundary-read checks (`membrane.fail_on_contract_drift`), local Git `t-1 -> t` breaking wire/JSON-Schema/CLI/SQLite compatibility (`temporal_compat`), and cross-language `/api/...` route DTO producer-to-consumer field conservation (`wire_conservation`). |
 | | `cell_4_3` (`cryptographic`) | `intent_parity` | Verifies SHA-256 byte parity between workspace governance templates/directives/hooks and compiled `//go:embed` assets. |
 | **Law 5**<br/>*Zero Hardcoded Paths* | `cell_5_1` (`syntactic`) | `forbidden_literals`, `ip_leak`, `magic_strings`, `magic_string_duplication` | Blocks machine-specific host paths, private IP/hostname leaks, unextracted magic literals, and `>10x` repeated string literals per package. |
 | | `cell_5_2` (`dynamic`) | `infra_ingress` | Verifies every environment variable read in code is declared in `.env.example` (`fail_on_orphan_env`) and audits ingress manifests. |
@@ -241,7 +241,7 @@ Every `nomos verify` run evaluates **52 deterministic sensor probes** organized 
 | | `cell_6_2` (`dynamic`) | `zero_alias`, `zero_filesystem_alias` | AST-scans Cobra commands to forbid CLI aliases/wrappers/deprecated invocations and rejects repository symlinks (`ERR_SYMLINK_FORBIDDEN`). |
 | | `cell_6_3` (`cryptographic`) | `canonical_singularity` | Enforces strict `^(INT\|SUB)-[0-9]+` task key singularity and unique spec/gate IDs. |
 | **Law 7**<br/>*Fail-Closed Pre-Flight* | `cell_7_1` (`syntactic`) | `secret`, `cwe_sinks`, `config_immutability`, `plane_separation` | Scans entropy/patterns for leaked secrets/keys, blocks polyglot CWE security sinks (`cwe_sinks`), blocks `SUB-*` or `feat/*` edits to `nomos.yaml`/linter configs, and blocks cross-plane `INT` vs `SUB` file mutations (`ERR_CROSS_PLANE_MUTATION`). |
-| | `cell_7_2` (`dynamic`) | `unchecked_errors`, `flow_causality`, `error_conservation` | Rejects discarded error returns (`_ = fn()`, bare `catch {}`, `except: pass`), enforces bounded HTTP/stream timeouts, lock-order safety, and async spawn panic containment (`flow_causality`), and preserves causal error context plus Crown-to-Leaf `bulkhead: true` fault isolation (`error_conservation`). |
+| | `cell_7_2` (`dynamic`) | `unchecked_errors`, `flow_causality`, `error_conservation`, `resource_lifecycle`, `retry_idempotency` | Rejects discarded error returns (`_ = fn()`, bare `catch {}`, `except: pass`), enforces bounded HTTP/stream timeouts, lock-order safety, and async spawn panic containment (`flow_causality`), preserves causal error context plus Crown-to-Leaf `bulkhead: true` fault isolation (`error_conservation`), enforces path-sensitive handle `[Acquire -> Release]` conservation (`resource_lifecycle`), and blocks zero-backoff retry storms and non-idempotent `INSERT` retries (`retry_idempotency`). |
 | | `cell_7_3` (`cryptographic`) | `threshold_integrity` | Compares worktree `nomos.yaml` against trunk to reject any numeric ceiling relaxation or `tdd_mode`/`coverage_mode`/`strict_mode` downgrade. |
 
 ---

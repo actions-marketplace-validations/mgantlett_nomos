@@ -69,12 +69,21 @@ func appendTerminalComplexitySummary(sb *strings.Builder, rep *XrayReport) {
 func appendTerminalPhysicsSignals(sb *strings.Builder, rep *XrayReport) {
 	total := rep.LoopAmplifications + rep.StateEntropyTypes + rep.FlowCausalityIssues +
 		rep.ErrorConservationIssues + rep.InvertedGravityImports + rep.TemporalBreakingChanges + len(rep.DarkMatterPairs)
-	if total == 0 {
+	interprocTotal := rep.TransitiveCallEffects + rep.ResourceLifecycleLeaks + rep.RetryIdempotencyIssues +
+		rep.WireConservationDrifts + rep.ClosureRaceHazards + rep.MockTheaterTests
+	if total+interprocTotal == 0 {
 		return
 	}
-	sb.WriteString(fmt.Sprintf("  Physics Signals   : %d loop amp · %d state soup · %d flow/mutex · %d err/bulkhead · %d inverted gravity · %d dark-matter · %d breaking\n",
-		rep.LoopAmplifications, rep.StateEntropyTypes, rep.FlowCausalityIssues, rep.ErrorConservationIssues,
-		rep.InvertedGravityImports, len(rep.DarkMatterPairs), rep.TemporalBreakingChanges))
+	if total > 0 {
+		sb.WriteString(fmt.Sprintf("  Physics Signals   : %d loop amp · %d state soup · %d flow/mutex · %d err/bulkhead · %d inverted gravity · %d dark-matter · %d breaking\n",
+			rep.LoopAmplifications, rep.StateEntropyTypes, rep.FlowCausalityIssues, rep.ErrorConservationIssues,
+			rep.InvertedGravityImports, len(rep.DarkMatterPairs), rep.TemporalBreakingChanges))
+	}
+	if interprocTotal > 0 {
+		sb.WriteString(fmt.Sprintf("  3rd-Order Physics : %d call/lock · %d resource leak · %d retry storm · %d wire drift · %d closure race · %d mock oracle\n",
+			rep.TransitiveCallEffects, rep.ResourceLifecycleLeaks, rep.RetryIdempotencyIssues,
+			rep.WireConservationDrifts, rep.ClosureRaceHazards, rep.MockTheaterTests))
+	}
 	if rep.TemporalBreakingChanges > 0 && rep.TemporalBaseRef != "" {
 		sb.WriteString(fmt.Sprintf("    temporal drift  : %d breaking contract change(s) since %s\n", rep.TemporalBreakingChanges, rep.TemporalBaseRef))
 	}

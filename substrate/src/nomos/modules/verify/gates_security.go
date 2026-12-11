@@ -83,15 +83,6 @@ func scanSecrets(ctx *vscope.VerifyContext, root string) ([]string, error) {
 	return leaks, nil
 }
 
-// shouldSkipCWESinkCheck skips CWE code-sink checks on governance excludes, vendor/build dirs, and compiled web bundles.
-func shouldSkipCWESinkCheck(absPath, relPath string, excludes []string) bool {
-	slash := filepath.ToSlash(relPath)
-	if vscope.IsExcludedPolyglotDir(slash) || workspace.IsExcluded(absPath, false, filepath.Base(absPath), excludes) {
-		return true
-	}
-	return strings.HasSuffix(slash, ".min.js") || strings.Contains(slash, "/_app/immutable/") || strings.Contains(slash, "/sovereign-sandbox/assets/")
-}
-
 func scanSecretsScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
 	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
 		return scanSecrets(ctx, root)

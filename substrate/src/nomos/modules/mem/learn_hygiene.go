@@ -53,52 +53,43 @@ func isEphemeralTestAssertionContent(content string) bool {
 }
 
 // sweepStalePitfallsWithReceipts tombstones dead-directory pitfalls, bare legacy traps, expired test assertions, and cooled 1x guardrails.
-func sweepStalePitfallsWithReceipts(
-	store *Store,
-	all []*Memory,
-	repoRoot, normRepo string,
-	checkDiskPaths bool,
-	now time.Time,
-	rep *PitfallHygieneReport,
-) []*Memory {
+func sweepStalePitfallsWithReceipts(store *Store, all []*Memory, repoRoot, normRepo string, checkDiskPaths bool, now time.Time, rep *PitfallHygieneReport) []*Memory {
 	topicDepths := countPitfallTopicChain(all, normRepo)
-	var dismissed []*Memory
+	var deadScopeCands, expiredCands []*Memory
+	var cooledIDs []int
 	for _, m := range all {
 		if !isActiveRepoPitfall(m, normRepo) {
 			continue
 		}
-		if rec := tryDismissStaleOrNoisePitfall(store, m, repoRoot, checkDiskPaths, now, rep); rec != nil {
-			dismissed = append(dismissed, rec)
+		dismiss, deadScope := classifyStaleOrNoisePitfall(m, repoRoot, checkDiskPaths, now)
+		if dismiss {
+			if deadScope {
+				deadScopeCands = append(deadScopeCands, m)
+			} else {
+				expiredCands = append(expiredCands, m)
+			}
 			continue
 		}
 		if isCooledOnceGuardrail(m, topicDepths[strings.ToLower(m.Topic)], now) {
-			store.retireCooledPitfall(m.ID)
+			cooledIDs = append(cooledIDs, m.ID)
 		}
 	}
-	return dismissed
+	deadDismissed := store.dismissPitfallBatchTx(deadScopeCands)
+	expiredDismissed := store.dismissPitfallBatchTx(expiredCands)
+	rep.DeadScopesTombstoned += len(deadDismissed)
+	rep.ExpiredTestsTombstoned += len(expiredDismissed)
+	store.retireCooledPitfallsBatchTx(cooledIDs)
+	return append(deadDismissed, expiredDismissed...)
 }
 
-func tryDismissStaleOrNoisePitfall(
-	store *Store,
-	m *Memory,
-	repoRoot string,
-	checkDiskPaths bool,
-	now time.Time,
-	rep *PitfallHygieneReport,
-) *Memory {
+func classifyStaleOrNoisePitfall(m *Memory, repoRoot string, checkDiskPaths bool, now time.Time) (bool, bool) {
 	if checkDiskPaths && isStaleRepoPitfallScope(repoRoot, m) {
-		if rec, err := store.Dismiss(m.ID); err == nil && rec != nil {
-			rep.DeadScopesTombstoned++
-			return rec
-		}
+		return true, true
 	}
 	if isLegacyBarePitfallContent(m.Content) || isExpiredEphemeralTestPitfall(m, now) {
-		if rec, err := store.Dismiss(m.ID); err == nil && rec != nil {
-			rep.ExpiredTestsTombstoned++
-			return rec
-		}
+		return true, false
 	}
-	return nil
+	return false, false
 }
 
 func isCooledOnceGuardrail(m *Memory, topicDepth int, now time.Time) bool {
@@ -114,20 +105,6 @@ func isCooledOnceGuardrail(m *Memory, topicDepth int, now time.Time) bool {
 	return now.Sub(m.CreatedAt) > defaultUnscopedPitfallCoolWindow
 }
 
-func (s *Store) retireCooledPitfall(id int) bool {
-	if s == nil || id <= 0 {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res, err := s.db.Exec(`UPDATE memories SET status = 'superseded' WHERE id = ? AND status = 'active'`, id)
-	if err != nil {
-		return false
-	}
-	n, rErr := res.RowsAffected()
-	return rErr == nil && n > 0
-}
-
 // supersedeSingleRecord marks a single active memory record superseded by canonID in SQLite.
 func (s *Store) supersedeSingleRecord(id, canonID int) bool {
 	if s == nil || id <= 0 {
@@ -135,37 +112,12 @@ func (s *Store) supersedeSingleRecord(id, canonID int) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`UPDATE memories SET status = 'superseded', superseded_by = ? WHERE id = ? AND status = 'active'`, canonID, id)
-	if err != nil {
-		return false
-	}
-	n, rErr := res.RowsAffected()
-	return rErr == nil && n > 0
-}
-
-// supersedeRecordsByIDs marks a slice of active Memory records superseded by canonID.
-func (s *Store) supersedeRecordsByIDs(cards []*Memory, canonID int) int {
-	count := 0
-	for _, c := range cards {
-		if c != nil && s.supersedeSingleRecord(c.ID, canonID) {
-			count++
+	if res, err := s.db.Exec(`UPDATE memories SET status = 'superseded', superseded_by = ? WHERE id = ? AND status = 'active'`, canonID, id); err == nil {
+		if n, rErr := res.RowsAffected(); rErr == nil {
+			return n > 0
 		}
 	}
-	return count
-}
-
-// normalizeAxiomTopicAndScrubContent persists canonical topic and scrubbed title/path body on an active convention axiom.
-func (s *Store) normalizeAxiomTopicAndScrubContent(rec *Memory, normTopic, title string) {
-	newContent := rebuildScrubbedAutonomicAxiomContent(rec.Content, title)
-	if normTopic == rec.Topic && newContent == rec.Content {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.db.Exec(`UPDATE memories SET topic = ?, content = ? WHERE id = ?`, normTopic, newContent, rec.ID); err == nil {
-		rec.Topic = normTopic
-		rec.Content = newContent
-	}
+	return false
 }
 
 // isMissingRepoScopeDir checks whether a relative directory scope has been removed from repoRoot.

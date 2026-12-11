@@ -88,8 +88,8 @@ func TestDynamicRegisteredGateCountParityAcross21Cells(t *testing.T) {
 		t.Fatalf("expected immutable 7x3=21 CanonicalMatrix, got %+v", CanonicalMatrix)
 	}
 	count := RegisteredGateCount()
-	if count != 52 || count != len(CanonicalGateOrder) {
-		t.Fatalf("expected RegisteredGateCount()==52 matching CanonicalGateOrder (%d), got %d", len(CanonicalGateOrder), count)
+	if count != 58 || count != len(CanonicalGateOrder) {
+		t.Fatalf("expected RegisteredGateCount()==58 matching CanonicalGateOrder (%d), got %d", len(CanonicalGateOrder), count)
 	}
 	cellProbes := 0
 	for _, cell := range DefaultBaselineCells() {

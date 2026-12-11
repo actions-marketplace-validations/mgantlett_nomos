@@ -1,14 +1,7 @@
 package verify
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/dynphys"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
-	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -23,6 +16,12 @@ func init() {
 	RegisterGate("error_conservation", func() vscope.Gate { return &dynphys.ErrorConservationGate{} })
 	RegisterGate("stability_gradient", func() vscope.Gate { return &dynphys.StabilityGradientGate{} })
 	RegisterGate("temporal_compat", func() vscope.Gate { return &dynphys.TemporalCompatGate{} })
+	RegisterGate("call_effect_causality", func() vscope.Gate { return &dynphys.CallEffectCausalityGate{} })
+	RegisterGate("resource_lifecycle", func() vscope.Gate { return &dynphys.ResourceLifecycleGate{} })
+	RegisterGate("retry_idempotency", func() vscope.Gate { return &dynphys.RetryIdempotencyGate{} })
+	RegisterGate("wire_conservation", func() vscope.Gate { return &dynphys.WireConservationGate{} })
+	RegisterGate("closure_race_safety", func() vscope.Gate { return &dynphys.ClosureRaceSafetyGate{} })
+	RegisterGate("test_oracle_signal", func() vscope.Gate { return &dynphys.TestOracleSignalGate{} })
 }
 
 // CWESinksGate detects unsafe polyglot CWE code sinks (Cell 7.1, Law 7).
@@ -34,62 +33,7 @@ func (g *CWESinksGate) Name() string { return "Polyglot CWE Code-Sink Security I
 // Evaluate scans workspace source files for ratcheted CWE security sinks.
 // @intent nomos_intent_traceability_spec.md
 func (g *CWESinksGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
-	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "cwe_sinks", Law: 7, Ring: RingSyntactic}
-	sinks, err := scanCWESinks(ctx, vscope.ResolveTargetRootOrDot(ctx))
-	if err != nil {
-		return nil, err
-	}
-	if len(sinks) > 0 {
-		return spec.Fail(
-			fmt.Sprintf("detected %d unsafe CWE code sink(s): %s", len(sinks), strings.Join(sinks, "; ")),
-			"eliminate unsafe CWE code sinks using parameterized queries, canonical path confinement, and strict TLS verification (Law 7)",
-		), nil
-	}
-	return spec.Pass("zero unsafe CWE code sinks detected"), nil
-}
-
-func scanCWESinks(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	absRoot, absErr := filepath.Abs(root)
-	if absErr != nil {
-		absRoot = root
-	}
-	excludes := vscope.ResolveScopeExcludes(ctx, absRoot, absRoot)
-	var sinks []string
-	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
-		files, err := collectSecurityWalkFiles(ctx, root)
-		if err != nil {
-			return nil, err
-		}
-		for _, path := range files {
-			sinks = appendFileCWESinks(ctx, root, absRoot, path, excludes, sinks)
-		}
-		return sinks, nil
-	}
-	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr == nil && info != nil && !info.IsDir() {
-			sinks = appendFileCWESinks(ctx, root, absRoot, path, excludes, sinks)
-		}
-		return nil
-	})
-	return sinks, err
-}
-
-func appendFileCWESinks(ctx *vscope.VerifyContext, root, absRoot, path string, excludes, sinks []string) []string {
-	if sensorsummary.IsIgnoredSecretFile(path) {
-		return sinks
-	}
-	relPath := polygate.RelativeOrFullPath(root, path)
-	if shouldSkipCWESinkCheck(filepath.Join(absRoot, relPath), relPath, excludes) {
-		return sinks
-	}
-	data, rErr := vscope.MemoizedReadFile(ctx, path)
-	if rErr != nil {
-		return sinks
-	}
-	for _, cwe := range sensorsummary.ScanRatchetedCWELeaks(ctx, root, path, relPath, data) {
-		sinks = append(sinks, relPath+" ("+cwe+")")
-	}
-	return sinks
+	return dynphys.EvaluateCWESinks(ctx, g.Name(), collectSecurityWalkFiles)
 }
 
 // PackageMassGate verifies package LOC, file-count fan-out, surgical diff hygiene, and cohesion (Cell 1.1, Law 1).

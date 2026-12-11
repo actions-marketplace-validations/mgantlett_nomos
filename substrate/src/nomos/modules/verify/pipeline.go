@@ -344,13 +344,13 @@ func GateNameToIDMap() map[string]string {
 // CanonicalGateOrder defines the statutory sequence of the 21 invariant cells' baseline gates.
 var CanonicalGateOrder = []string{
 	"phase_discipline", "hermetic_worktree", "staged_boundaries", "canonical_singularity",
-	"commit_schema", "go_toolchain", "coverage", "tdd",
+	"commit_schema", "go_toolchain", "coverage", "tdd", "test_oracle_signal",
 	"forbidden_literals", "anti_shim", "git_hygiene", "docstrings",
 	"complexity", "broken_wire", "secret", "cwe_sinks", "max_file_loc", "package_mass",
-	"cognitive_debt", "structural_clones", "design_slop", "loop_amplification", "stability_gradient", "ecosystem_drift", "boundary", "ip_leak",
+	"cognitive_debt", "structural_clones", "design_slop", "loop_amplification", "call_effect_causality", "stability_gradient", "ecosystem_drift", "closure_race_safety", "boundary", "ip_leak",
 	"magic_strings", "magic_string_duplication", "config_immutability", "threshold_integrity",
-	"intent_traceability", "intent_parity", "review_receipt", "gate_integrity_proof", "unchecked_errors", "flow_causality", "error_conservation",
-	"dead_code", "intent_steelman", "state_entropy", "contract_parity", "temporal_compat", "ui_anti_mask", "infra_ingress",
+	"intent_traceability", "intent_parity", "review_receipt", "gate_integrity_proof", "unchecked_errors", "flow_causality", "error_conservation", "resource_lifecycle", "retry_idempotency",
+	"dead_code", "intent_steelman", "state_entropy", "contract_parity", "temporal_compat", "wire_conservation", "ui_anti_mask", "infra_ingress",
 	"capbac_lease", "release_receipt", "topology_parity", "zero_alias",
 	"zero_filesystem_alias", "plane_separation", "uasset_dependency", "visual_regression",
 }

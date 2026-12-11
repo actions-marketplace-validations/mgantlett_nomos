@@ -15,18 +15,32 @@ func appendLipglossPhysicsSignals(sb *strings.Builder, rep *xray.XrayReport) {
 	}
 	total := rep.LoopAmplifications + rep.StateEntropyTypes + rep.FlowCausalityIssues +
 		rep.ErrorConservationIssues + rep.InvertedGravityImports + rep.TemporalBreakingChanges + len(rep.DarkMatterPairs)
-	if total == 0 {
+	interprocTotal := rep.TransitiveCallEffects + rep.ResourceLifecycleLeaks + rep.RetryIdempotencyIssues +
+		rep.WireConservationDrifts + rep.ClosureRaceHazards + rep.MockTheaterTests
+	if total+interprocTotal == 0 {
 		return
 	}
-	summary := fmt.Sprintf("%s loop amp · %s state soup · %s flow/mutex · %s err/bulkhead · %s inverted gravity · %s dark-matter · %s breaking",
-		styleNonZeroCount(rep.LoopAmplifications, UiWarnStyle),
-		styleNonZeroCount(rep.StateEntropyTypes, UiWarnStyle),
-		styleNonZeroCount(rep.FlowCausalityIssues, UiWarnStyle),
-		styleNonZeroCount(rep.ErrorConservationIssues, UiWarnStyle),
-		styleNonZeroCount(rep.InvertedGravityImports, UiWarnStyle),
-		styleNonZeroCount(len(rep.DarkMatterPairs), UiWarnStyle),
-		styleNonZeroCount(rep.TemporalBreakingChanges, UiDangerStyle))
-	sb.WriteString(KvLine("Physics Signals", 18, summary) + "\n")
+	if total > 0 {
+		summary := fmt.Sprintf("%s loop amp · %s state soup · %s flow/mutex · %s err/bulkhead · %s inverted gravity · %s dark-matter · %s breaking",
+			styleNonZeroCount(rep.LoopAmplifications, UiWarnStyle),
+			styleNonZeroCount(rep.StateEntropyTypes, UiWarnStyle),
+			styleNonZeroCount(rep.FlowCausalityIssues, UiWarnStyle),
+			styleNonZeroCount(rep.ErrorConservationIssues, UiWarnStyle),
+			styleNonZeroCount(rep.InvertedGravityImports, UiWarnStyle),
+			styleNonZeroCount(len(rep.DarkMatterPairs), UiWarnStyle),
+			styleNonZeroCount(rep.TemporalBreakingChanges, UiDangerStyle))
+		sb.WriteString(KvLine("Physics Signals", 18, summary) + "\n")
+	}
+	if interprocTotal > 0 {
+		interprocSummary := fmt.Sprintf("%s call/lock · %s resource leak · %s retry storm · %s wire drift · %s closure race · %s mock oracle",
+			styleNonZeroCount(rep.TransitiveCallEffects, UiWarnStyle),
+			styleNonZeroCount(rep.ResourceLifecycleLeaks, UiWarnStyle),
+			styleNonZeroCount(rep.RetryIdempotencyIssues, UiWarnStyle),
+			styleNonZeroCount(rep.WireConservationDrifts, UiDangerStyle),
+			styleNonZeroCount(rep.ClosureRaceHazards, UiDangerStyle),
+			styleNonZeroCount(rep.MockTheaterTests, UiWarnStyle))
+		sb.WriteString(KvLine("3rd-Order Physics", 18, interprocSummary) + "\n")
+	}
 	if rep.TemporalBreakingChanges > 0 && rep.TemporalBaseRef != "" {
 		sb.WriteString(fmt.Sprintf("    %s %d breaking contract change(s) since %s\n",
 			UiDangerStyle.Render("temporal drift"), rep.TemporalBreakingChanges, UiCommandStyle.Render(rep.TemporalBaseRef)))
