@@ -177,4 +177,24 @@ func TestXrayPHPAndUnsupportedPrimaryCoverageGuard(t *testing.T) {
 	if exRep.UnscannedLanguages["elixir"] != 1 {
 		t.Fatalf("expected unscanned elixir:1, got %+v", exRep.UnscannedLanguages)
 	}
+
+	if got := workspace.UnscannedCodeExtLanguage("kernel.bend"); got != "bend" {
+		t.Fatalf("expected .bend unscanned language 'bend', got %q", got)
+	}
+	if got := workspace.UnscannedCodeExtLanguage("kernel.bendx"); got != "bend" {
+		t.Fatalf("expected .bendx unscanned language 'bend', got %q", got)
+	}
+	bendRoot := filepath.Join(t.TempDir(), "bend-cap-99")
+	writePrecisionFile(t, bendRoot, "src/main.rs", strings.Repeat("pub fn ok() -> i32 { 1 }\n", 1000))
+	writePrecisionFile(t, bendRoot, "src/kernel.bend", "def main:\n  return 1\n")
+	bendRep, err := xray.ScanRepository(bendRoot, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("bend scan failed: %v", err)
+	}
+	if bendRep.CoveragePct != 99 || bendRep.CoverageState != "full" {
+		t.Fatalf("expected CoveragePct=99 full when unscanned .bend exists, got pct=%d state=%q", bendRep.CoveragePct, bendRep.CoverageState)
+	}
+	if bendRep.UnscannedLanguages["bend"] != 1 {
+		t.Fatalf("expected unscanned bend:1, got %+v", bendRep.UnscannedLanguages)
+	}
 }

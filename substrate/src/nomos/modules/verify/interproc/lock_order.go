@@ -60,9 +60,11 @@ func scanLockOrderCycles(idx *CorpusIndex) []Finding {
 
 func propagateAcquiredLocks(idx *CorpusIndex) map[string][]string {
 	locksByFn := make(map[string][]string, len(idx.FuncsByID))
-	for id, fn := range idx.FuncsByID {
-		if len(fn.DirectLocks) > 0 {
-			locksByFn[id] = append([]string(nil), fn.DirectLocks...)
+	for _, f := range idx.Files {
+		for _, fn := range f.Funcs {
+			if len(fn.DirectLocks) > 0 {
+				locksByFn[fn.ID] = append([]string(nil), fn.DirectLocks...)
+			}
 		}
 	}
 	for round := 0; round < maxWitnessHops; round++ {
@@ -75,20 +77,22 @@ func propagateAcquiredLocks(idx *CorpusIndex) map[string][]string {
 
 func propagateLocksRound(idx *CorpusIndex, locksByFn map[string][]string) bool {
 	changed := false
-	for _, fn := range idx.FuncsByID {
-		for _, cs := range fn.Calls {
-			if cs.InFanOut {
-				continue
-			}
-			callee := resolveCallee(idx, fn, cs)
-			if callee == nil || callee.ID == fn.ID {
-				continue
-			}
-			for _, lk := range locksByFn[callee.ID] {
-				before := len(locksByFn[fn.ID])
-				locksByFn[fn.ID] = appendUniqueLock(locksByFn[fn.ID], lk)
-				if len(locksByFn[fn.ID]) > before {
-					changed = true
+	for _, f := range idx.Files {
+		for _, fn := range f.Funcs {
+			for _, cs := range fn.Calls {
+				if cs.InFanOut {
+					continue
+				}
+				callee := resolveCallee(idx, fn, cs)
+				if callee == nil || callee.ID == fn.ID {
+					continue
+				}
+				for _, lk := range locksByFn[callee.ID] {
+					before := len(locksByFn[fn.ID])
+					locksByFn[fn.ID] = appendUniqueLock(locksByFn[fn.ID], lk)
+					if len(locksByFn[fn.ID]) > before {
+						changed = true
+					}
 				}
 			}
 		}

@@ -28,9 +28,11 @@ func ScanCallEffectsAndLocks(idx *CorpusIndex) []Finding {
 
 func propagateCallEffects(idx *CorpusIndex) map[string]*effectSummary {
 	summaries := make(map[string]*effectSummary, len(idx.FuncsByID))
-	for id, fn := range idx.FuncsByID {
-		if fn.DirectEffects != EffectNone {
-			summaries[id] = &effectSummary{Mask: fn.DirectEffects, HopDist: 0, SinkEffect: fn.DirectEffects}
+	for _, f := range idx.Files {
+		for _, fn := range f.Funcs {
+			if fn.DirectEffects != EffectNone {
+				summaries[fn.ID] = &effectSummary{Mask: fn.DirectEffects, HopDist: 0, SinkEffect: fn.DirectEffects}
+			}
 		}
 	}
 	for round := 0; round < maxWitnessHops; round++ {
@@ -43,25 +45,36 @@ func propagateCallEffects(idx *CorpusIndex) map[string]*effectSummary {
 
 func propagateCallEffectsRound(idx *CorpusIndex, summaries map[string]*effectSummary) bool {
 	changed := false
-	for _, fn := range idx.FuncsByID {
-		for _, cs := range fn.Calls {
-			if cs.InFanOut {
-				continue
-			}
-			callee := resolveCallee(idx, fn, cs)
-			if callee == nil || callee.ID == fn.ID {
-				continue
-			}
-			sub := summaries[callee.ID]
-			if sub == nil || sub.Mask == EffectNone {
-				continue
-			}
-			if mergeEffectSummary(summaries, fn.ID, callee.ID, sub) {
-				changed = true
+	for _, f := range idx.Files {
+		for _, fn := range f.Funcs {
+			for _, cs := range fn.Calls {
+				if cs.InFanOut {
+					continue
+				}
+				callee := resolveCallee(idx, fn, cs)
+				if callee == nil || callee.ID == fn.ID {
+					continue
+				}
+				sub := summaries[callee.ID]
+				if sub == nil || sub.Mask == EffectNone {
+					continue
+				}
+				if mergeEffectSummary(summaries, fn.ID, callee.ID, sub) {
+					changed = true
+				}
 			}
 		}
 	}
 	return changed
+}
+
+func hasLoopIOSink(m EffectMask) bool {
+	return m&(EffectSQL|effectNetRead) != 0
+}
+
+func witnessHasLoopIOSink(summaries map[string]*effectSummary, nextID string) bool {
+	w := summaries[nextID]
+	return w != nil && hasLoopIOSink(w.SinkEffect)
 }
 
 func mergeEffectSummary(summaries map[string]*effectSummary, callerID, calleeID string, sub *effectSummary) bool {
@@ -78,10 +91,15 @@ func mergeEffectSummary(summaries map[string]*effectSummary, callerID, calleeID 
 		cur.Mask |= sub.Mask
 		updated = true
 	}
-	if candDist < cur.HopDist {
+	if (cur.SinkEffect | sub.SinkEffect) != cur.SinkEffect {
+		cur.SinkEffect |= sub.SinkEffect
+		updated = true
+	}
+	preferWitness := candDist < cur.HopDist ||
+		(candDist == cur.HopDist && hasLoopIOSink(sub.SinkEffect) && !witnessHasLoopIOSink(summaries, cur.WitnessNext))
+	if preferWitness {
 		cur.HopDist = candDist
 		cur.WitnessNext = calleeID
-		cur.SinkEffect = sub.SinkEffect
 		updated = true
 	}
 	return updated
