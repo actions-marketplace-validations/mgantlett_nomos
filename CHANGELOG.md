@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.46.1] - 2026-12-11
+
+> Parallelize polyglot Software Physics corpus passes and add O(1) regex pre-guards; Use transparent machined owl bust for README header and `nomos_logo`.png; Use standalone high-contrast N1 owl head for VS Code extension icon; Make interproc call-effect propagation deterministic and cap partial X-Ray coverage at 99% (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`.
+
+### Intent & Specifications (`README.md`)
+- **Use transparent machined owl bust for README header and `nomos_logo`.png (`INT-2611`)**: Intent/assets/nomos_logo.png updated to transparent machined owl bust PNG and pushed to main.
+- **Size up merged SophiaLabs-Nomos crest header in README (`INT-2603`)**: Size up merged SophiaLabs-Nomos crest header to 56px.
+- **Promote merged SophiaLabs-Nomos crest to `nomos_logo`.png and README header (`INT-2600`)**: Restore merged SophiaLabs-Nomos crest at top of README and `nomos_logo`.png.
+
+### Verification & Quality Gates (`nomos verify`)
+- **Make interproc call-effect propagation deterministic and cap partial X-Ray coverage at 99% (`SUB-4476`)**.
+- **Parallelize polyglot Software Physics corpus passes and add O(1) regex pre-guards (`SUB-4475`)**.
+
+### Release & Packaging
+- **Use standalone high-contrast N1 owl head for VS Code extension icon (`SUB-4456`)**: Use standalone high-contrast N1 owl head for VS Code icon.
+- **Sync merged SophiaLabs-Nomos crest into VS Code extension icon (`SUB-4453`)**.
+
+---
+
 ## [v4.46.0] - 2026-12-11
 
 > Promote 52 -> 58 pure-Go probes with 6 12-language 3rd-order inter-procedural physics engines; Sync machined owl icon into VS Code extension media; Align machined owl brand mark and 58-probe v1.5 hero blueprint in intent assets; Exempt async fan-out, deadline/turn loops, and CIDR checks in `loop_amplification` (Apache 2.0)
