@@ -362,6 +362,14 @@ func EventPump(db *sql.DB, ch <-chan int) {
 		}
 	}
 }
+func ReadClientWebSocketFrame() []byte { return nil }
+func WSFramePump(db *sql.DB) {
+	for {
+		if len(ReadClientWebSocketFrame()) > 0 {
+			handleEvent(db)
+		}
+	}
+}
 `),
 		"web/chat.ts": []byte(`async function fetchStream(url: string) { return fetch(url); }
 async function streamDialogue(url: string) { return fetchStream(url); }

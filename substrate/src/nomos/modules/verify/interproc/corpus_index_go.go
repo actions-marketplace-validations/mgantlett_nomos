@@ -131,7 +131,7 @@ func isGoEventPumpBody(body *ast.BlockStmt) bool {
 		}
 		if call, ok := n.(*ast.CallExpr); ok {
 			name := splitGoCallee(call.Fun).name
-			if name == "ReadMessage" || name == "Accept" || name == "ReadJSON" {
+			if isBlockingStreamReaderName(name) {
 				found = true
 				return false
 			}
@@ -139,6 +139,13 @@ func isGoEventPumpBody(body *ast.BlockStmt) bool {
 		return true
 	})
 	return found
+}
+
+func isBlockingStreamReaderName(name string) bool {
+	if name == "ReadMessage" || name == "Accept" || name == "ReadJSON" {
+		return true
+	}
+	return strings.Contains(name, "WebSocket") || strings.Contains(name, "ReadFrame")
 }
 
 func walkGoStmtSlice(wctx goWalkCtx, stmts []ast.Stmt, held []string) []string {
