@@ -75,14 +75,11 @@ func ScanCorpusLoopAmplifications(sources map[string][]byte) []LoopAmplification
 	if len(sources) == 0 {
 		return nil
 	}
+	perFile := mapSortedSourcesParallel(sources, extractFileLoopInfos)
 	var allFuncs []*funcLoopInfo
 	byName := make(map[string][]*funcLoopInfo)
-	for _, rel := range SortedSourceKeys(sources) {
-		lang := DetectLanguage(rel)
-		if IsPhysicsTestFile(rel) || !IsCodeFamilyLanguage(lang) {
-			continue
-		}
-		for _, info := range extractFileLoopInfos(rel, lang, sources[rel]) {
+	for _, infos := range perFile {
+		for _, info := range infos {
 			allFuncs = append(allFuncs, info)
 			key := strings.ToLower(info.name)
 			byName[key] = append(byName[key], info)
@@ -343,6 +340,9 @@ func stepBraceLoopScope(trimmed string, stack []int, braceDepth int) ([]int, int
 }
 
 func detectDirectLoopSinks(line string) []string {
+	if strings.IndexByte(line, '(') < 0 {
+		return nil
+	}
 	var hits []string
 	for _, rule := range loopSinkRules {
 		if rule.re.MatchString(line) {
@@ -353,6 +353,9 @@ func detectDirectLoopSinks(line string) []string {
 }
 
 func extractLineCallees(line, selfName string) []string {
+	if strings.IndexByte(line, '(') < 0 {
+		return nil
+	}
 	matches := callTokenRe.FindAllStringSubmatch(line, -1)
 	if len(matches) == 0 {
 		return nil

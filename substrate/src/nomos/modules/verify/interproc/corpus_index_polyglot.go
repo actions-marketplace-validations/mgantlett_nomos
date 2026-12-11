@@ -23,7 +23,7 @@ var (
 	polyEventPumpRe = regexp.MustCompile(`\b(?:while\s*\(\s*true\s*\)|while\s+True\s*:)|reader\.read\s*\(`)
 )
 
-func indexPolyglotFileFuncs(f *IndexedFile, idx *CorpusIndex) {
+func indexPolyglotFileFuncs(f *IndexedFile) {
 	isIndent := f.Lang == "python" || f.Lang == "ruby"
 	for i := 0; i < len(f.Lines); i++ {
 		name := matchPolyFuncName(f.Lang, f.Lines[i])
@@ -40,11 +40,14 @@ func indexPolyglotFileFuncs(f *IndexedFile, idx *CorpusIndex) {
 			EndLine:   endIdx + 1,
 		}
 		scanPolyFuncBody(f, fn, i, endIdx)
-		registerFuncNode(fn, f, idx)
+		appendFileFuncNode(fn, f)
 	}
 }
 
 func matchPolyFuncName(lang, line string) string {
+	if strings.IndexByte(line, '(') < 0 {
+		return ""
+	}
 	if m := polyFuncDeclRe.FindStringSubmatch(line); len(m) > 1 {
 		return m[1]
 	}
@@ -195,6 +198,9 @@ func polyBodyLineSegment(line string, isHeader bool, lang string) string {
 }
 
 func detectPolyLineEffects(line, rawLine string) EffectMask {
+	if strings.IndexByte(line, '(') < 0 {
+		return EffectNone
+	}
 	var eff EffectMask
 	if sqlSinkRe.MatchString(line) {
 		eff |= EffectSQL
@@ -212,23 +218,30 @@ func detectPolyLineEffects(line, rawLine string) EffectMask {
 }
 
 func updatePolyLocks(fn *FuncNode, lineNum int, line string, held []string) []string {
-	if m := polyLockEnterRe.FindStringSubmatch(line); len(m) > 3 {
-		lk := firstNonEmpty(m[1], m[2], m[3])
-		for _, h := range held {
-			if h != lk {
-				fn.LockEdges = append(fn.LockEdges, LockEdge{Line: lineNum, Held: h, Target: lk})
+	if strings.Contains(line, "lock") || strings.Contains(line, "Lock") || strings.Contains(line, "acquire") || strings.Contains(line, "synchronized") {
+		if m := polyLockEnterRe.FindStringSubmatch(line); len(m) > 3 {
+			lk := firstNonEmpty(m[1], m[2], m[3])
+			for _, h := range held {
+				if h != lk {
+					fn.LockEdges = append(fn.LockEdges, LockEdge{Line: lineNum, Held: h, Target: lk})
+				}
 			}
+			fn.DirectLocks = appendUniqueLock(fn.DirectLocks, lk)
+			held = appendUniqueLock(held, lk)
 		}
-		fn.DirectLocks = appendUniqueLock(fn.DirectLocks, lk)
-		held = appendUniqueLock(held, lk)
 	}
-	if m := polyLockExitRe.FindStringSubmatch(line); len(m) > 1 {
-		held = removeLockName(held, m[1])
+	if strings.IndexByte(line, '(') >= 0 && (strings.Contains(line, "unlock") || strings.Contains(line, "Unlock") || strings.Contains(line, "release")) {
+		if m := polyLockExitRe.FindStringSubmatch(line); len(m) > 1 {
+			held = removeLockName(held, m[1])
+		}
 	}
 	return held
 }
 
 func recordPolyLineCalls(fn *FuncNode, lineNum int, line string, inLoop, isEventPump bool, held []string) {
+	if strings.IndexByte(line, '(') < 0 {
+		return
+	}
 	inFanOut := polyFanOutRe.MatchString(line)
 	inPoll := isEventPump || polyPollLoopRe.MatchString(line)
 	for _, cm := range polyCallExprRe.FindAllStringSubmatch(line, -1) {

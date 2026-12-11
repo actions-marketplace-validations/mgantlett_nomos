@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // EffectMask encodes direct and transitive I/O side-effect classes for static call-graph propagation.
@@ -73,14 +74,17 @@ func FormatFinding(f Finding) string {
 // ScanAll builds a single shared 12-language CorpusIndex and evaluates all 6 3rd-order Software Physics probes.
 func ScanAll(sources map[string][]byte) SuiteReport {
 	idx := BuildCorpusIndex(sources)
-	return SuiteReport{
-		CallEffects:       ScanCallEffectsAndLocks(idx),
-		ResourceLeaks:     ScanResourceLifecycles(idx),
-		RetryIdempotency:  ScanRetryIdempotency(idx),
-		WireConservation:  ScanWireConservation(idx),
-		ClosureRaces:      ScanClosureRaces(idx),
-		TestOracleSignals: ScanTestOracles(idx),
-	}
+	var rep SuiteReport
+	var wg sync.WaitGroup
+	wg.Add(6)
+	go func() { defer wg.Done(); rep.CallEffects = ScanCallEffectsAndLocks(idx) }()
+	go func() { defer wg.Done(); rep.ResourceLeaks = ScanResourceLifecycles(idx) }()
+	go func() { defer wg.Done(); rep.RetryIdempotency = ScanRetryIdempotency(idx) }()
+	go func() { defer wg.Done(); rep.WireConservation = ScanWireConservation(idx) }()
+	go func() { defer wg.Done(); rep.ClosureRaces = ScanClosureRaces(idx) }()
+	go func() { defer wg.Done(); rep.TestOracleSignals = ScanTestOracles(idx) }()
+	wg.Wait()
+	return rep
 }
 
 // ScanCorpusCallEffects runs Probe 53 (call_effect_causality) across a 12-language source corpus.

@@ -23,17 +23,19 @@ func extendBranchTokens(extra ...string) []string {
 type braceScanSpec struct {
 	langName    string
 	funcRegex   *regexp.Regexp
+	funcHint    string
 	docPrefixes []string
 	branchToks  []string
 	shimMarkers []string
 }
 
 func scanBraceLanguage(filePath string, content []byte, spec braceScanSpec) ([]FunctionMetric, error) {
-	if err := ValidateBraceSyntax(spec.langName, filePath, content); err != nil {
+	cleaned := StripCLikeLiterals(string(content), spec.langName != "rust")
+	if err := validateCleanedBraceSyntax(spec.langName, filePath, cleaned); err != nil {
 		return nil, err
 	}
 	origLines := strings.Split(string(content), "\n")
-	cleanLines := strings.Split(StripCLikeLiterals(string(content), spec.langName != "rust"), "\n")
+	cleanLines := strings.Split(cleaned, "\n")
 	spans := collectBraceFuncSpans(cleanLines, spec.funcRegex)
 	metrics := make([]FunctionMetric, 0, len(spans))
 	for _, sp := range spans {
@@ -70,13 +72,22 @@ func buildBraceFuncMetric(spec braceScanSpec, filePath string, origLines, cleanL
 }
 
 func collectBraceFuncSpans(cleanLines []string, funcRegex *regexp.Regexp) []funcSpan {
+	funcHint := ""
+	if funcRegex == rustFuncRegex {
+		funcHint = "fn"
+	} else if funcRegex == kotlinFuncRegex {
+		funcHint = "fun"
+	}
 	var spans []funcSpan
 	skipUntilHeader := -1
 	for i := 0; i < len(cleanLines); i++ {
-		if i <= skipUntilHeader || strings.TrimSpace(cleanLines[i]) == "" {
+		if i <= skipUntilHeader || strings.IndexByte(cleanLines[i], '(') < 0 {
 			continue
 		}
 		header, headerEnd := collapseHeaderLines(cleanLines, i)
+		if strings.IndexByte(header, '(') < 0 || (funcHint != "" && !strings.Contains(header, funcHint)) {
+			continue
+		}
 		m := funcRegex.FindStringSubmatch(header)
 		if len(m) < 2 || tsControlKeywords[m[1]] {
 			continue
@@ -92,6 +103,7 @@ func scanRust(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "rust",
 		funcRegex:   rustFuncRegex,
+		funcHint:    "fn",
 		docPrefixes: []string{"///", "//", "/**"},
 		branchToks:  []string{"if ", "match ", "for ", "while ", "loop ", "?", "&&", "||"},
 		shimMarkers: []string{"todo!()", "unimplemented!()"},
@@ -121,6 +133,7 @@ func scanKotlin(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "kotlin",
 		funcRegex:   kotlinFuncRegex,
+		funcHint:    "fun",
 		docPrefixes: []string{"/**", "/*", "//"},
 		branchToks:  []string{"if (", "if(", "when (", "when(", "for (", "for(", "while (", "while(", "catch (", "&&", "||", "?:"},
 		shimMarkers: []string{"TODO(", "TODO()", "throw UnsupportedOperationException"},

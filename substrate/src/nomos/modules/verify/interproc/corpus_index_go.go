@@ -14,7 +14,7 @@ type goWalkCtx struct {
 	inPollLoop bool
 }
 
-func indexGoFileFuncs(f *IndexedFile, idx *CorpusIndex) {
+func indexGoFileFuncs(f *IndexedFile) {
 	for _, decl := range f.GoAST.Decls {
 		fd, ok := decl.(*ast.FuncDecl)
 		if !ok || fd.Body == nil || fd.Name == nil {
@@ -34,7 +34,7 @@ func indexGoFileFuncs(f *IndexedFile, idx *CorpusIndex) {
 		}
 		wctx := goWalkCtx{file: f, fn: fn}
 		walkGoBlock(wctx, fd.Body, nil)
-		registerFuncNode(fn, f, idx)
+		appendFileFuncNode(fn, f)
 	}
 }
 
