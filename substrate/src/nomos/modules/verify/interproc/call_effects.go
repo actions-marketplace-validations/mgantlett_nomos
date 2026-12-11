@@ -77,6 +77,15 @@ func witnessHasLoopIOSink(summaries map[string]*effectSummary, nextID string) bo
 	return w != nil && hasLoopIOSink(w.SinkEffect)
 }
 
+func shouldReplaceEqualHopWitness(summaries map[string]*effectSummary, curNext, candID string, candSink EffectMask) bool {
+	candLoop := hasLoopIOSink(candSink)
+	curLoop := witnessHasLoopIOSink(summaries, curNext)
+	if candLoop != curLoop {
+		return candLoop
+	}
+	return candID < curNext
+}
+
 func mergeEffectSummary(summaries map[string]*effectSummary, callerID, calleeID string, sub *effectSummary) bool {
 	candDist := sub.HopDist + 1
 	cur := summaries[callerID]
@@ -91,16 +100,21 @@ func mergeEffectSummary(summaries map[string]*effectSummary, callerID, calleeID 
 		cur.Mask |= sub.Mask
 		updated = true
 	}
-	if (cur.SinkEffect | sub.SinkEffect) != cur.SinkEffect {
-		cur.SinkEffect |= sub.SinkEffect
-		updated = true
-	}
-	preferWitness := candDist < cur.HopDist ||
-		(candDist == cur.HopDist && hasLoopIOSink(sub.SinkEffect) && !witnessHasLoopIOSink(summaries, cur.WitnessNext))
-	if preferWitness {
+	if candDist < cur.HopDist {
 		cur.HopDist = candDist
 		cur.WitnessNext = calleeID
-		updated = true
+		cur.SinkEffect = sub.SinkEffect
+		return true
+	}
+	if candDist == cur.HopDist {
+		if (cur.SinkEffect | sub.SinkEffect) != cur.SinkEffect {
+			cur.SinkEffect |= sub.SinkEffect
+			updated = true
+		}
+		if shouldReplaceEqualHopWitness(summaries, cur.WitnessNext, calleeID, sub.SinkEffect) {
+			cur.WitnessNext = calleeID
+			updated = true
+		}
 	}
 	return updated
 }
