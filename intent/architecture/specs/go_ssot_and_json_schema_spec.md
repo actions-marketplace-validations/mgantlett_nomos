@@ -146,6 +146,9 @@ type QualityGatesConfig struct {
 	ArchitectureBoundaries       []ArchitectureBoundaryRule `yaml:"architecture_boundaries,omitempty" json:"architecture_boundaries,omitempty"`
 	Contracts                    *ContractsBoundaryConfig   `yaml:"contracts,omitempty" json:"contracts,omitempty"`
 	Thresholds                   ThresholdsConfig           `yaml:"thresholds" json:"thresholds"`
+	ThresholdOverrides           []ThresholdOverrideRule    `yaml:"threshold_overrides,omitempty" json:"threshold_overrides,omitempty"`
+	ProbeSeverities              map[string]string          `yaml:"probe_severities,omitempty" json:"probe_severities,omitempty"`
+	CustomGates                  []CustomGateConfig         `yaml:"custom_gates,omitempty" json:"custom_gates,omitempty"`
 }
 
 // BenchmarkRatchetConfig defines opt-in runtime benchmark regression enforcement (#BenchmarkRatchetConfig).
@@ -211,6 +214,7 @@ type JSONSchemaNode struct {
 	Maximum              *int                       `json:"maximum,omitempty"`
 	Items                *JSONSchemaNode            `json:"items,omitempty"`
 	Properties           map[string]*JSONSchemaNode `json:"properties,omitempty"`
+	PatternProperties    map[string]*JSONSchemaNode `json:"patternProperties,omitempty"`
 	AdditionalProperties *bool                      `json:"additionalProperties,omitempty"`
 }
 ```
