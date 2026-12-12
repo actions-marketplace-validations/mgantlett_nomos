@@ -75,6 +75,13 @@
                 "type": "string"
               }
             },
+            "allowed_plugins": {
+              "description": "Explicit allowlist of permitted external nomos-plugin-\u003cname\u003e subcommands.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "blocked_egress_domains": {
               "description": "Explicit denylist of prohibited outbound domains blocked on PreToolUse.",
               "type": "array",
@@ -356,6 +363,62 @@
               ],
               "default": "live"
             },
+            "custom_gates": {
+              "description": "Declarative organization verification commands with diff scoping and write-locked protected_paths.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "description": "Shell command executed to collect Go -bench or JSON runtime metrics.",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "Unique lowercase slug identifier for a custom verification gate.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "Optional human-readable identifier for an architecture boundary rule.",
+                    "type": "string"
+                  },
+                  "protected_paths": {
+                    "description": "Workspace-relative script or policy globs automatically write-locked on SUB-* worktrees.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "remedy": {
+                    "description": "Actionable fix recipe emitted to the agent when a custom gate rejects verification.",
+                    "type": "string"
+                  },
+                  "scope_paths": {
+                    "description": "Optional workspace-relative globs limiting when a custom gate runs under verify_scope: diff.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "severity": {
+                    "description": "Custom gate enforcement severity: error (default) or warn (advisory when strict_mode is false).",
+                    "type": "string",
+                    "enum": [
+                      "error",
+                      "warn"
+                    ],
+                    "default": "error"
+                  },
+                  "timeout_seconds": {
+                    "description": "Maximum subprocess execution timeout in seconds for a custom gate (1-600, default: 60).",
+                    "type": "integer",
+                    "default": 60,
+                    "minimum": 1,
+                    "maximum": 600
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
             "exclude": {
               "description": "Workspace-relative glob patterns excluded from AST gates.",
               "type": "array",
@@ -423,6 +486,20 @@
               "type": "boolean",
               "default": true
             },
+            "probe_severities": {
+              "description": "Per-probe advisory severity map (error or warn) for tunable structural and Software Physics probes when strict_mode is false.",
+              "type": "object",
+              "patternProperties": {
+                "^[a-z0-9_]+$": {
+                  "type": "string",
+                  "enum": [
+                    "error",
+                    "warn"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
             "ratchet_mode": {
               "description": "Brownfield ratchet profile: standard (default hotspot burndown) or upstream (surgical external PR mode preventing collateral extractions).",
               "type": "string",
@@ -461,6 +538,84 @@
                 "strict"
               ],
               "default": "strict"
+            },
+            "threshold_overrides": {
+              "description": "Ordered path-scoped threshold overrides applied to files matching workspace-relative globs.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "max_cognitive_debt_score": {
+                    "description": "Maximum allowable per-file Cognitive Debt Score (statutory: 45).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_cyclomatic_complexity": {
+                    "description": "Maximum per-function cyclomatic complexity (statutory: 15).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_file_loc": {
+                    "description": "Maximum lines of code per source file (statutory: 400).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_func_loc": {
+                    "description": "Maximum lines of code per function (statutory: 60).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_func_params": {
+                    "description": "Maximum parameter count per function signature (statutory: 8).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_magic_string_duplication": {
+                    "description": "Maximum repeated string literal occurrences per package.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_package_files": {
+                    "description": "Maximum non-test source files per package directory (statutory: 40).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_package_loc": {
+                    "description": "Maximum non-test source lines of code per package directory (statutory: 5000).",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "min_clone_lines": {
+                    "description": "Minimum AST line span flagged as a structural Type-2 clone.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "min_comment_density_pct": {
+                    "description": "Minimum comment density percentage (0-100).",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "min_test_coverage_pct": {
+                    "description": "Minimum statement test coverage percentage (statutory: 55).",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "name": {
+                    "description": "Optional human-readable identifier for an architecture boundary rule.",
+                    "type": "string"
+                  },
+                  "paths": {
+                    "description": "Workspace-relative glob patterns governed by this threshold override rule.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
             },
             "thresholds": {
               "description": "Numerical AST complexity, size, clone, and coverage bounds.",

@@ -15,6 +15,7 @@ func TestEcosystemConfig_PreTrustExecutableSurfaceWalk(t *testing.T) {
 	knownExecutableFields := map[string]bool{
 		"Governance.QualityGates.CorpusCommand":            true,
 		"Governance.QualityGates.BenchmarkRatchet.Command": true,
+		"Governance.QualityGates.CustomGates.Command":      true,
 	}
 	suspiciousTokens := []string{"Command", "Exec", "Script", "Hook", "Shell"}
 	for _, fieldPath := range paths {

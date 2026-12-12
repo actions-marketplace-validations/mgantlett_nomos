@@ -207,13 +207,27 @@ func diffBoolMapsSorted(want, got map[string]bool) ([]string, []string) {
 	return missing, extra
 }
 
-// extractGoStructJSONTags parses all json struct field tags from a Go source file.
+// extractGoStructJSONTags parses all json struct field tags from config.go and sibling policy files.
 func extractGoStructJSONTags(configGoPath string) (map[string]bool, error) {
-	fileAST, err := parser.ParseFile(token.NewFileSet(), configGoPath, nil, 0)
-	if err != nil {
-		return nil, err
+	paths := []string{configGoPath}
+	siblingPolicy := filepath.Join(filepath.Dir(configGoPath), "custom_policy.go")
+	if _, err := os.Stat(siblingPolicy); err == nil {
+		paths = append(paths, siblingPolicy)
 	}
 	tags := make(map[string]bool)
+	for _, p := range paths {
+		if err := collectStructJSONTagsFromFile(p, tags); err != nil {
+			return nil, err
+		}
+	}
+	return tags, nil
+}
+
+func collectStructJSONTagsFromFile(goPath string, tags map[string]bool) error {
+	fileAST, err := parser.ParseFile(token.NewFileSet(), goPath, nil, 0)
+	if err != nil {
+		return err
+	}
 	ast.Inspect(fileAST, func(n ast.Node) bool {
 		st, ok := n.(*ast.StructType)
 		if !ok || st.Fields == nil {
@@ -226,7 +240,7 @@ func extractGoStructJSONTags(configGoPath string) (map[string]bool, error) {
 		}
 		return true
 	})
-	return tags, nil
+	return nil
 }
 
 // parseFieldJSONTagName extracts the primary JSON property key from an AST struct field tag.

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/spf13/cobra"
 )
 
@@ -21,6 +22,12 @@ const (
 // with "nomos-plugin-" and registers them as subcommands on the root CLI without shadowing
 // built-in substrate commands (Law 6) or registering repository prohibited_commands.
 func DiscoverPlugins(rootCmd *cobra.Command, prohibitedCommands []string) {
+	DiscoverPluginsWithAllowlist(rootCmd, prohibitedCommands, nil)
+}
+
+// DiscoverPluginsWithAllowlist scans the configured plugin root for "nomos-plugin-*" binaries,
+// enforcing optional allowed_plugins filtering, prohibited_commands, and Law 6 non-shadowing.
+func DiscoverPluginsWithAllowlist(rootCmd *cobra.Command, prohibitedCommands, allowedPlugins []string) {
 	pluginsRoot := getPluginsRoot()
 	if pluginsRoot == "" {
 		return
@@ -32,13 +39,15 @@ func DiscoverPlugins(rootCmd *cobra.Command, prohibitedCommands []string) {
 	}
 
 	blocked := toNormalizedSet(prohibitedCommands)
+	allowed := toNormalizedSet(allowedPlugins)
 	groupAdded := false
 	for _, entry := range entries {
 		if !isValidPlugin(pluginsRoot, entry) {
 			continue
 		}
 		pluginCmd := buildPluginCmd(pluginsRoot, entry.Name())
-		if blocked[strings.ToLower(pluginCmd.Use)] {
+		normUse := strings.ToLower(pluginCmd.Use)
+		if blocked[normUse] || (len(allowed) > 0 && !allowed[normUse]) {
 			continue
 		}
 		// Law 6 (Canonical Singularity): Never shadow or duplicate native substrate commands.
@@ -128,7 +137,7 @@ func buildPluginCmd(pluginsRoot, filename string) *cobra.Command {
 			execCmd.Stdout = os.Stdout
 			execCmd.Stderr = os.Stderr
 			execCmd.Stdin = os.Stdin
-			execCmd.Env = os.Environ()
+			execCmd.Env = buildPluginProtocolEnv(os.Environ())
 
 			if err := execCmd.Run(); err != nil {
 				return fmt.Errorf("plugin execution failed: %w", err)
@@ -136,4 +145,14 @@ func buildPluginCmd(pluginsRoot, filename string) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// buildPluginProtocolEnv injects Nomos Subprocess Plugin Protocol v1 workspace variables dynamically (Law 5).
+func buildPluginProtocolEnv(baseEnv []string) []string {
+	env := append([]string(nil), baseEnv...)
+	env = append(env, "NOMOS_PLUGIN_PROTOCOL="+config.PluginProtocolVersion)
+	if cfgPath, err := config.LocateConfigPath(); err == nil && strings.TrimSpace(cfgPath) != "" {
+		env = append(env, "NOMOS_CONFIG_PATH="+cfgPath, "NOMOS_REPO_ROOT="+filepath.Dir(cfgPath))
+	}
+	return env
 }

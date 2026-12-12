@@ -74,3 +74,65 @@ func TestPluginDiscovery_NeutralBrandingAndNoCoreShadowing(t *testing.T) {
 		t.Fatalf("expected all prohibited plugins omitted without empty External Plugins group, got:\n%s", filteredOut.String())
 	}
 }
+
+// @verifies TC-PLG-01
+func TestPluginDiscoveryWithAllowlistAndProtocolEnv(t *testing.T) {
+	isolatedRepo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(isolatedRepo, ".git"), 0755); err != nil {
+		t.Fatalf("MkdirAll .git: %v", err)
+	}
+	nomosYAML := "project: demo\ndefault_branch: main\ngovernance:\n  boundary:\n    enforce: true\n    allowed_plugins:\n      - \"openapi\"\n"
+	if err := os.WriteFile(filepath.Join(isolatedRepo, "nomos.yaml"), []byte(nomosYAML), 0644); err != nil {
+		t.Fatalf("WriteFile nomos.yaml: %v", err)
+	}
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	if err := os.Chdir(isolatedRepo); err != nil {
+		t.Fatalf("Chdir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	pluginDir := t.TempDir()
+	envOut := filepath.Join(isolatedRepo, "plugin-env.txt")
+	allowedBin := filepath.Join(pluginDir, "nomos-plugin-openapi")
+	unlistedBin := filepath.Join(pluginDir, "nomos-plugin-extra")
+	script := "#!/bin/sh\nprintf 'proto=%s|root=%s|cfg=%s' \"$NOMOS_PLUGIN_PROTOCOL\" \"$NOMOS_REPO_ROOT\" \"$NOMOS_CONFIG_PATH\" > " + envOut + "\n"
+	if err := os.WriteFile(allowedBin, []byte(script), 0755); err != nil {
+		t.Fatalf("WriteFile allowedBin: %v", err)
+	}
+	if err := os.WriteFile(unlistedBin, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatalf("WriteFile unlistedBin: %v", err)
+	}
+	t.Setenv("NOMOS_PLUGINS_ROOT", pluginDir)
+
+	root := cli.NewRootCmd()
+	var helpBuf bytes.Buffer
+	root.SetOut(&helpBuf)
+	root.SetArgs([]string{"--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("root --help failed: %v", err)
+	}
+	helpText := helpBuf.String()
+	if !strings.Contains(helpText, "External plugin: openapi") {
+		t.Fatalf("expected allowlisted plugin openapi in help, got:\n%s", helpText)
+	}
+	if strings.Contains(helpText, "External plugin: extra") {
+		t.Fatalf("expected unlisted plugin extra excluded by allowed_plugins, got:\n%s", helpText)
+	}
+
+	execRoot := cli.NewRootCmd()
+	execRoot.SetArgs([]string{"openapi"})
+	if err := execRoot.Execute(); err != nil {
+		t.Fatalf("execute allowlisted plugin failed: %v", err)
+	}
+	data, err := os.ReadFile(envOut)
+	if err != nil {
+		t.Fatalf("read plugin env output: %v", err)
+	}
+	got := string(data)
+	if !strings.Contains(got, "proto=1|") || !strings.Contains(got, "nomos.yaml") {
+		t.Fatalf("expected NOMOS_PLUGIN_PROTOCOL=1 and NOMOS_CONFIG_PATH in plugin env, got %q", got)
+	}
+}

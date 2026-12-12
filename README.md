@@ -161,6 +161,58 @@ Enforce zero-trust PR mutation proofs in GitHub Actions ([GitHub Marketplace](ht
 
 ---
 
+## Customizing `nomos.yaml` & Extending Nomos (Human-Tunable, Agent-Immutable)
+
+Nomos enforces an asymmetric policy contract: **human architects tune every rule declaratively in `nomos.yaml` on `main` (or `INT-*`), while `ConfigImmutabilityGate`, `ThresholdIntegrityGate`, and `PlaneSeparationGate` lock `nomos.yaml` and custom verification scripts read-only on `feat/*` and `SUB-*` worktrees.**
+
+### 25-Line `nomos.yaml` Policy Cookbook
+
+Add IDE autocomplete via `# yaml-language-server: $schema=https://raw.githubusercontent.com/mgantlett/nomos/main/nomos.schema.json`, explore the full field guide at [**sophialabs.ca/docs/configuration**](https://sophialabs.ca/docs/configuration), or build and test your config interactively in the [**nomos.yaml Policy Studio**](https://sophialabs.ca/labs/policy-studio):
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mgantlett/nomos/main/nomos.schema.json
+project: acme-platform
+default_branch: main
+governance:
+  boundary:
+    enforce: true
+    egress_mode: allowlist
+    allowed_egress_domains: ["registry.npmjs.org", "proxy.golang.org"]
+    allowed_plugins: ["openapi", "terraform"]
+  quality_gates:
+    strict_mode: false
+    ask_first_paths: ["migrations/**", "infra/**"]
+    architecture_boundaries:
+      - name: "ui-no-db"
+        from: "web/src/**"
+        forbid_imports: ["internal/db/**"]
+    threshold_overrides:
+      - name: "legacy-ratchet"
+        paths: ["legacy/**"]
+        max_file_loc: 650
+      - name: "core-strict"
+        paths: ["internal/core/**"]
+        max_file_loc: 250
+        max_func_loc: 45
+    probe_severities:
+      loop_amplification: warn
+    custom_gates:
+      - id: openapi-drift
+        command: "./scripts/gates/verify-openapi.sh"
+        scope_paths: ["api/**", "internal/http/**"]
+        protected_paths: ["scripts/gates/**"]
+        remedy: "Run 'make openapi' and commit generated specs."
+```
+
+### Extensibility & Downstream Agent Integration
+
+- **Downstream Agent & Harness Protocol:** Custom orchestrators and PM agents integrate via `nomos mcp` (`stdio` JSON-RPC 2.0 or remote `https://sophialabs.ca/mcp`), `nomos --help-agent`, `nomos hook` JSON envelopes, and OASIS SARIF 2.1.0 without modifying the Go verification kernel.
+- **External CLI Plugins (`nomos-plugin-<name>`):** Drop any executable matching `nomos-plugin-<name>` on `NOMOS_PLUGINS_ROOT` / `GOBIN`. Nomos enforces Law 6 non-shadowing, `allowed_plugins` / `prohibited_commands`, and **Subprocess Plugin Protocol v1** (`NOMOS_PLUGIN_PROTOCOL=1`, `NOMOS_REPO_ROOT`, `NOMOS_CONFIG_PATH`, exit codes `0/1/2`).
+- **Tamper-Locked `custom_gates`:** Organization checks run with `NOMOS_PLUGIN_PROTOCOL=1`, accept optional single-line JSON stdout (`{"passed":bool,"message":string,"remedy":string}`), skip cleanly outside `scope_paths`, and automatically lock `protected_paths` against `SUB-*` agent edits.
+- **Asymmetric Safety:** Agents propose policy updates only inside human-reviewed `INT-*` tasks validated against [`nomos.schema.json`](nomos.schema.json), never inside coding branches.
+
+---
+
 ## Why Nomos Is a New Layer of the Stack
 
 | What Nomos Is *Not* | Why Existing Tools Leave `main` Exposed | What the Nomos Transaction Layer Adds |
