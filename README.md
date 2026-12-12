@@ -1,4 +1,4 @@
-# <img src="intent/assets/nomos_logo.png" alt="Nomos Machined Owl Bust" width="56" align="absmiddle" /> Nomos
+# <img src="intent/assets/nomos_logo.png" alt="Nomos Emblem" width="52" align="absmiddle" /> Nomos
 
 **Agents guess; Git cannot. An Apache 2.0 static Go binary beneath any coding agent (0 LLM tokens, zero cloud account).**
 
@@ -337,7 +337,7 @@ An optional commercial **Sovereign** distribution from SophiaLabs adds multi-sea
 - **License & Citation:** Licensed under the **Apache License, Version 2.0** (see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). For academic citation, see [`CITATION.cff`](CITATION.cff) and [DOI `10.5281/zenodo.24240539`](https://doi.org/10.5281/zenodo.24240539).
 
 <div align="center">
-  <img src="intent/assets/nomos_hero_emblem.jpg" alt="SophiaLabs // Nomos Unified Emblem" width="56" />
+  <img src="intent/assets/sophialabs_logo.png" alt="SophiaLabs Emblem" width="44" />
   <br />
   <sub>Apache 2.0 Open-Core · Maintained by <a href="https://sophialabs.ca">SophiaLabs</a></sub>
 </div>
