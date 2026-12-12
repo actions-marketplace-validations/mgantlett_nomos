@@ -158,6 +158,35 @@ type BenchmarkRatchetConfig struct {
 	MaxRegressionPct float64 `yaml:"max_regression_pct,omitempty" json:"max_regression_pct,omitempty"`
 }
 
+// ThresholdOverrideRule declares path-scoped AST and coverage threshold overrides (#ThresholdOverrideRule).
+type ThresholdOverrideRule struct {
+	Name                      string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Paths                     []string `yaml:"paths" json:"paths"`
+	MaxCognitiveDebtScore     int      `yaml:"max_cognitive_debt_score,omitempty" json:"max_cognitive_debt_score,omitempty"`
+	MaxCyclomaticComplexity   int      `yaml:"max_cyclomatic_complexity,omitempty" json:"max_cyclomatic_complexity,omitempty"`
+	MaxFileLOC                int      `yaml:"max_file_loc,omitempty" json:"max_file_loc,omitempty"`
+	MaxFuncLOC                int      `yaml:"max_func_loc,omitempty" json:"max_func_loc,omitempty"`
+	MinCommentDensityPct      *int     `yaml:"min_comment_density_pct,omitempty" json:"min_comment_density_pct,omitempty"`
+	MinTestCoveragePct        *int     `yaml:"min_test_coverage_pct,omitempty" json:"min_test_coverage_pct,omitempty"`
+	MinCloneLines             int      `yaml:"min_clone_lines,omitempty" json:"min_clone_lines,omitempty"`
+	MaxFuncParams             int      `yaml:"max_func_params,omitempty" json:"max_func_params,omitempty"`
+	MaxMagicStringDuplication int      `yaml:"max_magic_string_duplication,omitempty" json:"max_magic_string_duplication,omitempty"`
+	MaxPackageFiles           int      `yaml:"max_package_files,omitempty" json:"max_package_files,omitempty"`
+	MaxPackageLOC             int      `yaml:"max_package_loc,omitempty" json:"max_package_loc,omitempty"`
+}
+
+// CustomGateConfig declares a tamper-locked organization verification command (#CustomGateConfig).
+type CustomGateConfig struct {
+	ID             string   `yaml:"id" json:"id"`
+	Name           string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Command        string   `yaml:"command" json:"command"`
+	ScopePaths     []string `yaml:"scope_paths,omitempty" json:"scope_paths,omitempty"`
+	ProtectedPaths []string `yaml:"protected_paths,omitempty" json:"protected_paths,omitempty"`
+	Severity       string   `yaml:"severity,omitempty" json:"severity,omitempty"`
+	TimeoutSeconds int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	Remedy         string   `yaml:"remedy,omitempty" json:"remedy,omitempty"`
+}
+
 // ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries (#ContractsBoundaryConfig).
 type ContractsBoundaryConfig struct {
 	Contracts   ContractsConfig `yaml:"contracts" json:"contracts"`
