@@ -8,30 +8,38 @@ import (
 	"strings"
 )
 
+// DefaultDetailEventLimit bounds the default Turn Stream window when no explicit limit is passed.
+const DefaultDetailEventLimit = 150
+
 // SessionEvent captures a discrete causal milestone or action within a session (#SessionEvent).
 type SessionEvent struct {
-	Type      string `json:"type"` // USER_REQUEST, TOOL_CALL, PLAN, RECEIPT
-	Timestamp string `json:"timestamp,omitempty"`
-	Title     string `json:"title"`
-	Detail    string `json:"detail,omitempty"`
-	Tool      string `json:"tool,omitempty"`
-	IsError   bool   `json:"is_error,omitempty"`
+	Type       string `json:"type"` // USER_REQUEST, THINKING, MODEL_REPLY, TOOL_CALL, PLAN, RECEIPT
+	Timestamp  string `json:"timestamp,omitempty"`
+	Title      string `json:"title"`
+	Detail     string `json:"detail,omitempty"`
+	Output     string `json:"output,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	SubagentID string `json:"subagent_id,omitempty"`
+	IsError    bool   `json:"is_error,omitempty"`
 }
 
 // SessionDetail captures the deep causal inspection telemetry of an agent session (#SessionDetail).
 type SessionDetail struct {
 	AgentSession
-	ToolsSummary  map[string]int       `json:"tools_summary"`
-	FilesTouched  []SessionFileTouch   `json:"files_touched,omitempty"`
-	Events        []SessionEvent       `json:"events"`
-	RecentPrompts []string             `json:"recent_prompts,omitempty"`
-	Sentinel      *SentinelScorecard   `json:"sentinel,omitempty"`
-	Trajectory    *SessionTrajectory   `json:"trajectory,omitempty"`
-	Deliberation  *DeliberationMetrics `json:"deliberation,omitempty"`
-	Persona       string               `json:"persona,omitempty"`
+	ToolsSummary    map[string]int       `json:"tools_summary"`
+	FilesTouched    []SessionFileTouch   `json:"files_touched,omitempty"`
+	Events          []SessionEvent       `json:"events"`
+	TotalEvents     int                  `json:"total_events"`
+	EventsTruncated bool                 `json:"events_truncated,omitempty"`
+	RecentPrompts   []string             `json:"recent_prompts,omitempty"`
+	Sentinel        *SentinelScorecard   `json:"sentinel,omitempty"`
+	Trajectory      *SessionTrajectory   `json:"trajectory,omitempty"`
+	Deliberation    *DeliberationMetrics `json:"deliberation,omitempty"`
+	Persona         string               `json:"persona,omitempty"`
 }
 
 type transcriptLine struct {
+	Source    string            `json:"source"`
 	Type      string            `json:"type"`
 	CreatedAt string            `json:"created_at"`
 	Status    string            `json:"status"`
@@ -47,11 +55,19 @@ type rawToolCallItem struct {
 
 // GetSessionDetail discovers and deeply parses an individual agent session by ID across ledger and providers.
 func GetSessionDetail(rootOverride, repoRoot, sessionID string) (*SessionDetail, error) {
+	return GetSessionDetailWithOptions(rootOverride, repoRoot, sessionID, DefaultDetailEventLimit)
+}
+
+// GetSessionDetailWithOptions discovers and parses an agent session using eventLimit (0 returns all events).
+func GetSessionDetailWithOptions(rootOverride, repoRoot, sessionID string, eventLimit int) (*SessionDetail, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, fmt.Errorf("session ID cannot be empty")
 	}
+	if eventLimit < 0 {
+		eventLimit = DefaultDetailEventLimit
+	}
 	activeWorktrees := discoverActiveWorktrees(repoRoot)
-	return buildSessionDetailWithLedger(rootOverride, repoRoot, sessionID, activeWorktrees)
+	return buildSessionDetailWithLedger(rootOverride, repoRoot, sessionID, activeWorktrees, eventLimit)
 }
 
 func newSessionDetail(baseSess *AgentSession, repoRoot string) *SessionDetail {
@@ -162,15 +178,7 @@ func isAuthorizedNomosCommandRoot(root string) bool {
 
 // populateDetailFromLines unmarshals JSONL transcript lines into structured session events and deliberation telemetry.
 func populateDetailFromLines(detail *SessionDetail, lines []string) {
-	for _, raw := range lines {
-		var item transcriptLine
-		if err := json.Unmarshal([]byte(raw), &item); err != nil {
-			continue
-		}
-		processDetailItem(detail, &item)
-	}
-	detail.Deliberation = ComputeDeliberationFromEvents(detail.Events)
-	trimDetailHistory(detail)
+	populateDetailFromLinesEnriched(detail, lines, DefaultDetailEventLimit)
 }
 
 // processDetailItem routes a single parsed transcript line into user, thinking, or tool-call events.
@@ -312,10 +320,5 @@ func isSignificantTool(name string) bool {
 
 // trimDetailHistory bounds stored events and recent prompts for compact JSON payloads.
 func trimDetailHistory(detail *SessionDetail) {
-	if len(detail.Events) > 100 {
-		detail.Events = detail.Events[len(detail.Events)-100:]
-	}
-	if len(detail.RecentPrompts) > 10 {
-		detail.RecentPrompts = detail.RecentPrompts[len(detail.RecentPrompts)-10:]
-	}
+	applyDetailEventLimit(detail, DefaultDetailEventLimit)
 }

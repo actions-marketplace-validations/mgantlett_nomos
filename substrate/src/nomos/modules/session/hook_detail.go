@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func buildSessionDetailWithLedger(rootOverride, repoRoot, sessionID string, activeWorktrees map[string]string) (*SessionDetail, error) {
+func buildSessionDetailWithLedger(rootOverride, repoRoot, sessionID string, activeWorktrees map[string]string, eventLimit int) (*SessionDetail, error) {
 	ledgerDir := resolveSessionLedgerDir(rootOverride)
 	matchedLedgerID := matchLedgerSessionID(ledgerDir, sessionID)
 	var overlayDetail *SessionDetail
@@ -20,13 +20,23 @@ func buildSessionDetailWithLedger(rootOverride, repoRoot, sessionID string, acti
 		return nil, fmt.Errorf("session %q not found across supported Tier 1 agent providers", sessionID)
 	}
 	if matchedLedgerID == "" {
+		allSessions := discoverRawProviderSessions(rootOverride, repoRoot, activeWorktrees)
+		rolled := mergeAndRollupSessions(rootOverride, repoRoot, allSessions, activeWorktrees)
+		if rolledMatch := findSessionOrChildByID(rolled, overlayDetail.ID); rolledMatch.ID != "" {
+			overlayDetail.ParentSessionID = rolledMatch.ParentSessionID
+			overlayDetail.SubagentRole = rolledMatch.SubagentRole
+			overlayDetail.SubagentCount = rolledMatch.SubagentCount
+			overlayDetail.ActiveSubagents = rolledMatch.ActiveSubagents
+			overlayDetail.ChildSessions = rolledMatch.ChildSessions
+		}
 		applyMetadataOverlay(&overlayDetail.AgentSession, readSessionMetadataFromDir(resolveSessionMetaDir(rootOverride), overlayDetail.ID))
+		applyDetailEventLimit(overlayDetail, eventLimit)
 		return overlayDetail, nil
 	}
-	return synthesizeLedgerBackedDetail(rootOverride, repoRoot, matchedLedgerID, overlayDetail, activeWorktrees), nil
+	return synthesizeLedgerBackedDetail(rootOverride, repoRoot, matchedLedgerID, overlayDetail, activeWorktrees, eventLimit), nil
 }
 
-func synthesizeLedgerBackedDetail(rootOverride, repoRoot, targetID string, overlay *SessionDetail, activeWorktrees map[string]string) *SessionDetail {
+func synthesizeLedgerBackedDetail(rootOverride, repoRoot, targetID string, overlay *SessionDetail, activeWorktrees map[string]string, eventLimit int) *SessionDetail {
 	allSessions := discoverRawProviderSessions(rootOverride, repoRoot, activeWorktrees)
 	rolled := mergeAndRollupSessions(rootOverride, repoRoot, allSessions, activeWorktrees)
 	baseSess := findSessionOrChildByID(rolled, targetID)
@@ -40,8 +50,11 @@ func synthesizeLedgerBackedDetail(rootOverride, repoRoot, targetID string, overl
 		baseSess = buildSessionFromLedger(&rec, ov, repoRoot, activeWorktrees)
 		applyMetadataOverlay(&baseSess, readSessionMetadataFromDir(resolveSessionMetaDir(rootOverride), baseSess.ID))
 	}
+	if overlay != nil && overlay.TurnCount > baseSess.TurnCount {
+		baseSess.TurnCount = overlay.TurnCount
+	}
 	detail := newSessionDetail(&baseSess, repoRoot)
-	mergeLedgerAndOverlayDetail(detail, &rec, overlay, ledgerDir, repoRoot)
+	mergeLedgerAndOverlayDetail(detail, &rec, overlay, ledgerDir, repoRoot, eventLimit)
 	return detail
 }
 
@@ -59,7 +72,7 @@ func findSessionOrChildByID(sessions []AgentSession, id string) AgentSession {
 	return AgentSession{}
 }
 
-func mergeLedgerAndOverlayDetail(detail *SessionDetail, rec *HookLedgerRecord, overlay *SessionDetail, ledgerDir, repoRoot string) {
+func mergeLedgerAndOverlayDetail(detail *SessionDetail, rec *HookLedgerRecord, overlay *SessionDetail, ledgerDir, repoRoot string, eventLimit int) {
 	touchMap := copyTouchMap(rec.FileTouches)
 	for k, c := range rec.ToolsSummary {
 		detail.ToolsSummary[k] += c
@@ -68,12 +81,12 @@ func mergeLedgerAndOverlayDetail(detail *SessionDetail, rec *HookLedgerRecord, o
 	for _, child := range detail.ChildSessions {
 		cRec := loadOrInitLedgerRecord(ledgerDir, child.ID, child.AgentType, child.LastActiveAt)
 		mergeChildRecordIntoDetail(detail, &cRec, touchMap)
-		events = appendChildEvents(events, child.ID, cRec.Events)
+		events = appendChildEvents(events, child.ID, child.SubagentRole, cRec.Events)
 	}
 	events = applyOverlayToDetail(detail, overlay, events)
 	detail.FilesTouched = sortFileTouchMap(touchMap)
 	detail.Events = events
-	finalizeLedgerDetailMetrics(detail, overlay, repoRoot)
+	finalizeLedgerDetailMetrics(detail, overlay, repoRoot, eventLimit)
 }
 
 func copyTouchMap(src map[string]SessionFileTouch) map[string]SessionFileTouch {
@@ -120,41 +133,50 @@ func mergeTouchEntry(dst map[string]SessionFileTouch, path string, incoming Sess
 	dst[path] = cur
 }
 
-func appendChildEvents(events []SessionEvent, childID string, childEvents []SessionEvent) []SessionEvent {
-	short := childID
-	if len(short) > 8 {
-		short = short[:8]
+func appendChildEvents(events []SessionEvent, childID, childRole string, childEvents []SessionEvent) []SessionEvent {
+	label := childRole
+	if label == "" {
+		label = childID
+		if len(label) > 8 {
+			label = label[:8]
+		}
 	}
 	for _, ev := range childEvents {
-		ev.Title = fmt.Sprintf("[subagent:%s] %s", short, ev.Title)
+		ev.Title = fmt.Sprintf("[subagent:%s] %s", label, ev.Title)
+		ev.SubagentID = childID
 		events = append(events, ev)
-	}
-	if len(events) > maxHookLedgerEvents {
-		events = events[len(events)-maxHookLedgerEvents:]
 	}
 	return events
 }
 
 func mergeOverlayPromptsAndThoughts(overlayEvents, ledgerEvents []SessionEvent) []SessionEvent {
-	var merged []SessionEvent
+	enrichedLedger := enrichLedgerToolEvents(ledgerEvents, overlayEvents)
+	merged := make([]SessionEvent, 0, len(enrichedLedger)+len(overlayEvents))
+	hasFullOverlayTools := countToolEvents(overlayEvents) > countParentToolEvents(enrichedLedger)
 	for _, ev := range overlayEvents {
-		if ev.Type == "USER_REQUEST" || ev.Type == "THINKING" {
+		if isDialogueEventType(ev.Type) || (hasFullOverlayTools && ev.Type == "TOOL_CALL") {
 			merged = append(merged, ev)
 		}
 	}
-	merged = append(merged, ledgerEvents...)
-	if len(merged) > maxHookLedgerEvents {
-		merged = merged[len(merged)-maxHookLedgerEvents:]
+	if !hasFullOverlayTools {
+		merged = append(merged, enrichedLedger...)
+	} else {
+		for _, ev := range enrichedLedger {
+			if ev.SubagentID != "" {
+				merged = append(merged, ev)
+			}
+		}
 	}
+	sortSessionEventsByTime(merged)
 	return merged
 }
 
-func finalizeLedgerDetailMetrics(detail *SessionDetail, overlay *SessionDetail, repoRoot string) {
+func finalizeLedgerDetailMetrics(detail *SessionDetail, overlay *SessionDetail, repoRoot string, eventLimit int) {
 	detail.Deliberation = ComputeDeliberationFromEvents(detail.Events)
 	if overlay != nil && overlay.Deliberation != nil && overlay.Deliberation.ThinkingBytes > detail.Deliberation.ThinkingBytes {
 		detail.Deliberation = overlay.Deliberation
 	}
-	trimDetailHistory(detail)
+	applyDetailEventLimit(detail, eventLimit)
 	syntheticLines := make([]string, 0, len(detail.Events))
 	for _, ev := range detail.Events {
 		syntheticLines = append(syntheticLines, fmt.Sprintf("%s %s %s", ev.Type, ev.Title, ev.Detail))

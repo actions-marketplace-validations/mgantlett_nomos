@@ -35,6 +35,7 @@ type AgentSession struct {
 	Pinned           bool           `json:"pinned,omitempty"`
 	Archived         bool           `json:"archived,omitempty"`
 	ParentSessionID  string         `json:"parent_session_id,omitempty"`
+	SubagentRole     string         `json:"subagent_role,omitempty"`
 	SubagentCount    int            `json:"subagent_count,omitempty"`
 	ActiveSubagents  int            `json:"active_subagents,omitempty"`
 	FilesEditedCount int            `json:"files_edited_count,omitempty"`
