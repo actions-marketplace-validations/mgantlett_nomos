@@ -460,6 +460,11 @@ type UpdateCheckCache struct {
 * **Per-Branch Purity & Union Verification**: Independently enforces `PlaneSeparationGate` on each worktree before building one detached union scratch worktree. Runs the 42-gate pipeline on the union scratch worktree with `SkipPlaneSeparationForCoupledUnion: true`.
 * **Atomic Two-Commit Trunk Landing**: Stores `preMergeSHA` on `main`, then lands `INT` and rebased `SUB` sequentially. Rolls `main` back to `preMergeSHA` on any error. Records `refs/notes/nomos/releases` receipts for both commits, prunes both worktrees, and recompiles once.
 
+### 4.23 Single-Repo Empirical Lab Verifiers (`nomos verify --runbook` & `--autotune`)
+* **Executable Runbook Verification (`--runbook <markdown-path> [--skip-exec] [--json]`)**: `empiricallab.ExtractRunnableBlocks` captures tagged `runnable` or `verify` shell blocks. `VerifyExecutableRunbook` runs them in an isolated temp directory, audits repository citations via `CheckRunbookDrift`, and seals `RunbookVerifyReport`.
+* **Pareto Autotuning Ratchet (`--autotune <json-path> [--json]`)**: `EvaluateAutotuneRatchet` compares baseline and candidate latency, allocation, and cost metrics against `DefaultAutotuneTolerance`. It requires passing verification with zero PPA breaches and seals `AutotuneRatchetReport`.
+* **CLI Attachment (`substrate/cli/inspectcmd/verify_lab.go`)**: `BindVerifyLabFlags` and `MaybeRunEmpiricalLabVerify` attach `--runbook`, `--skip-exec`, and `--autotune` onto `nomos verify`. Both flags reject (`ERR_INVARIANT`) on drift, nonzero exits, or metric regressions.
+
 ---
 
 ## 5. Table-Driven Verification Vectors
@@ -561,6 +566,8 @@ type UpdateCheckCache struct {
 | `TC-REL-014` | Law 4 (GoReleaser AUR Target) | `.goreleaser.yaml` AUR `nomos-bin` audit | Publishes static binary AUR package definition |
 | `TC-REL-015` | Law 4 (Arch PKGBUILD Contract) | `packaging/aur/PKGBUILD` static binary audit | Verifies Arch and Omarchy `PKGBUILD` target integrity |
 | `TC-REL-016` | Law 4 & Law 6 (Polyglot Distribution) | `.pre-commit-hooks.yaml`, `flake.nix`, `Dockerfile`, `.goreleaser.yaml`, and `action.yml` audit | Verifies `pre-commit`, Nix flake, multi-arch `ghcr.io` image, and Marketplace branding |
+| `TC-LAB-RUNBOOK-01` | Law 2 & Law 4 (Executable Runbook Drift) | `nomos verify --runbook <doc.md> [--skip-exec] [--json]` | Executes tagged blocks cleanly; fails closed on broken citations |
+| `TC-LAB-AUTOTUNE-01` | Law 2 & Law 7 (Pareto Autotune Ratchet) | `nomos verify --autotune <input.json> [--json]` | Accepts Pareto gain with green gates; fails closed on regression |
 
 ---
 
@@ -575,5 +582,6 @@ type UpdateCheckCache struct {
 | Ambient provider lifecycle hooks (`nomos hook`) | `substrate/cli/hookcmd/` | `Cell 1.2 (phase_discipline)`, `Cell 3.2 (hermetic_worktree)` |
 | OASIS SARIF 2.1.0 & offline CI workflow scaffolding (`#SarifLog`) | `substrate/src/nomos/modules/verify/prproof/sarif.go`, `substrate/cli/initcmd/cmd_init_ci.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 6.3 (canonical_singularity)` |
 | Zero-dependency read-only MCP stdio server (`#MCPRequest`, `#MCPResponse`) | `substrate/cli/inspectcmd/mcp.go`, `substrate/cli/inspectcmd/mcp_tools.go` | `Cell 1.3 (capbac_lease)`, `Cell 6.3 (canonical_singularity)` |
+| Single-repo empirical lab runbook and Pareto autotune verifiers | `substrate/src/nomos/modules/empiricallab/runbook.go`, `autotune.go`, `substrate/cli/inspectcmd/verify_lab.go` | `Cell 2.1 (non_verbal_proof)`, `Cell 4.2 (contract_parity)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
