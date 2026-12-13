@@ -461,8 +461,8 @@ type UpdateCheckCache struct {
 * **Atomic Two-Commit Trunk Landing**: Stores `preMergeSHA` on `main`, then lands `INT` and rebased `SUB` sequentially. Rolls `main` back to `preMergeSHA` on any error. Records `refs/notes/nomos/releases` receipts for both commits, prunes both worktrees, and recompiles once.
 
 ### 4.23 Single-Repo Empirical Lab Verifiers (`nomos verify --runbook` & `--autotune`)
-* **Executable Runbook Verification (`--runbook <markdown-path> [--skip-exec] [--json]`)**: `empiricallab.ExtractRunnableBlocks` captures tagged `runnable` or `verify` shell blocks. `VerifyExecutableRunbook` runs them in an isolated temp directory, audits repository citations via `CheckRunbookDrift`, and seals `RunbookVerifyReport`.
-* **Pareto Autotuning Ratchet (`--autotune <json-path> [--json]`)**: `EvaluateAutotuneRatchet` compares baseline and candidate latency, allocation, and cost metrics against `DefaultAutotuneTolerance`. It requires passing verification with zero PPA breaches and seals `AutotuneRatchetReport`.
+* **Executable Runbook Verification (`--runbook <markdown-path> [--skip-exec] [--json]`)**: `empiricallab.ExtractRunnableBlocks` captures tagged `runnable` or `verify` shell blocks. `VerifyExecutableRunbook` runs them in an isolated temp directory, flags missing citations as `ERR_DRIFTED_REFERENCE` via `CheckRunbookDrift`, and seals `RunbookVerifyReport`.
+* **Pareto Autotuning Ratchet (`--autotune <json-path> [--json]`)**: `EvaluateAutotuneRatchet` compares baseline and candidate latency, allocation, and cost metrics against `DefaultAutotuneTolerance`. It emits `ERR_CORRECTNESS_GATE_FAILED` or `ERR_NO_PARETO_GAIN` when gates or Pareto gains are unmet and seals `AutotuneRatchetReport`.
 * **CLI Attachment (`substrate/cli/inspectcmd/verify_lab.go`)**: `BindVerifyLabFlags` and `MaybeRunEmpiricalLabVerify` attach `--runbook`, `--skip-exec`, and `--autotune` onto `nomos verify`. Both flags reject (`ERR_INVARIANT`) on drift, nonzero exits, or metric regressions.
 
 ---
