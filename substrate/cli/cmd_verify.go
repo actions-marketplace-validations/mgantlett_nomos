@@ -57,6 +57,7 @@ func NewVerifyCmd() *cobra.Command {
 	var baseline, allFiles, strict, impactOnly, jsonOutput bool
 	var worktreeDir, fastFile, commitRange string
 	var prFlags verifyPRFlags
+	var labFlags inspectcmd.VerifyLabFlags
 
 	cmd := &cobra.Command{
 		Use:   "verify [path]",
@@ -68,6 +69,9 @@ Zero trust in conversational claims; non-verbal proof via AST and compilation ex
 			targetDir, err := resolveVerifyTargetDir(worktreeDir, args)
 			if err != nil {
 				return err
+			}
+			if handled, lErr := inspectcmd.MaybeRunEmpiricalLabVerify(cmd, targetDir, labFlags, jsonOutput); handled {
+				return lErr
 			}
 			if fastFile != "" {
 				return runFastFileRadar(targetDir, fastFile, strict)
@@ -98,6 +102,7 @@ Zero trust in conversational claims; non-verbal proof via AST and compilation ex
 	cmd.Flags().StringVar(&fastFile, "fast-file", "", "Evaluate sub-15ms single-file AST & security early-warning radar")
 	cmd.Flags().StringVar(&commitRange, "range", "", "Evaluate unattested commits in range (e.g. origin/main..HEAD) for pre-push verification")
 	bindVerifyPRFlags(cmd, &prFlags)
+	inspectcmd.BindVerifyLabFlags(cmd, &labFlags)
 	cmd.AddCommand(newVerifyProofCmd())
 	return cmd
 }
