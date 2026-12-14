@@ -29,7 +29,7 @@ Git             -> main stays read-only & verified; shortcuts fail closed before
 | :--- | :--- | :--- | :--- |
 | **1. Read-Only X-Ray** | `5s` · `0` repo writes | `nomos xray .` | Audits `AI Hangover Score`, broken `CLAUDE.md` / `SKILL.md` paths & scripts, untracked `HACK` / `WORKAROUND` landmines, and unbacked `NEVER` rules |
 | **2. Solo Tonight Guard** | `30s` · `feat/*` ratchet | `nomos init` *(or `--local`)* | Locks existing debt in `nomos.baseline.json` so zero legacy files fail, while blocking test edits, hollow stubs, stripped `WORKAROUND` labels, and secret leaks |
-| **3. Team & Fleet Scale** | Optional when needed | `nomos init --ci` / `--worktrees` | Adds PR diff-mutation proofs, OASIS SARIF, and isolated multi-agent Git worktrees once parallel sessions or team reviews require them |
+| **3. Team & Fleet Scale** | Optional when needed | `nomos verify --pr` / `init --ci` / `--worktrees` | Adds portable `--pr [--json]` task-board receipts, PR diff-mutation proofs, OASIS SARIF, and optional multi-agent Git worktrees |
 
 > **Accountability Over Turn-1 Speed:** Nomos is built for accountability and compounding structure, not faster turn-1 code dumps. Expect a small amount of upfront gate friction on Run 1 in exchange for clean codebases that stay fast instead of rotting into rewrites on Runs 3 through 100.
 
@@ -89,6 +89,7 @@ Every single-repository governance capability ships locally in the open-source `
 - **Zero-Trust CI Diff-Mutation Proofs (`nomos init --ci`, `nomos verify --pr --mutate-diff`):** Mutates newly added conditionals/returns across Go, TS/JS, and Python so tautological tests fail closed on PRs, emits OASIS SARIF 2.1.0 for GitHub Code Scanning, and posts PR receipts via `action.yml`.
 - **Parallel Multi-Agent Worktrees (`nomos init --worktrees`):** Upgrade on demand when running multiple concurrent agents to enforce disposable `git worktree` sandboxes, live exported-symbol collision radar (`MTPO`), and causal spec-before-code (`INT`/`SUB`) separation (see Architecture Blueprint below).
   - *Already running your own PM agent, inbox queue, or custom git worktree orchestrator?* Keep Nomos in silent-verifier mode (`nomos init --local` or `nomos init` without `--worktrees`) so Nomos gates commits without colliding with your outer worktree scheduler.
+  - *Using Linear, Jira, GitHub Issues, or an MCP task board?* Keep your existing tracker (no `nomos task` required) and attach zero-init `nomos verify --pr` (compact Markdown table) or `nomos verify --pr --json` (`~1 KB` JSON receipt sealed by `receipt_sha256` across gate counts, commit SHA, debt delta, and test-deletion checks) on ticket close instead of verbose SARIF or unverified "tests pass" notes.
 
 ---
 
