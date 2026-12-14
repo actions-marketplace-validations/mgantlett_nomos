@@ -543,6 +543,9 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 ### 4.7 Stylesheet Reachability & 1,200-LOC Ceiling
 `polygate.FindUnimportedPolyglotModules` audits non-entrypoint `.css` files under `substrate/` and `src/` for dead stylesheets. It skips minified `*.min.css` bundles, static/build directories, and standard global entrypoints (`app.css`, `global.css`, `index.css`, `main.css`, `reset.css`, `tokens.css`, `variables.css`, `tailwind.css`, `theme.css`). Any remaining stylesheet whose basename has zero references across source, `@import`, template, or documentation files fails reachability. `polygate.EvaluatePackageFanOutViolations` enforces `polygate.MaxStylesheetFileLOC` (`1200`) across tracked `.css` files with brownfield baseline ratcheting and emits a partial-extraction diagnostic.
 
+### 4.8 Horizontal-Packing Readability Sensor
+`astdebt.ScanHorizontalPacking` rejects horizontal newline-golfing across non-test Go, TypeScript, JavaScript, Svelte, Python, brace-language, and CSS production files. It flags single-line multi-field type definitions, `>= 4`-parameter signatures exceeding `110` columns, and `>= 3`-key composite literals exceeding `90` columns. It also rejects multi-statement semicolon lines, control-flow one-line function bodies, and multi-property single-line CSS rules outside `@keyframes` stops. `sensorsummary.EvaluateNetNewHorizontalPackingFile` subtracts baseline findings so `CognitiveDebtGate` and `FastFileRadar` enforce strictly on net-new or modified lines.
+
 ---
 
 ## 5. Table-Driven Verification Vectors
@@ -608,6 +611,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-PHYS-06` | `polyglot` | Wire tag, schema key, CLI flag, or SQLite column removed | Git baseline diff against local tag or `main` | Unapproved drops fail; `INT-*` or version bump passes | `FAIL` | `Cell 4.2 (temporal_compat)` enforces backward wire compatibility |
 | `TC-PHYS-07` | `go` | High-`FanIn` bedrock file mutated across 15 unverified worktree steps | Hook trace tracks bedrock unverified edit steps | Emits bedrock pacing advisory at 15 steps | `PASS` | Single-seat CapBAC bedrock pacing keeps 1:1 steps |
 | `TC-TS-34` | `css` | Unreferenced `orphan-widget.css` or `> 1200`-LOC `giant.css` vs `@import` partial and `app.css` | `FindUnimportedPolyglotModules` and `EvaluatePackageFanOutViolations` scan tracked `.css` files | Orphan basename and `LOC > MaxStylesheetFileLOC` (`1200`) flagged; `@import` partial passes | `FAIL` | `Cell 1.1 (max_file_loc)` and `Cell 6.3 (canonical_singularity)` enforce stylesheet ceiling and reachability |
+| `TC-TS-35` | `polyglot` | Packed struct, 4-param sig, 3-key literal, `a(); b()`, or 2-prop CSS | `ScanHorizontalPacking` and baseline diff filter scan non-test lines | Net-new packed lines fail; getters and `@keyframes` pass | `FAIL` | `Cell 1.1 (cognitive_debt)` blocks horizontal newline-golfing |
 
 ---
 
@@ -628,5 +632,6 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | 12-language flow causality & error-conservation bulkhead probes (`FlowCausalityFinding`, `ErrorConservationFinding`) | `substrate/src/nomos/modules/verify/physast/flow_causality.go`, `error_conservation.go`, `dynphys/gates_causality_conservation.go` | `Cell 7.2 (flow_causality / error_conservation)` |
 | Stability gradient, Dark Matter, & temporal compatibility (`StabilityGradientFinding`, `DarkMatterPair`, `TemporalCompatFinding`) | `substrate/src/nomos/modules/verify/physast/stability_gradient.go`, `dark_matter.go`, `temporal_compat.go`, `dynphys/gates_stability_temporal.go` | `Cell 1.1 (stability_gradient)`, `Cell 4.2 (temporal_compat)` |
 | Stylesheet reachability & 1,200-LOC ceiling (`FindUnimportedPolyglotModules`, `EvaluatePackageFanOutViolations`) | `substrate/src/nomos/modules/verify/polygate/gates_polyglot_arch.go`, `brownfield_ratchet_clones_slop.go` | `Cell 1.1 (max_file_loc)`, `Cell 6.3 (canonical_singularity)` |
+| Horizontal-packing readability sensor (`ScanHorizontalPacking`, `EvaluateNetNewHorizontalPackingFile`) | `substrate/src/nomos/modules/verify/astdebt/horizontal_packing.go`, `sensorsummary/fast_radar_cwe_clones.go` | `Cell 1.1 (cognitive_debt)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
