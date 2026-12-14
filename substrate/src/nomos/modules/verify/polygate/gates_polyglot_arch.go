@@ -13,7 +13,11 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
-const maxSatelliteMicroFileLOC = 90
+const (
+	maxSatelliteMicroFileLOC = 90
+	// MaxStylesheetFileLOC caps standalone stylesheet file length before cohesive @import extraction.
+	MaxStylesheetFileLOC = 1200
+)
 
 var (
 	pyFromImportSpecRe     = regexp.MustCompile(`^\s*from\s+([A-Za-z0-9_.]+)\s+import\b`)
@@ -108,11 +112,12 @@ func matchesProhibitedBoundarySpec(spec string, prohibited []string) bool {
 
 // FindUnimportedPolyglotModules returns unreferenced internal polyglot module paths under root.
 func FindUnimportedPolyglotModules(ctx *vscope.VerifyContext, root string) []string {
+	cssOrphans := findUnreferencedStylesheets(ctx, root)
 	scanRoot := resolvePolyglotDeadCodeRoot(ctx, root)
 	if scanRoot == "" || !walkWorkspaceMatch(scanRoot, func(path string, _ fs.DirEntry) bool {
 		return strings.ToLower(filepath.Ext(path)) != astdebt.ExtGo && IsPolyglotTargetFile(path) && entrypointRootStems[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))]
 	}) {
-		return nil
+		return cssOrphans
 	}
 	candidates := make(map[string]string)
 	walkWorkspaceMatch(scanRoot, func(path string, _ fs.DirEntry) bool {
@@ -120,9 +125,9 @@ func FindUnimportedPolyglotModules(ctx *vscope.VerifyContext, root string) []str
 		return false
 	})
 	if len(candidates) == 0 {
-		return nil
+		return cssOrphans
 	}
-	unreferenced := make(map[string]bool, len(candidates))
+	unreferenced := make(map[string]bool, len(candidates)+len(cssOrphans))
 	for rel := range candidates {
 		unreferenced[rel] = true
 	}
@@ -140,7 +145,7 @@ func FindUnimportedPolyglotModules(ctx *vscope.VerifyContext, root string) []str
 		}
 		return len(unreferenced) == 0
 	})
-	return SortedSetKeys(unreferenced)
+	return mergeUniqueSorted(SortedSetKeys(unreferenced), cssOrphans)
 }
 
 func resolvePolyglotDeadCodeRoot(ctx *vscope.VerifyContext, root string) string {
@@ -216,6 +221,7 @@ func EvaluatePackageFanOutViolations(ctx *vscope.VerifyContext, root string, met
 			violations = append(violations, v)
 		}
 	}
+	violations = append(violations, evaluateStylesheetLOCViolations(ctx, root)...)
 	return violations
 }
 

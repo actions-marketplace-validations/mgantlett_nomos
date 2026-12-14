@@ -144,3 +144,74 @@ func TestShouldSkipGoSuiteForNonGoRangePush(t *testing.T) {
 		t.Fatal("expected Go pre-push commit range to run Go test suite")
 	}
 }
+
+// @verifies TC-TS-34
+func TestStylesheetGuardrails_ReachabilityAndCeiling(t *testing.T) {
+	tests := []struct {
+		name              string
+		files             map[string]string
+		wantOrphanSubstr  string
+		wantCeilingSubstr string
+	}{
+		{
+			name: "referenced stylesheet partial and app entrypoint pass cleanly",
+			files: map[string]string{
+				"substrate/ui/src/app.css":          "body { margin: 0; }\n",
+				"substrate/ui/src/panel.css":        "@import './panel-partial.css';\n.panel { display: grid; }\n",
+				"substrate/ui/src/panel-partial.css": ".panel-item { padding: 4px; }\n",
+				"substrate/ui/src/Panel.svelte":     "<script>import './panel.css';</script>\n",
+			},
+		},
+		{
+			name: "unreferenced stylesheet fails reachability",
+			files: map[string]string{
+				"substrate/ui/src/orphan-widget.css": ".orphan { color: red; }\n",
+				"substrate/ui/src/Panel.svelte":      "<div>ok</div>\n",
+			},
+			wantOrphanSubstr: "substrate/ui/src/orphan-widget.css",
+		},
+		{
+			name: "oversized stylesheet fails 1200-LOC ceiling",
+			files: map[string]string{
+				"substrate/ui/src/giant.css":    strings.Repeat(".row { display: block; }\n", MaxStylesheetFileLOC+5),
+				"substrate/ui/src/Panel.svelte": "<script>import './giant.css';</script>\n",
+			},
+			wantCeilingSubstr: "substrate/ui/src/giant.css",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for rel, content := range tc.files {
+				full := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			orphans := FindUnimportedPolyglotModules(nil, root)
+			if tc.wantOrphanSubstr == "" && len(orphans) != 0 {
+				t.Fatalf("expected 0 orphan stylesheets, got %v", orphans)
+			}
+			if tc.wantOrphanSubstr != "" {
+				if len(orphans) != 1 || !strings.Contains(orphans[0], tc.wantOrphanSubstr) {
+					t.Fatalf("expected orphan %q, got %v", tc.wantOrphanSubstr, orphans)
+				}
+			}
+
+			violations := EvaluatePackageFanOutViolations(nil, root, nil, astdebt.DefaultThresholds())
+			if tc.wantCeilingSubstr == "" && len(violations) != 0 {
+				t.Fatalf("expected 0 stylesheet LOC violations, got %v", violations)
+			}
+			if tc.wantCeilingSubstr != "" {
+				if len(violations) != 1 || !strings.Contains(violations[0], tc.wantCeilingSubstr) {
+					t.Fatalf("expected LOC violation containing %q, got %v", tc.wantCeilingSubstr, violations)
+				}
+			}
+		})
+	}
+}

@@ -2,8 +2,12 @@ package polygate
 
 import (
 	"bytes"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
@@ -232,4 +236,121 @@ func detectNetNewCloneViolations(changedSources, baseSources map[string][]byte, 
 		}
 	}
 	return astdebt.FormatCloneViolations(netNew)
+}
+
+var (
+	stylesheetIgnoredSegments = strings.Fields(
+		"/node_modules/ /dist/ /build/ /.svelte-kit/ /static/ /public/ /vendor/ /testdata/ /worktrees/",
+	)
+	stylesheetEntrypointBases = strings.Fields(
+		"app.css global.css globals.css index.css main.css reset.css tokens.css variables.css tailwind.css theme.css",
+	)
+	stylesheetReferenceExts = strings.Fields(
+		".svelte .ts .tsx .js .jsx .mjs .css .html .go .svx .md",
+	)
+)
+
+func mergeUniqueSorted(a, b []string) []string {
+	merged := make(map[string]bool, len(a)+len(b))
+	for _, s := range slices.Concat(a, b) {
+		merged[s] = true
+	}
+	return SortedSetKeys(merged)
+}
+
+func isTrackedStylesheetCandidate(root, path string) (string, bool) {
+	if !strings.EqualFold(filepath.Ext(path), ".css") || strings.HasSuffix(strings.ToLower(filepath.Base(path)), ".min.css") {
+		return "", false
+	}
+	relSlash := RelativeOrFullPath(root, path)
+	if !strings.HasPrefix(relSlash, "substrate/") && !strings.HasPrefix(relSlash, "src/") {
+		return "", false
+	}
+	wrapped := "/" + relSlash
+	for _, seg := range stylesheetIgnoredSegments {
+		if strings.Contains(wrapped, seg) {
+			return "", false
+		}
+	}
+	return relSlash, true
+}
+
+func findUnreferencedStylesheets(_ *vscope.VerifyContext, root string) []string {
+	candidates := make(map[string]string)
+	walkWorkspaceMatch(root, func(path string, _ fs.DirEntry) bool {
+		if relSlash, ok := isTrackedStylesheetCandidate(root, path); ok {
+			base := filepath.Base(path)
+			if !slices.Contains(stylesheetEntrypointBases, strings.ToLower(base)) {
+				candidates[relSlash] = base
+			}
+		}
+		return false
+	})
+	if len(candidates) == 0 {
+		return nil
+	}
+	unreferenced := make(map[string]bool, len(candidates))
+	for rel := range candidates {
+		unreferenced[rel] = true
+	}
+	walkWorkspaceMatch(root, func(path string, _ fs.DirEntry) bool {
+		if !slices.Contains(stylesheetReferenceExts, strings.ToLower(filepath.Ext(path))) {
+			return false
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		relSlash := RelativeOrFullPath(root, path)
+		text := string(raw)
+		for ownerRel, base := range candidates {
+			if unreferenced[ownerRel] && relSlash != ownerRel && strings.Contains(text, base) {
+				delete(unreferenced, ownerRel)
+			}
+		}
+		return len(unreferenced) == 0
+	})
+	return SortedSetKeys(unreferenced)
+}
+
+func evaluateStylesheetLOCViolations(ctx *vscope.VerifyContext, root string) []string {
+	var violations []string
+	walkWorkspaceMatch(root, func(path string, _ fs.DirEntry) bool {
+		relSlash, ok := isTrackedStylesheetCandidate(root, path)
+		if !ok {
+			return false
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		if loc := CountBytesLines(raw); loc > MaxStylesheetFileLOC {
+			if v := formatStylesheetLOCViolation(ctx, root, path, relSlash, loc); v != "" {
+				violations = append(violations, v)
+			}
+		}
+		return false
+	})
+	sort.Strings(violations)
+	return violations
+}
+
+func formatStylesheetLOCViolation(
+	ctx *vscope.VerifyContext,
+	root string,
+	absPath string,
+	relSlash string,
+	loc int,
+) string {
+	const recipe = "prune dead selectors or extract cohesive @import partials below 1200 LOC"
+	if isDirRatchetActive(ctx, root) {
+		if baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath); ok {
+			ceil := MaxInt(MaxStylesheetFileLOC, CountBytesLines(baseBytes))
+			if loc <= ceil {
+				return ""
+			}
+			return fmt.Sprintf("%s is %d LOC (exceeds brownfield stylesheet ceiling %d, max %d) -> [1-TURN RECIPE: %s]", relSlash, loc, ceil, MaxStylesheetFileLOC, recipe)
+		}
+	}
+	return fmt.Sprintf("%s is %d LOC (exceeds stylesheet ceiling %d) -> [1-TURN RECIPE: %s]", relSlash, loc, MaxStylesheetFileLOC, recipe)
 }
