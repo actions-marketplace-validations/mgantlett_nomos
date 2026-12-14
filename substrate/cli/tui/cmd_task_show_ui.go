@@ -11,8 +11,7 @@ import (
 
 // RenderTaskShowCard executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
 func RenderTaskShowCard(out io.Writer, rec task.TaskInspectionRecord) {
-	fmt.Fprintf(out, "%s %s\n", RenderBrandTitle("🔎 Living Ledger Task Card ·"), StyleTaskKey(rec.Key))
-	fmt.Fprintln(out, UiRule(RuleStandard))
+	fmt.Fprintf(out, "%s %s\n", RenderBrandTitle("Living Ledger Task Card ·"), StyleTaskKey(rec.Key))
 	fmt.Fprintln(out, KvLine("Title", 12, UiBoldValueStyle.Render(rec.Title)))
 	if rec.Project != "" {
 		fmt.Fprintln(out, KvLine("Project", 12, UiValueStyle.Render(rec.Project)))
@@ -38,7 +37,6 @@ func RenderTaskShowCard(out io.Writer, rec task.TaskInspectionRecord) {
 	}
 	fmt.Fprintln(out, UiRule(RuleStandard))
 	renderStyledCardBody(out, rec.Description)
-	fmt.Fprintln(out, UiRule(RuleStandard))
 	renderTaskShowNextActions(out, rec)
 }
 

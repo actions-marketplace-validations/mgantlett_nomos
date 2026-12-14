@@ -19,7 +19,6 @@ func RenderVerificationSummary(report *verify.PipelineReport) {
 		return
 	}
 	fmt.Println(RenderBrandTitle(i18n.T("verify.title")))
-	fmt.Println(UiRule(RuleStandard))
 	for _, law := range report.LawReports {
 		status := i18n.T("verify.status.pass")
 		if !law.Passed {
@@ -59,7 +58,7 @@ func renderFailedGatesBlock(report *verify.PipelineReport) {
 		if res.Passed {
 			continue
 		}
-		fmt.Printf("    ⚠️  %s %s\n", UiDangerStyle.Render("["+res.GateName+"]"), UiValueStyle.Render(res.Message))
+		fmt.Printf("    %s %s %s\n", UiDangerStyle.Render("!"), UiDangerStyle.Render("["+res.GateName+"]"), UiValueStyle.Render(res.Message))
 		if res.Remedy != "" {
 			fmt.Printf("       %s %s\n", UiWarnStyle.Render(i18n.T("verify.remedy_label")), UiValueStyle.Render(res.Remedy))
 		}
@@ -74,21 +73,20 @@ func RenderGateIntegrityAttestationSummary(report *verify.ProofReport) {
 	if report == nil {
 		return
 	}
-	fmt.Println(RenderBrandTitle("🛡️  Nomos Gate Integrity & Invariant Attestation (Cell 2.3)"))
+	fmt.Println(RenderBrandTitle("Nomos Gate Integrity & Invariant Attestation (Cell 2.3)"))
 	if report.IsCodebaseTargeted {
 		fmt.Printf("  %s %s %s\n", UiLabelStyle.Render("Target Codebase:"), UiBoldValueStyle.Render(report.TargetDir), UiMutedStyle.Render(fmt.Sprintf("(%d Go files analyzed)", report.CodebaseFilesScanned)))
 	}
-	fmt.Println(UiRule(RuleStandard))
 	renderProofVectorRow("Vector 1: Mutation Testing Sensitivity (MS)", fmt.Sprintf("[%.1f%% · %d/%d Killed]", report.MutationScore, report.MutationKilled, report.MutationTotal), passFailLabel(report.MutationScore >= 100.0), report.DurationVector1Micros)
 	renderProofVectorRow("Vector 2: Metamorphic Reference Invariance (FPR)", fmt.Sprintf("[%.1f%% · %d/%d Passed]", report.FalsePositiveRate, report.ReferenceGatesPass, report.ReferenceGatesTotal), passFailLabel(report.FalsePositiveRate == 0.0), report.DurationVector2Micros)
 	renderProofVectorRow("Vector 3: AST Structural Anti-Vacuity Audit", fmt.Sprintf("[%d/%d Non-Trivial]", report.NonVacuousGates, report.TotalGatesEvaluated), passFailLabel(report.TotalGatesEvaluated > 0 && report.NonVacuousGates >= report.TotalGatesEvaluated), report.DurationVector3Micros)
 	fmt.Println(UiRule(RuleStandard))
 	totalMs := fmt.Sprintf("(Total: %.2f ms)", float64(report.DurationTotalMicros)/1000.0)
 	if report.Passed {
-		fmt.Printf("  %s %s\n", UiSuccessStyle.Render("✅ Deterministic Gate Integrity Invariants Satisfied · Exit Code 0"), UiMutedStyle.Render(totalMs))
+		fmt.Printf("  %s %s\n", UiSuccessStyle.Render("✓ Deterministic Gate Integrity Invariants Satisfied · Exit Code 0"), UiMutedStyle.Render(totalMs))
 		return
 	}
-	fmt.Printf("  %s %s\n", UiDangerStyle.Render("❌ Gate Integrity Invariant Attestation Failed"), UiMutedStyle.Render(totalMs))
+	fmt.Printf("  %s %s\n", UiDangerStyle.Render("✗ Gate Integrity Invariant Attestation Failed"), UiMutedStyle.Render(totalMs))
 }
 
 func passFailLabel(ok bool) string {
@@ -108,10 +106,10 @@ func RenderFastFileRadar(res *sensorsummary.FastFileRadarResult) {
 		return
 	}
 	for _, b := range res.Breaches {
-		fmt.Printf("🚨 %s %s: %s\n", UiDangerStyle.Render("[Nomos Radar Breach]"), UiBoldValueStyle.Render(res.File), UiValueStyle.Render(b))
+		fmt.Printf("%s %s %s: %s\n", UiDangerStyle.Render("!"), UiDangerStyle.Render("[Nomos Radar Breach]"), UiBoldValueStyle.Render(res.File), UiValueStyle.Render(b))
 	}
 	for _, w := range res.Warnings {
-		fmt.Printf("⚠️  %s %s: %s\n", UiWarnStyle.Render("[Nomos Radar >=80% Budget]"), UiBoldValueStyle.Render(res.File), UiValueStyle.Render(w))
+		fmt.Printf("%s %s %s: %s\n", UiWarnStyle.Render("!"), UiWarnStyle.Render("[Nomos Radar >=80% Budget]"), UiBoldValueStyle.Render(res.File), UiValueStyle.Render(w))
 	}
 }
 
@@ -120,8 +118,7 @@ func RenderImpactMap(out io.Writer, rep *impact.WorkspaceImpactReport) {
 	if out == nil || rep == nil {
 		return
 	}
-	fmt.Fprintln(out, RenderBrandTitle("🧭 Nomos 1-Hop AST Blast-Radius & Impact Map"))
-	fmt.Fprintln(out, UiRule(RuleStandard))
+	fmt.Fprintln(out, RenderBrandTitle("Nomos 1-Hop AST Blast-Radius & Impact Map"))
 	if len(rep.ImpactedPackages) == 0 && len(rep.IndirectBoundaries) == 0 && len(rep.FederatedImpacts) == 0 {
 		fmt.Fprintf(out, "  %s\n", UiMutedStyle.Render("No modified source files detected in workspace."))
 		return
@@ -130,7 +127,7 @@ func RenderImpactMap(out io.Writer, rep *impact.WorkspaceImpactReport) {
 		fmt.Fprintf(out, "  %s %s\n", UiSubstrateStyle.Render("•"), UiValueStyle.Render(item))
 	}
 	if len(rep.IndirectBoundaries) > 0 {
-		fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("⚡ Indirect Coupling Boundaries (Runtime / Wire / Non-AST):"))
+		fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("Indirect Coupling Boundaries (Runtime / Wire / Non-AST):"))
 		for _, b := range rep.IndirectBoundaries {
 			syms := ""
 			if len(b.Symbols) > 0 {
@@ -140,7 +137,7 @@ func RenderImpactMap(out io.Writer, rep *impact.WorkspaceImpactReport) {
 		}
 	}
 	if len(rep.FederatedImpacts) > 0 {
-		fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("🌐 Federated Sibling Consumer References:"))
+		fmt.Fprintf(out, "  %s\n", UiWarnStyle.Render("Federated Sibling Consumer References:"))
 		for _, f := range rep.FederatedImpacts {
 			fmt.Fprintf(out, "    • [%s] %s -> %s (%s)\n", UiLabelStyle.Render(f.ConsumerRepo), UiBoldValueStyle.Render(f.ConsumerFile), UiMutedStyle.Render(f.ReferencedToken), UiValueStyle.Render(f.SourceFile))
 		}

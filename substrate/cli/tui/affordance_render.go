@@ -15,8 +15,8 @@ func RenderNextActions(out io.Writer, actions []types.ActionAffordance) {
 	if out == nil || len(actions) == 0 {
 		return
 	}
-	fmt.Fprintf(out, "  %s %s\n", UiIntentStyle.Render("◈"), UiHeaderStyle.Render("Next Actions:"))
-	arrow := UiElectricCyanStyle.Render("→")
+	fmt.Fprintf(out, "\n  %s\n", UiHeaderStyle.Render("Next Actions:"))
+	arrow := UiMutedStyle.Render("→")
 	for _, act := range actions {
 		fmt.Fprintf(out, "    %s %s  %s\n",
 			arrow,

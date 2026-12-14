@@ -122,17 +122,17 @@ func configureRootHelp(rootCmd *cobra.Command, helpAgent *bool, langFlag *string
 		}
 		applyLocalizedRootStrings(rootCmd, agentGroup, *helpAgent)
 		if cmd != rootCmd {
-			defaultHelp(cmd, args)
+			renderCobraHelpStyled(cmd, args, defaultHelp)
 			return
 		}
 		if *helpAgent {
 			setHiddenState(hiddenAgentCmds, false)
-			defaultHelp(cmd, args)
+			renderCobraHelpStyled(cmd, args, defaultHelp)
 			setHiddenState(hiddenAgentCmds, true)
 			agentGroup.Title = i18n.T("cli.root.group.agent")
 			return
 		}
-		defaultHelp(cmd, args)
+		renderCobraHelpStyled(cmd, args, defaultHelp)
 		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "\n"+i18n.T("cli.root.help_agent_hint")); err != nil {
 			return
 		}

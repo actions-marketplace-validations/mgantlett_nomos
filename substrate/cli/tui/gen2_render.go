@@ -18,9 +18,8 @@ func RenderXrayTerminal(rep *xray.XrayReport) string {
 		return ""
 	}
 	var sb strings.Builder
-	title := fmt.Sprintf("🔬 Nomos Brownfield X-Ray · %s (%dms)", rep.ProjectName, rep.DurationMillis)
+	title := fmt.Sprintf("Nomos Brownfield X-Ray · %s (%dms)", rep.ProjectName, rep.DurationMillis)
 	sb.WriteString(RenderBrandTitle(title) + "\n")
-	sb.WriteString(UiRule(RuleStandard) + "\n")
 	appendXraySummaryLines(&sb, rep)
 	appendLipglossHotspots(&sb, rep.Hotspots)
 	sb.WriteString(UiRule(RuleStandard) + "\n")
@@ -153,7 +152,7 @@ func appendLipglossThreeStepRamp(sb *strings.Builder, steps []string) {
 	if len(steps) == 0 {
 		return
 	}
-	sb.WriteString("  " + UiHeaderStyle.Render("◈ 3-Step Tonight Ramp:") + "\n")
+	sb.WriteString("  " + UiHeaderStyle.Render("3-Step Tonight Ramp:") + "\n")
 	for _, s := range steps {
 		sb.WriteString("    " + UiMutedStyle.Render(s) + "\n")
 	}
@@ -226,12 +225,11 @@ func RenderPRProofTerminal(receipt *prproof.PRProofReceipt) string {
 		verdictToken = "FAIL"
 	}
 	sb.WriteString(fmt.Sprintf("%s %s\n",
-		RenderBrandTitle("🛡️  Nomos Zero-Trust PR Proof Receipt"),
+		RenderBrandTitle("Nomos Zero-Trust PR Proof Receipt"),
 		StyleSemanticBadge(verdictToken)))
-	sb.WriteString(UiRule(RuleStandard) + "\n")
 	appendPRProofCoreFields(&sb, receipt)
-	appendPRProofMutationAndSeal(&sb, receipt)
 	sb.WriteString(UiRule(RuleStandard) + "\n")
+	appendPRProofMutationAndSeal(&sb, receipt)
 	return sb.String()
 }
 
@@ -296,7 +294,7 @@ func RenderDiffMutationTerminal(rep *prproof.DiffMutationReport) string {
 		scoreStyle = UiDangerStyle
 	}
 	sb.WriteString(fmt.Sprintf("%s %s · %s (%d/%d mutants vs %s in %dms)\n",
-		RenderBrandTitle("🧬 Nomos Diff Micro-Mutation Oracle"),
+		RenderBrandTitle("Nomos Diff Micro-Mutation Oracle"),
 		StyleSemanticBadge(verdict),
 		scoreStyle.Render(fmt.Sprintf("%.1f%% Killed", rep.KillScorePct)),
 		rep.MutantsKilled, rep.MutantsTotal,
@@ -319,7 +317,7 @@ func RenderMTPOAdvisories(conflicts []mtpo.MTPOConflict) string {
 		if strings.Contains(strings.ToUpper(c.HazardKind), "WRITE") {
 			kindBadge = UiDangerStyle.Render("[" + c.HazardKind + "]")
 		}
-		line := fmt.Sprintf("⚠️  %s Trajectory %s (%s) overlaps predecessor %s (%s) %s files=%v symbols=%v",
+		line := fmt.Sprintf("! %s Trajectory %s (%s) overlaps predecessor %s (%s) %s files=%v symbols=%v",
 			UiWarnStyle.Render("[Nomos MTPO Advisory]"),
 			StyleTaskKey(c.LaterTaskKey),
 			UiCommandStyle.Render(fmt.Sprintf("seq #%d", c.LaterSeq)),
@@ -338,7 +336,7 @@ func appendLipglossMutantSurvivors(sb *strings.Builder, survivors []prproof.Diff
 		loc := UiCommandStyle.Render(fmt.Sprintf("%s:%d", s.File, s.Line))
 		fn := UiBoldValueStyle.Render(s.Function)
 		mut := UiDangerStyle.Render(fmt.Sprintf("%q -> %q", s.OriginalOp, s.MutatedOp))
-		sb.WriteString(fmt.Sprintf("  ⚠️  [%s] %s (%s) operator %s survived package tests\n",
+		sb.WriteString(fmt.Sprintf("  ! [%s] %s (%s) operator %s survived package tests\n",
 			UiWarnStyle.Render(s.ID), loc, fn, mut))
 	}
 }
@@ -360,7 +358,7 @@ func RenderXrayGradeBadge(grade string) string {
 
 func styleNonZeroCount(n int, nonZeroStyle lipgloss.Style) string {
 	if n == 0 {
-		return UiSuccessStyle.Render("0")
+		return UiMutedStyle.Render("0")
 	}
 	return nonZeroStyle.Render(fmt.Sprintf("%d", n))
 }

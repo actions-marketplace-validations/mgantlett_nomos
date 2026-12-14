@@ -286,15 +286,15 @@ func ComputeGoFileMass(fullPath, relPath string, exports, imports map[string]boo
 }
 
 func renderPhysicsReport(out io.Writer, rep *PhysicsReport) {
-	fmt.Fprintln(out, tui.RenderBrandTitle("🧭 Nomos Software Physics & Worktree Collision Radar"))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Software Physics & Worktree Collision Radar"))
 	if len(rep.DarkMatterPairs) > 0 {
-		fmt.Fprintf(out, "  Dark Matter Pairs : %d entangled co-change pair(s) with 0 AST edges\n", len(rep.DarkMatterPairs))
+		fmt.Fprintf(out, "  Dark Matter Pairs  %d entangled co-change pair(s) with 0 AST edges\n", len(rep.DarkMatterPairs))
 		for i := 0; i < len(rep.DarkMatterPairs) && i < 3; i++ {
 			dm := rep.DarkMatterPairs[i]
 			fmt.Fprintf(out, "    • %s <-> %s (%d co-commits · %d%% coupling)\n", dm.FileA, dm.FileB, dm.CoCommits, dm.CouplingPct)
 		}
+		fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 	fmt.Fprintln(out, tui.KvLine("Active Worktrees", 18, tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", len(rep.Hulls)))))
 	fmt.Fprintln(out, tui.KvLine("Collision Threat", 18, tui.StyleSemanticBadge(string(rep.MaxThreat))))
 	for _, h := range rep.Hulls {
@@ -311,7 +311,8 @@ func renderPhysicsReport(out io.Writer, rep *PhysicsReport) {
 			pair := fmt.Sprintf("%s <-> %s",
 				tui.UiCommandStyle.Render(filepath.Base(c.WorktreeA)),
 				tui.UiCommandStyle.Render(filepath.Base(c.WorktreeB)))
-			fmt.Fprintf(out, "  ⚠️  %s %s %s files=%v symbols=%v\n",
+			fmt.Fprintf(out, "  %s %s %s %s files=%v symbols=%v\n",
+				tui.UiWarnStyle.Render("!"),
 				tui.StyleSemanticBadge(string(c.ThreatLevel)),
 				pair,
 				tui.UiMutedStyle.Render("|"),

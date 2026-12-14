@@ -132,11 +132,9 @@ func renderClaimMutation(out io.Writer, verb string, env *claims.ClaimEnvelope, 
 }
 
 func renderClaimTable(out io.Writer, list []claims.ClaimEnvelope) {
-	fmt.Fprintln(out, tui.RenderBrandTitle("🔒 Distributed Task Claims (refs/nomos/claims/*)"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Distributed Task Claims (refs/nomos/claims/*)"))
 	if len(list) == 0 {
 		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("(No active distributed claims)"))
-		fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 		return
 	}
 	now := time.Now().UTC()
@@ -149,7 +147,6 @@ func renderClaimTable(out io.Writer, list []claims.ClaimEnvelope) {
 		fmt.Fprintf(out, "  %s  %-10s  %-22s  %-12s  TTL %s\n",
 			tui.StyleTaskKeyWidth(c.TaskKey, 10), state, c.SeatID, c.Harness, rem)
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 }
 
 func buildClaimOptionsFromCmd(key string, cfg *config.EcosystemConfig, remote string, offline bool, opts TaskClaimOpts) claims.ClaimOptions {

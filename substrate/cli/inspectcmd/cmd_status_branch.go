@@ -125,8 +125,7 @@ func prependTrunkAction(onTrunk bool, summary string, followUps ...types.ActionA
 }
 
 func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
-	fmt.Fprintln(out, tui.RenderBrandTitle("🛡️  Nomos Branch Guard Status"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Branch Guard Status"))
 	posture := "Ratchet"
 	if r.StrictMode {
 		posture = "Strict"
@@ -161,7 +160,6 @@ func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	}
 	fmt.Fprintln(out, tui.KvLine("Graduation", 16, formatGraduationLadder(r.GraduationRung)))
 	tui.RenderNextActions(out, r.NextActions)
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 }
 
 func formatShieldScoreLine(sum *mem.ShieldSummary) string {

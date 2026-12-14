@@ -171,8 +171,7 @@ func executeCapabilityDetail(cmd *cobra.Command, query string, jsonOutput bool) 
 }
 
 func renderCapabilityDetailCard(out io.Writer, d *CapabilityDetail) {
-	fmt.Fprintln(out, tui.RenderBrandTitle("🔎 Nomos Capability & Invariant Inspector"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Capability & Invariant Inspector"))
 	fmt.Fprintln(out, tui.KvLine("ID", 11, tui.UiCommandStyle.Render(d.ID)))
 	fmt.Fprintln(out, tui.KvLine("Name", 11, tui.UiBoldValueStyle.Render(d.Name)))
 	fmt.Fprintln(out, tui.KvLine("Type", 11, fmt.Sprintf("%s (%s plane) [%s]",
@@ -192,7 +191,6 @@ func renderCapabilityDetailCard(out io.Writer, d *CapabilityDetail) {
 		fmt.Fprintln(out, tui.KvLine("Remedy", 11, tui.UiWarnStyle.Render(d.Remedy)))
 	}
 	renderContractSliceFields(out, d.Contract)
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 }
 
 func renderContractSliceFields(out io.Writer, c *ContractSlice) {
@@ -216,8 +214,7 @@ func renderContractSliceFields(out io.Writer, c *ContractSlice) {
 
 func renderCapabilitiesUI(cmd *cobra.Command, catalog CapabilitiesCatalog, items []CapabilityItem, filter string) {
 	out := cmd.OutOrStdout()
-	fmt.Fprintln(out, tui.RenderBrandTitle("⚡ Nomos Substrate & Intent Capabilities Catalog"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Substrate & Intent Capabilities Catalog"))
 
 	if filter != "" && filter != "all" {
 		fmt.Fprintf(out, "  Filtered by type: %s %s\n",
@@ -239,17 +236,16 @@ func renderCapabilitiesUI(cmd *cobra.Command, catalog CapabilitiesCatalog, items
 		grouped[it.Type] = append(grouped[it.Type], it)
 	}
 	sections := []struct{ kind, title string }{
-		{capTypeHook, "🪝 Ambient Lifecycle Hooks"},
-		{capTypeDirective, "📋 JIT Phase Directives"},
-		{capTypeEngine, "🏛️ Architectural Engines"},
-		{capTypeGate, "🛡️ Invariant Quality Gates (7x3 DoD)"},
-		{capTypeCLI, "⌨️ Core CLI Commands"},
+		{capTypeHook, "Ambient Lifecycle Hooks"},
+		{capTypeDirective, "JIT Phase Directives"},
+		{capTypeEngine, "Architectural Engines"},
+		{capTypeGate, "Invariant Quality Gates (7x3 DoD)"},
+		{capTypeCLI, "Core CLI Commands"},
 	}
 	for _, sec := range sections {
 		renderSection(out, sec.title, grouped[sec.kind])
 	}
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 	fmt.Fprintln(out, tui.UiFooterStyle.Render("  Tip: Run 'nomos capabilities <id>' for gate/probe remediation, or use --json / --type=<hook|directive|engine|gate|cli>."))
 }
 

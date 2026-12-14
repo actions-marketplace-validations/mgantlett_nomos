@@ -89,8 +89,7 @@ func newTaskListCmd() *cobra.Command {
 }
 
 func renderTaskList(out io.Writer, tasks []task.TaskRecord) {
-	fmt.Fprintln(out, tui.RenderBrandTitle("📋 Nomos Living Ledger Tasks"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Living Ledger Tasks"))
 	fmt.Fprintf(out, "  %s %s %s %s %s %s\n",
 		tui.PadStyled("KEY", 10, tui.UiHeaderStyle),
 		tui.PadStyled("PLANE", 10, tui.UiHeaderStyle),
@@ -111,7 +110,6 @@ func renderTaskList(out io.Writer, tasks []task.TaskRecord) {
 			tui.PadStyled(fmt.Sprintf("%d", t.Priority), 5, tui.UiLabelStyle),
 			tui.UiValueStyle.Render(t.Title))
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 }
 
 func newTaskDAGCmd() *cobra.Command {
@@ -152,15 +150,14 @@ func newTaskDAGCmd() *cobra.Command {
 }
 
 func renderWavefront(out io.Writer, wf []task.WavefrontCandidate) {
-	fmt.Fprintln(out, tui.RenderBrandTitle("🌊 Nomos Causal DAG Wavefront (Unblocked Ready Tasks)"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Causal DAG Wavefront (Unblocked Ready Tasks)"))
 	if len(wf) == 0 {
 		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("(No pending unblocked tasks in current wavefront)"))
 	}
 	for _, cand := range wf {
-		dot := tui.UiElectricCyanStyle.Render("◈")
+		dot := tui.UiSubstrateStyle.Render("•")
 		if strings.HasPrefix(strings.ToUpper(cand.Key), "INT-") {
-			dot = tui.UiIntentStyle.Render("◈")
+			dot = tui.UiIntentStyle.Render("•")
 		}
 		meta := fmt.Sprintf("(%s, %s)", cand.Plane, cand.Tier)
 		if len(cand.OverlapsActive) > 0 {
@@ -308,13 +305,11 @@ func resolvePairCardIRs(title string, card taskcmd.TaskCardFlags) (*taskcmd.Reso
 }
 
 func renderTaskPairSuccess(intKey, subKey, title string) {
-	fmt.Println(tui.RenderBrandTitle("🔗 Nomos Atomic Twin Provisioning Complete"))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
+	fmt.Println(tui.RenderBrandTitle("Nomos Atomic Twin Provisioning Complete"))
 	fmt.Println(tui.KvLine("Intent Task", 14, fmt.Sprintf("%s (%s)", tui.StyleTaskKey(intKey), tui.UiValueStyle.Render(title))))
 	fmt.Println(tui.KvLine("Substrate Task", 14, fmt.Sprintf("%s (%s)", tui.StyleTaskKey(subKey), tui.UiValueStyle.Render(title))))
 	fmt.Println(tui.KvLine("Bilateral Link", 14, fmt.Sprintf("%s %s %s",
 		tui.StyleTaskKey(intKey), tui.UiMutedStyle.Render("<─── twin ───>"), tui.StyleTaskKey(subKey))))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
 	tui.RenderNextActions(os.Stdout, []types.ActionAffordance{
 		{Command: fmt.Sprintf("nomos task start %s --edit", intKey), Summary: "Start Intent twin in isolated EDIT worktree"},
 		{Command: fmt.Sprintf("nomos task start %s --edit", subKey), Summary: "Start Substrate twin in isolated EDIT worktree"},
