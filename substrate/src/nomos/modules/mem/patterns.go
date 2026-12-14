@@ -43,38 +43,29 @@ func DistillVerifiedPattern(repoRoot, taskKey, walkthrough string, touchedFiles 
 	if len(scopes) == 0 {
 		return 0, nil
 	}
-
-	store, err := NewStore("")
-	if err != nil {
-		return 0, err
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
+	var saved int
+	err := withDefaultStore(func(store *Store) error {
+		repoID := filepath.Base(filepath.Clean(repoRoot))
+		summary := summarizeWalkthroughFix(walkthrough)
+		upperTask := strings.ToUpper(strings.TrimSpace(taskKey))
+		for _, bp := range scopes {
+			topic := "pattern:" + bp.scope
+			rec := &Memory{
+				RepoID:  repoID,
+				Kind:    KindPattern,
+				Topic:   topic,
+				Content: formatScopeBlueprintContent(bp, upperTask, summary),
+				TaskID:  upperTask,
+				Status:  StatusActive,
+			}
+			if store.Save(rec) == nil {
+				store.supersedeOlderTopicPatterns(repoID, topic, rec.ID)
+				saved++
+			}
 		}
-	}()
-
-	repoID := filepath.Base(filepath.Clean(repoRoot))
-	summary := summarizeWalkthroughFix(walkthrough)
-	upperTask := strings.ToUpper(strings.TrimSpace(taskKey))
-	saved := 0
-
-	for _, bp := range scopes {
-		topic := "pattern:" + bp.scope
-		rec := &Memory{
-			RepoID:  repoID,
-			Kind:    KindPattern,
-			Topic:   topic,
-			Content: formatScopeBlueprintContent(bp, upperTask, summary),
-			TaskID:  upperTask,
-			Status:  StatusActive,
-		}
-		if store.Save(rec) == nil {
-			store.supersedeOlderTopicPatterns(repoID, topic, rec.ID)
-			saved++
-		}
-	}
-	return saved, nil
+		return nil
+	})
+	return saved, err
 }
 
 func collectScopeBlueprints(repoRoot string, touchedFiles []string) []*scopeBlueprint {
@@ -133,18 +124,9 @@ func isDistillableFile(rel string) bool {
 	return workspace.IsCorePolyglotLanguage(lang) || lang == "svelte"
 }
 
-func isPatternTestFile(base string) bool {
-	lower := strings.ToLower(base)
-	return strings.HasSuffix(lower, "_test.go") ||
-		strings.HasPrefix(lower, "test_") ||
-		strings.HasSuffix(lower, "_test.py") ||
-		strings.Contains(lower, ".test.") ||
-		strings.Contains(lower, ".spec.")
-}
-
 func populateBlueprintFile(repoRoot, rel string, bp *scopeBlueprint) {
 	base := filepath.Base(rel)
-	if isPatternTestFile(base) {
+	if workspace.IsTestFileName(base) {
 		bp.tests = appendUniqueBounded(bp.tests, base, maxBlueprintItems)
 		return
 	}
@@ -227,20 +209,15 @@ func appendUniqueBounded(list []string, item string, maxItems int) []string {
 
 func formatScopeBlueprintContent(bp *scopeBlueprint, taskKey, summary string) string {
 	var parts []string
-	if len(bp.files) > 0 {
-		parts = append(parts, "files=["+strings.Join(bp.files, ",")+"]")
+	for _, item := range []struct {
+		label string
+		vals  []string
+	}{{"files", bp.files}, {"symbols", bp.symbols}, {"intents", bp.intents}, {"tests", bp.tests}} {
+		if len(item.vals) > 0 {
+			parts = append(parts, item.label+"=["+strings.Join(item.vals, ",")+"]")
+		}
 	}
-	if len(bp.symbols) > 0 {
-		parts = append(parts, "symbols=["+strings.Join(bp.symbols, ",")+"]")
-	}
-	if len(bp.intents) > 0 {
-		parts = append(parts, "intents=["+strings.Join(bp.intents, ",")+"]")
-	}
-	if len(bp.tests) > 0 {
-		parts = append(parts, "tests=["+strings.Join(bp.tests, ",")+"]")
-	}
-	return fmt.Sprintf("[Pattern in %s (%s)] %s -> Verified Summary: %s",
-		bp.scope, taskKey, strings.Join(parts, " "), summary)
+	return fmt.Sprintf("[Pattern in %s (%s)] %s -> Verified Summary: %s", bp.scope, taskKey, strings.Join(parts, " "), summary)
 }
 
 func (s *Store) supersedeOlderTopicPatterns(repoID, topic string, newestID int) {

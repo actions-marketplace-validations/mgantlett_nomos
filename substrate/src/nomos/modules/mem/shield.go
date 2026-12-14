@@ -63,17 +63,10 @@ func RecordShieldEvent(repoRoot, category, gateName, branch, detail string) {
 	if repoID == "" || cleanCat == "" {
 		return
 	}
-	store, err := NewStore("")
-	if err != nil {
+	if err := withDefaultStore(func(store *Store) error {
+		return store.RecordShieldEvent(repoID, cleanCat, gateName, branch, detail)
+	}); err != nil {
 		return
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// best-effort close
-		}
-	}()
-	if rErr := store.RecordShieldEvent(repoID, cleanCat, gateName, branch, detail); rErr != nil {
-		// best-effort telemetry capture
 	}
 }
 
@@ -108,16 +101,13 @@ func QueryShieldSummary(repoRoot string) (*ShieldSummary, error) {
 	if repoID == "" {
 		return &ShieldSummary{}, nil
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// best-effort close
-		}
-	}()
-	return store.QueryShieldSummary(repoID)
+	var out *ShieldSummary
+	err := withDefaultStore(func(store *Store) error {
+		var qErr error
+		out, qErr = store.QueryShieldSummary(repoID)
+		return qErr
+	})
+	return out, err
 }
 
 // QueryShieldSummary aggregates lifetime and 7-day shield counters for repoID (#ShieldSummary).
@@ -193,17 +183,12 @@ func QueryBranchShieldCatches(repoRoot, branch string) int {
 	if repoID == "" || cleanBranch == "" {
 		return 0
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return 0
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// best-effort close
-		}
-	}()
-	count, qErr := store.QueryBranchShieldCatches(repoID, cleanBranch)
-	if qErr != nil {
+	var count int
+	if err := withDefaultStore(func(store *Store) error {
+		var qErr error
+		count, qErr = store.QueryBranchShieldCatches(repoID, cleanBranch)
+		return qErr
+	}); err != nil {
 		return 0
 	}
 	return count

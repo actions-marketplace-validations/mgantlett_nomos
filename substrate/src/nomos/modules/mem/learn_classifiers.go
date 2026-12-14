@@ -7,44 +7,23 @@ import (
 	"strings"
 )
 
-var gateSlugSepReplacer = strings.NewReplacer("_", " ", "-", " ")
-
-var astCeilingGateTokens = []string{
-	"cognitive complexity",
-	"cognitive debt",
-	"max file loc",
-	"function length",
-	"file length",
-	"statement coverage",
-}
-
-var statutoryConventionGateTokens = []string{
-	"docstring density",
-	"unchecked error",
-	"anti shim",
-	"tdd test pair",
-	"dead code",
-	"go toolchain",
-	"polyglot toolchain",
-	"intent steel man",
-	"intent substrate parity",
-	"intent traceability",
-	"intent config immutability",
-	"bilateral parity",
-	"plane separation",
-	"planeseparationgate",
-	"hermetic",
-	"zero filesystem alias",
-	"magic string",
-	"git subprocess",
-	"broken wire",
-	"threshold integrity",
-	"contract schema",
-	"open core boundary",
-	"modern secret",
-	"secret hygiene",
-	"canonical singularity",
-}
+var (
+	gateSlugSepReplacer  = strings.NewReplacer("_", " ", "-", " ")
+	astCeilingGateTokens = []string{"cognitive complexity", "cognitive debt", "max file loc", "function length", "file length", "statement coverage"}
+	statutoryConventionGateTokens = []string{
+		"docstring density", "unchecked error", "anti shim", "tdd test pair", "dead code",
+		"go toolchain", "polyglot toolchain", "intent steel man", "intent substrate parity",
+		"intent traceability", "intent config immutability", "bilateral parity", "plane separation",
+		"planeseparationgate", "hermetic", "zero filesystem alias", "magic string", "git subprocess",
+		"broken wire", "threshold integrity", "contract schema", "open core boundary",
+		"modern secret", "secret hygiene", "canonical singularity",
+	}
+	directTestRunnerFailTokens = []string{
+		"trap: --- fail:", "trap: go compilation/test failed: --- fail:", "not ok ",
+		"trap: python unittest suite failed:", "trap: failed tests/", "trap: failed test_",
+	}
+	toolchainTestAssertTokens = []string{"trap: location: '", "assertionerror:", ".test.ts", ".spec.ts"}
+)
 
 func normalizeGateMatchText(raw string) string {
 	return gateSlugSepReplacer.Replace(strings.ToLower(strings.TrimSpace(raw)))
@@ -89,44 +68,18 @@ func isBuiltInStructuralGateTopic(topic string) bool {
 	return isBuiltInStructuralGateName(slug)
 }
 
-// isPolyglotEphemeralTestContent detects single-test assertion failures across Go, TAP, pytest, Python unittest, and Vitest.
 func isPolyglotEphemeralTestContent(content string) bool {
 	lower := strings.ToLower(content)
 	if !strings.Contains(lower, "trap:") {
 		return false
 	}
-	if hasDirectTestRunnerFailureToken(lower) {
+	if containsAnyToken(lower, directTestRunnerFailTokens) {
 		return true
 	}
 	if strings.Contains(lower, "python coverage test execution failed:") && strings.Contains(lower, "-> fail") {
 		return true
 	}
-	return isToolchainTestFileAssertion(lower)
-}
-
-func hasDirectTestRunnerFailureToken(lower string) bool {
-	directTokens := []string{
-		"trap: --- fail:",
-		"trap: go compilation/test failed: --- fail:",
-		"not ok ",
-		"trap: python unittest suite failed:",
-		"trap: failed tests/",
-		"trap: failed test_",
-	}
-	return containsAnyToken(lower, directTokens)
-}
-
-func isToolchainTestFileAssertion(lower string) bool {
-	isToolchain := strings.HasPrefix(lower, "[go toolchain gate") || strings.HasPrefix(lower, "[polyglot toolchain")
-	if !isToolchain {
-		return false
-	}
-	return containsAnyToken(lower, []string{
-		"trap: location: '",
-		"assertionerror:",
-		".test.ts",
-		".spec.ts",
-	})
+	return (strings.HasPrefix(lower, "[go toolchain gate") || strings.HasPrefix(lower, "[polyglot toolchain")) && containsAnyToken(lower, toolchainTestAssertTokens)
 }
 
 // isLegacyBarePitfallContent detects pre-SUB-1960 bare gate headers or empty divider traps lacking file diagnostics.
@@ -274,14 +227,9 @@ func matchMessageBasenameScope(repoRoot, message string, touchedFiles []string) 
 }
 
 func normalizeTouchedDir(repoRoot, raw string) string {
-	clean := filepath.ToSlash(strings.TrimSpace(raw))
+	clean := resolveCandidateRelPath(repoRoot, raw)
 	if clean == "" {
 		return ""
-	}
-	if repoRoot != "" && filepath.IsAbs(raw) {
-		if rel, err := filepath.Rel(repoRoot, raw); err == nil && !strings.HasPrefix(rel, "..") {
-			clean = filepath.ToSlash(rel)
-		}
 	}
 	return dirToScopeLabel(filepath.ToSlash(filepath.Dir(clean)))
 }

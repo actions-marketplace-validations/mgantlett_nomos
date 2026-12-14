@@ -16,7 +16,9 @@ import (
 )
 
 func summarizeFunctionBounds(funcs []polyast.FunctionMetric, th polyast.EngineThresholds) (int, int, int) {
-	maxComp, maxFnLOC, oversized := 0, 0, 0
+	maxComp := 0
+	maxFnLOC := 0
+	oversized := 0
 	for _, fn := range funcs {
 		if fn.Complexity > maxComp {
 			maxComp = fn.Complexity
@@ -32,34 +34,30 @@ func summarizeFunctionBounds(funcs []polyast.FunctionMetric, th polyast.EngineTh
 }
 
 func updateBaselineEnvelope(env *XrayBaselineEnvelope, fm fileEvalMetrics) {
-	if fm.loc > env.ObservedMaxFileLOC {
-		env.ObservedMaxFileLOC = fm.loc
-	}
-	if fm.cds > env.ObservedMaxCDS {
-		env.ObservedMaxCDS = fm.cds
-	}
-	if fm.maxComp > env.ObservedMaxComplexity {
-		env.ObservedMaxComplexity = fm.maxComp
-	}
-	if fm.maxFnLOC > env.ObservedMaxFuncLOC {
-		env.ObservedMaxFuncLOC = fm.maxFnLOC
-	}
-	if fm.maxParams > env.ObservedMaxParams {
-		env.ObservedMaxParams = fm.maxParams
-	}
-	if fm.maxNesting > env.ObservedMaxNesting {
-		env.ObservedMaxNesting = fm.maxNesting
-	}
+	env.ObservedMaxFileLOC = max(env.ObservedMaxFileLOC, fm.loc)
+	env.ObservedMaxCDS = max(env.ObservedMaxCDS, fm.cds)
+	env.ObservedMaxComplexity = max(env.ObservedMaxComplexity, fm.maxComp)
+	env.ObservedMaxFuncLOC = max(env.ObservedMaxFuncLOC, fm.maxFnLOC)
+	env.ObservedMaxParams = max(env.ObservedMaxParams, fm.maxParams)
+	env.ObservedMaxNesting = max(env.ObservedMaxNesting, fm.maxNesting)
 }
 
 func buildHotspotCandidate(fm fileEvalMetrics, th polyast.EngineThresholds) *XrayHotspot {
 	reasons := collectHotspotReasons(fm, th)
 	return &XrayHotspot{
-		File: fm.relSlash, Language: fm.lang, LOC: fm.loc, CDS: fm.cds,
-		MaxComplexity: fm.maxComp, MaxFuncLOC: fm.maxFnLOC,
-		MaxParams: fm.maxParams, MaxNesting: fm.maxNesting,
-		Stubs: fm.stubs, UncheckedErrors: fm.unchecked, SecretLeaks: fm.secretLeak,
-		UntrackedWorkarounds: fm.workarounds, SecuritySinks: fm.sinks,
+		File:                 fm.relSlash,
+		Language:             fm.lang,
+		LOC:                  fm.loc,
+		CDS:                  fm.cds,
+		MaxComplexity:        fm.maxComp,
+		MaxFuncLOC:           fm.maxFnLOC,
+		MaxParams:            fm.maxParams,
+		MaxNesting:           fm.maxNesting,
+		Stubs:                fm.stubs,
+		UncheckedErrors:      fm.unchecked,
+		SecretLeaks:          fm.secretLeak,
+		UntrackedWorkarounds: fm.workarounds,
+		SecuritySinks:        fm.sinks,
 		Reasons:              reasons,
 	}
 }
@@ -136,35 +134,30 @@ func applyBoundaryDriftFindings(findings []sensorsummary.BoundaryDriftFinding, r
 	}
 }
 
+func tallyFileHits[T any](
+	items []T,
+	fileOf func(T) string,
+	repDst *int,
+	hotspots map[string]*XrayHotspot,
+	hsInc func(*XrayHotspot),
+) {
+	for _, it := range items {
+		*repDst++
+		if hs := hotspots[fileOf(it)]; hs != nil {
+			hsInc(hs)
+		}
+	}
+}
+
 func applyPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
 	var rules []config.ArchitectureBoundaryRule
 	if cfg, err := config.LoadConfig(filepath.Join(absRoot, constants.FileNomosYAML)); err == nil && cfg != nil {
 		rules = cfg.Governance.QualityGates.ArchitectureBoundaries
 	}
-	for _, f := range polyast.ScanCorpusLoopAmplifications(sources) {
-		rep.LoopAmplifications++
-		if hs := hotspots[f.File]; hs != nil {
-			hs.LoopAmplifications++
-		}
-	}
-	for _, s := range polyast.ScanCorpusStateEntropy(sources) {
-		rep.StateEntropyTypes++
-		if hs := hotspots[s.File]; hs != nil {
-			hs.StateEntropyTypes++
-		}
-	}
-	for _, f := range physast.ScanCorpusFlowCausality(sources) {
-		rep.FlowCausalityIssues++
-		if hs := hotspots[f.File]; hs != nil {
-			hs.FlowCausalityIssues++
-		}
-	}
-	for _, e := range physast.ScanCorpusErrorConservation(sources, rules) {
-		rep.ErrorConservationIssues++
-		if hs := hotspots[e.File]; hs != nil {
-			hs.ErrorConservationIssues++
-		}
-	}
+	tallyFileHits(polyast.ScanCorpusLoopAmplifications(sources), func(f polyast.LoopAmplificationFinding) string { return f.File }, &rep.LoopAmplifications, hotspots, func(h *XrayHotspot) { h.LoopAmplifications++ })
+	tallyFileHits(polyast.ScanCorpusStateEntropy(sources), func(s polyast.StateEntropyFinding) string { return s.File }, &rep.StateEntropyTypes, hotspots, func(h *XrayHotspot) { h.StateEntropyTypes++ })
+	tallyFileHits(physast.ScanCorpusFlowCausality(sources), func(f physast.FlowCausalityFinding) string { return f.File }, &rep.FlowCausalityIssues, hotspots, func(h *XrayHotspot) { h.FlowCausalityIssues++ })
+	tallyFileHits(physast.ScanCorpusErrorConservation(sources, rules), func(e physast.ErrorConservationFinding) string { return e.File }, &rep.ErrorConservationIssues, hotspots, func(h *XrayHotspot) { h.ErrorConservationIssues++ })
 	for _, hs := range hotspots {
 		hs.Reasons = appendCountReason(hs.Reasons, "loop_amplification", hs.LoopAmplifications)
 		hs.Reasons = appendCountReason(hs.Reasons, "state_entropy", hs.StateEntropyTypes)
@@ -176,25 +169,18 @@ func applyPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayRe
 }
 
 func applyStructuralAndTemporalPhysicsFindings(absRoot string, sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
-	for _, sg := range physast.ScanCorpusStabilityGradient(sources) {
-		rep.InvertedGravityImports++
-		if hs := hotspots[sg.File]; hs != nil {
-			hs.InvertedGravityImports++
-		}
-	}
+	tallyFileHits(physast.ScanCorpusStabilityGradient(sources), func(sg physast.StabilityGradientFinding) string { return sg.File }, &rep.InvertedGravityImports, hotspots, func(h *XrayHotspot) { h.InvertedGravityImports++ })
 	for _, dm := range physast.ScanDarkMatterCoChanges(absRoot, sources) {
 		rep.DarkMatterPairs = append(rep.DarkMatterPairs, XrayDarkMatterPair{
-			FileA: dm.FileA, FileB: dm.FileB, CoCommits: dm.CoCommits, CouplingPct: dm.CouplingPct,
+			FileA:       dm.FileA,
+			FileB:       dm.FileB,
+			CoCommits:   dm.CoCommits,
+			CouplingPct: dm.CouplingPct,
 		})
 	}
 	tempHits, baseRef := physast.ScanTemporalCompatibility(absRoot, rep.DiffBaseRef, false)
 	rep.TemporalBaseRef = baseRef
-	for _, tf := range tempHits {
-		rep.TemporalBreakingChanges++
-		if hs := hotspots[tf.File]; hs != nil {
-			hs.TemporalBreakingChanges++
-		}
-	}
+	tallyFileHits(tempHits, func(tf physast.TemporalCompatFinding) string { return tf.File }, &rep.TemporalBreakingChanges, hotspots, func(h *XrayHotspot) { h.TemporalBreakingChanges++ })
 	for _, hs := range hotspots {
 		hs.Reasons = appendCountReason(hs.Reasons, "inverted_gravity", hs.InvertedGravityImports)
 		hs.Reasons = appendCountReason(hs.Reasons, "temporal_breaking", hs.TemporalBreakingChanges)
@@ -203,20 +189,13 @@ func applyStructuralAndTemporalPhysicsFindings(absRoot string, sources map[strin
 
 func applyInterprocPhysicsFindings(sources map[string][]byte, rep *XrayReport, hotspots map[string]*XrayHotspot) {
 	suite := interproc.ScanAll(sources)
-	tally := func(items []interproc.Finding, repDst *int, hsInc func(*XrayHotspot)) {
-		for _, it := range items {
-			*repDst++
-			if hs := hotspots[it.File]; hs != nil {
-				hsInc(hs)
-			}
-		}
-	}
-	tally(suite.CallEffects, &rep.TransitiveCallEffects, func(h *XrayHotspot) { h.TransitiveCallEffects++ })
-	tally(suite.ResourceLeaks, &rep.ResourceLifecycleLeaks, func(h *XrayHotspot) { h.ResourceLifecycleLeaks++ })
-	tally(suite.RetryIdempotency, &rep.RetryIdempotencyIssues, func(h *XrayHotspot) { h.RetryIdempotencyIssues++ })
-	tally(suite.WireConservation, &rep.WireConservationDrifts, func(h *XrayHotspot) { h.WireConservationDrifts++ })
-	tally(suite.ClosureRaces, &rep.ClosureRaceHazards, func(h *XrayHotspot) { h.ClosureRaceHazards++ })
-	tally(suite.TestOracleSignals, &rep.MockTheaterTests, func(h *XrayHotspot) { h.MockTheaterTests++ })
+	fileOf := func(f interproc.Finding) string { return f.File }
+	tallyFileHits(suite.CallEffects, fileOf, &rep.TransitiveCallEffects, hotspots, func(h *XrayHotspot) { h.TransitiveCallEffects++ })
+	tallyFileHits(suite.ResourceLeaks, fileOf, &rep.ResourceLifecycleLeaks, hotspots, func(h *XrayHotspot) { h.ResourceLifecycleLeaks++ })
+	tallyFileHits(suite.RetryIdempotency, fileOf, &rep.RetryIdempotencyIssues, hotspots, func(h *XrayHotspot) { h.RetryIdempotencyIssues++ })
+	tallyFileHits(suite.WireConservation, fileOf, &rep.WireConservationDrifts, hotspots, func(h *XrayHotspot) { h.WireConservationDrifts++ })
+	tallyFileHits(suite.ClosureRaces, fileOf, &rep.ClosureRaceHazards, hotspots, func(h *XrayHotspot) { h.ClosureRaceHazards++ })
+	tallyFileHits(suite.TestOracleSignals, fileOf, &rep.MockTheaterTests, hotspots, func(h *XrayHotspot) { h.MockTheaterTests++ })
 	for _, hs := range hotspots {
 		hs.Reasons = appendCountReason(hs.Reasons, "call_effect_causality", hs.TransitiveCallEffects)
 		hs.Reasons = appendCountReason(hs.Reasons, "resource_lifecycle", hs.ResourceLifecycleLeaks)
@@ -231,12 +210,7 @@ func boundedMagicStringFaults(groups, filesScanned int) int {
 	if groups <= 0 {
 		return 0
 	}
-	raw := groups * 2
-	capPts := max(20, filesScanned/5)
-	if raw > capPts {
-		return capPts
-	}
-	return raw
+	return min(groups*2, max(20, filesScanned/5))
 }
 
 func computeHangoverScore(rep *XrayReport) int {
@@ -277,33 +251,21 @@ func computeHangoverScore(rep *XrayReport) int {
 			normalized = 1
 		}
 	}
-	total := normalized + driftPts + workaroundPts
-	if total > 100 {
-		return 100
-	}
-	return total
+	return min(100, normalized+driftPts+workaroundPts)
 }
 
 func boundedInstructionDriftPenalty(drift *XrayInstructionDrift) int {
 	if drift == nil || drift.TotalDrifted <= 0 {
 		return 0
 	}
-	pts := drift.TotalDrifted * 2
-	if pts > 6 {
-		return 6
-	}
-	return pts
+	return min(6, drift.TotalDrifted*2)
 }
 
 func boundedWorkaroundPenalty(count int) int {
 	if count <= 0 {
 		return 0
 	}
-	pts := (count + 1) / 2
-	if pts > 4 {
-		return 4
-	}
-	return pts
+	return min(4, (count+1)/2)
 }
 
 func applyCoverageGuard(rep *XrayReport) {
@@ -377,7 +339,8 @@ func selectTopHotspots(byFile map[string]*XrayHotspot, limit int) []XrayHotspot 
 		}
 	}
 	sort.Slice(candidates, func(i, j int) bool {
-		wi, wj := hotspotRankWeight(&candidates[i]), hotspotRankWeight(&candidates[j])
+		wi := hotspotRankWeight(&candidates[i])
+		wj := hotspotRankWeight(&candidates[j])
 		if wi != wj {
 			return wi > wj
 		}

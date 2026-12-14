@@ -3,7 +3,6 @@ package verify
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -45,7 +44,6 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 	thresh := polygate.ResolveThresholds(ctx)
 	var metrics []astdebt.FileMetric
 	sources := make(map[string][]byte)
-
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil || !polygate.IsPolyglotTargetFile(path) {
 			return nil
@@ -54,12 +52,8 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 		if rErr != nil {
 			return nil
 		}
-		rep, dErr := astdebt.AnalyzeFileDebt(path, content, thresh.MaxComplexity, thresh.MaxFuncLOC)
-		if dErr == nil && rep != nil {
-			rel, rErr := filepath.Rel(root, path)
-			if rErr != nil {
-				rel = path
-			}
+		if rep, dErr := astdebt.AnalyzeFileDebt(path, content, thresh.MaxComplexity, thresh.MaxFuncLOC); dErr == nil && rep != nil {
+			rel := polygate.RelativeOrFullPath(root, path)
 			metrics = append(metrics, astdebt.FileMetric{Name: rel, LOC: rep.TotalLOC, CDS: rep.DebtScore})
 			sources[rel] = content
 		}
@@ -68,20 +62,18 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "cognitive debt walk failed: %v", err)
 	}
-
 	violations := customgate.EvaluateCDSWithOverrides(ctx, root, metrics, sources, thresh, polygate.EvaluateRatchetedCDSViolations)
 	if targetDir := polygate.FindSubstrateSrc(root); targetDir != "" {
 		if shadowViolations, sErr := sensorsummary.EvaluateCorePrimitiveShadowingGate(ctx, root, targetDir); sErr == nil {
 			violations = append(violations, shadowViolations...)
 		}
 	}
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name(), ProbeID: "cognitive_debt", Law: 1, Ring: RingSyntactic},
-		violations,
-		"all files within cognitive debt bounds",
-		"cognitive debt violation(s)",
-		"apply the prescribed AST extraction seams to reduce file cognitive debt",
-	), nil
+	return vscope.NewGateOutcome(vscope.GateIdentity{
+		Name:    g.Name(),
+		ProbeID: "cognitive_debt",
+		Law:     1,
+		Ring:    RingSyntactic,
+	}, violations, "all files within cognitive debt bounds", "cognitive debt violation(s)", "apply the prescribed AST extraction seams to reduce file cognitive debt"), nil
 }
 
 // MaxFileLOCGate verifies that no file exceeds the line length limit.
@@ -98,15 +90,13 @@ func (g *MaxFileLOCGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "file loc walk failed: %v", err)
 	}
-
 	violations := astdebt.EnrichFileLOCViolations(root, customgate.FilterFileLOCWithOverrides(ctx, root, metrics, thresh, polygate.FilterRatchetedFileLOC), thresh)
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name(), ProbeID: "max_file_loc", Law: 1, Ring: RingSyntactic},
-		violations,
-		"all files within LOC bounds",
-		"",
-		"extract the top candidate functions listed above into modular sibling units",
-	), nil
+	return vscope.NewGateOutcome(vscope.GateIdentity{
+		Name:    g.Name(),
+		ProbeID: "max_file_loc",
+		Law:     1,
+		Ring:    RingSyntactic,
+	}, violations, "all files within LOC bounds", "", "extract the top candidate functions listed above into modular sibling units"), nil
 }
 
 // ComplexityGate verifies cyclomatic complexity and function LOC bounds.
@@ -120,42 +110,29 @@ func (g *ComplexityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 	root := vscope.ResolveTargetRoot(ctx)
 	thresh := polygate.ResolveThresholds(ctx)
 	var funcMetrics []astdebt.FunctionMetric
-
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil || !polygate.IsPolyglotTargetFile(path) {
 			return nil
 		}
-		rel, rErr := filepath.Rel(root, path)
-		if rErr != nil {
-			rel = path
-		}
+		rel := polygate.RelativeOrFullPath(root, path)
 		if !strings.HasSuffix(path, ".go") {
 			polygate.CollectPolyglotComplexity(path, rel, &funcMetrics)
 			return nil
 		}
-		fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0)
-		if pErr != nil || node == nil {
-			return nil
+		if fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0); pErr == nil && node != nil {
+			polygate.CollectFunctionMetrics(node, fset, rel, &funcMetrics)
 		}
-		polygate.CollectFunctionMetrics(node, fset, rel, &funcMetrics)
 		return nil
 	})
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "complexity walk failed: %v", err)
 	}
-
 	ratchetedFuncs, checkArity := customgate.FilterComplexityWithOverrides(ctx, root, funcMetrics, thresh, polygate.FilterRatchetedComplexity)
 	violations := astdebt.EnrichComplexityViolations(root, ratchetedFuncs, thresh, checkArity)
 	violations = append(violations, polygate.EvaluateBrownfieldArityRatchet(ctx, root, funcMetrics, thresh)...)
 	violations = append(violations, polygate.EvaluateGoSwitchIdiomViolations(ctx, root)...)
 	violations = append(violations, polygate.EvaluateTestComplexityViolations(ctx, root)...)
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name()},
-		violations,
-		"all functions within complexity bounds",
-		"complexity/arity violation(s)",
-		"decompose complex functions along the prescribed AST seams and encapsulate >8 parameters into structs",
-	), nil
+	return vscope.NewGateOutcome(vscope.GateIdentity{Name: g.Name()}, violations, "all functions within complexity bounds", "complexity/arity violation(s)", "decompose complex functions along the prescribed AST seams and encapsulate >8 parameters into structs"), nil
 }
 
 // HermeticWorktreeGate verifies worktree boundaries.
@@ -171,10 +148,10 @@ func (g *HermeticWorktreeGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 		return spec.Pass("no worktree path specified"), nil
 	}
 	repo := ctx.RepoRoot
+	branch := ctx.Phase
 	if repo == "" {
 		repo = "."
 	}
-	branch := ctx.Phase
 	if branch == "" {
 		branch = "main"
 	}

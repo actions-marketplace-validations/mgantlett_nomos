@@ -83,34 +83,25 @@ func clusterTouchesScope(cl TaxonomyJaccardCluster, scope map[string]bool) bool 
 }
 
 func formatTaxonomyClusterViolation(cl TaxonomyJaccardCluster) string {
-	locs := make([]string, 0, len(cl.Sites))
+	locs := make([]string, 0, min(4, len(cl.Sites)))
 	seen := make(map[string]bool)
 	for _, s := range cl.Sites {
-		if seen[s.File] {
-			continue
-		}
-		seen[s.File] = true
-		locs = append(locs, fmt.Sprintf("%s:%d", s.File, s.Line))
-		if len(locs) >= 4 {
-			break
+		if !seen[s.File] {
+			seen[s.File], locs = true, append(locs, fmt.Sprintf("%s:%d", s.File, s.Line))
+			if len(locs) >= 4 {
+				break
+			}
 		}
 	}
-	return fmt.Sprintf(
-		"taxonomy_jaccard_duplication (%d files share set [%s]: %s)",
-		cl.FileCount,
-		strings.Join(cl.SampleTokens, ", "),
-		strings.Join(locs, ", "),
-	)
+	return fmt.Sprintf("taxonomy_jaccard_duplication (%d files share set [%s]: %s)", cl.FileCount, strings.Join(cl.SampleTokens, ", "), strings.Join(locs, ", "))
 }
 
 func sortedGoProductionPaths(nonTestSources map[string][]byte) []string {
 	out := make([]string, 0, len(nonTestSources))
 	for rel := range nonTestSources {
-		slash := filepath.ToSlash(rel)
-		if !strings.HasSuffix(slash, ".go") || workspace.IsPolyglotTestPath(slash) || strings.Contains(slash, "/testdata/") {
-			continue
+		if slash := filepath.ToSlash(rel); strings.HasSuffix(slash, ".go") && !workspace.IsPolyglotTestPath(slash) && !strings.Contains(slash, "/testdata/") {
+			out = append(out, slash)
 		}
-		out = append(out, slash)
 	}
 	sort.Strings(out)
 	return out
@@ -160,16 +151,12 @@ func extractCompositeLitStrings(lit *ast.CompositeLit) []string {
 	_, isMap := lit.Type.(*ast.MapType)
 	var raw []string
 	for _, el := range lit.Elts {
-		kv, ok := el.(*ast.KeyValueExpr)
-		if ok && isMap {
-			if s, valid := stringLiteralValue(kv.Key); valid {
-				raw = append(raw, s)
-			}
-			continue
-		}
 		target := el
-		if ok {
+		if kv, ok := el.(*ast.KeyValueExpr); ok {
 			target = kv.Value
+			if isMap {
+				target = kv.Key
+			}
 		}
 		if s, valid := stringLiteralValue(target); valid {
 			raw = append(raw, s)
@@ -195,8 +182,7 @@ func flattenOrChainEqualityLiterals(expr ast.Expr, visitedOr map[ast.Node]bool) 
 	}
 	if bin.Op == token.LOR {
 		visitedOr[bin] = true
-		left := flattenOrChainEqualityLiterals(bin.X, visitedOr)
-		return append(left, flattenOrChainEqualityLiterals(bin.Y, visitedOr)...)
+		return append(flattenOrChainEqualityLiterals(bin.X, visitedOr), flattenOrChainEqualityLiterals(bin.Y, visitedOr)...)
 	}
 	if bin.Op != token.EQL {
 		return nil
@@ -216,33 +202,14 @@ func stringLiteralValue(expr ast.Expr) (string, bool) {
 		return "", false
 	}
 	val, err := strconv.Unquote(bl.Value)
-	if err != nil {
-		return "", false
-	}
-	return val, isEligibleTaxonomyToken(val)
-}
-
-func isEligibleTaxonomyToken(val string) bool {
-	if len(val) < 2 || len(val) > 40 {
-		return false
-	}
-	return !strings.ContainsAny(val, " \t\r\n")
+	return val, err == nil && len(val) >= 2 && len(val) <= 40 && !strings.ContainsAny(val, " \t\r\n")
 }
 
 func normalizeTaxonomySet(raw []string) []string {
 	if len(raw) < minTaxonomySetSize {
 		return nil
 	}
-	seen := make(map[string]bool, len(raw))
-	out := make([]string, 0, len(raw))
-	for _, r := range raw {
-		if !seen[r] {
-			seen[r] = true
-			out = append(out, r)
-		}
-	}
-	sort.Strings(out)
-	return out
+	return sortUniqueStrings(raw)
 }
 
 func clusterTaxonomySites(sites []TaxonomySetSite) []TaxonomyJaccardCluster {
@@ -254,15 +221,13 @@ func clusterTaxonomySites(sites []TaxonomySetSite) []TaxonomyJaccardCluster {
 			continue
 		}
 		comp := collectConnectedSites(i, sites, adj, visited)
-		files := countDistinctSiteFiles(comp)
-		if files < minClusterFiles {
-			continue
+		if files := countDistinctSiteFiles(comp); files >= minClusterFiles {
+			clusters = append(clusters, TaxonomyJaccardCluster{
+				FileCount:    files,
+				SampleTokens: sampleClusterTokens(comp),
+				Sites:        comp,
+			})
 		}
-		clusters = append(clusters, TaxonomyJaccardCluster{
-			FileCount:    files,
-			SampleTokens: sampleClusterTokens(comp),
-			Sites:        comp,
-		})
 	}
 	sort.Slice(clusters, func(i, j int) bool {
 		if clusters[i].FileCount != clusters[j].FileCount {
@@ -275,14 +240,10 @@ func clusterTaxonomySites(sites []TaxonomySetSite) []TaxonomyJaccardCluster {
 
 func buildJaccardAdjacency(sites []TaxonomySetSite) [][]int {
 	adj := make([][]int, len(sites))
-	for i := 0; i < len(sites); i++ {
+	for i := range sites {
 		for j := i + 1; j < len(sites); j++ {
-			if sites[i].File == sites[j].File {
-				continue
-			}
-			if hasTaxonomyJaccardEdge(sites[i].Tokens, sites[j].Tokens) {
-				adj[i] = append(adj[i], j)
-				adj[j] = append(adj[j], i)
+			if sites[i].File != sites[j].File && hasTaxonomyJaccardEdge(sites[i].Tokens, sites[j].Tokens) {
+				adj[i], adj[j] = append(adj[i], j), append(adj[j], i)
 			}
 		}
 	}
@@ -291,24 +252,19 @@ func buildJaccardAdjacency(sites []TaxonomySetSite) [][]int {
 
 func hasTaxonomyJaccardEdge(a, b []string) bool {
 	inter := countSortedIntersection(a, b)
-	if inter < minTaxonomySetSize {
-		return false
-	}
-	union := len(a) + len(b) - inter
-	return inter*2 >= union
+	return inter >= minTaxonomySetSize && inter*2 >= len(a)+len(b)-inter
 }
 
 func countSortedIntersection(a, b []string) int {
 	i, j, count := 0, 0, 0
 	for i < len(a) && j < len(b) {
-		switch {
-		case a[i] == b[j]:
-			count++
+		if a[i] == b[j] {
+			count = count + 1
+			i = i + 1
+			j = j + 1
+		} else if a[i] < b[j] {
 			i++
-			j++
-		case a[i] < b[j]:
-			i++
-		default:
+		} else {
 			j++
 		}
 	}
@@ -319,14 +275,12 @@ func collectConnectedSites(start int, sites []TaxonomySetSite, adj [][]int, visi
 	queue := []int{start}
 	visited[start] = true
 	var comp []TaxonomySetSite
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
+	for head := 0; head < len(queue); head++ {
+		cur := queue[head]
 		comp = append(comp, sites[cur])
 		for _, nxt := range adj[cur] {
 			if !visited[nxt] {
-				visited[nxt] = true
-				queue = append(queue, nxt)
+				visited[nxt], queue = true, append(queue, nxt)
 			}
 		}
 	}
@@ -351,9 +305,5 @@ func sampleClusterTokens(sites []TaxonomySetSite) []string {
 	if len(sites) == 0 {
 		return nil
 	}
-	toks := sites[0].Tokens
-	if len(toks) > 5 {
-		return toks[:5]
-	}
-	return toks
+	return sites[0].Tokens[:min(5, len(sites[0].Tokens))]
 }

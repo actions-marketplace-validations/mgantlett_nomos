@@ -103,14 +103,11 @@ func detectCWE22PathSink(slashRel, src string) string {
 }
 
 func hasDynamicBaseDirSubpathJoin(src string) bool {
-	for _, m := range pyBaseDirSlashRe.FindAllStringSubmatch(src, -1) {
-		if len(m) > 1 && !isConstantSubpathIdent(src, m[1]) {
-			return true
-		}
-	}
-	for _, m := range baseDirJoinCallRe.FindAllStringSubmatch(src, -1) {
-		if len(m) > 1 && !isConstantSubpathIdent(src, m[1]) {
-			return true
+	for _, re := range []*regexp.Regexp{pyBaseDirSlashRe, baseDirJoinCallRe} {
+		for _, m := range re.FindAllStringSubmatch(src, -1) {
+			if len(m) > 1 && !isConstantSubpathIdent(src, m[1]) {
+				return true
+			}
 		}
 	}
 	return false
@@ -175,23 +172,15 @@ func evaluateFastIntraPackageClones(ctx *vscope.VerifyContext, wtRoot, absPath s
 	if impact.IsTestSourceFile(res.File) {
 		return
 	}
-	pkgDir := filepath.Dir(absPath)
-	curMap, baseMap := loadSiblingPackageSources(ctx, wtRoot, pkgDir, absPath, res.File, data)
+	curMap, baseMap := loadSiblingPackageSources(ctx, wtRoot, filepath.Dir(absPath), absPath, res.File, data)
 	if len(curMap) == 0 {
 		return
 	}
 	curGroups := filterCloneGroupsForFile(astdebt.DetectStructuralClones(curMap, astdebt.DefaultMinCloneLines), res.File)
-	if len(curGroups) == 0 {
+	if len(curGroups) == 0 || (len(baseMap) > 0 && len(curGroups) <= len(filterCloneGroupsForFile(astdebt.DetectStructuralClones(baseMap, astdebt.DefaultMinCloneLines), res.File))) {
 		return
 	}
-	if len(baseMap) > 0 {
-		baseGroups := filterCloneGroupsForFile(astdebt.DetectStructuralClones(baseMap, astdebt.DefaultMinCloneLines), res.File)
-		if len(curGroups) <= len(baseGroups) {
-			return
-		}
-	}
-	formatted := astdebt.FormatCloneViolations(curGroups[:1])
-	if len(formatted) > 0 {
+	if formatted := astdebt.FormatCloneViolations(curGroups[:1]); len(formatted) > 0 {
 		res.Breaches = append(res.Breaches, formatted[0]+" - extract shared helper before finish (CloneGate)")
 	}
 }
@@ -201,10 +190,9 @@ func loadSiblingPackageSources(ctx *vscope.VerifyContext, wtRoot, pkgDir, target
 	if err != nil || len(entries) > 32 {
 		return nil, nil
 	}
-	ratchetActive := vscope.IsBrownfieldRatchetActive(ctx)
 	curMap := map[string][]byte{targetRel: targetData}
 	var baseMap map[string][]byte
-	if ratchetActive {
+	if vscope.IsBrownfieldRatchetActive(ctx) {
 		baseMap = make(map[string][]byte)
 		if bData, ok := polygate.LoadBaselineFileBytes(ctx, wtRoot, targetAbs); ok {
 			baseMap[targetRel] = bData
@@ -321,17 +309,14 @@ func hasGoInterfaceOrMethodReceiver(node *ast.File) bool {
 
 func evaluateFastDesignSlopAndHygiene(ctx *vscope.VerifyContext, wtRoot, absPath, relFile string, data []byte, res *FastFileRadarResult) {
 	curHits := collectFileDesignSlopHits(wtRoot, absPath, relFile, data)
-	filtered := polygate.FilterNetNewLineViolations(ctx, wtRoot, absPath, curHits, func(baseBytes []byte) []string {
+	res.Breaches = append(res.Breaches, polygate.FilterNetNewLineViolations(ctx, wtRoot, absPath, curHits, func(baseBytes []byte) []string {
 		return collectFileDesignSlopHits(wtRoot, absPath, relFile, baseBytes)
-	})
-	res.Breaches = append(res.Breaches, filtered...)
+	})...)
 }
 
 func collectFileDesignSlopHits(wtRoot, absPath, relFile string, data []byte) []string {
 	ext := strings.ToLower(filepath.Ext(absPath))
-	var hits []string
-	hits = append(hits, astdebt.CheckPolyglotUncheckedErrors(ext, relFile, data)...)
-	hits = append(hits, astdebt.CheckCoverageExclusionDirectives(relFile, data)...)
+	hits := append(astdebt.CheckPolyglotUncheckedErrors(ext, relFile, data), astdebt.CheckCoverageExclusionDirectives(relFile, data)...)
 	hits = append(hits, astdebt.CheckManifestImportFallbacks(wtRoot, relFile, data)...)
 	hits = append(hits, astdebt.EvaluatePolyglotNestingViolations(relFile, data, astdebt.MaxFunctionNesting)...)
 	hits = append(hits, astdebt.EvaluatePolyglotCognitiveViolations(relFile, data, astdebt.DefaultMaxCognitiveComplexity(relFile))...)

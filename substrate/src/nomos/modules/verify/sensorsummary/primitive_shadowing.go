@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -58,48 +57,31 @@ func EvaluateCorePrimitiveShadowingGate(ctx *vscope.VerifyContext, repoRoot, tar
 	if err != nil {
 		return nil, err
 	}
-	findings := ScanCorePrimitiveShadowing(sources)
-	if len(findings) == 0 {
-		return nil, nil
-	}
 	var violations []string
-	for _, f := range findings {
-		if diffScoped && !scope[filepath.ToSlash(f.File)] {
-			continue
+	for _, f := range ScanCorePrimitiveShadowing(sources) {
+		if !diffScoped || scope[filepath.ToSlash(f.File)] {
+			violations = append(violations, fmt.Sprintf("%s:%d (%s): core_primitive_shadowing (byte-level POSIX shell quote/operator loop outside core/capbac)", f.File, f.Line, f.Symbol))
 		}
-		violations = append(violations, fmt.Sprintf(
-			"%s:%d (%s): core_primitive_shadowing (byte-level POSIX shell quote/operator loop outside core/capbac)",
-			f.File, f.Line, f.Symbol,
-		))
 	}
 	return violations, nil
 }
 
 func sortedShadowCandidatePaths(nonTestSources map[string][]byte) []string {
-	out := make([]string, 0, len(nonTestSources))
-	for rel := range nonTestSources {
-		slash := filepath.ToSlash(rel)
-		if !strings.HasSuffix(slash, ".go") || workspace.IsPolyglotTestPath(slash) || isExemptCoreOrPureLeafPath(slash) {
-			continue
+	var out []string
+	for _, slash := range sortedGoProductionPaths(nonTestSources) {
+		if !isExemptCoreOrPureLeafPath(slash) {
+			out = append(out, slash)
 		}
-		out = append(out, slash)
 	}
-	sort.Strings(out)
 	return out
 }
 
 func isExemptCoreOrPureLeafPath(slash string) bool {
-	if strings.HasPrefix(slash, "core/") || strings.Contains(slash, "/core/") {
-		return true
-	}
-	if strings.Contains(slash, "/verify/polyast/") || strings.Contains(slash, "/modules/ncte/") {
-		return true
-	}
-	return strings.Contains(slash, "/testdata/")
+	return strings.HasPrefix(slash, "core/") || strings.Contains(slash, "/core/") || strings.Contains(slash, "/verify/polyast/") || strings.Contains(slash, "/modules/ncte/")
 }
 
 func inspectFileShellShadowing(relSlash string, src []byte) (PrimitiveShadowFinding, bool) {
-	if isSourceCommentScannerFile(src) {
+	if text := string(src); strings.Contains(text, `"/*"`) && strings.Contains(text, `"*/"`) {
 		return PrimitiveShadowFinding{}, false
 	}
 	fset := token.NewFileSet()
@@ -109,17 +91,18 @@ func inspectFileShellShadowing(relSlash string, src []byte) (PrimitiveShadowFind
 	}
 	var m fileShellLexMarkers
 	for _, decl := range node.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			scanFuncForShellLexMarkers(fn, &m)
 		}
-		scanFuncForShellLexMarkers(fn, &m)
 	}
 	if !hasShadowedShellLexPattern(m) {
 		return PrimitiveShadowFinding{}, false
 	}
-	line := fset.Position(m.firstQuotePos).Line
-	return PrimitiveShadowFinding{File: relSlash, Line: line, Symbol: m.firstQuoteFn}, true
+	return PrimitiveShadowFinding{
+		File:   relSlash,
+		Line:   fset.Position(m.firstQuotePos).Line,
+		Symbol: m.firstQuoteFn,
+	}, true
 }
 
 func hasShadowedShellLexPattern(m fileShellLexMarkers) bool {
@@ -130,11 +113,6 @@ func hasShadowedShellLexPattern(m fileShellLexMarkers) bool {
 		return m.hasBackslash || m.chainOpCount >= 2
 	}
 	return m.redirOpCount > 0 && m.hasBackslash && !m.hasBracket
-}
-
-func isSourceCommentScannerFile(src []byte) bool {
-	text := string(src)
-	return strings.Contains(text, `"/*"`) && strings.Contains(text, `"*/"`)
 }
 
 func scanFuncForShellLexMarkers(fn *ast.FuncDecl, m *fileShellLexMarkers) {
@@ -215,19 +193,14 @@ func collectSingleLineBooleanGolfHits(relPath string, src []byte) []booleanGolfH
 	ext := strings.ToLower(filepath.Ext(norm))
 	rawLines := strings.Split(string(src), "\n")
 	strippedLines := strings.Split(polyast.StripCLikeLiterals(string(src), ext != ".go" && ext != ".rs"), "\n")
-	limit := len(rawLines)
-	if len(strippedLines) < limit {
-		limit = len(strippedLines)
-	}
+	limit := min(len(rawLines), len(strippedLines))
 	var out []booleanGolfHit
 	for i := 0; i < limit; i++ {
 		trimmed := strings.TrimSpace(rawLines[i])
 		if len(trimmed) <= minBooleanGolfLineLen {
 			continue
 		}
-		code := strippedLines[i]
-		ops := strings.Count(code, "||") + strings.Count(code, "&&")
-		if ops >= minBooleanGolfOps {
+		if ops := strings.Count(strippedLines[i], "||") + strings.Count(strippedLines[i], "&&"); ops >= minBooleanGolfOps {
 			out = append(out, booleanGolfHit{
 				trimmed: trimmed,
 				msg: fmt.Sprintf(
@@ -244,12 +217,9 @@ func collectSingleLineBooleanGolfHits(relPath string, src []byte) []booleanGolfH
 // onto a single >140-char line to evade LOC ceilings (@intent polyglot_ast_gate_spec.md #AntiShimGate).
 func ScanSingleLineBooleanGolf(relPath string, src []byte) []string {
 	hits := collectSingleLineBooleanGolfHits(relPath, src)
-	if len(hits) == 0 {
-		return nil
-	}
-	out := make([]string, len(hits))
-	for i, h := range hits {
-		out[i] = h.msg
+	out := make([]string, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, h.msg)
 	}
 	return out
 }
@@ -300,30 +270,21 @@ func ScanInlineScriptGolf(relPath string, src []byte) []string {
 			return true
 		}
 		if golfed := countInlineScriptSemicolonGolfLines(lines); golfed >= minInlineGolfedSemicolon {
-			out = append(out, fmt.Sprintf(
-				"%s:%d: inline_script_semicolon_golf (%d semicolon-packed lines in %d-line raw script literal; expand inline script statements onto readable lines instead of minifying to evade LOC caps)",
-				norm, fset.Position(lit.Pos()).Line, golfed, len(lines),
-			))
+			out = append(out, fmt.Sprintf("%s:%d: inline_script_semicolon_golf (%d semicolon-packed lines in %d-line raw script literal; expand inline script statements onto readable lines instead of minifying to evade LOC caps)", norm, fset.Position(lit.Pos()).Line, golfed, len(lines)))
 		}
 		return true
 	})
 	return out
 }
 
-// isInlineEvalScriptLiteral reports whether raw contains an inline Python or shebang script signature.
 func isInlineEvalScriptLiteral(raw string) bool {
-	if strings.HasPrefix(strings.TrimSpace(raw), "#!/") {
-		return true
-	}
-	return strings.Contains(raw, "import ") && (strings.Contains(raw, "def ") || strings.Contains(raw, "sys.exit"))
+	return strings.HasPrefix(strings.TrimSpace(raw), "#!/") || (strings.Contains(raw, "import ") && (strings.Contains(raw, "def ") || strings.Contains(raw, "sys.exit")))
 }
 
-// countInlineScriptSemicolonGolfLines counts script lines packing multiple statements with '; ' outside quotes/comments.
 func countInlineScriptSemicolonGolfLines(lines []string) int {
 	hits := 0
 	for _, rawLine := range lines {
-		cleaned := strings.ReplaceAll(strings.ReplaceAll(polyast.StripPythonLiterals(rawLine), "; then", ""), "; do", "")
-		if strings.Contains(cleaned, "; ") {
+		if strings.Contains(strings.ReplaceAll(strings.ReplaceAll(polyast.StripPythonLiterals(rawLine), "; then", ""), "; do", ""), "; ") {
 			hits++
 		}
 	}

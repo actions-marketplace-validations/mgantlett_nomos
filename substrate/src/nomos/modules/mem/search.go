@@ -30,12 +30,7 @@ type SearchOptions struct {
 
 // Search queries memories and returns results ordered by descending relevance.
 func (s *Store) Search(query string, limit int, kind MemoryKind, topic string) ([]*SearchResult, error) {
-	return s.SearchWithOptions(query, SearchOptions{
-		Limit:           limit,
-		Kind:            kind,
-		Topic:           topic,
-		IncludeInactive: false,
-	})
+	return s.SearchWithOptions(query, SearchOptions{Limit: limit, Kind: kind, Topic: topic})
 }
 
 const repoLocalityBoostFactor = 1.25
@@ -120,26 +115,18 @@ func isUnscopedGlobalAxiom(rec *Memory) bool {
 
 func applyGlobalAxiomSlotCap(sorted []*SearchResult, opts SearchOptions, limit int) []*SearchResult {
 	if opts.IncludeCrossRepo || strings.TrimSpace(opts.RepoID) == "" || opts.Kind != "" {
-		if len(sorted) > limit {
-			return sorted[:limit]
-		}
-		return sorted
+		return sorted[:min(limit, len(sorted))]
 	}
-	maxGlobal := limit / 3
-	if maxGlobal < 1 {
-		maxGlobal = 1
-	}
-	var selected, overflow []*SearchResult
+	maxGlobal := max(1, limit/3)
 	globalUsed := 0
+	var selected, overflow []*SearchResult
 	for _, item := range sorted {
-		if isUnscopedGlobalAxiom(item.Memory) {
-			if globalUsed < maxGlobal {
-				selected = append(selected, item)
-				globalUsed++
-			} else {
-				overflow = append(overflow, item)
-			}
+		if isUnscopedGlobalAxiom(item.Memory) && globalUsed >= maxGlobal {
+			overflow = append(overflow, item)
 			continue
+		}
+		if isUnscopedGlobalAxiom(item.Memory) {
+			globalUsed++
 		}
 		selected = append(selected, item)
 	}
@@ -147,9 +134,7 @@ func applyGlobalAxiomSlotCap(sorted []*SearchResult, opts SearchOptions, limit i
 		selected = append(selected, overflow[0])
 		overflow = overflow[1:]
 	}
-	if len(selected) > limit {
-		selected = selected[:limit]
-	}
+	selected = selected[:min(limit, len(selected))]
 	sortSearchResults(selected)
 	return selected
 }
@@ -171,6 +156,17 @@ func matchesSearchFilter(m *Memory, opts SearchOptions) bool {
 	return true
 }
 
+var temporalDecayLambdaByKind = map[MemoryKind]float64{
+	KindAxiom:      0.005,
+	KindPattern:    0.006,
+	KindPitfall:    0.008,
+	KindDeadEnd:    0.008,
+	KindReflection: 0.02,
+	KindRelease:    0.05,
+	KindTask:       0.05,
+	KindCommit:     0.05,
+}
+
 // CalculateTemporalDecay computes an Ebbinghaus exponential decay factor based on age and kind.
 func CalculateTemporalDecay(createdAt time.Time, kind MemoryKind) float64 {
 	if createdAt.IsZero() {
@@ -180,42 +176,17 @@ func CalculateTemporalDecay(createdAt time.Time, kind MemoryKind) float64 {
 	if ageHours <= 0 {
 		return 1.0
 	}
-
-	var lambda float64
-	switch NormalizeMemoryKind(kind) {
-	case KindAxiom:
-		lambda = 0.005
-	case KindPattern:
-		lambda = 0.006
-	case KindPitfall, KindDeadEnd:
-		lambda = 0.008
-	case KindReflection:
-		lambda = 0.02
-	case KindRelease, KindTask, KindCommit:
-		lambda = 0.05
-	default:
+	lambda, ok := temporalDecayLambdaByKind[NormalizeMemoryKind(kind)]
+	if !ok {
 		lambda = 0.02
 	}
-
-	ageDays := ageHours / 24.0
-	decay := math.Exp(-lambda * ageDays)
-	if decay < 0.10 {
-		return 0.10
-	}
-	return decay
+	return max(0.10, math.Exp(-lambda*(ageHours/24.0)))
 }
 
 func sortSearchResults(results []*SearchResult) {
-	sort.Slice(results, func(i, j int) bool {
-		return results[i].Score > results[j].Score
-	})
+	sort.Slice(results, func(i, j int) bool { return results[i].Score > results[j].Score })
 }
 
 func formatSnippet(content string, maxLen int) string {
-	cleaned := strings.ReplaceAll(content, "\n", " ")
-	cleaned = strings.TrimSpace(cleaned)
-	if len(cleaned) <= maxLen {
-		return cleaned
-	}
-	return cleaned[:maxLen] + "..."
+	return truncateEllipsis(strings.TrimSpace(strings.ReplaceAll(content, "\n", " ")), maxLen)
 }

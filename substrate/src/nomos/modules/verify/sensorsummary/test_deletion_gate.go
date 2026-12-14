@@ -23,10 +23,7 @@ func IsTestFileDeletionApproved(relPath string, approvals []string) bool {
 	}
 	for _, raw := range approvals {
 		entry := strings.TrimSpace(raw)
-		if entry == "" || strings.Contains(entry, "::") {
-			continue
-		}
-		if matchApprovalPattern(normalizeApprovalRelPath(entry), normPath) {
+		if entry != "" && !strings.Contains(entry, "::") && matchApprovalPattern(normalizeApprovalRelPath(entry), normPath) {
 			return true
 		}
 	}
@@ -45,17 +42,10 @@ func IsTestCaseDeletionApproved(relPath, symbol string, approvals []string) bool
 		return true
 	}
 	for _, raw := range approvals {
-		entry := strings.TrimSpace(raw)
-		idx := strings.Index(entry, "::")
-		if idx <= 0 {
-			continue
-		}
-		pathPat := normalizeApprovalRelPath(entry[:idx])
-		symPat := strings.TrimSpace(entry[idx+2:])
-		if pathPat == "" || symPat == "" {
-			continue
-		}
-		if matchApprovalPattern(pathPat, normPath) && matchSymbolPattern(symPat, cleanSym) {
+		pPart, sPart, ok := strings.Cut(strings.TrimSpace(raw), "::")
+		pathPat := normalizeApprovalRelPath(pPart)
+		symPat := strings.TrimSpace(sPart)
+		if ok && pathPat != "" && symPat != "" && matchApprovalPattern(pathPat, normPath) && matchSymbolPattern(symPat, cleanSym) {
 			return true
 		}
 	}
@@ -70,32 +60,22 @@ func ScanDeletedTestSuites(ctx *vscope.VerifyContext, root string, approvals []s
 		return nil
 	}
 	gitDir := resolveDeletionGitDir(ctx, root)
-	if gitDir == "" {
-		return nil
-	}
 	baseRef := resolveDeletionBaseRef(ctx, gitDir)
-	if baseRef == "" {
+	if gitDir == "" || baseRef == "" {
 		return nil
 	}
-	diff := listGitVerificationStatus(gitDir, baseRef)
 	var violations []string
-	for _, rel := range diff.deleted {
+	for _, rel := range listGitVerificationStatus(gitDir, baseRef).deleted {
 		if IsTestFileDeletionApproved(rel, approvals) {
 			continue
 		}
 		if missing, migrated := auditDeletedGoSuiteMigration(gitDir, root, baseRef, rel); migrated {
 			continue
 		} else if len(missing) > 0 {
-			violations = append(violations, fmt.Sprintf(
-				"%s: test_file_deleted (missing migrated Go test symbol(s): %s)",
-				rel, strings.Join(missing, ", "),
-			))
+			violations = append(violations, fmt.Sprintf("%s: test_file_deleted (missing migrated Go test symbol(s): %s)", rel, strings.Join(missing, ", ")))
 			continue
 		}
-		violations = append(violations, fmt.Sprintf(
-			"%s: test_file_deleted (verification suite deleted from baseline without test-deletion approval)",
-			rel,
-		))
+		violations = append(violations, fmt.Sprintf("%s: test_file_deleted (verification suite deleted from baseline without test-deletion approval)", rel))
 	}
 	return violations
 }
@@ -241,27 +221,38 @@ func auditPolyglotModifiedSuiteDeletions(relPath string, baseSrc, curSrc []byte,
 }
 
 func resolveDeletionGitDir(ctx *vscope.VerifyContext, root string) string {
-	if vscope.HasGitMetadata(root) {
-		return root
-	}
-	if ctx != nil && ctx.WorktreePath != "" && vscope.HasGitMetadata(ctx.WorktreePath) {
-		return ctx.WorktreePath
-	}
-	if ctx != nil && ctx.RepoRoot != "" && vscope.HasGitMetadata(ctx.RepoRoot) {
-		return ctx.RepoRoot
+	for _, cand := range []string{root, worktreeOf(ctx), repoRootOf(ctx)} {
+		if cand != "" && vscope.HasGitMetadata(cand) {
+			return cand
+		}
 	}
 	return ""
 }
 
+func worktreeOf(ctx *vscope.VerifyContext) string {
+	if ctx == nil {
+		return ""
+	}
+	return ctx.WorktreePath
+}
+
+func repoRootOf(ctx *vscope.VerifyContext) string {
+	if ctx == nil {
+		return ""
+	}
+	return ctx.RepoRoot
+}
+
 func resolveDeletionBaseRef(ctx *vscope.VerifyContext, gitDir string) string {
+	if gitDir == "" {
+		return ""
+	}
 	if ctx != nil && strings.TrimSpace(ctx.CommitRange) != "" {
 		return strings.TrimSpace(ctx.CommitRange)
 	}
 	for _, candidate := range workspace.DefaultBaseBranchRefs() {
-		out, err := workspace.RunSafeGit(gitDir, "merge-base", "HEAD", candidate)
-		if err == nil {
-			sha := strings.TrimSpace(string(out))
-			if sha != "" {
+		if out, err := workspace.RunSafeGit(gitDir, "merge-base", "HEAD", candidate); err == nil {
+			if sha := strings.TrimSpace(string(out)); sha != "" {
 				return sha
 			}
 		}
@@ -299,15 +290,11 @@ func listGitVerificationStatus(gitDir, baseRef string) gitVerificationDiff {
 			modified = append(modified, rel)
 		}
 	}
-	return gitVerificationDiff{
-		deleted:  sortUniqueStrings(deleted),
-		modified: sortUniqueStrings(modified),
-	}
+	return gitVerificationDiff{deleted: sortUniqueStrings(deleted), modified: sortUniqueStrings(modified)}
 }
 
 func normalizeApprovalRelPath(rel string) string {
-	clean := filepath.ToSlash(filepath.Clean(strings.TrimSpace(rel)))
-	clean = strings.TrimPrefix(clean, "./")
+	clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(strings.TrimSpace(rel))), "./")
 	if clean == "." {
 		return ""
 	}
@@ -321,20 +308,17 @@ func matchApprovalPattern(pattern, relPath string) bool {
 	if pattern == relPath {
 		return true
 	}
-	if strings.Contains(pattern, "**") {
-		parts := strings.SplitN(pattern, "**", 2)
-		prefix := strings.TrimSuffix(parts[0], "/")
-		suffix := strings.TrimPrefix(parts[1], "/")
+	if pre, suf, hasGlob := strings.Cut(pattern, "**"); hasGlob {
+		prefix := strings.TrimSuffix(pre, "/")
+		suffix := strings.TrimPrefix(suf, "/")
 		if prefix != "" && !strings.HasPrefix(relPath, prefix+"/") && relPath != prefix {
 			return false
 		}
-		if suffix == "" {
+		if suffix == "" || strings.HasSuffix(relPath, "/"+suffix) || relPath == suffix {
 			return true
 		}
-		if matched, err := path.Match(suffix, path.Base(relPath)); err == nil && matched {
-			return true
-		}
-		return strings.HasSuffix(relPath, "/"+suffix) || relPath == suffix
+		matched, err := path.Match(suffix, path.Base(relPath))
+		return err == nil && matched
 	}
 	matched, err := path.Match(pattern, relPath)
 	return err == nil && matched
@@ -355,11 +339,9 @@ func sortUniqueStrings(in []string) []string {
 	seen := make(map[string]bool, len(in))
 	out := make([]string, 0, len(in))
 	for _, item := range in {
-		if item == "" || seen[item] {
-			continue
+		if item != "" && !seen[item] {
+			seen[item], out = true, append(out, item)
 		}
-		seen[item] = true
-		out = append(out, item)
 	}
 	sort.Strings(out)
 	return out

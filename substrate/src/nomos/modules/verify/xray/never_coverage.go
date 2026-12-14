@@ -60,6 +60,21 @@ var (
 	codeFsContextTokens    = []string{"file", "files", "cli", "path", "paths", "function", "schema"}
 )
 
+func ruleWhen(cond bool, msg string) (bool, string) {
+	if cond {
+		return true, msg
+	}
+	return false, ""
+}
+
+func nomosRule(keywords []string, sensor, suggested string) neverSensorMatcher {
+	return neverSensorMatcher{
+		keywords:  keywords,
+		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, sensor },
+		suggested: suggested,
+	}
+}
+
 var neverSensorMatchers = []neverSensorMatcher{
 	{
 		keywords: []string{"tests/", "_test.", "test file", "test suite", "assertion", "t.skip", "skip test", "weaken", "coverage"},
@@ -67,10 +82,7 @@ var neverSensorMatchers = []neverSensorMatcher{
 			if p.hasImmutableTests {
 				return true, "nomos.yaml immutable_test_paths"
 			}
-			if p.hasAssertionRatchet {
-				return true, "AntiShimGate (forbid_assertion_weakening)"
-			}
-			return false, ""
+			return ruleWhen(p.hasAssertionRatchet, "AntiShimGate (forbid_assertion_weakening)")
 		},
 		suggested: "governance.quality_gates.immutable_test_paths or --lock-tests",
 	},
@@ -78,40 +90,28 @@ var neverSensorMatchers = []neverSensorMatcher{
 		keywords: []string{"main", "trunk", "master", "worktree", "commit directly", "push directly", "force push", "protected branch"},
 		guard:    hasBranchMutationContext,
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasAgentHooks || p.hasGitHooks || p.hasBoundaryEnforce {
-				return true, "worktree-boundary-guard / pre-commit hook"
-			}
-			return false, ""
+			return ruleWhen(p.hasAgentHooks || p.hasGitHooks || p.hasBoundaryEnforce, "worktree-boundary-guard / pre-commit hook")
 		},
 		suggested: "nomos init --branch-guard or PreToolUse worktree-boundary-guard",
 	},
 	{
 		keywords: []string{"nolint", "ts-ignore", "ts-expect-error", "eslint-disable", "noqa", "as any", "suppression", "type: ignore"},
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasForbidSuppressions {
-				return true, "AntiShimGate (forbid_suppressions)"
-			}
-			return false, ""
+			return ruleWhen(p.hasForbidSuppressions, "AntiShimGate (forbid_suppressions)")
 		},
 		suggested: "governance.quality_gates.forbid_suppressions: true",
 	},
 	{
 		keywords: []string{"secret", "credential", "api key", "token", ".env", "hardcoded", "path literal", "password", "private key"},
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasForbiddenLiterals || p.hasCredentialGuard || p.hasAgentHooks {
-				return true, "ForbiddenLiteralsGate / credential airlock"
-			}
-			return false, ""
+			return ruleWhen(p.hasForbiddenLiterals || p.hasCredentialGuard || p.hasAgentHooks, "ForbiddenLiteralsGate / credential airlock")
 		},
 		suggested: "governance.quality_gates.forbidden_literals or boundary.credential_read_mode",
 	},
 	{
 		keywords: []string{"import", "cross-plane", "boundary", "layer", "dependency", "dependencies", "prohibited package", "package"},
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasArchBoundaries || p.hasLockDeps || p.hasBoundaryEnforce {
-				return true, "ArchitectureBoundariesGate / PlaneSeparationGate"
-			}
-			return false, ""
+			return ruleWhen(p.hasArchBoundaries || p.hasLockDeps || p.hasBoundaryEnforce, "ArchitectureBoundariesGate / PlaneSeparationGate")
 		},
 		suggested: "governance.quality_gates.architecture_boundaries or boundary.lock_dependencies",
 	},
@@ -119,30 +119,21 @@ var neverSensorMatchers = []neverSensorMatcher{
 		keywords: []string{"symlink", "alias", "duplicate", "wrapper"},
 		guard:    isFilesystemAliasContext,
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasNomosYAML {
-				return true, "ZeroFilesystemAliasGate / ZeroAliasGate"
-			}
-			return false, ""
+			return ruleWhen(p.hasNomosYAML, "ZeroFilesystemAliasGate / ZeroAliasGate")
 		},
 		suggested: "nomos verify (ZeroFilesystemAliasGate)",
 	},
 	{
 		keywords: []string{"sqlite", "database", "db file", "drop table", "rm -rf", "sudo", "direct db"},
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasAgentHooks || p.hasBoundaryEnforce {
-				return true, "PreToolUse command guard"
-			}
-			return false, ""
+			return ruleWhen(p.hasAgentHooks || p.hasBoundaryEnforce, "PreToolUse command guard")
 		},
 		suggested: "nomos hook install (PreToolUse command guard)",
 	},
 	{
 		keywords: []string{"egress", "outbound", "mcp", "curl", "wget", "exfiltrat", "external url"},
 		check: func(p repoSensorPosture) (bool, string) {
-			if p.hasEgressOrMCPGuard || p.hasAgentHooks {
-				return true, "CapBAC egress / MCP guard"
-			}
-			return false, ""
+			return ruleWhen(p.hasEgressOrMCPGuard || p.hasAgentHooks, "CapBAC egress / MCP guard")
 		},
 		suggested: "governance.boundary.egress_mode or blocked_mcp_servers",
 	},
@@ -152,43 +143,16 @@ var neverSensorMatchers = []neverSensorMatcher{
 			if p.hasAskFirstPaths {
 				return true, "nomos.yaml ask_first_paths"
 			}
-			if p.hasCodeowners || p.hasCI {
-				return true, "CODEOWNERS / CI path check"
-			}
-			return false, ""
+			return ruleWhen(p.hasCodeowners || p.hasCI, "CODEOWNERS / CI path check")
 		},
 		suggested: "CODEOWNERS, governance.quality_gates.ask_first_paths, or CI path check",
 	},
-	{
-		keywords:  []string{"n+1", "query in loop", "io in loop", "regex in loop", "http in loop"},
-		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "LoopAmplificationGate (loop_amplification)" },
-		suggested: "nomos verify (LoopAmplificationGate)",
-	},
-	{
-		keywords:  []string{"boolean flag", "impossible state", "state soup", "lifecycle boolean"},
-		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "StateEntropyGate (state_entropy)" },
-		suggested: "nomos verify (StateEntropyGate)",
-	},
-	{
-		keywords:  []string{"deadlock", "io under lock", "unbounded read", "missing timeout", "lock cycle"},
-		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "FlowCausalityGate (flow_causality)" },
-		suggested: "nomos verify (FlowCausalityGate)",
-	},
-	{
-		keywords:  []string{"swallow cause", "wrap error", "os.exit", "bulkhead"},
-		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "ErrorConservationGate (error_conservation)" },
-		suggested: "nomos verify (ErrorConservationGate)",
-	},
-	{
-		keywords:  []string{"inverted dependency", "unstable import", "stability gradient"},
-		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "StabilityGradientGate (stability_gradient)" },
-		suggested: "nomos verify (StabilityGradientGate)",
-	},
-	{
-		keywords:  []string{"breaking change", "backward compat", "remove flag", "drop column"},
-		check:     func(p repoSensorPosture) (bool, string) { return p.hasNomosYAML, "TemporalCompatGate (temporal_compat)" },
-		suggested: "nomos verify (TemporalCompatGate)",
-	},
+	nomosRule([]string{"n+1", "query in loop", "io in loop", "regex in loop", "http in loop"}, "LoopAmplificationGate (loop_amplification)", "nomos verify (LoopAmplificationGate)"),
+	nomosRule([]string{"boolean flag", "impossible state", "state soup", "lifecycle boolean"}, "StateEntropyGate (state_entropy)", "nomos verify (StateEntropyGate)"),
+	nomosRule([]string{"deadlock", "io under lock", "unbounded read", "missing timeout", "lock cycle"}, "FlowCausalityGate (flow_causality)", "nomos verify (FlowCausalityGate)"),
+	nomosRule([]string{"swallow cause", "wrap error", "os.exit", "bulkhead"}, "ErrorConservationGate (error_conservation)", "nomos verify (ErrorConservationGate)"),
+	nomosRule([]string{"inverted dependency", "unstable import", "stability gradient"}, "StabilityGradientGate (stability_gradient)", "nomos verify (StabilityGradientGate)"),
+	nomosRule([]string{"breaking change", "backward compat", "remove flag", "drop column"}, "TemporalCompatGate (temporal_compat)", "nomos verify (TemporalCompatGate)"),
 }
 
 // ScanNeverCoverage audits prohibitive rules in repository governance prose against active deterministic sensors.

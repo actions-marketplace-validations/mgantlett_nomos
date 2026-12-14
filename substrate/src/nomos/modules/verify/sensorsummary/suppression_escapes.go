@@ -130,24 +130,8 @@ func splitSlashCodeAndComment(line string) (string, string) {
 }
 
 func extractHashCommentOutsideStrings(line string) string {
-	var quote byte
-	for i := 0; i < len(line); i++ {
-		ch := line[i]
-		if quote != 0 {
-			if ch == '\\' {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch == '"' || ch == '\'' {
-			quote = ch
-			continue
-		}
-		if ch == '#' {
-			return line[i:]
-		}
+	if idx := findUnquotedSeq(line, "#"); idx >= 0 {
+		return line[idx:]
 	}
 	return ""
 }

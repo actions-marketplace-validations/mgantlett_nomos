@@ -90,30 +90,39 @@ func indexJSWorkspacePackages(absRoot string, fileSet map[string]bool) map[strin
 	return pkgs
 }
 
-func parseJSWorkspacePackage(absRoot, relDir string) (string, jsWorkspacePkg, bool) {
-	pkgPath := filepath.Join(absRoot, filepath.FromSlash(relDir), "package.json")
-	raw, err := os.ReadFile(pkgPath)
+type rawPackageJSON struct {
+	Name    string            `json:"name"`
+	Main    string            `json:"main"`
+	Module  string            `json:"module"`
+	Types   string            `json:"types"`
+	Svelte  string            `json:"svelte"`
+	Bin     json.RawMessage   `json:"bin"`
+	Exports json.RawMessage   `json:"exports"`
+	Scripts map[string]string `json:"scripts"`
+}
+
+func readRawPackageJSON(absRoot, relDir string) (rawPackageJSON, bool) {
+	raw, err := os.ReadFile(filepath.Join(absRoot, filepath.FromSlash(relDir), "package.json"))
 	if err != nil {
-		return "", jsWorkspacePkg{}, false
+		return rawPackageJSON{}, false
 	}
-	var parsed struct {
-		Name    string          `json:"name"`
-		Main    string          `json:"main"`
-		Module  string          `json:"module"`
-		Svelte  string          `json:"svelte"`
-		Exports json.RawMessage `json:"exports"`
-	}
-	if json.Unmarshal(raw, &parsed) != nil || strings.TrimSpace(parsed.Name) == "" {
+	var parsed rawPackageJSON
+	return parsed, json.Unmarshal(raw, &parsed) == nil
+}
+
+func parseJSWorkspacePackage(absRoot, relDir string) (string, jsWorkspacePkg, bool) {
+	parsed, ok := readRawPackageJSON(absRoot, relDir)
+	if !ok || strings.TrimSpace(parsed.Name) == "" {
 		return "", jsWorkspacePkg{}, false
 	}
 	exportMap := parsePackageExportsMap(parsed.Exports)
-	entries := []string{parsed.Main, parsed.Module, parsed.Svelte}
-	entries = append(entries, exportMap["."]...)
-	return strings.TrimSpace(parsed.Name), jsWorkspacePkg{
+	entries := append([]string{parsed.Main, parsed.Module, parsed.Svelte}, exportMap["."]...)
+	pkg := jsWorkspacePkg{
 		dir:       relDir,
 		entries:   entries,
 		exportMap: exportMap,
-	}, true
+	}
+	return strings.TrimSpace(parsed.Name), pkg, true
 }
 
 func parsePackageExportsMap(raw json.RawMessage) map[string][]string {
@@ -227,25 +236,11 @@ func expandPackageTargetVariants(relDir, cand string) []string {
 }
 
 func collectPackageJSONEntrypoints(absRoot, relDir string, fileSet, roots map[string]bool) {
-	pkgPath := filepath.Join(absRoot, filepath.FromSlash(relDir), "package.json")
-	raw, err := os.ReadFile(pkgPath)
-	if err != nil {
+	parsed, ok := readRawPackageJSON(absRoot, relDir)
+	if !ok {
 		return
 	}
-	var parsed struct {
-		Main    string            `json:"main"`
-		Module  string            `json:"module"`
-		Types   string            `json:"types"`
-		Svelte  string            `json:"svelte"`
-		Bin     json.RawMessage   `json:"bin"`
-		Exports json.RawMessage   `json:"exports"`
-		Scripts map[string]string `json:"scripts"`
-	}
-	if json.Unmarshal(raw, &parsed) != nil {
-		return
-	}
-	candidates := []string{parsed.Main, parsed.Module, parsed.Types, parsed.Svelte}
-	candidates = append(candidates, extractJSONStringLeaves(parsed.Bin)...)
+	candidates := append([]string{parsed.Main, parsed.Module, parsed.Types, parsed.Svelte}, extractJSONStringLeaves(parsed.Bin)...)
 	candidates = append(candidates, extractJSONStringLeaves(parsed.Exports)...)
 	candidates = append(candidates, extractScriptFileTokens(parsed.Scripts)...)
 	for _, c := range candidates {
@@ -285,26 +280,7 @@ func extractJSONStringLeaves(raw json.RawMessage) []string {
 }
 
 func resolveManifestCandidate(relDir, cand string, fileSet, roots map[string]bool) {
-	clean := strings.TrimSpace(cand)
-	if clean == "" {
-		return
-	}
-	joined := clean
-	if relDir != "." && relDir != "" {
-		joined = path.Join(relDir, clean)
-	}
-	joined = strings.TrimPrefix(path.Clean(joined), "./")
-	variants := []string{joined, stripTypeScriptJSExt(joined)}
-	if strings.Contains(joined, "dist/") || strings.Contains(joined, "build/") {
-		srcSwap := strings.Replace(strings.Replace(joined, "dist/", "src/", 1), "build/", "src/", 1)
-		variants = append(variants, srcSwap, stripTypeScriptJSExt(srcSwap))
-	}
-	for _, v := range variants {
-		for _, suf := range sourceExtsTry {
-			probe := strings.TrimPrefix(path.Clean(v+suf), "./")
-			if fileSet[probe] {
-				roots[probe] = true
-			}
-		}
+	for _, match := range matchPathCandidates(expandPackageTargetVariants(relDir, cand), fileSet) {
+		roots[match] = true
 	}
 }

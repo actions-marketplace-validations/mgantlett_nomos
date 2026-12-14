@@ -46,11 +46,9 @@ func buildPHPTopologyIndex(absRoot string, in topologyBuildInput, files []string
 	}
 	loadComposerAutoload(absRoot, idx)
 	for _, rel := range files {
-		ext := strings.ToLower(path.Ext(rel))
-		if ext != ".php" && ext != ".phtml" {
-			continue
+		if ext := strings.ToLower(path.Ext(rel)); ext == ".php" || ext == ".phtml" {
+			indexSinglePHPFile(rel, in.nonTestSources[rel], idx)
 		}
-		indexSinglePHPFile(rel, in.nonTestSources[rel], idx)
 	}
 	return idx
 }
@@ -73,8 +71,7 @@ func loadComposerAutoload(absRoot string, idx *phpTopologyIndex) {
 	registerComposerPSRMap(parsed.Autoload.PSR4, idx.psr4)
 	registerComposerPSRMap(parsed.Autoload.PSR0, idx.psr4)
 	for _, f := range parsed.Autoload.Files {
-		clean := strings.TrimPrefix(path.Clean(filepath.ToSlash(strings.TrimSpace(f))), "./")
-		if clean != "" && clean != "." {
+		if clean := strings.TrimPrefix(path.Clean(filepath.ToSlash(strings.TrimSpace(f))), "./"); clean != "" && clean != "." {
 			idx.autoloadFiles[clean] = true
 		}
 	}
@@ -177,20 +174,13 @@ func resolvePHPImportTargets(relFile, rawImp string, idx *topologyIndexMaps) []s
 }
 
 func resolvePHPPathTarget(relFile, rawPath string, fileSet map[string]bool) []string {
-	relDir := path.Dir(relFile)
 	clean := strings.TrimPrefix(path.Clean(strings.ReplaceAll(rawPath, `\`, "/")), "./")
-	cands := []string{
-		strings.TrimPrefix(path.Clean(path.Join(relDir, clean)), "./"),
-		clean,
-		path.Join("program", clean),
-		path.Join("program/include", clean),
-	}
+	cands := []string{strings.TrimPrefix(path.Clean(path.Join(path.Dir(relFile), clean)), "./"), clean, path.Join("program", clean), path.Join("program/include", clean)}
 	var out []string
-	seen := make(map[string]bool)
+	seen := make(map[string]bool, len(cands))
 	for _, c := range cands {
 		if fileSet[c] && !seen[c] {
-			seen[c] = true
-			out = append(out, c)
+			seen[c], out = true, append(out, c)
 		}
 	}
 	return out
@@ -207,10 +197,7 @@ func resolvePHPClassOrNamespace(rawSym string, phpIdx *phpTopologyIndex, fileSet
 	if psrHits := resolvePHPPSR4Targets(rawSym, phpIdx.psr4, fileSet); len(psrHits) > 0 {
 		return psrHits
 	}
-	short := lower
-	if sep := strings.LastIndex(lower, `\`); sep >= 0 {
-		short = lower[sep+1:]
-	}
+	short := lower[strings.LastIndex(lower, `\`)+1:]
 	if files := phpIdx.shortClassFiles[short]; len(files) > 0 && len(files) <= 4 {
 		return append([]string(nil), files...)
 	}
@@ -224,14 +211,13 @@ func resolvePHPPSR4Targets(rawSym string, psr4 map[string][]string, fileSet map[
 		if prefix != "" && !strings.HasPrefix(lower, prefix+`\`) {
 			continue
 		}
-		rest := strings.TrimPrefix(strings.Trim(rawSym, `\`), `\`)
+		rest := strings.Trim(rawSym, `\`)
 		if prefix != "" {
 			rest = rest[len(prefix)+1:]
 		}
 		relPHP := strings.ReplaceAll(rest, `\`, "/") + ".php"
 		for _, psrDir := range dirs {
-			probe := strings.TrimPrefix(path.Clean(path.Join(psrDir, relPHP)), "./")
-			if fileSet[probe] {
+			if probe := strings.TrimPrefix(path.Clean(path.Join(psrDir, relPHP)), "./"); fileSet[probe] {
 				out = append(out, probe)
 			}
 		}
@@ -241,10 +227,7 @@ func resolvePHPPSR4Targets(rawSym string, psr4 map[string][]string, fileSet map[
 
 func isPHPEntrypoint(relSlash string, pidx *polyglotTopologyIndex) bool {
 	lower := strings.ToLower(relSlash)
-	if !strings.Contains(lower, "/") || lower == "public/index.php" {
-		return true
-	}
-	if pidx != nil && pidx.php != nil && pidx.php.autoloadFiles[relSlash] {
+	if !strings.Contains(lower, "/") || lower == "public/index.php" || (pidx != nil && pidx.php != nil && pidx.php.autoloadFiles[relSlash]) {
 		return true
 	}
 	segs := strings.Split(path.Dir(lower), "/")
@@ -255,9 +238,7 @@ func isPHPEntrypoint(relSlash string, pidx *polyglotTopologyIndex) bool {
 	}
 	if len(segs) >= 2 && segs[0] == "plugins" {
 		stem := strings.TrimSuffix(path.Base(lower), path.Ext(lower))
-		if stem == segs[1] || stem == "index" {
-			return true
-		}
+		return stem == segs[1] || stem == "index"
 	}
 	return false
 }

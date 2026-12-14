@@ -33,19 +33,16 @@ func CountUntrackedWorkarounds(relPath string, src []byte) int {
 
 // ScanUntrackedWorkaroundViolations returns per-line violation strings for untracked WORKAROUND/HACK/FIXME/XXX comments.
 func ScanUntrackedWorkaroundViolations(relPath string, src []byte) []string {
-	if len(src) == 0 || isTestOrFixtureFile(relPath) {
-		return nil
-	}
 	ext := strings.ToLower(filepath.Ext(relPath))
-	if !isScannableCodeExt(ext) {
+	if len(src) == 0 || isTestOrFixtureFile(relPath) || !workspace.IsCodeSourceExt(ext) {
 		return nil
 	}
 	lines := strings.Split(string(src), "\n")
-	var out []string
 	inBlock := false
+	var out []string
 	for idx, raw := range lines {
-		commentText, nextBlock := extractLineCommentBody(ext, raw, inBlock)
-		inBlock = nextBlock
+		var commentText string
+		commentText, inBlock = extractLineCommentBody(ext, raw, inBlock)
 		if label := matchUntrackedExcuse(lines, idx, ext, commentText); label != "" {
 			out = append(out, fmt.Sprintf("%s:%d: untracked_workaround_comment (%s); bind #issue, TASK-ID, or ADR ref or fix underlying workaround", filepath.ToSlash(relPath), idx+1, label))
 		}
@@ -57,20 +54,16 @@ func matchUntrackedExcuse(lines []string, idx int, ext, commentText string) stri
 	if commentText == "" {
 		return ""
 	}
-	match := excuseMarkerRe.FindStringSubmatch(commentText)
-	if len(match) < 2 || hasTrackingReference(lines, idx, ext) {
-		return ""
+	if match := excuseMarkerRe.FindStringSubmatch(commentText); len(match) >= 2 && !hasTrackingReference(lines, idx, ext) {
+		return strings.ToUpper(match[1])
 	}
-	return strings.ToUpper(match[1])
+	return ""
 }
 
 // ScanChestertonsFenceStripping rejects comment-only deletion of WORKAROUND/HACK/SAFETY/INVARIANT markers when guarded code is unchanged.
 func ScanChestertonsFenceStripping(relPath string, baseSrc, curSrc []byte) []string {
-	if len(baseSrc) == 0 || len(curSrc) == 0 || isTestOrFixtureFile(relPath) {
-		return nil
-	}
 	ext := strings.ToLower(filepath.Ext(relPath))
-	if !isScannableCodeExt(ext) {
+	if len(baseSrc) == 0 || len(curSrc) == 0 || isTestOrFixtureFile(relPath) || !workspace.IsCodeSourceExt(ext) {
 		return nil
 	}
 	if ext == ".go" {
@@ -81,10 +74,7 @@ func ScanChestertonsFenceStripping(relPath string, baseSrc, curSrc []byte) []str
 
 func isTestOrFixtureFile(relPath string) bool {
 	slash := strings.ToLower(filepath.ToSlash(relPath))
-	if strings.Contains(slash, "/testdata/") || strings.HasPrefix(slash, "testdata/") {
-		return true
-	}
-	return workspace.IsPolyglotTestPath(slash)
+	return strings.Contains(slash, "/testdata/") || strings.HasPrefix(slash, "testdata/") || workspace.IsPolyglotTestPath(slash)
 }
 
 func isScannableCodeExt(ext string) bool {
@@ -135,26 +125,20 @@ func findUnquotedSeq(line, seq string) int {
 func advanceQuoteState(ch byte, st *quoteScanState) {
 	if st.escaped {
 		st.escaped = false
-		return
-	}
-	if ch == '\\' && (st.quote == '\'' || st.quote == '"') {
+	} else if ch == '\\' && (st.quote == '\'' || st.quote == '"') {
 		st.escaped = true
-		return
-	}
-	if st.quote == 0 && (ch == '\'' || ch == '"' || ch == '`') {
+	} else if st.quote == 0 && (ch == '\'' || ch == '"' || ch == '`') {
 		st.quote = ch
-		return
-	}
-	if ch == st.quote {
+	} else if ch == st.quote {
 		st.quote = 0
 	}
 }
 
 func hasTrackingReference(lines []string, idx int, ext string) bool {
 	inBlock := false
-	for i := maxInt(0, idx-1); i <= minInt(len(lines)-1, idx+1); i++ {
-		c, next := extractLineCommentBody(ext, lines[i], inBlock)
-		inBlock = next
+	for i := max(0, idx-1); i <= min(len(lines)-1, idx+1); i++ {
+		var c string
+		c, inBlock = extractLineCommentBody(ext, lines[i], inBlock)
 		if trackingRefRe.MatchString(c) {
 			return true
 		}
@@ -162,22 +146,9 @@ func hasTrackingReference(lines []string, idx int, ext string) bool {
 	return false
 }
 
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func scanGoChestertonsFence(relSlash string, baseSrc, curSrc []byte) []string {
-	baseFset, curFset := token.NewFileSet(), token.NewFileSet()
+	baseFset := token.NewFileSet()
+	curFset := token.NewFileSet()
 	baseFile, bErr := parser.ParseFile(baseFset, relSlash, baseSrc, parser.ParseComments)
 	curFile, cErr := parser.ParseFile(curFset, relSlash, curSrc, parser.ParseComments)
 	if bErr != nil || cErr != nil || baseFile == nil || curFile == nil {
@@ -211,18 +182,21 @@ func collectGoFuncGuardCounts(fset *token.FileSet, f *ast.File) map[string]int {
 }
 
 func findOwningOrNextGoFunc(fset *token.FileSet, f *ast.File, commentLine int) string {
-	bestNext, bestDelta := "", 1000000
+	bestNext := ""
+	bestDelta := 1000000
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Name == nil {
 			continue
 		}
-		start, end := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
+		start := fset.Position(fn.Pos()).Line
+		end := fset.Position(fn.End()).Line
 		if commentLine >= start && commentLine <= end {
 			return fn.Name.Name
 		}
 		if delta := start - commentLine; delta > 0 && delta <= 6 && delta < bestDelta {
-			bestDelta, bestNext = delta, fn.Name.Name
+			bestDelta = delta
+			bestNext = fn.Name.Name
 		}
 	}
 	return bestNext

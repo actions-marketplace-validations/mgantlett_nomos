@@ -23,10 +23,8 @@ const (
 	recallDateFormat            = "2006-01-02"
 )
 
-// citedRecallFileRe matches repo-relative source, spec, and config paths containing at least one slash.
 var citedRecallFileRe = regexp.MustCompile(`(?:^|[\s` + "`" + `"'(\[,:])([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+\.(?:go|ts|tsx|js|jsx|mjs|cjs|svelte|py|rs|rb|java|kt|cs|cpp|cc|c|h|hpp|sql|cue|md|json|yaml|yml|toml|sh))`)
 
-// demoteStaleReferenceResults reduces ranking scores for recalled memories whose cited repo-anchored paths are all absent.
 func demoteStaleReferenceResults(results []*SearchResult, repoRoot string) {
 	if !isAuthoritativeRepoRoot(repoRoot) {
 		return
@@ -36,14 +34,12 @@ func demoteStaleReferenceResults(results []*SearchResult, repoRoot string) {
 		if res == nil || !memoryMatchesRepoRoot(res.Memory, cleanRoot) {
 			continue
 		}
-		absent, existing := classifyCitedRepoPaths(cleanRoot, res.Memory.Content)
-		if len(absent) > 0 && len(existing) == 0 {
+		if absent, existing := classifyCitedRepoPaths(cleanRoot, res.Memory.Content); len(absent) > 0 && len(existing) == 0 {
 			res.Score *= staleAllAbsentScoreFactor
 		}
 	}
 }
 
-// attachReferenceGroundingGuardrails attaches stale_reference and drifted_reference warnings onto ranked recall results.
 func attachReferenceGroundingGuardrails(results []*SearchResult, repoRoot string) {
 	if len(results) == 0 || !isAuthoritativeRepoRoot(repoRoot) {
 		return
@@ -52,17 +48,12 @@ func attachReferenceGroundingGuardrails(results []*SearchResult, repoRoot string
 	hasGit := hasGitRepoMarker(cleanRoot)
 	modCache := make(map[string]time.Time)
 	for _, res := range results {
-		if res == nil || !memoryMatchesRepoRoot(res.Memory, cleanRoot) {
-			continue
-		}
-		guardrails := collectReferenceGuardrails(cleanRoot, hasGit, res.Memory, modCache)
-		if len(guardrails) > 0 {
-			res.Guardrails = append(res.Guardrails, guardrails...)
+		if res != nil && memoryMatchesRepoRoot(res.Memory, cleanRoot) {
+			res.Guardrails = append(res.Guardrails, collectReferenceGuardrails(cleanRoot, hasGit, res.Memory, modCache)...)
 		}
 	}
 }
 
-// annotateStaleAxiomContent prefixes a stale-reference advisory when every cited repo-anchored path in an axiom is absent.
 func annotateStaleAxiomContent(repoRoot string, rec *Memory) string {
 	if rec == nil {
 		return ""
@@ -74,8 +65,7 @@ func annotateStaleAxiomContent(repoRoot string, rec *Memory) string {
 	if len(absent) == 0 || len(existing) > 0 {
 		return rec.Content
 	}
-	return fmt.Sprintf("[stale_ref: cited path(s) absent on disk: %s] %s",
-		formatReportedPathList(absent), rec.Content)
+	return fmt.Sprintf("[stale_ref: cited path(s) absent on disk: %s] %s", formatReportedPathList(absent), rec.Content)
 }
 
 func collectReferenceGuardrails(repoRoot string, hasGit bool, rec *Memory, modCache map[string]time.Time) []RecallGuardrail {
@@ -95,9 +85,7 @@ func collectReferenceGuardrails(repoRoot string, hasGit bool, rec *Memory, modCa
 			Kind:     rec.Kind,
 			Relation: relationDriftedReference,
 			Summary: fmt.Sprintf("Cited file(s) modified after record date (%s): %s (updated %s; re-verify before acting)",
-				rec.CreatedAt.UTC().Format(recallDateFormat),
-				formatReportedPathList(drifted),
-				latestMod.UTC().Format(recallDateFormat)),
+				rec.CreatedAt.UTC().Format(recallDateFormat), formatReportedPathList(drifted), latestMod.UTC().Format(recallDateFormat)),
 		})
 	}
 	return out
@@ -141,16 +129,11 @@ func lookupCitedFileModifiedTime(repoRoot string, hasGit bool, rel string, modCa
 }
 
 func gitLastCommitTime(repoRoot, rel string) time.Time {
-	cmd := workspace.SafeGitCommand(repoRoot, "log", "-1", "--format=%ct", "--", rel)
-	out, err := cmd.Output()
+	out, err := workspace.SafeGitCommand(repoRoot, "log", "-1", "--format=%ct", "--", rel).Output()
 	if err != nil {
 		return time.Time{}
 	}
-	raw := strings.TrimSpace(string(out))
-	if raw == "" {
-		return time.Time{}
-	}
-	sec, pErr := strconv.ParseInt(raw, 10, 64)
+	sec, pErr := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
 	if pErr != nil || sec <= 0 {
 		return time.Time{}
 	}
@@ -177,12 +160,9 @@ func extractAnchoredRepoFilePaths(repoRoot, content string) []string {
 		return nil
 	}
 	seen := make(map[string]bool, len(indices))
-	var out []string
+	out := []string(nil)
 	for _, loc := range indices {
-		if len(loc) < 4 || loc[2] < 0 || loc[3] <= loc[2] {
-			continue
-		}
-		if isInsideURLToken(content, loc[2]) {
+		if len(loc) < 4 || loc[2] < 0 || loc[3] <= loc[2] || isInsideURLToken(content, loc[2]) {
 			continue
 		}
 		rel := normalizeCitedRelPath(content[loc[2]:loc[3]])
@@ -197,30 +177,25 @@ func extractAnchoredRepoFilePaths(repoRoot, content string) []string {
 
 func isInsideURLToken(content string, start int) bool {
 	i := start
-	for i > 0 {
-		ch := content[i-1]
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '"' || ch == '\'' || ch == '(' || ch == '[' || ch == '`' {
-			break
-		}
+	for i > 0 && !strings.ContainsRune(" \t\n\r\"'([`", rune(content[i-1])) {
 		i--
 	}
 	return strings.Contains(content[i:start], "://")
 }
 
 func normalizeCitedRelPath(raw string) string {
-	clean := strings.Trim(strings.TrimSpace(raw), "`.,:;)'\"")
-	clean = strings.TrimPrefix(clean, "./")
-	if clean == "" || strings.HasPrefix(clean, "/") || strings.Contains(clean, "..") || strings.Contains(clean, "*") {
+	clean := strings.TrimPrefix(strings.Trim(strings.TrimSpace(raw), "`.,:;)'\""), "./")
+	if clean == "" || strings.HasPrefix(clean, "/") || strings.Contains(clean, "..") {
 		return ""
 	}
-	if strings.HasPrefix(clean, "worktrees/") {
+	if strings.Contains(clean, "*") || strings.HasPrefix(clean, "worktrees/") {
 		return ""
 	}
 	return clean
 }
 
 func hasExistingTopLevelDir(repoRoot, rel string) bool {
-	topSeg := strings.SplitN(rel, "/", 2)[0]
+	topSeg, _, _ := strings.Cut(rel, "/")
 	if topSeg == "" || topSeg == "." {
 		return false
 	}
@@ -238,14 +213,12 @@ func memoryMatchesRepoRoot(rec *Memory, repoRoot string) bool {
 		return false
 	}
 	memRepo := strings.ToLower(strings.TrimSpace(rec.RepoID))
-	rootRepo := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
-	return memRepo == "" || memRepo == rootRepo
+	return memRepo == "" || memRepo == strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
 }
 
 func formatReportedPathList(paths []string) string {
 	if len(paths) <= maxReportedPathsInGuardrail {
 		return strings.Join(paths, ", ")
 	}
-	extra := len(paths) - maxReportedPathsInGuardrail
-	return fmt.Sprintf("%s (+%d more)", strings.Join(paths[:maxReportedPathsInGuardrail], ", "), extra)
+	return fmt.Sprintf("%s (+%d more)", strings.Join(paths[:maxReportedPathsInGuardrail], ", "), len(paths)-maxReportedPathsInGuardrail)
 }

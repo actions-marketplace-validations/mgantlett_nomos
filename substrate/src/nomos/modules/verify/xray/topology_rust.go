@@ -17,19 +17,14 @@ var (
 )
 
 func isRustDirRootFile(rel string) bool {
-	switch strings.ToLower(path.Base(rel)) {
-	case "main.rs", "lib.rs", "mod.rs", "build.rs":
-		return true
-	default:
-		return false
-	}
+	base := strings.ToLower(path.Base(rel))
+	return base == "main.rs" || base == "lib.rs" || base == "mod.rs" || base == "build.rs"
 }
 
 func appendRustModImports(rel string, imports []string, src []byte) []string {
 	text := string(src)
 	isRoot := isRustDirRootFile(rel)
 	stem := strings.TrimSuffix(path.Base(rel), ".rs")
-
 	for _, m := range rustModDeclRe.FindAllStringSubmatch(text, -1) {
 		if len(m) < 2 {
 			continue
@@ -110,7 +105,6 @@ func resolveRustUseCandidates(relFile, trimmed, srcPre string, cargoCrates map[s
 	relDir := path.Dir(relFile)
 	isRoot := isRustDirRootFile(relFile)
 	stem := strings.TrimSuffix(path.Base(relFile), ".rs")
-
 	if strings.HasPrefix(trimmed, "super::") {
 		return resolveRustSuperCandidates(relDir, isRoot, trimmed)
 	}
@@ -123,14 +117,12 @@ func resolveRustUseCandidates(relFile, trimmed, srcPre string, cargoCrates map[s
 		return append(out, expandRustPrefixes(relDir, rest)...)
 	}
 	if strings.HasPrefix(trimmed, "crate::") {
-		rest := rustPathSegments(strings.TrimPrefix(trimmed, "crate::"))
 		base := srcPre
 		if base == "" {
 			base = "src"
 		}
-		return expandRustPrefixes(base, rest)
+		return expandRustPrefixes(base, rustPathSegments(strings.TrimPrefix(trimmed, "crate::")))
 	}
-
 	segs := rustPathSegments(trimmed)
 	if len(segs) == 0 {
 		return nil
@@ -180,12 +172,9 @@ func expandRustPrefixes(baseDir string, segs []string) []string {
 	if len(segs) == 0 {
 		return nil
 	}
-	var out []string
-	full := path.Join(baseDir, strings.Join(segs, "/"))
-	out = append(out, full)
+	out := []string{path.Join(baseDir, strings.Join(segs, "/"))}
 	if len(segs) >= 2 {
-		parent := path.Join(baseDir, strings.Join(segs[:len(segs)-1], "/"))
-		out = append(out, parent)
+		out = append(out, path.Join(baseDir, strings.Join(segs[:len(segs)-1], "/")))
 	}
 	return out
 }

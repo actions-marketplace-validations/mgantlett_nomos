@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -57,7 +58,6 @@ func ScanFunctions(targets []string, opts FunctionScanOptions) (*XrayFunctionsRe
 	rep := &XrayFunctionsReport{Passed: true}
 	var allFuncs []polyast.FunctionMetric
 	for _, absPath := range files {
-		rel := relScanPath(baseRoot, absPath)
 		lang := polyast.DetectLanguage(absPath)
 		if lang == "" {
 			continue
@@ -66,6 +66,7 @@ func ScanFunctions(targets []string, opts FunctionScanOptions) (*XrayFunctionsRe
 		if rErr != nil {
 			continue
 		}
+		rel := relScanPath(baseRoot, absPath)
 		funcs, eErr := polyast.ExtractFunctions(lang, rel, raw)
 		if eErr != nil {
 			continue
@@ -134,10 +135,12 @@ func collectFunctionScanTargets(targets []string) (string, []string, error) {
 	if len(targets) == 0 {
 		targets = []string{"."}
 	}
-	cwd, _ := os.Getwd()
+	baseRoot, cwdErr := os.Getwd()
+	if cwdErr != nil {
+		baseRoot = ""
+	}
 	seen := make(map[string]struct{})
-	var files []string
-	baseRoot := cwd
+	files := []string(nil)
 	for idx, raw := range targets {
 		abs, err := filepath.Abs(raw)
 		if err != nil {
@@ -148,9 +151,8 @@ func collectFunctionScanTargets(targets []string) (string, []string, error) {
 			return "", nil, err
 		}
 		if idx == 0 {
-			if info.IsDir() {
-				baseRoot = abs
-			} else {
+			baseRoot = abs
+			if !info.IsDir() {
 				baseRoot = filepath.Dir(abs)
 			}
 		}
@@ -172,8 +174,7 @@ func walkScanDir(dir string, files *[]string, seen map[string]struct{}) error {
 			return nil
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == "vendor" || name == "worktrees" || name == "dist" || name == "build" {
+			if shouldSkipDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -186,11 +187,10 @@ func walkScanDir(dir string, files *[]string, seen map[string]struct{}) error {
 }
 
 func appendUniquePath(files *[]string, seen map[string]struct{}, p string) {
-	if _, ok := seen[p]; ok {
-		return
+	if _, ok := seen[p]; !ok {
+		seen[p] = struct{}{}
+		*files = append(*files, p)
 	}
-	seen[p] = struct{}{}
-	*files = append(*files, p)
 }
 
 func relScanPath(baseRoot, absPath string) string {
@@ -204,13 +204,7 @@ func countRawLines(raw []byte) int {
 	if len(raw) == 0 {
 		return 0
 	}
-	n := 1
-	for _, b := range raw {
-		if b == '\n' {
-			n++
-		}
-	}
-	return n
+	return bytes.Count(raw, []byte{'\n'}) + 1
 }
 
 func buildComplexitySummaryRows(funcs []polyast.FunctionMetric) []ComplexityMetricRow {
@@ -226,8 +220,7 @@ func buildComplexitySummaryRows(funcs []polyast.FunctionMetric) []ComplexityMetr
 	}
 	rows := make([]ComplexityMetricRow, 0, len(extractors))
 	for _, ex := range extractors {
-		total, maxVal := 0, 0
-		worst := ""
+		total, maxVal, worst := 0, 0, ""
 		for _, fn := range funcs {
 			v := ex.get(fn)
 			total += v
@@ -240,7 +233,13 @@ func buildComplexitySummaryRows(funcs []polyast.FunctionMetric) []ComplexityMetr
 		if len(funcs) > 0 {
 			avg = float64(total) / float64(len(funcs))
 		}
-		rows = append(rows, ComplexityMetricRow{Metric: ex.name, Total: total, Avg: avg, Max: maxVal, Worst: worst})
+		rows = append(rows, ComplexityMetricRow{
+			Metric: ex.name,
+			Total:  total,
+			Avg:    avg,
+			Max:    maxVal,
+			Worst:  worst,
+		})
 	}
 	return rows
 }
@@ -256,27 +255,18 @@ func selectTopFunctions(funcs []polyast.FunctionMetric, limit int) []polyast.Fun
 		}
 		return sorted[i].Complexity > sorted[j].Complexity
 	})
-	if len(sorted) > limit {
-		sorted = sorted[:limit]
-	}
-	return sorted
+	return sorted[:min(len(sorted), limit)]
 }
 
 func applyFunctionOptInGates(rep *XrayFunctionsReport, funcs []polyast.FunctionMetric, opts FunctionScanOptions) {
-	if opts.MaxNPath > 0 {
-		for _, fn := range funcs {
-			if fn.NPath > opts.MaxNPath {
-				rep.Passed = false
-				rep.Violations = append(rep.Violations, fmt.Sprintf("%s:%d (%s) npath %d > %d", fn.File, fn.Line, fn.Name, fn.NPath, opts.MaxNPath))
-			}
+	for _, fn := range funcs {
+		if opts.MaxNPath > 0 && fn.NPath > opts.MaxNPath {
+			rep.Passed = false
+			rep.Violations = append(rep.Violations, fmt.Sprintf("%s:%d (%s) npath %d > %d", fn.File, fn.Line, fn.Name, fn.NPath, opts.MaxNPath))
 		}
-	}
-	if opts.BlockTrivialWrappers {
-		for _, fn := range funcs {
-			if fn.TrivialWrapper {
-				rep.Passed = false
-				rep.Violations = append(rep.Violations, fmt.Sprintf("%s:%d (%s) unexported trivial forwarding wrapper", fn.File, fn.Line, fn.Name))
-			}
+		if opts.BlockTrivialWrappers && fn.TrivialWrapper {
+			rep.Passed = false
+			rep.Violations = append(rep.Violations, fmt.Sprintf("%s:%d (%s) unexported trivial forwarding wrapper", fn.File, fn.Line, fn.Name))
 		}
 	}
 }

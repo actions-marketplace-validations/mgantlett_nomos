@@ -35,10 +35,10 @@ _run_nomos_py_suite(root, sys.argv[2:], (), True, True, 2)
 
 type boundaryMutantSite struct {
 	relPath   string
-	lineNum   int
-	offset    int
 	origOp    string
 	mutOp     string
+	lineNum   int
+	offset    int
 	origBytes []byte
 }
 
@@ -89,10 +89,7 @@ func selectRelationalBoundarySites(root string, absFiles []string, limit int) []
 		}
 	}
 	out := append(strong, weak...)
-	if len(out) > limit {
-		return out[:limit]
-	}
-	return out
+	return out[:min(len(out), limit)]
 }
 
 func isCandidateBoundaryLine(raw string) bool {
@@ -110,14 +107,16 @@ func isCandidateBoundaryLine(raw string) bool {
 
 func findAllBoundaryOpsInLine(relPath string, lineNum, lineStart int, raw string, fullData []byte) ([]boundaryMutantSite, []boundaryMutantSite) {
 	type opPair struct {
-		orig, mut string
-		strong    bool
+		orig   string
+		mut    string
+		strong bool
 	}
 	pairs := []opPair{{" <= ", " < ", true}, {" >= ", " > ", true}, {" < ", " <= ", false}, {" > ", " >= ", false}}
 	quoteSafe := stripQuotedSpansKeepLen(raw)
 	var strong, weak []boundaryMutantSite
 	for pos := 0; pos < len(quoteSafe); {
-		bestIdx, bestPair := -1, opPair{}
+		bestIdx := -1
+		bestPair := opPair{}
 		for _, p := range pairs {
 			if idx := strings.Index(quoteSafe[pos:], p.orig); idx >= 0 && (bestIdx < 0 || idx < bestIdx) {
 				bestIdx, bestPair = idx, p
@@ -126,7 +125,14 @@ func findAllBoundaryOpsInLine(relPath string, lineNum, lineStart int, raw string
 		if bestIdx < 0 {
 			break
 		}
-		site := boundaryMutantSite{relPath: relPath, lineNum: lineNum, offset: lineStart + pos + bestIdx, origOp: bestPair.orig, mutOp: bestPair.mut, origBytes: fullData}
+		site := boundaryMutantSite{
+			relPath:   relPath,
+			lineNum:   lineNum,
+			offset:    lineStart + pos + bestIdx,
+			origOp:    bestPair.orig,
+			mutOp:     bestPair.mut,
+			origBytes: fullData,
+		}
 		if bestPair.strong {
 			strong = append(strong, site)
 		} else {
@@ -146,7 +152,8 @@ func isInlineCommentStart(b []byte, i int) bool {
 
 func stripQuotedSpansKeepLen(s string) string {
 	b := []byte(s)
-	quote, escaped := byte(0), false
+	quote := byte(0)
+	escaped := false
 	for i := 0; i < len(b); i++ {
 		if escaped {
 			b[i], escaped = ' ', false
@@ -180,11 +187,7 @@ func withTempDir[T any](prefix string, fn func(string) T) (T, bool) {
 	if err != nil {
 		return zero, false
 	}
-	defer func() {
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			return
-		}
-	}()
+	defer func() { _ = os.RemoveAll(dir) }() // best-effort temp dir cleanup
 	return fn(dir), true
 }
 
@@ -218,11 +221,7 @@ func runSingleMutantCheck(ctx *vscope.VerifyContext, origRoot, tmpRoot, source s
 	if os.WriteFile(target, mutated, 0644) != nil {
 		return false
 	}
-	defer func() {
-		if wErr := os.WriteFile(target, site.origBytes, 0644); wErr != nil {
-			return
-		}
-	}()
+	defer func() { _ = os.WriteFile(target, site.origBytes, 0644) }() // best-effort restore original bytes
 	cmdCtx, cancel := context.WithTimeout(context.Background(), boundaryMutantExecTimeout)
 	defer cancel()
 	cmd := buildFastMutantTestCmd(cmdCtx, ctx, origRoot, tmpRoot, source)
@@ -245,7 +244,8 @@ func buildFastMutantTestCmd(cmdCtx context.Context, ctx *vscope.VerifyContext, o
 		}
 		return newToolchainCmd(cmdCtx, tmpRoot, bin, args, "CI=true")
 	case strings.HasPrefix(source, "Ruby"):
-		rubyBin, testFiles := firstAvailableBinary("ruby"), collectRubyUnitTestFiles(tmpRoot)
+		rubyBin := firstAvailableBinary("ruby")
+		testFiles := collectRubyUnitTestFiles(tmpRoot)
 		if rubyBin == "" || len(testFiles) == 0 {
 			return nil
 		}
@@ -328,29 +328,24 @@ func hasCSharpTestSDK(csprojPath string) bool {
 		strings.Contains(lower, "nunit") || strings.Contains(lower, "mstest")
 }
 
-// evaluateSingleDirPackageLOC enforces MaxPackageLOC across non-test source files in relDir with brownfield ratcheting.
 func evaluateSingleDirPackageLOC(ctx *vscope.VerifyContext, root, relDir string, maxPkgLOC int) string {
 	absDir := filepath.Join(root, filepath.FromSlash(relDir))
 	curLOC := sumDirNonTestSourceLOC(absDir)
 	if curLOC <= maxPkgLOC {
 		return ""
 	}
-	ratchet := vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && !ctx.Strict && !ctx.AllFiles && vscope.IsWorktreeContext(ctx, root))
-	if ratchet {
+	if isDirRatchetActive(ctx, root) {
 		if baseLOC, ok := sumBaselineDirSourceLOC(ctx, root, absDir); ok {
-			ceil := MaxInt(maxPkgLOC, baseLOC)
-			if curLOC <= ceil {
+			if ceil := MaxInt(maxPkgLOC, baseLOC); curLOC <= ceil {
 				return ""
+			} else {
+				return fmt.Sprintf("%s has %d non-test package LOC (exceeds brownfield ceiling %d, max %d) -> [1-TURN RECIPE: reduce >=%d LOC in %s via intra-package refactoring/deduplication rather than horizontal file sharding]", relDir, curLOC, ceil, maxPkgLOC, curLOC-ceil, relDir)
 			}
-			return fmt.Sprintf("%s has %d non-test package LOC (exceeds brownfield ceiling %d, max %d) -> [1-TURN RECIPE: reduce >=%d LOC in %s via intra-package refactoring/deduplication rather than horizontal file sharding]",
-				relDir, curLOC, ceil, maxPkgLOC, curLOC-ceil, relDir)
 		}
 	}
-	return fmt.Sprintf("%s has %d non-test package LOC (exceeds max %d) -> [1-TURN RECIPE: reduce >=%d LOC in %s via intra-package refactoring/deduplication rather than horizontal file sharding]",
-		relDir, curLOC, maxPkgLOC, curLOC-maxPkgLOC, relDir)
+	return fmt.Sprintf("%s has %d non-test package LOC (exceeds max %d) -> [1-TURN RECIPE: reduce >=%d LOC in %s via intra-package refactoring/deduplication rather than horizontal file sharding]", relDir, curLOC, maxPkgLOC, curLOC-maxPkgLOC, relDir)
 }
 
-// sumDirNonTestSourceLOC sums line counts of non-test source files directly inside absDir.
 func sumDirNonTestSourceLOC(absDir string) int {
 	entries, err := os.ReadDir(absDir)
 	if err != nil {
@@ -358,8 +353,7 @@ func sumDirNonTestSourceLOC(absDir string) int {
 	}
 	total := 0
 	for _, e := range entries {
-		full := filepath.Join(absDir, e.Name())
-		if !e.IsDir() && IsPolyglotTargetFile(full) {
+		if full := filepath.Join(absDir, e.Name()); !e.IsDir() && IsPolyglotTargetFile(full) {
 			if raw, rErr := os.ReadFile(full); rErr == nil {
 				total += CountBytesLines(raw)
 			}
@@ -368,30 +362,19 @@ func sumDirNonTestSourceLOC(absDir string) int {
 	return total
 }
 
-// sumBaselineDirSourceLOC sums baseline git revision line counts of non-test source files in absDir.
 func sumBaselineDirSourceLOC(ctx *vscope.VerifyContext, fallbackRoot, absDir string) (int, bool) {
-	gitRoot, baseRef, relSlash, ok := resolveBaselineGitRel(ctx, fallbackRoot, absDir)
+	gitRoot, baseRef, relSlash, names, ok := listBaselineDirSourceNames(ctx, fallbackRoot, absDir)
 	if !ok {
 		return 0, false
 	}
-	treeSpec := baseRef
-	if relSlash != "." {
-		treeSpec = baseRef + ":" + relSlash
-	}
-	out, err := workspace.RunSafeGit(gitRoot, "ls-tree", "--name-only", treeSpec)
-	if err != nil {
-		return 0, false
-	}
 	total := 0
-	for _, name := range NonEmptyLines(string(out)) {
-		if IsPolyglotTargetFile(filepath.Join(absDir, name)) {
-			fileSpec := baseRef + ":" + name
-			if relSlash != "." {
-				fileSpec = baseRef + ":" + relSlash + "/" + name
-			}
-			if raw, sErr := workspace.RunSafeGit(gitRoot, "show", fileSpec); sErr == nil {
-				total += CountBytesLines(raw)
-			}
+	for _, name := range names {
+		fileSpec := baseRef + ":" + name
+		if relSlash != "." {
+			fileSpec = baseRef + ":" + relSlash + "/" + name
+		}
+		if raw, sErr := workspace.RunSafeGit(gitRoot, "show", fileSpec); sErr == nil {
+			total += CountBytesLines(raw)
 		}
 	}
 	return total, true

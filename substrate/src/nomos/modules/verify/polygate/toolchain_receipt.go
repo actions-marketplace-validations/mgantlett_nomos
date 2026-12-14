@@ -71,7 +71,7 @@ func resolveSnapshotGitDir(ctx *vscope.VerifyContext, root string) string {
 		return ""
 	}
 	if abs, err := filepath.Abs(cand); err == nil {
-		return filepath.Clean(abs)
+		cand = abs
 	}
 	return filepath.Clean(cand)
 }
@@ -80,14 +80,14 @@ func canonicalTargetRelPath(gitDir, targetDir string) string {
 	if targetDir == "" {
 		return "."
 	}
-	absTarget := targetDir
 	if abs, err := filepath.Abs(targetDir); err == nil {
-		absTarget = abs
+		targetDir = abs
 	}
-	if rel, err := filepath.Rel(gitDir, filepath.Clean(absTarget)); err == nil && !strings.HasPrefix(rel, "..") {
+	cleanTarget := filepath.Clean(targetDir)
+	if rel, err := filepath.Rel(gitDir, cleanTarget); err == nil && !strings.HasPrefix(rel, "..") {
 		return filepath.ToSlash(rel)
 	}
-	return filepath.ToSlash(filepath.Clean(absTarget))
+	return filepath.ToSlash(cleanTarget)
 }
 
 func loadCommittedTreeEntries(gitDir string) (map[string]string, int, bool) {
@@ -98,11 +98,12 @@ func loadCommittedTreeEntries(gitDir string) (map[string]string, int, bool) {
 	entries := make(map[string]string)
 	oidHexLen := 40
 	for _, tok := range strings.Split(string(out), "\x00") {
-		tabIdx := strings.IndexByte(tok, '\t')
-		if tabIdx <= 0 {
+		left, right, ok := strings.Cut(tok, "\t")
+		if !ok || left == "" {
 			continue
 		}
-		meta, rel := strings.Fields(tok[:tabIdx]), filepath.ToSlash(tok[tabIdx+1:])
+		meta := strings.Fields(left)
+		rel := filepath.ToSlash(right)
 		if len(meta) < 3 || isTransientSnapshotRelPath(rel) {
 			continue
 		}
@@ -209,12 +210,8 @@ func loadToolchainReceipt(snapshotKey string) *ToolchainSuiteReceipt {
 	if len(snapshotKey) != 64 {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(config.GetNomosVerifyCacheDir(), snapshotKey+".json"))
-	if err != nil {
-		return nil
-	}
 	var rec ToolchainSuiteReceipt
-	if json.Unmarshal(data, &rec) != nil || rec.SnapshotSHA256 != snapshotKey {
+	if data, err := os.ReadFile(filepath.Join(config.GetNomosVerifyCacheDir(), snapshotKey+".json")); err != nil || json.Unmarshal(data, &rec) != nil || rec.SnapshotSHA256 != snapshotKey {
 		return nil
 	}
 	return &rec
@@ -225,14 +222,9 @@ func saveToolchainReceipt(snapshotKey string, rec *ToolchainSuiteReceipt) {
 		return
 	}
 	cacheDir := config.GetNomosVerifyCacheDir()
-	data, err := json.Marshal(rec)
-	if err == nil && os.MkdirAll(cacheDir, 0755) == nil && os.WriteFile(filepath.Join(cacheDir, snapshotKey+".json"), data, 0644) == nil {
-		pruneVerifyReceiptCache(cacheDir)
+	if data, err := json.Marshal(rec); err == nil && os.MkdirAll(cacheDir, 0755) == nil && os.WriteFile(filepath.Join(cacheDir, snapshotKey+".json"), data, 0644) == nil {
+		vscope.PruneOldestCacheFiles(cacheDir, maxCachedReceipts)
 	}
-}
-
-func pruneVerifyReceiptCache(cacheDir string) {
-	vscope.PruneOldestCacheFiles(cacheDir, maxCachedReceipts)
 }
 
 func prepareGoCoverProfileRunPath(root string) string {
@@ -246,8 +238,8 @@ func prepareGoCoverProfileRunPath(root string) string {
 }
 
 func cleanupRunCoverProfile(runProfilePath string) {
-	if runProfilePath != "" && os.Remove(runProfilePath) != nil {
-		return
+	if runProfilePath != "" {
+		_ = os.Remove(runProfilePath) // best-effort temp coverprofile cleanup
 	}
 }
 
@@ -267,9 +259,7 @@ func persistGoCoverProfile(ctx *vscope.VerifyContext, root, runProfilePath strin
 		}
 	}
 	if os.MkdirAll(filepath.Dir(destPath), 0755) == nil {
-		if wErr := os.WriteFile(destPath, runBytes, 0644); wErr != nil {
-			return
-		}
+		_ = os.WriteFile(destPath, runBytes, 0644) // best-effort persist merged coverprofile
 	}
 }
 
@@ -288,7 +278,8 @@ func loadBaselineCoverProfileBytes(ctx *vscope.VerifyContext, root, destPath str
 
 // MergeGoCoverProfiles overlays updated file block entries onto an existing Go coverprofile.
 func MergeGoCoverProfiles(base, overlay []byte) []byte {
-	overlayCov, baseCov := parseCoverProfileLines(string(overlay)), parseCoverProfileLines(string(base))
+	overlayCov := parseCoverProfileLines(string(overlay))
+	baseCov := parseCoverProfileLines(string(base))
 	modeLine := overlayCov.mode
 	if modeLine == "" {
 		modeLine = baseCov.mode

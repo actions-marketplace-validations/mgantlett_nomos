@@ -75,11 +75,15 @@ func partitionUpstreamFiles(ctx *vscope.VerifyContext, root string, metrics []as
 	var baseSnaps []upstreamBaseSnapshot
 	for _, m := range metrics {
 		absPath := filepath.Join(root, m.Name)
-		baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath)
-		if !ok {
+		if baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath); !ok {
 			newFiles[filepath.ToSlash(m.Name)] = true
 		} else if curBytes, err := os.ReadFile(absPath); err == nil && !bytes.Equal(curBytes, baseBytes) {
-			baseSnaps = append(baseSnaps, upstreamBaseSnapshot{rel: filepath.ToSlash(m.Name), absPath: absPath, baseBytes: baseBytes, curBytes: curBytes})
+			baseSnaps = append(baseSnaps, upstreamBaseSnapshot{
+				rel:       filepath.ToSlash(m.Name),
+				absPath:   absPath,
+				baseBytes: baseBytes,
+				curBytes:  curBytes,
+			})
 		}
 	}
 	return newFiles, baseSnaps
@@ -110,20 +114,16 @@ func ResolveGitAuthorEmail(ctx *vscope.VerifyContext, root string) string {
 	if gitRoot == "" {
 		gitRoot = root
 	}
-	out, err := workspace.RunSafeGit(gitRoot, "config", "user.email")
-	if err != nil {
-		return ""
+	if out, err := workspace.RunSafeGit(gitRoot, "config", "user.email"); err == nil {
+		return strings.TrimSpace(string(out))
 	}
-	return strings.TrimSpace(string(out))
+	return ""
 }
 
 // CheckNetNewCopyrightEmail flags mismatched third-party copyright emails in leading header comments.
 func CheckNetNewCopyrightEmail(rel string, content []byte, gitEmail string) string {
 	lines := strings.SplitN(string(content), "\n", 16)
-	if len(lines) > 15 {
-		lines = lines[:15]
-	}
-	for _, raw := range lines {
+	for _, raw := range lines[:min(15, len(lines))] {
 		line := strings.TrimSpace(raw)
 		if isCommentHeaderPrefix(line) && strings.Contains(strings.ToLower(line), "copyright") {
 			if m := copyrightEmailRe.FindStringSubmatch(line); len(m) >= 2 {
@@ -147,7 +147,14 @@ func CheckGoSwitchDefaultOrder(node *ast.File, fset *token.FileSet, relPath stri
 	}
 	var violations []string
 	ast.Inspect(node, func(n ast.Node) bool {
-		if body := extractSwitchBody(n); body != nil {
+		var body *ast.BlockStmt
+		switch s := n.(type) {
+		case *ast.SwitchStmt:
+			body = s.Body
+		case *ast.TypeSwitchStmt:
+			body = s.Body
+		}
+		if body != nil {
 			for i, stmt := range body.List {
 				if cc, ok := stmt.(*ast.CaseClause); ok && cc.List == nil && i < len(body.List)-1 {
 					violations = append(violations, fmt.Sprintf("%s:%d: non-terminal default clause in switch block (move default: to final branch)", filepath.ToSlash(relPath), fset.Position(cc.Case).Line))
@@ -159,17 +166,6 @@ func CheckGoSwitchDefaultOrder(node *ast.File, fset *token.FileSet, relPath stri
 	return violations
 }
 
-func extractSwitchBody(n ast.Node) *ast.BlockStmt {
-	switch s := n.(type) {
-	case *ast.SwitchStmt:
-		return s.Body
-	case *ast.TypeSwitchStmt:
-		return s.Body
-	default:
-		return nil
-	}
-}
-
 // EvaluateGoSwitchIdiomViolations walks target Go files and flags non-terminal default clauses.
 func EvaluateGoSwitchIdiomViolations(ctx *vscope.VerifyContext, root string) []string {
 	var violations []string
@@ -177,8 +173,7 @@ func EvaluateGoSwitchIdiomViolations(ctx *vscope.VerifyContext, root string) []s
 		if wErr != nil || info == nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0)
-		if pErr == nil && node != nil {
+		if fset, node, pErr := vscope.MemoizedParseGoFile(ctx, path, 0); pErr == nil && node != nil {
 			rel := RelativeOrFullPath(root, path)
 			violations = append(violations, FilterNetNewLineViolations(ctx, root, path, CheckGoSwitchDefaultOrder(node, fset, rel), func(baseBytes []byte) []string {
 				bFset := token.NewFileSet()
@@ -190,9 +185,7 @@ func EvaluateGoSwitchIdiomViolations(ctx *vscope.VerifyContext, root string) []s
 		}
 		return nil
 	})
-	if walkErr != nil {
-		return violations
-	}
+	_ = walkErr // best-effort walk; return collected switch-idiom violations
 	return violations
 }
 
@@ -255,19 +248,20 @@ func evaluateSingleFileArityRatchet(ctx *vscope.VerifyContext, root, rel string,
 	if err != nil || len(src) == 0 {
 		return nil
 	}
-	allowed, allowedNest, allowedCog := maxParams, astdebt.MaxFunctionNesting, astdebt.DefaultMaxCognitiveComplexity(rel)
+	allowed := maxParams
+	allowedNest := astdebt.MaxFunctionNesting
+	allowedCog := astdebt.DefaultMaxCognitiveComplexity(rel)
 	if baseBytes, ok := LoadBaselineFileBytes(ctx, root, absPath); ok {
 		if !vscope.IsWorktreeContext(ctx, root) && bytes.Equal(src, baseBytes) {
 			return nil
 		}
 		if baseMaxP, baseMaxN, baseHighA, baseDeepN := astdebt.SummarizeFileArityAndNesting(rel, baseBytes, maxParams, astdebt.MaxFunctionNesting); baseHighA >= 0 && baseDeepN >= 0 {
-			allowed = MaxInt(maxParams, baseMaxP)
-			allowedNest = MaxInt(astdebt.MaxFunctionNesting, baseMaxN)
+			allowed = max(maxParams, baseMaxP)
+			allowedNest = max(astdebt.MaxFunctionNesting, baseMaxN)
 		}
-		allowedCog = MaxInt(allowedCog, astdebt.MaxFileCognitiveComplexity(rel, baseBytes))
+		allowedCog = max(allowedCog, astdebt.MaxFileCognitiveComplexity(rel, baseBytes))
 	}
-	out := astdebt.EvaluateParameterArityViolations(rel, src, allowed)
-	out = append(out, astdebt.EvaluatePolyglotNestingViolations(rel, src, allowedNest)...)
+	out := append(astdebt.EvaluateParameterArityViolations(rel, src, allowed), astdebt.EvaluatePolyglotNestingViolations(rel, src, allowedNest)...)
 	return append(out, astdebt.EvaluatePolyglotCognitiveViolations(rel, src, allowedCog)...)
 }
 

@@ -130,10 +130,9 @@ func inspectGoStructUntypedFields(fset *token.FileSet, rel, typeName string, exp
 			fieldIdent = f.Names[0].Name
 		}
 		fields[jsonKey] = true
-		pos := fset.Position(f.Pos())
 		out = append(out, BoundaryDriftFinding{
 			File:   rel,
-			Line:   pos.Line,
+			Line:   fset.Position(f.Pos()).Line,
 			Kind:   KindUntypedBoundaryRead,
 			Symbol: typeName + "." + fieldIdent,
 			Detail: fmt.Sprintf("contract %s.%s exposes untyped map[string]any wire field %q", typeName, fieldIdent, jsonKey),
@@ -150,8 +149,7 @@ func isGoUntypedStringMap(expr ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	keyIdent, ok := mp.Key.(*ast.Ident)
-	if !ok || keyIdent.Name != "string" {
+	if keyIdent, ok := mp.Key.(*ast.Ident); !ok || keyIdent.Name != "string" {
 		return false
 	}
 	if valIdent, ok := mp.Value.(*ast.Ident); ok && valIdent.Name == "any" {
@@ -163,26 +161,23 @@ func isGoUntypedStringMap(expr ast.Expr) bool {
 
 func scanTSUntypedDTOEscapes(rel, text string, fields map[string]bool) []BoundaryDriftFinding {
 	var out []BoundaryDriftFinding
-	matches := tsExportContractBlockRe.FindAllStringSubmatchIndex(text, -1)
-	for _, idx := range matches {
+	for _, idx := range tsExportContractBlockRe.FindAllStringSubmatchIndex(text, -1) {
 		typeName, body, bodyStart := extractTSBlockMatch(text, idx)
 		if !hasContractTypeSuffix(typeName) {
 			continue
 		}
 		baseLine := 1 + strings.Count(text[:bodyStart], "\n")
 		for offset, line := range strings.Split(body, "\n") {
-			sub := tsUntypedRecordFieldRe.FindStringSubmatch(line)
-			if len(sub) < 2 || isExemptOpenSchemaField(sub[1]) {
-				continue
+			if sub := tsUntypedRecordFieldRe.FindStringSubmatch(line); len(sub) >= 2 && !isExemptOpenSchemaField(sub[1]) {
+				fields[sub[1]] = true
+				out = append(out, BoundaryDriftFinding{
+					File:   rel,
+					Line:   baseLine + offset,
+					Kind:   KindUntypedBoundaryRead,
+					Symbol: typeName + "." + sub[1],
+					Detail: fmt.Sprintf("contract %s.%s uses untyped Record<string, any|unknown> escape hatch", typeName, sub[1]),
+				})
 			}
-			fields[sub[1]] = true
-			out = append(out, BoundaryDriftFinding{
-				File:   rel,
-				Line:   baseLine + offset,
-				Kind:   KindUntypedBoundaryRead,
-				Symbol: typeName + "." + sub[1],
-				Detail: fmt.Sprintf("contract %s.%s uses untyped Record<string, any|unknown> escape hatch", typeName, sub[1]),
-			})
 		}
 	}
 	return out
@@ -200,10 +195,9 @@ func scanPyUntypedDTOEscapes(rel, text string, fields map[string]bool) []Boundar
 	activeClass := ""
 	for i, line := range strings.Split(text, "\n") {
 		if m := pyClassHeaderRe.FindStringSubmatch(line); len(m) == 2 {
+			activeClass = ""
 			if hasContractTypeSuffix(m[1]) {
 				activeClass = m[1]
-			} else {
-				activeClass = ""
 			}
 			continue
 		}
@@ -228,27 +222,21 @@ func scanPyUntypedDTOEscapes(rel, text string, fields map[string]bool) []Boundar
 	return out
 }
 
-func isPhantomWireConsumerExt(ext string) bool {
-	return workspace.IsWebScriptOrSvelteExt(ext) || ext == ".py"
-}
-
 func scanFilePhantomWireKeys(rel string, data []byte, wireKeys, quotedSnake, untypedDTOFields map[string]bool) []BoundaryDriftFinding {
-	if !isPhantomWireConsumerExt(strings.ToLower(filepath.Ext(rel))) {
+	ext := strings.ToLower(filepath.Ext(rel))
+	if !workspace.IsWebScriptOrSvelteExt(ext) && ext != ".py" {
 		return nil
 	}
 	text := string(data)
-	vars := collectUntypedConsumerVars(text, untypedDTOFields)
-	if len(vars) == 0 {
+	varSet := collectUntypedConsumerVarSet(text, untypedDTOFields)
+	if len(varSet) == 0 {
 		return nil
-	}
-	varSet := make(map[string]bool, len(vars))
-	for _, v := range vars {
-		varSet[v] = true
 	}
 	var out []BoundaryDriftFinding
 	seen := make(map[string]bool)
 	for _, idx := range varSnakePropAccessRe.FindAllStringSubmatchIndex(text, -1) {
-		varName, key := text[idx[2]:idx[3]], text[idx[4]:idx[5]]
+		varName := text[idx[2]:idx[3]]
+		key := text[idx[4]:idx[5]]
 		if !varSet[varName] || wireKeys[key] || quotedSnake[key] {
 			continue
 		}
@@ -258,19 +246,22 @@ func scanFilePhantomWireKeys(rel string, data []byte, wireKeys, quotedSnake, unt
 		}
 		line := 1 + strings.Count(text[:idx[0]], "\n")
 		dedup := fmt.Sprintf("%d:%s.%s", line, varName, key)
-		if seen[dedup] {
-			continue
+		if !seen[dedup] {
+			seen[dedup] = true
+			out = append(out, BoundaryDriftFinding{
+				File:       rel,
+				Line:       line,
+				Kind:       KindPhantomWireKey,
+				Symbol:     varName + "." + key,
+				ClosestTag: closest,
+				Detail:     fmt.Sprintf("untyped read %s.%s matches 0 declared wire keys", varName, key),
+			})
 		}
-		seen[dedup] = true
-		out = append(out, BoundaryDriftFinding{
-			File: rel, Line: line, Kind: KindPhantomWireKey, Symbol: varName + "." + key,
-			ClosestTag: closest, Detail: fmt.Sprintf("untyped read %s.%s matches 0 declared wire keys", varName, key),
-		})
 	}
 	return out
 }
 
-func collectUntypedConsumerVars(text string, untypedDTOFields map[string]bool) []string {
+func collectUntypedConsumerVarSet(text string, untypedDTOFields map[string]bool) map[string]bool {
 	set := make(map[string]bool)
 	for _, m := range untypedParamDeclRe.FindAllStringSubmatch(text, -1) {
 		set[m[1]] = true
@@ -283,12 +274,7 @@ func collectUntypedConsumerVars(text string, untypedDTOFields map[string]bool) [
 			set[m[1]] = true
 		}
 	}
-	out := make([]string, 0, len(set))
-	for v := range set {
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
+	return set
 }
 
 func findClosestStemWireKey(candidate string, wireKeys map[string]bool) string {

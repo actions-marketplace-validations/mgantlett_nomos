@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -101,10 +100,7 @@ func isNoScopeGateMessage(lowMsg string) bool {
 	if strings.Contains(lowMsg, "skipping ") || strings.Contains(lowMsg, "0 files scanned") {
 		return true
 	}
-	if strings.Contains(lowMsg, "no ") && (strings.Contains(lowMsg, "scope") || strings.Contains(lowMsg, "files in scope") || strings.Contains(lowMsg, "target files")) {
-		return true
-	}
-	return false
+	return strings.Contains(lowMsg, "no ") && (strings.Contains(lowMsg, "scope") || strings.Contains(lowMsg, "files in scope") || strings.Contains(lowMsg, "target files"))
 }
 
 func sensorToExecutionScope(sensor string) string {
@@ -125,10 +121,9 @@ func sensorToExecutionScope(sensor string) string {
 func SummarizeSensors(results []*vscope.GateResult) map[string]int {
 	summary := make(map[string]int)
 	for _, r := range results {
-		if r == nil || r.ExecutionScope == "" {
-			continue
+		if r != nil && r.ExecutionScope != "" {
+			summary[r.ExecutionScope]++
 		}
-		summary[r.ExecutionScope]++
 	}
 	if len(summary) == 0 {
 		return nil
@@ -159,16 +154,16 @@ func ScanUnindexedExtensions(root string) []string {
 		if visited > 12000 {
 			return filepath.SkipAll
 		}
-		ext := strings.ToLower(filepath.Ext(d.Name()))
-		if unindexedCodeExts[ext] {
+		if ext := strings.ToLower(filepath.Ext(d.Name())); unindexedCodeExts[ext] {
 			found[ext] = true
 		}
 		return nil
 	})
-	if walkErr != nil {
-		return sortedKeys(found)
+	_ = walkErr // best-effort walk; return discovered extensions
+	if len(found) == 0 {
+		return nil
 	}
-	return sortedKeys(found)
+	return sortedMapStringKeys(found)
 }
 
 func shouldSkipScanDir(path, root, name string) bool {
@@ -182,18 +177,6 @@ func shouldSkipScanDir(path, root, name string) bool {
 	return lower == "testdata" || lower == "fixtures" || workspace.IsIgnoredScanDir(name)
 }
 
-func sortedKeys(m map[string]bool) []string {
-	if len(m) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // FormatSensorSummaryLine renders a compact human summary of gate sensor modes and unindexed extensions.
 // @intent nomos_intent_traceability_spec.md #PipelineReport
 func FormatSensorSummaryLine(summary map[string]int, unindexed []string) string {
@@ -204,13 +187,9 @@ func FormatSensorSummaryLine(summary map[string]int, unindexed []string) string 
 		key   string
 		label string
 	}{
-		{ScopeASTVerified, "ast"},
-		{ScopeRuntimeVerified, "runtime"},
-		{ScopeStructuralVerified, "structural"},
-		{ScopeBoundedHeuristic, "heuristic"},
-		{ScopeNoFilesInScope, "out-of-scope"},
-		{ScopeNotApplicable, "n/a"},
-		{ScopeConfigDisabled, "disabled"},
+		{ScopeASTVerified, "ast"}, {ScopeRuntimeVerified, "runtime"}, {ScopeStructuralVerified, "structural"},
+		{ScopeBoundedHeuristic, "heuristic"}, {ScopeNoFilesInScope, "out-of-scope"},
+		{ScopeNotApplicable, "n/a"}, {ScopeConfigDisabled, "disabled"},
 	}
 	var parts []string
 	for _, item := range order {

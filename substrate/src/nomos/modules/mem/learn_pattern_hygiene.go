@@ -89,8 +89,8 @@ func groupZeroRecallPatternsByScope(all []*Memory, normRepo string) map[string][
 // DismissStaleRepoMemories executes SweepStaleRepoMemories and returns the itemized tombstoned records (@intent: #Memory).
 func DismissStaleRepoMemories(store *Store, repoRoot, repoID string, now time.Time) []*Memory {
 	dismissed, rep := SweepStaleRepoMemories(store, repoRoot, repoID, now)
-	if rep.DeadPatternsTombstoned == 0 && rep.DeadScopesTombstoned == 0 && rep.ExpiredTestsTombstoned == 0 {
-		return dismissed
+	if len(dismissed) == 0 && rep.DeadScopesTombstoned == 0 {
+		return nil
 	}
 	return dismissed
 }
@@ -98,15 +98,13 @@ func DismissStaleRepoMemories(store *Store, repoRoot, repoID string, now time.Ti
 func sweepStalePatternsWithReceipts(
 	store *Store,
 	all []*Memory,
-	repoRoot, normRepo string,
+	repoRoot string,
+	normRepo string,
 	rep *PitfallHygieneReport,
 ) []*Memory {
 	var dismissed []*Memory
 	for _, m := range all {
-		if m == nil || m.Kind != KindPattern || m.Status != StatusActive {
-			continue
-		}
-		if strings.ToLower(strings.TrimSpace(m.RepoID)) != normRepo {
+		if m == nil || m.Kind != KindPattern || m.Status != StatusActive || strings.ToLower(strings.TrimSpace(m.RepoID)) != normRepo {
 			continue
 		}
 		if !isStaleRepoPattern(repoRoot, m) && !isAstCeilingHabitPattern(m) {
@@ -120,8 +118,6 @@ func sweepStalePatternsWithReceipts(
 	return dismissed
 }
 
-// isStaleRepoPattern returns true when a non-habit pattern:<scope> targets a deleted directory
-// or when every file listed in its files=[...]/tests=[...] blueprint has been deleted from disk.
 func isStaleRepoPattern(repoRoot string, m *Memory) bool {
 	if m == nil || m.Kind != KindPattern {
 		return false
@@ -134,57 +130,42 @@ func isStaleRepoPattern(repoRoot string, m *Memory) bool {
 		return true
 	}
 	listed := extractBlueprintFileList(m.Content)
-	if len(listed) == 0 {
-		return false
-	}
-	return !anyBlueprintFileExists(repoRoot, scope, listed)
+	return len(listed) > 0 && !anyBlueprintFileExists(repoRoot, scope, listed)
 }
 
-// isStaleRepoPatternForRoots checks whether a pattern scope or file blueprint is missing across trunk and any active task worktree.
-func isStaleRepoPatternForRoots(roots []string, m *Memory) bool {
+func isStaleAcrossRoots(roots []string, check func(string) bool) bool {
 	if len(roots) == 0 {
 		return false
 	}
 	for _, root := range roots {
-		if !isStaleRepoPattern(root, m) {
+		if !check(root) {
 			return false
 		}
 	}
 	return true
 }
 
-// isAstCeilingHabitPattern identifies legacy pattern:habit:* rows minted for AST file/complexity ceilings.
+func isStaleRepoPatternForRoots(roots []string, m *Memory) bool {
+	return isStaleAcrossRoots(roots, func(root string) bool { return isStaleRepoPattern(root, m) })
+}
+
 func isAstCeilingHabitPattern(m *Memory) bool {
 	if m == nil || m.Kind != KindPattern {
 		return false
 	}
 	lower := strings.ToLower(strings.TrimSpace(m.Topic))
-	if !strings.HasPrefix(lower, habitTopicPrefix) {
-		return false
-	}
-	return isAstCeilingGateSlug(strings.TrimPrefix(lower, habitTopicPrefix))
+	return strings.HasPrefix(lower, habitTopicPrefix) && isAstCeilingGateSlug(strings.TrimPrefix(lower, habitTopicPrefix))
 }
 
-// isStaleRepoPitfallScope returns true when a pitfall or dead_end targets a missing directory, absent Trap file, or healed ceiling.
 func isStaleRepoPitfallScope(repoRoot string, m *Memory) bool {
 	if m == nil {
 		return false
 	}
-	scope := extractScopeFromPitfallOrDeadEndTopic(m.Topic)
-	return isMissingRepoScopeDir(repoRoot, scope) || isPitfallDeletedOrHealedOnDisk(repoRoot, m)
+	return isMissingRepoScopeDir(repoRoot, extractScopeFromPitfallOrDeadEndTopic(m.Topic)) || isPitfallDeletedOrHealedOnDisk(repoRoot, m)
 }
 
-// isStaleRepoPitfallScopeForRoots checks whether a pitfall or dead_end scope is missing across trunk and any active task worktree.
 func isStaleRepoPitfallScopeForRoots(roots []string, m *Memory) bool {
-	if len(roots) == 0 {
-		return false
-	}
-	for _, root := range roots {
-		if !isStaleRepoPitfallScope(root, m) {
-			return false
-		}
-	}
-	return true
+	return isStaleAcrossRoots(roots, func(root string) bool { return isStaleRepoPitfallScope(root, m) })
 }
 
 // resolveLiveRecallRoots returns authoritative repository and active worktree directories to check during read-time recall.

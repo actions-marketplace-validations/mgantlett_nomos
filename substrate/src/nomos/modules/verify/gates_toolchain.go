@@ -44,10 +44,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 		if pErr != nil || node == nil {
 			return nil
 		}
-		rel, rErr := filepath.Rel(root, path)
-		if rErr != nil {
-			rel = path
-		}
+		rel := polygate.RelativeOrFullPath(root, path)
 		var fileViolations []string
 		sensorsummary.CheckGoUncheckedErrorsInFile(node, fset, rel, &fileViolations)
 		violations = append(violations, polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
@@ -65,13 +62,7 @@ func (g *UncheckedErrorsGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 	if err != nil {
 		return nil, types.NewNomosError(types.ErrCodeCore, "unchecked error walk failed: %v", err)
 	}
-	return vscope.NewGateOutcome(
-		vscope.GateIdentity{Name: g.Name()},
-		violations,
-		"zero unchecked error suppressions detected",
-		"unchecked error discard(s)",
-		"handle errors explicitly instead of discarding with blank identifier `_` (Law 7)",
-	), nil
+	return vscope.NewGateOutcome(vscope.GateIdentity{Name: g.Name()}, violations, "zero unchecked error suppressions detected", "unchecked error discard(s)", "handle errors explicitly instead of discarding with blank identifier `_` (Law 7)"), nil
 }
 
 func evaluatePolyglotUncheckedFile(ctx *vscope.VerifyContext, root, path string) []string {
@@ -80,11 +71,7 @@ func evaluatePolyglotUncheckedFile(ctx *vscope.VerifyContext, root, path string)
 	if err != nil {
 		return nil
 	}
-	rel, rErr := filepath.Rel(root, path)
-	if rErr != nil {
-		rel = path
-	}
-	rel = filepath.ToSlash(rel)
+	rel := filepath.ToSlash(polygate.RelativeOrFullPath(root, path))
 	cur := astdebt.CheckPolyglotUncheckedErrors(ext, rel, raw)
 	return polygate.FilterNetNewLineViolations(ctx, root, path, cur, func(baseBytes []byte) []string {
 		return astdebt.CheckPolyglotUncheckedErrors(ext, rel, baseBytes)
@@ -162,12 +149,10 @@ func formatGoToolchainStackLabel(rec *polygate.ToolchainSuiteReceipt) string {
 }
 
 func resolveGoTargetDir(root string) string {
-	subDir := filepath.Join(root, "substrate")
-	if fi, err := os.Stat(filepath.Join(subDir, "go.mod")); err == nil && !fi.IsDir() {
-		return subDir
-	}
-	if fi, err := os.Stat(filepath.Join(root, "go.mod")); err == nil && !fi.IsDir() {
-		return root
+	for _, dir := range []string{filepath.Join(root, "substrate"), root} {
+		if vscope.FileExists(filepath.Join(dir, "go.mod")) {
+			return dir
+		}
 	}
 	return ""
 }
@@ -225,19 +210,14 @@ func CountCorpusMagicStringGroups(sources map[string][]byte, maxDup int) int {
 	}
 	dirFiles, dirs := groupCorpusFilesByDir(sources)
 	workers := min(max(runtime.GOMAXPROCS(0), 1), max(len(dirs), 1))
-	var total atomic.Int64
-	var cursor atomic.Int64
+	var total, cursor atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(workers)
-	for w := 0; w < workers; w++ {
+	for range workers {
 		go func() {
 			defer wg.Done()
 			fset := token.NewFileSet()
-			for {
-				i := int(cursor.Add(1) - 1)
-				if i >= len(dirs) {
-					return
-				}
+			for i := int(cursor.Add(1) - 1); i < len(dirs); i = int(cursor.Add(1) - 1) {
 				total.Add(int64(countSingleDirMagicClusters(fset, dirFiles[dirs[i]], sources, maxDup)))
 			}
 		}()

@@ -21,7 +21,7 @@ var (
 		"__main__.py": true, "main.py": true, "app.py": true, "cli.py": true,
 		"manage.py": true, "wsgi.py": true, "asgi.py": true, "setup.py": true,
 	}
-	rustEntryBases = map[string]bool{"main.rs": true, "lib.rs": true, "build.rs": true}
+	rustEntryBases   = map[string]bool{"main.rs": true, "lib.rs": true, "build.rs": true}
 	webHookBases     = map[string]bool{"service-worker.ts": true, "service-worker.js": true, "middleware.ts": true}
 	jsModuleSyntaxRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\b|\b(?:module\.exports|exports\.[A-Za-z_$]|require\s*\(|define\s*\()`)
 )
@@ -31,17 +31,14 @@ func buildTopologyGraphState(in topologyBuildInput) *topologyGraphState {
 	adj := buildPolyglotAdjacency(in, files, idx)
 	inDeg, outDeg := computeGraphDegrees(files, adj)
 	manifestEntries := discoverManifestEntrypoints(in.absRoot, idx.fileSet)
-	prodRoots := discoverProductionRoots(in, files, idx, inDeg, manifestEntries)
-	auxReach := computeTestSuiteReachability(in, idx, adj)
-
 	return &topologyGraphState{
 		files:        files,
 		fileSet:      idx.fileSet,
 		adj:          adj,
 		inDegree:     inDeg,
 		outDegree:    outDeg,
-		prodRoots:    prodRoots,
-		auxTestReach: auxReach,
+		prodRoots:    discoverProductionRoots(in, files, idx, inDeg, manifestEntries),
+		auxTestReach: computeTestSuiteReachability(in, idx, adj),
 	}
 }
 
@@ -50,30 +47,28 @@ func buildTopologyIndexes(in topologyBuildInput) ([]string, *topologyIndexMaps) 
 	fileSet := make(map[string]bool, len(in.nonTestSources))
 	dirToFiles := make(map[string][]string)
 	stemIndex := make(map[string][]string)
-
 	for rel := range in.nonTestSources {
 		files = append(files, rel)
 		fileSet[rel] = true
 		d := path.Dir(rel)
 		dirToFiles[d] = append(dirToFiles[d], rel)
-		baseStem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
-		stemIndex[baseStem] = append(stemIndex[baseStem], rel)
+		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+		stemIndex[stem] = append(stemIndex[stem], rel)
 	}
 	sort.Strings(files)
 	for d := range dirToFiles {
 		sort.Strings(dirToFiles[d])
 	}
-	idx := &topologyIndexMaps{
+	return files, &topologyIndexMaps{
 		fileSet:      fileSet,
 		dirToFiles:   dirToFiles,
+		stemIndex:    stemIndex,
 		goPkgDirs:    indexGoModulePackages(in.absRoot, dirToFiles),
 		goAnchor:     selectGoPackageAnchors(dirToFiles, in.hotspotsByFile),
 		cargoCrates:  indexCargoWorkspaceCrates(in.absRoot, files),
 		jsWorkspaces: indexJSWorkspacePackages(in.absRoot, fileSet),
 		poly:         buildPolyglotTopologyIndex(in, files),
-		stemIndex:    stemIndex,
 	}
-	return files, idx
 }
 
 func computeGraphDegrees(files []string, adj map[string][]string) (map[string]int, map[string]int) {
@@ -98,23 +93,24 @@ func discoverProductionRoots(
 	explicitByEco := make(map[string][]string)
 	filesByEco := make(map[string][]string)
 	rootSet := make(map[string]bool)
-
 	for _, f := range files {
 		lang := languageForTopologyFile(f, in.hotspotsByFile)
 		eco := moduleEcosystemForLanguage(lang)
 		filesByEco[eco] = append(filesByEco[eco], f)
 		if isToolingConfigRoot(f) {
 			rootSet[f] = true
-			continue
-		}
-		if manifestRoots[f] || isExplicitLanguageEntrypoint(f, lang, in.nonTestSources[f], idx.poly) {
+		} else if manifestRoots[f] || isExplicitLanguageEntrypoint(f, lang, in.nonTestSources[f], idx.poly) {
 			explicitByEco[eco] = append(explicitByEco[eco], f)
 			rootSet[f] = true
 		}
 	}
 	for eco, ecoFiles := range filesByEco {
 		if len(explicitByEco[eco]) > 0 {
-			addRootGoExports(eco, idx, inDeg, rootSet)
+			if eco == "go" {
+				if anchor := idx.goAnchor["."]; anchor != "" && inDeg[anchor] == 0 {
+					rootSet[anchor] = true
+				}
+			}
 			continue
 		}
 		for _, f := range selectPureLibraryRoots(eco, ecoFiles, inDeg) {
@@ -147,15 +143,6 @@ func moduleEcosystemForLanguage(lang string) string {
 	}
 }
 
-func addRootGoExports(lang string, idx *topologyIndexMaps, inDeg map[string]int, rootSet map[string]bool) {
-	if lang != "go" {
-		return
-	}
-	if anchor := idx.goAnchor["."]; anchor != "" && inDeg[anchor] == 0 {
-		rootSet[anchor] = true
-	}
-}
-
 func selectPureLibraryRoots(lang string, langFiles []string, inDeg map[string]int) []string {
 	var publicZeroIn []string
 	minSlash := 999
@@ -163,8 +150,7 @@ func selectPureLibraryRoots(lang string, langFiles []string, inDeg map[string]in
 		if containsInternalSegment(f) {
 			continue
 		}
-		slashes := strings.Count(f, "/")
-		if slashes < minSlash {
+		if slashes := strings.Count(f, "/"); slashes < minSlash {
 			minSlash = slashes
 		}
 		if inDeg[f] == 0 {
@@ -175,33 +161,20 @@ func selectPureLibraryRoots(lang string, langFiles []string, inDeg map[string]in
 		return publicZeroIn
 	}
 	if lang == "csharp" {
-		return selectManagedLibraryPublicFiles(langFiles)
+		return filterPublicLibraryFiles(langFiles, -1)
 	}
-	return filterShallowPublicFiles(langFiles, minSlash)
+	return filterPublicLibraryFiles(langFiles, minSlash)
 }
 
-func selectManagedLibraryPublicFiles(langFiles []string) []string {
+func filterPublicLibraryFiles(langFiles []string, exactSlash int) []string {
 	var out []string
 	for _, f := range langFiles {
-		if !containsInternalSegment(f) {
+		if !containsInternalSegment(f) && (exactSlash < 0 || strings.Count(f, "/") == exactSlash) {
 			out = append(out, f)
 		}
 	}
 	if len(out) > 0 {
 		return out
-	}
-	return langFiles[:min(1, len(langFiles))]
-}
-
-func filterShallowPublicFiles(langFiles []string, minSlash int) []string {
-	var shallow []string
-	for _, f := range langFiles {
-		if !containsInternalSegment(f) && strings.Count(f, "/") == minSlash {
-			shallow = append(shallow, f)
-		}
-	}
-	if len(shallow) > 0 {
-		return shallow
 	}
 	return langFiles[:min(1, len(langFiles))]
 }
