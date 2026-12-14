@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -11,6 +12,26 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/spf13/cobra"
 )
+
+func writePluginTestShim(t *testing.T, dir, baseName, unixScript, winScript string) string {
+	t.Helper()
+	target := filepath.Join(dir, baseName)
+	body := unixScript
+	if body == "" {
+		body = "#!/bin/sh\nexit 0\n"
+	}
+	if runtime.GOOS == "windows" {
+		target = filepath.Join(dir, baseName+".cmd")
+		body = winScript
+		if body == "" {
+			body = "@echo off\r\nexit /b 0\r\n"
+		}
+	}
+	if err := os.WriteFile(target, []byte(body), 0755); err != nil {
+		t.Fatalf("WriteFile %s: %v", target, err)
+	}
+	return target
+}
 
 func TestPluginDiscovery_NeutralBrandingAndNoCoreShadowing(t *testing.T) {
 	isolatedRepo := t.TempDir()
@@ -31,13 +52,12 @@ func TestPluginDiscovery_NeutralBrandingAndNoCoreShadowing(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(origWD) })
 
 	pluginDir := t.TempDir()
-	customPlugin := filepath.Join(pluginDir, "nomos-plugin-demo")
-	shadowPlugin := filepath.Join(pluginDir, "nomos-plugin-verify")
-	blockedPlugin := filepath.Join(pluginDir, "nomos-plugin-blocked")
-	for _, p := range []string{customPlugin, shadowPlugin, blockedPlugin} {
-		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
-			t.Fatalf("WriteFile %s: %v", p, err)
-		}
+	for _, name := range []string{"nomos-plugin-demo", "nomos-plugin-verify", "nomos-plugin-blocked"} {
+		writePluginTestShim(t, pluginDir, name, "", "")
+	}
+	sidecarPath := filepath.Join(pluginDir, "nomos-plugin-sidecar.pdb")
+	if err := os.WriteFile(sidecarPath, []byte("debug symbols"), 0644); err != nil {
+		t.Fatalf("WriteFile %s: %v", sidecarPath, err)
 	}
 	t.Setenv("NOMOS_PLUGINS_ROOT", pluginDir)
 
@@ -60,6 +80,9 @@ func TestPluginDiscovery_NeutralBrandingAndNoCoreShadowing(t *testing.T) {
 	}
 	if strings.Contains(helpText, "External plugin: blocked") {
 		t.Fatalf("expected prohibited_commands plugin 'blocked' to be omitted from help, got:\n%s", helpText)
+	}
+	if strings.Contains(helpText, "External plugin: sidecar") {
+		t.Fatalf("expected non-executable .pdb sidecar to be excluded from plugin discovery, got:\n%s", helpText)
 	}
 
 	filteredRoot := &cobra.Command{Use: "nomos"}
@@ -96,15 +119,10 @@ func TestPluginDiscoveryWithAllowlistAndProtocolEnv(t *testing.T) {
 
 	pluginDir := t.TempDir()
 	envOut := filepath.Join(isolatedRepo, "plugin-env.txt")
-	allowedBin := filepath.Join(pluginDir, "nomos-plugin-openapi")
-	unlistedBin := filepath.Join(pluginDir, "nomos-plugin-extra")
-	script := "#!/bin/sh\nprintf 'proto=%s|root=%s|cfg=%s' \"$NOMOS_PLUGIN_PROTOCOL\" \"$NOMOS_REPO_ROOT\" \"$NOMOS_CONFIG_PATH\" > " + envOut + "\n"
-	if err := os.WriteFile(allowedBin, []byte(script), 0755); err != nil {
-		t.Fatalf("WriteFile allowedBin: %v", err)
-	}
-	if err := os.WriteFile(unlistedBin, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
-		t.Fatalf("WriteFile unlistedBin: %v", err)
-	}
+	unixScript := "#!/bin/sh\nprintf 'proto=%s|root=%s|cfg=%s' \"$NOMOS_PLUGIN_PROTOCOL\" \"$NOMOS_REPO_ROOT\" \"$NOMOS_CONFIG_PATH\" > \"" + envOut + "\"\n"
+	winScript := "@echo off\r\n> \"" + envOut + "\" echo proto=%NOMOS_PLUGIN_PROTOCOL%^|root=%NOMOS_REPO_ROOT%^|cfg=%NOMOS_CONFIG_PATH%\r\n"
+	writePluginTestShim(t, pluginDir, "nomos-plugin-openapi", unixScript, winScript)
+	writePluginTestShim(t, pluginDir, "nomos-plugin-extra", "", "")
 	t.Setenv("NOMOS_PLUGINS_ROOT", pluginDir)
 
 	root := cli.NewRootCmd()
