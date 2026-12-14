@@ -263,7 +263,7 @@ func FormatPlainHandshakeBannerWithRoot(ev *handshake.HandshakeEvent, hookRoot s
 
 func formatHandshakeBanner(ev *handshake.HandshakeEvent, hookRoot string, allowUpdateCheck, containerSandbox bool, rootVersion string) string {
 	var b strings.Builder
-	b.WriteString("🤝 Nomos JIT Session Handshake\n")
+	b.WriteString("Nomos JIT Session Handshake\n")
 	b.WriteString(fmt.Sprintf("  Active Repository : %s\n", ev.Repository))
 	if ev.ActiveTask != "" {
 		b.WriteString(fmt.Sprintf("  Workspace Phase   : %s (Task: %s)\n", ev.Phase, ev.ActiveTask))

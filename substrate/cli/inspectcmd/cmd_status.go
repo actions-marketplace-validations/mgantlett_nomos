@@ -211,8 +211,7 @@ func renderStatusReport(out io.Writer, r *StatusReport) {
 		renderBranchGuardStatusReport(out, r)
 		return
 	}
-	fmt.Fprintln(out, tui.RenderBrandTitle("📋 Nomos Operational Status"))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Operational Status"))
 	fmt.Fprintln(out, tui.KvLine("Active Phase", 15, tui.StyleSemanticBadge(r.Phase)))
 	if r.ActiveTask != "" {
 		fmt.Fprintln(out, tui.KvLine("Active Task", 15, tui.StyleTaskKey(r.ActiveTask)))
@@ -237,22 +236,38 @@ func renderStatusReport(out io.Writer, r *StatusReport) {
 		tui.StyleSemanticBadge(r.DatabaseStatus), tui.UiMutedStyle.Render("("+r.DatabasePath+")"))))
 	sep := tui.UiMutedStyle.Render("|")
 	fmt.Fprintln(out, tui.KvLine("Living Ledger", 15, fmt.Sprintf("%s Total %s %s In Progress %s %s Pending %s %s Wavefront Ready",
-		tui.UiBoldValueStyle.Render(strconv.Itoa(r.TotalTasks)), sep,
-		tui.UiSubstrateStyle.Render(strconv.Itoa(r.ActiveTasks)), sep,
-		tui.UiValueStyle.Render(strconv.Itoa(r.PendingTasks)), sep,
-		tui.UiSuccessStyle.Render(strconv.Itoa(r.WavefrontCount)))))
-	syncStatus := tui.UiSuccessStyle.Render("✅ Synced with origin")
+		formatLedgerCount(r.TotalTasks, "bold"), sep,
+		formatLedgerCount(r.ActiveTasks, "substrate"), sep,
+		formatLedgerCount(r.PendingTasks, "value"), sep,
+		formatLedgerCount(r.WavefrontCount, "success"))))
+	syncStatus := fmt.Sprintf("%s %s", tui.UiSuccessStyle.Render("✓"), tui.UiValueStyle.Render("Synced with origin"))
 	if r.RemoteAheadCount > 0 {
 		syncStatus = fmt.Sprintf("%s  %s",
-			tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d unpushed commit(s) ahead of origin", r.RemoteAheadCount)),
+			tui.UiWarnStyle.Render(fmt.Sprintf("! %d unpushed commit(s) ahead of origin", r.RemoteAheadCount)),
 			tui.UiMutedStyle.Render("(run 'git push origin main refs/notes/nomos/releases')"))
 	}
 	fmt.Fprintln(out, tui.KvLine("Remote Sync", 15, syncStatus))
 	if len(r.StaleObligations) > 0 {
 		fmt.Fprintln(out, tui.KvLine("Obligations", 15, fmt.Sprintf("%s  %s",
-			tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d spec(s) updated since last SUB-* receipt", len(r.StaleObligations))),
+			tui.UiWarnStyle.Render(fmt.Sprintf("! %d spec(s) updated since last SUB-* receipt", len(r.StaleObligations))),
 			tui.UiMutedStyle.Render("("+r.StaleObligations[0].SpecPath+")"))))
 	}
 	tui.RenderNextActions(out, r.NextActions)
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+}
+
+func formatLedgerCount(n int, tone string) string {
+	if n == 0 {
+		return tui.UiMutedStyle.Render("0")
+	}
+	s := strconv.Itoa(n)
+	switch tone {
+	case "substrate":
+		return tui.UiSubstrateStyle.Render(s)
+	case "success":
+		return tui.UiSuccessStyle.Render(s)
+	case "bold":
+		return tui.UiBoldValueStyle.Render(s)
+	default:
+		return tui.UiValueStyle.Render(s)
+	}
 }

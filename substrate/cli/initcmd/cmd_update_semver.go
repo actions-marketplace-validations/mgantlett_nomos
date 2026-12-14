@@ -192,12 +192,12 @@ func executeVersion(out io.Writer, jsonOutput bool) error {
 	}
 	writeOutLine(out, fmt.Sprintf("%s %s %s",
 		tui.RenderBrandTitle("nomos version"),
-		tui.UiChipStyle.Render(" "+tui.ResolveAppVersion()+" "),
+		tui.UiChipStyle.Render(tui.ResolveAppVersion()),
 		tui.UiMutedStyle.Render(fmt.Sprintf("(%s/%s)", runtime.GOOS, runtime.GOARCH))))
 	writeOutLine(out, fmt.Sprintf("%s %s %s %s",
 		tui.UiLabelStyle.Render("compiler:"),
 		tui.UiValueStyle.Render(runtime.Version()),
-		tui.UiIntentStyle.Render("◈"),
+		tui.UiMutedStyle.Render("·"),
 		tui.UiMutedStyle.Render("open-core substrate · sophialabs.ca")))
 	if notice != "" {
 		writeOutLine(out, fmt.Sprintf("%s %s",

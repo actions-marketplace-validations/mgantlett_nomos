@@ -112,8 +112,7 @@ func renderTaskBatchOutput(out io.Writer, res *task.TaskBatchResult, jsonOut boo
 	if jsonOut {
 		return EmitStructuredJSON(out, res)
 	}
-	fmt.Fprintln(out, tui.RenderBrandTitle(fmt.Sprintf("🕸️  Nomos Atomic DAG Subgraph Compiled (%d tasks)", len(res.Tasks))))
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintln(out, tui.RenderBrandTitle(fmt.Sprintf("Nomos Atomic DAG Subgraph Compiled (%d tasks)", len(res.Tasks))))
 	for _, rec := range res.Tasks {
 		line := fmt.Sprintf("  %s (%s) - %s", tui.StyleTaskKey(rec.Key), tui.StylePlane(rec.Plane), tui.UiBoldValueStyle.Render(rec.Title))
 		if len(rec.Dependencies) > 0 {
@@ -121,7 +120,6 @@ func renderTaskBatchOutput(out io.Writer, res *task.TaskBatchResult, jsonOut boo
 		}
 		fmt.Fprintln(out, line)
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 	return nil
 }
 

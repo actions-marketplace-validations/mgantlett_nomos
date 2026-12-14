@@ -70,9 +70,8 @@ func executeDirectiveList(out io.Writer, repoRoot string, jsonOutput bool) error
 	if jsonOutput {
 		return writeIndentedJSON(out, directives)
 	}
-	fmt.Fprintf(out, "%s\n%s\n  %s %s:\n\n",
-		tui.RenderBrandTitle("📋 Nomos Just-In-Time (JIT) Directives"),
-		tui.UiRule(tui.RuleNarrow),
+	fmt.Fprintf(out, "%s\n  %s %s:\n\n",
+		tui.RenderBrandTitle("Nomos Just-In-Time (JIT) Directives"),
 		tui.UiHeaderStyle.Render("Authoritative Directives"),
 		tui.UiMutedStyle.Render(fmt.Sprintf("(%d discovered)", len(directives))))
 
@@ -99,7 +98,7 @@ func executeDirectiveList(out io.Writer, repoRoot string, jsonOutput bool) error
 		}
 		fmt.Fprintln(out)
 	}
-	fmt.Fprintf(out, "%s\n%s\n", tui.UiRule(tui.RuleNarrow),
+	fmt.Fprintf(out, "%s\n",
 		tui.UiFooterStyle.Render("  Run 'nomos directive <name>' to inspect full directive content."))
 	return nil
 }
@@ -151,7 +150,7 @@ func renderLexiconLookup(out io.Writer, query string, jsonOutput bool) error {
 	if jsonOutput {
 		return writeIndentedJSON(out, map[string]any{"query": query, "matched_banned_synonym": isSyn, "entry": entry})
 	}
-	fmt.Fprintf(out, "%s\n%s\n", tui.RenderBrandTitle("📖 NCTE-100 Succinct Action Lexicon Lookup"), tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintf(out, "%s\n", tui.RenderBrandTitle("NCTE-100 Succinct Action Lexicon Lookup"))
 	if isSyn {
 		fmt.Fprintln(out, tui.KvLine("Synonym Trap", 15, tui.UiDangerStyle.Render(fmt.Sprintf("%q is banned -> use %q", query, entry.CanonicalTerm))))
 	}
@@ -162,14 +161,12 @@ func renderLexiconLookup(out io.Writer, query string, jsonOutput bool) error {
 	if entry.CLICommand != "" {
 		fmt.Fprintln(out, tui.KvLine("CLI Binding", 15, tui.UiCommandStyle.Render(entry.CLICommand)))
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleNarrow))
 	return nil
 }
 
 func renderLexiconTable(out io.Writer, entries []ncte.VocabularyEntry) {
-	fmt.Fprintf(out, "%s\n%s\n  %s %s %s %s\n%s\n",
-		tui.RenderBrandTitle(fmt.Sprintf("📖 NCTE-100 Succinct Action Lexicon (%d Canonical Terms)", len(entries))),
-		tui.UiRule(tui.RuleWide),
+	fmt.Fprintf(out, "%s\n  %s %s %s %s\n%s\n",
+		tui.RenderBrandTitle(fmt.Sprintf("NCTE-100 Succinct Action Lexicon (%d Canonical Terms)", len(entries))),
 		tui.PadStyled("TERM", 12, tui.UiHeaderStyle),
 		tui.PadStyled("DOMAIN", 14, tui.UiHeaderStyle),
 		tui.PadStyled("POS", 6, tui.UiHeaderStyle),
@@ -183,7 +180,6 @@ func renderLexiconTable(out io.Writer, entries []ncte.VocabularyEntry) {
 			tui.UiValueStyle.Render(e.ApprovedMeaning),
 			tui.UiMutedStyle.Render("[avoid: "+strings.Join(e.BannedSynonyms, ", ")+"]"))
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
 	tui.RenderNextActions(out, []types.ActionAffordance{
 		{Command: "nomos directive --term <word>", Summary: "Resolve a specific term or banned synonym to its canonical verb/noun"},
 		{Command: "nomos directive --lint <markdown-file>", Summary: "Audit a Markdown specification against NCTE-100 bounds"},
@@ -204,7 +200,7 @@ func executeDirectiveLint(out io.Writer, targetPath string, jsonOutput bool) err
 			return jErr
 		}
 	} else {
-		fmt.Fprintln(out, tui.RenderBrandTitle("🔍 NCTE-100 Controlled English Audit"))
+		fmt.Fprintln(out, tui.RenderBrandTitle("NCTE-100 Controlled English Audit"))
 		fmt.Fprintln(out, tui.KvLine("File", 12, rep.FilePath))
 		fmt.Fprintln(out, tui.KvLine("Sentences", 12, fmt.Sprintf("%d (%d words)", rep.TotalSentences, rep.TotalWords)))
 		for _, d := range rep.Diagnostics {

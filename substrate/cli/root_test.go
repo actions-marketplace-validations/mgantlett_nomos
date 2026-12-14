@@ -2,12 +2,15 @@ package cli_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 )
 
 func TestNewRootCmd_Registration(t *testing.T) {
@@ -73,6 +76,31 @@ func TestRootCmd_StatusExecutionAndRemovedTaskStatusAlias(t *testing.T) {
 	enriched := cli.EnrichMissingPluginError(missingPlugin.Execute())
 	if enriched == nil || !strings.Contains(enriched.Error(), "nomos-plugin-uninstalled-ext") {
 		t.Fatalf("expected missing external plugin remedy, got %v", enriched)
+	}
+}
+
+func TestEnrichMissingPluginError_SuppressedByBoundary(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmp, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+	cfgYAML := "project: demo\ngovernance:\n  boundary:\n    enforce: true\n    prohibited_commands:\n      - code\n"
+	if err := os.WriteFile(filepath.Join(tmp, "nomos.yaml"), []byte(cfgYAML), 0o600); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+	t.Chdir(tmp)
+
+	rawErr := errors.New(`unknown command "code" for "nomos"`)
+	enriched := cli.EnrichMissingPluginError(rawErr)
+	var nErr *types.NomosError
+	if !errors.As(enriched, &nErr) {
+		t.Fatalf("expected NomosError, got %T (%v)", enriched, enriched)
+	}
+	if !strings.Contains(nErr.Description, "suppressed in this repository by nomos.yaml boundary policy") {
+		t.Fatalf("expected boundary suppression message, got %q", nErr.Description)
+	}
+	if !strings.Contains(nErr.Remedy, "nomos-plugin-code") || strings.Contains(nErr.Remedy, "install external plugin") {
+		t.Fatalf("expected boundary suppression remedy, got %q", nErr.Remedy)
 	}
 }
 

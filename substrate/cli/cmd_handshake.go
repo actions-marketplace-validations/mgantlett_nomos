@@ -84,7 +84,6 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	}
 
 	fmt.Println(tui.RenderBrandTitle(i18n.T("handshake.title")))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
 	fmt.Println(tui.KvLine(i18n.T("handshake.active_repo"), 17, tui.UiBoldValueStyle.Render(event.Repository)))
 	fmt.Println(tui.KvLine(i18n.T("handshake.workstation_seat"), 17, tui.UiValueStyle.Render(event.Seat)))
 	renderHandshakePhaseAndLease(event)
@@ -114,7 +113,6 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
 }
 
 func renderHandshakePhaseAndLease(event *handshake.HandshakeEvent) {
@@ -194,9 +192,9 @@ func formatHandshakeWavefront(keys []string) string {
 // renderHandshakeMnemeTelemetry prints stale spec obligations, 1-hop AST blast radius, and Mneme recall blocks.
 func renderHandshakeMnemeTelemetry(event *handshake.HandshakeEvent) {
 	if len(event.StaleObligations) > 0 {
-		fmt.Println(tui.KvLine("Stale Obligations", 17, tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  %d spec(s) modified since last SUB-* verification receipt", len(event.StaleObligations)))))
+		fmt.Println(tui.KvLine("Stale Obligations", 17, tui.UiWarnStyle.Render(fmt.Sprintf("! %d spec(s) modified since last SUB-* verification receipt", len(event.StaleObligations)))))
 		for _, s := range event.StaleObligations {
-			fmt.Printf("    ⚠️  %s %s\n", tui.UiValueStyle.Render(s.SpecPath), tui.UiMutedStyle.Render("(last verified by "+s.LastVerifiedBy+")"))
+			fmt.Printf("    %s %s %s\n", tui.UiWarnStyle.Render("!"), tui.UiValueStyle.Render(s.SpecPath), tui.UiMutedStyle.Render("(last verified by "+s.LastVerifiedBy+")"))
 		}
 	}
 	if len(event.ImpactSummary) > 0 {
@@ -205,10 +203,10 @@ func renderHandshakeMnemeTelemetry(event *handshake.HandshakeEvent) {
 			fmt.Printf("    %s %s\n", tui.UiSubstrateStyle.Render("•"), tui.UiValueStyle.Render(item))
 		}
 	}
-	renderHandshakeRecallSection("Repo Axioms", fmt.Sprintf("%d architectural axiom(s) active", len(event.RepoAxioms)), "🏛️ ", event.RepoAxioms, false)
-	renderHandshakeRecallSection("Learned Pitfalls", tui.UiWarnStyle.Render(fmt.Sprintf("%d distilled repo trap(s) active", len(event.LearnedPitfalls))), "⚡", event.LearnedPitfalls, false)
-	renderHandshakeRecallSection("Verified Patterns", fmt.Sprintf("%d structural blueprint(s) active", len(event.VerifiedPatterns)), "🧩", event.VerifiedPatterns, true)
-	renderHandshakeRecallSection("Tier B Candidates", tui.UiIntentStyle.Render(fmt.Sprintf("%d recurring invariant(s) ready for nomos.yaml", len(event.GraduationCandidates))), "🎓", event.GraduationCandidates, true)
+	renderHandshakeRecallSection("Repo Axioms", fmt.Sprintf("%d architectural axiom(s) active", len(event.RepoAxioms)), "•", event.RepoAxioms, false)
+	renderHandshakeRecallSection("Learned Pitfalls", tui.UiWarnStyle.Render(fmt.Sprintf("%d distilled repo trap(s) active", len(event.LearnedPitfalls))), "!", event.LearnedPitfalls, false)
+	renderHandshakeRecallSection("Verified Patterns", fmt.Sprintf("%d structural blueprint(s) active", len(event.VerifiedPatterns)), "•", event.VerifiedPatterns, true)
+	renderHandshakeRecallSection("Tier B Candidates", tui.UiIntentStyle.Render(fmt.Sprintf("%d recurring invariant(s) ready for nomos.yaml", len(event.GraduationCandidates))), "•", event.GraduationCandidates, true)
 }
 
 func renderHandshakeAutoArmedSurfaces(surfaces []string) {
@@ -234,8 +232,7 @@ func renderHandshakeRecallSection(title, summary, icon string, items []string, m
 }
 
 func renderBrownfieldHandshakeBanner(event *handshake.HandshakeEvent, bf *handshake.BrownfieldTopologyBrief, hookRoot string) {
-	fmt.Println(tui.RenderBrandTitle("🤝 Nomos Brownfield Session Handshake"))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
+	fmt.Println(tui.RenderBrandTitle("Nomos Brownfield Session Handshake"))
 	fmt.Println(tui.KvLine("Active Repository", 17, tui.UiBoldValueStyle.Render(event.Repository)))
 	if event.ActiveTask != "" {
 		phaseVal := fmt.Sprintf("%s %s",
@@ -259,5 +256,4 @@ func renderBrownfieldHandshakeBanner(event *handshake.HandshakeEvent, bf *handsh
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
 }

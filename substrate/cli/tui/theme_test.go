@@ -45,8 +45,8 @@ func TestBrandGradientAndDualCoreRule(t *testing.T) {
 
 	lipgloss.SetColorProfile(termenv.Ascii)
 	asciiTitle := RenderBrandTitle("🛡️  Nomos Operational Status")
-	if asciiTitle != "🛡️  Nomos Operational Status" {
-		t.Fatalf("expected plain untouched title in Ascii mode, got %q", asciiTitle)
+	if asciiTitle != "Nomos Operational Status" {
+		t.Fatalf("expected emoji-stripped plain title in Ascii mode, got %q", asciiTitle)
 	}
 	asciiRule := UiRule(20)
 	if lipgloss.Width(asciiRule) != 20 || strings.Contains(asciiRule, "\x1b[") {
@@ -55,15 +55,15 @@ func TestBrandGradientAndDualCoreRule(t *testing.T) {
 
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	tcTitle := RenderBrandTitle("🛡️  Nomos Operational Status")
-	if !strings.HasPrefix(tcTitle, "🛡️  ") {
-		t.Fatalf("expected leading emoji prefix preserved intact, got %q", tcTitle)
+	if strings.Contains(tcTitle, "🛡️") {
+		t.Fatalf("expected leading emoji prefix stripped in TrueColor mode, got %q", tcTitle)
 	}
-	if !strings.Contains(tcTitle, "\x1b[") {
-		t.Fatalf("expected TrueColor gradient escape codes in title, got %q", tcTitle)
+	if !strings.Contains(tcTitle, "Nomos Operational Status") || !strings.Contains(tcTitle, "\x1b[") {
+		t.Fatalf("expected flat styled title in TrueColor mode, got %q", tcTitle)
 	}
 	tcRule := UiRule(24)
 	if lipgloss.Width(tcRule) != 24 || !strings.Contains(tcRule, "\x1b[") {
-		t.Fatalf("expected 24-cell TrueColor gradient rule, got width=%d (%q)", lipgloss.Width(tcRule), tcRule)
+		t.Fatalf("expected 24-cell styled hairline rule, got width=%d (%q)", lipgloss.Width(tcRule), tcRule)
 	}
 }
 
@@ -84,6 +84,9 @@ func TestThemeSemanticAndPlaneBadges(t *testing.T) {
 			rendered := StyleSemanticBadge(tok)
 			if !strings.Contains(rendered, tok) {
 				t.Errorf("profile=%v: expected badge to preserve token %q, got %q", prof, tok, rendered)
+			}
+			if strings.Contains(rendered, "\x1b[48;") {
+				t.Errorf("profile=%v: expected zero background ANSI fill on badge %q, got %q", prof, tok, rendered)
 			}
 		}
 	}

@@ -62,7 +62,7 @@ func runMemSave(out io.Writer, content, kind, topic, project string, jsonOutput 
 	if jsonOutput {
 		return writeIndentedJSON(out, m)
 	}
-	fmt.Printf("🧠 %s #%d saved [%s/%s]: %s\n",
+	fmt.Printf("%s #%d saved [%s/%s]: %s\n",
 		tui.UiSuccessStyle.Render("Nomos Mneme memory"), m.ID,
 		tui.UiSubstrateStyle.Render(m.RepoID), tui.UiValueStyle.Render(m.Topic),
 		tui.UiIntentStyle.Render(string(m.Kind)))
@@ -132,10 +132,10 @@ func resolveRecallRepoRoot(repoID string, crossRepo bool) string {
 }
 
 func renderRecallResults(out io.Writer, query string, results []*mem.SearchResult) {
-	fmt.Fprintf(out, "%s %s\n%s\n", tui.RenderBrandTitle("🧠 Nomos Mneme Episodic Recall:"),
-		tui.UiBoldValueStyle.Render(fmt.Sprintf("%q", query)), tui.UiRule(tui.RuleNarrow))
+	fmt.Fprintf(out, "%s %s\n", tui.RenderBrandTitle("Nomos Mneme Episodic Recall:"),
+		tui.UiBoldValueStyle.Render(fmt.Sprintf("%q", query)))
 	if len(results) == 0 {
-		fmt.Fprintf(out, "  %s\n%s\n", tui.UiMutedStyle.Render("No matching memories found."), tui.UiRule(tui.RuleNarrow))
+		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("No matching memories found."))
 		return
 	}
 	for i, r := range results {
@@ -149,11 +149,11 @@ func renderRecallResults(out io.Writer, query string, results []*mem.SearchResul
 			tui.UiValueStyle.Render(r.Snippet))
 		for _, g := range r.Guardrails {
 			fmt.Fprintf(out, "     %s %s\n",
-				tui.UiWarnStyle.Render(fmt.Sprintf("⚠️  [%s #%d]", g.Relation, g.MemoryID)),
+				tui.UiWarnStyle.Render(fmt.Sprintf("! [%s #%d]", g.Relation, g.MemoryID)),
 				tui.UiMutedStyle.Render(g.Summary))
 		}
 	}
-	fmt.Fprintf(out, "%s\n%s\n", tui.UiRule(tui.RuleNarrow),
+	fmt.Fprintf(out, "\n%s\n",
 		tui.UiFooterStyle.Render(fmt.Sprintf("Found %d relevant memory record(s)", len(results))))
 }
 
@@ -206,10 +206,10 @@ func execMemListCmd(out io.Writer, filter mem.MemoryFilter, jsonOutput bool) err
 }
 
 func renderMemoryList(out io.Writer, memories []*mem.Memory) {
-	fmt.Fprintf(out, "%s %s\n%s\n", tui.RenderBrandTitle("🧠 Nomos Mneme Memory Records"),
-		tui.UiMutedStyle.Render(fmt.Sprintf("(%d found)", len(memories))), tui.UiRule(tui.RuleWide))
+	fmt.Fprintf(out, "%s %s\n", tui.RenderBrandTitle("Nomos Mneme Memory Records"),
+		tui.UiMutedStyle.Render(fmt.Sprintf("(%d found)", len(memories))))
 	if len(memories) == 0 {
-		fmt.Fprintf(out, "  %s\n%s\n", tui.UiMutedStyle.Render("No matching memories found."), tui.UiRule(tui.RuleWide))
+		fmt.Fprintf(out, "  %s\n", tui.UiMutedStyle.Render("No matching memories found."))
 		return
 	}
 	for _, m := range memories {
@@ -227,7 +227,6 @@ func renderMemoryList(out io.Writer, memories []*mem.Memory) {
 			tui.PadStyled("("+m.Topic+")", 22, tui.UiLabelStyle),
 			tui.UiValueStyle.Render(snippet))
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleWide))
 }
 
 func newMemDismissCmd() *cobra.Command {

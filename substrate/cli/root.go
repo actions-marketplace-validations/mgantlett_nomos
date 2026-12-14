@@ -27,7 +27,7 @@ import (
 )
 
 // RootCmdVersion defines the statutory release version of Nomos v4.
-var RootCmdVersion = "4.46.1"
+var RootCmdVersion = "4.47.0"
 
 func init() {
 	tui.ResolveAppVersion = func() string { return RootCmdVersion }
@@ -122,17 +122,17 @@ func configureRootHelp(rootCmd *cobra.Command, helpAgent *bool, langFlag *string
 		}
 		applyLocalizedRootStrings(rootCmd, agentGroup, *helpAgent)
 		if cmd != rootCmd {
-			defaultHelp(cmd, args)
+			renderCobraHelpStyled(cmd, args, defaultHelp)
 			return
 		}
 		if *helpAgent {
 			setHiddenState(hiddenAgentCmds, false)
-			defaultHelp(cmd, args)
+			renderCobraHelpStyled(cmd, args, defaultHelp)
 			setHiddenState(hiddenAgentCmds, true)
 			agentGroup.Title = i18n.T("cli.root.group.agent")
 			return
 		}
-		defaultHelp(cmd, args)
+		renderCobraHelpStyled(cmd, args, defaultHelp)
 		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "\n"+i18n.T("cli.root.help_agent_hint")); err != nil {
 			return
 		}
@@ -207,6 +207,10 @@ func EnrichMissingPluginError(err error) error {
 		return err
 	}
 	sub := rest[:end]
+	if isCommandSuppressedByBoundary(sub) {
+		return types.NewNomosError(types.ErrCodeCore, "command %q is suppressed in this repository by nomos.yaml boundary policy", sub).
+			WithRemedy(fmt.Sprintf("run 'nomos %s' outside this repository (or in a workspace where %q is permitted), or invoke 'nomos-plugin-%s' directly", sub, sub, sub))
+	}
 	return types.NewNomosError(types.ErrCodeCore, "%s", msg).
 		WithRemedy(fmt.Sprintf("install external plugin 'nomos-plugin-%s' on PATH if required (extensions: https://sophialabs.ca/sovereign)", sub))
 }

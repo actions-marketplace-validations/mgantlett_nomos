@@ -325,8 +325,7 @@ func emitUpdateOutput(out io.Writer, rep UpdateReport, jsonOutput bool) error {
 }
 
 func renderHumanUpdateReport(out io.Writer, rep UpdateReport) {
-	writeOutLine(out, tui.RenderBrandTitle("⬆️  Nomos Substrate Update"))
-	writeOutLine(out, tui.UiRule(tui.RuleNarrow))
+	writeOutLine(out, tui.RenderBrandTitle("Nomos Substrate Update"))
 	writeOutLine(out, tui.KvLine("Current Version", 18, tui.UiValueStyle.Render(rep.CurrentVersion)))
 	writeOutLine(out, tui.KvLine("Target Version", 18, tui.UiBoldValueStyle.Render(rep.TargetVersion)))
 	writeOutLine(out, tui.KvLine("Install Method", 18, tui.UiValueStyle.Render(rep.InstallMethod+" ("+rep.BinaryPath+")")))
@@ -342,7 +341,6 @@ func renderHumanUpdateReport(out io.Writer, rep UpdateReport) {
 	} else if rep.WorkspaceDrift {
 		writeOutLine(out, tui.KvLine("Workspace Sync", 18, tui.UiWarnStyle.Render("DRIFT DETECTED ("+strings.Join(rep.WorkspaceDriftFiles, ", ")+") · run 'nomos update --sync-workspace'")))
 	}
-	writeOutLine(out, tui.UiRule(tui.RuleNarrow))
 }
 
 func shortDigest(sum string) string {

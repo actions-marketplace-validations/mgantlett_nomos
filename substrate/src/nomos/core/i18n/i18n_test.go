@@ -130,7 +130,7 @@ func TestPolishCLDRPluralizationAndInterpolation(t *testing.T) {
 	if got := Tn("count.files", 3, nil); got != "3 files" {
 		t.Fatalf("expected English plural '3 files', got %q", got)
 	}
-	if got := TF("verify.all_laws_enforced", map[string]string{"passed": "42", "total": "42"}); got != "✅ All Laws Enforced · 42/42 Gates Satisfied" {
+	if got := TF("verify.all_laws_enforced", map[string]string{"passed": "42", "total": "42"}); got != "✓ All Laws Enforced · 42/42 Gates Satisfied" {
 		t.Fatalf("unexpected interpolated TF output: %q", got)
 	}
 }

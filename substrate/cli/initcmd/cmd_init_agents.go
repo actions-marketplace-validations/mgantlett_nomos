@@ -248,11 +248,10 @@ func PrintInitializationSummary(info InitSummaryData) {
 	if out == nil {
 		out = os.Stdout
 	}
-	check := tui.UiSuccessStyle.Render("✅")
+	check := tui.UiSuccessStyle.Render("✓")
 	modeLabel := resolveInitModeLabel(info.Worktrees, info.Local, info.Strict)
 
-	WriteSummaryLine(out, "%s %s\n", tui.RenderBrandTitle("🚀 Initialized Nomos workspace in"), tui.UiBoldValueStyle.Render(info.AbsDir))
-	WriteSummaryLine(out, "%s\n", tui.UiRule(tui.RuleNarrow))
+	WriteSummaryLine(out, "%s %s\n", tui.RenderBrandTitle("Initialized Nomos workspace in"), tui.UiBoldValueStyle.Render(info.AbsDir))
 	WriteSummaryLine(out, "  %s Governance mode: %s\n", check, tui.UiBoldValueStyle.Render(modeLabel))
 	WriteSummaryLine(out, "  %s Configuration & protocol: %s\n", check, tui.UiCommandStyle.Render("nomos.yaml, AGENTS.md"))
 	printInitAgentHooksLine(out, check, info.SelectedAgents)
@@ -319,24 +318,23 @@ func printGitAndNextGuidance(out io.Writer, check string, info InitSummaryData) 
 	if info.IsGitRepo {
 		WriteSummaryLine(out, "  %s Installed git defense hooks %s\n", check, tui.UiMutedStyle.Render("(pre-commit, commit-msg, post-commit, pre-push)"))
 	} else {
-		WriteSummaryLine(out, "  %s\n", tui.UiWarnStyle.Render("⚠️ Git defense hooks not installed (run 'git init' to enable)"))
+		WriteSummaryLine(out, "  %s\n", tui.UiWarnStyle.Render("! Git defense hooks not installed (run 'git init' to enable)"))
 	}
 	if !info.Worktrees {
 		WriteSummaryLine(out, "  %s Verified local memory connected\n", check)
 	} else {
 		WriteSummaryLine(out, "  %s Living Ledger & Mneme storage connected\n", check)
 	}
-	WriteSummaryLine(out, "%s\n", tui.UiRule(tui.RuleNarrow))
 	if !info.Worktrees {
 		if info.CurrentBranch != "" && info.CurrentBranch != info.DefaultBranch && !info.IsProtectedBranch {
-			WriteSummaryLine(out, "  %s\n", tui.UiSuccessStyle.Render(fmt.Sprintf("✨ Ready on branch %s. Keep coding with your agent; run 'nomos status' anytime to view catches.", info.CurrentBranch)))
+			WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render(fmt.Sprintf("Ready on branch %s. Keep coding with your agent; run 'nomos status' anytime to view catches.", info.CurrentBranch)))
 			return
 		}
-		WriteSummaryLine(out, "  %s\n", tui.UiSuccessStyle.Render("✨ Ready on normal branches. Switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
+		WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
 		return
 	}
 	if info.CreatedBaselineCommit {
-		WriteSummaryLine(out, "  %s\n", tui.UiSuccessStyle.Render("✨ Workspace ready for Tier 1 agent indirect control."))
+		WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Workspace ready for Tier 1 agent indirect control."))
 		return
 	}
 	WriteSummaryLine(out, "  %s\n", tui.UiSuccessStyle.Render("✨ Workspace ready. Provision an isolated task via nomos task chore \"<title>\"."))

@@ -64,9 +64,9 @@ func AppendPlainTurnZeroTelemetry(b *strings.Builder, ev *HandshakeEvent, contai
 		}
 		b.WriteString(fmt.Sprintf("  Stale Specs       : %s\n", strings.Join(paths, ", ")))
 	}
-	appendBoundedBannerList(b, "Repo Axioms", "🏛️", ev.RepoAxioms, 2)
-	appendBoundedBannerList(b, "Learned Pitfalls", "⚡", ev.LearnedPitfalls, 3)
-	appendBoundedBannerList(b, "Verified Patterns", "🧩", ev.VerifiedPatterns, 2)
+	appendBoundedBannerList(b, "Repo Axioms", "•", ev.RepoAxioms, 2)
+	appendBoundedBannerList(b, "Learned Pitfalls", "!", ev.LearnedPitfalls, 3)
+	appendBoundedBannerList(b, "Verified Patterns", "•", ev.VerifiedPatterns, 2)
 	var filtered []types.ActionAffordance
 	for _, act := range ev.NextActions {
 		if containerSandbox && strings.HasPrefix(strings.TrimSpace(act.Command), "git commit") {

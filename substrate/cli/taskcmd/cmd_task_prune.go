@@ -127,8 +127,7 @@ func renderTaskPruneReport(cmd *cobra.Command, rep *workspace.PruneReport) {
 	if rep.DryRun {
 		mode = tui.UiWarnStyle.Render("Dry-Run Preview")
 	}
-	fmt.Fprintf(out, "%s (%s)\n", tui.RenderBrandTitle("🧹 Nomos Worktree Garbage Collector"), mode)
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
+	fmt.Fprintf(out, "%s (%s)\n", tui.RenderBrandTitle("Nomos Worktree Garbage Collector"), mode)
 	fmt.Fprintln(out, tui.KvLine("Orphan Worktrees Swept", 24, tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", len(rep.RemovedDirs)))))
 	for _, d := range rep.RemovedDirs {
 		fmt.Fprintf(out, "    - %s\n", tui.UiMutedStyle.Render("worktrees/"+d))
@@ -144,5 +143,4 @@ func renderTaskPruneReport(cmd *cobra.Command, rep *workspace.PruneReport) {
 			tui.UiMutedStyle.Render("("+strings.Join(rep.SkippedActive, ", ")+")"))
 		fmt.Fprintln(out, tui.KvLine("Active Worktrees Kept", 24, active))
 	}
-	fmt.Fprintln(out, tui.UiRule(tui.RuleStandard))
 }

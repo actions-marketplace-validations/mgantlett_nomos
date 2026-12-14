@@ -243,17 +243,14 @@ func extractNameFromArgs(args []string) string {
 }
 
 func renderSessionNamedCard(meta *session.SessionMetadata) {
-	fmt.Println(tui.RenderBrandTitle("🏷️  Nomos Session Renamed"))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
+	fmt.Println(tui.RenderBrandTitle("Nomos Session Renamed"))
 	fmt.Println(tui.KvLine("Session ID", 10, tui.UiCommandStyle.Render(meta.ID)))
 	fmt.Println(tui.KvLine("Title", 10, tui.UiBoldValueStyle.Render(meta.Name)))
 	fmt.Println(tui.KvLine("Updated At", 10, tui.UiMutedStyle.Render(meta.UpdatedAt.Format(time.RFC3339))))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
 }
 
 func renderSessionListTable(sessions []session.AgentSession) {
-	fmt.Println(tui.RenderBrandTitle("📋 Nomos Agent Conversation Sessions"))
-	fmt.Println(tui.UiRule(tui.RuleSession))
+	fmt.Println(tui.RenderBrandTitle("Nomos Agent Conversation Sessions"))
 	fmt.Printf("  %s %s %s %s %s\n",
 		tui.PadStyled("SESSION ID", 38, tui.UiHeaderStyle),
 		tui.PadStyled("AGENT TYPE", 20, tui.UiHeaderStyle),
@@ -274,12 +271,10 @@ func renderSessionListTable(sessions []session.AgentSession) {
 			tui.PadStyled(s.LastActiveAt.Format("2006-01-02 15:04:05"), 22, tui.UiMutedStyle),
 			nameStr)
 	}
-	fmt.Println(tui.UiRule(tui.RuleSession))
 }
 
 func renderSessionDetailCard(detail *session.SessionDetail) {
-	fmt.Println(tui.RenderBrandTitle("🔍 Nomos Agent Session Inspection"))
-	fmt.Println(tui.UiRule(tui.RuleNarrow))
+	fmt.Println(tui.RenderBrandTitle("Nomos Agent Session Inspection"))
 	fmt.Println(tui.KvLine("Session ID", 12, tui.UiCommandStyle.Render(detail.ID)))
 	fmt.Println(tui.KvLine("Agent Type", 12, tui.UiBoldValueStyle.Render(detail.AgentType)))
 	if detail.Name != "" {

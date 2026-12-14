@@ -52,17 +52,15 @@ var (
 			Foreground(lipgloss.AdaptiveColor{Light: "#64748b", Dark: "#94a3b8"})
 
 	UiRuleStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#cbd5e1", Dark: "#1e293b"})
+			Foreground(lipgloss.AdaptiveColor{Light: "#cbd5e1", Dark: "#334155"})
 
-	// Matches sophialabs.ca .quick-chip (#7dd3fc on subtle #0b192c cyan glass tint).
 	UiCommandStyle = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#7dd3fc"})
 
 	UiChipStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#bae6fd"}).
-			Background(lipgloss.AdaptiveColor{Light: "#e0f2fe", Dark: "#0c1e33"})
+			Foreground(lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#bae6fd"})
 
 	// Dual-Core Hemisphere Accents: Yang Celestial Purple (#c084fc) & Yin Substrate Cyan (#38bdf8).
 	UiIntentStyle = lipgloss.NewStyle().
@@ -90,36 +88,29 @@ var (
 			Bold(true).
 			Foreground(lipgloss.AdaptiveColor{Light: "#e11d48", Dark: "#f87171"})
 
-	// Tinted glassmorphic pill styles matching sophialabs.ca .badge.{success,cyan,purple,warning,danger}.
+	// Foreground-only semantic status styles (zero background fills for clean terminal alignment).
 	pillSuccessStyle = lipgloss.NewStyle().
 				Bold(true).
-				Foreground(lipgloss.AdaptiveColor{Light: "#047857", Dark: "#34d399"}).
-				Background(lipgloss.AdaptiveColor{Light: "#d1fae5", Dark: "#06281e"})
+				Foreground(lipgloss.AdaptiveColor{Light: "#047857", Dark: "#34d399"})
 
 	pillCyanStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38bdf8"}).
-			Background(lipgloss.AdaptiveColor{Light: "#e0f2fe", Dark: "#082438"})
+			Foreground(lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38bdf8"})
 
 	pillPurpleStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#6d28d9", Dark: "#c084fc"}).
-			Background(lipgloss.AdaptiveColor{Light: "#f3e8ff", Dark: "#1f1033"})
+			Foreground(lipgloss.AdaptiveColor{Light: "#6d28d9", Dark: "#c084fc"})
 
 	pillWarnStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#fbbf24"}).
-			Background(lipgloss.AdaptiveColor{Light: "#fef3c7", Dark: "#291d07"})
+			Foreground(lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#fbbf24"})
 
 	pillDangerStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#be123c", Dark: "#f87171"}).
-			Background(lipgloss.AdaptiveColor{Light: "#ffe4e6", Dark: "#2c0b14"})
+			Foreground(lipgloss.AdaptiveColor{Light: "#be123c", Dark: "#f87171"})
 
 	pillNeutralStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(lipgloss.AdaptiveColor{Light: "#475569", Dark: "#94a3b8"}).
-				Background(lipgloss.AdaptiveColor{Light: "#e2e8f0", Dark: "#0f172a"})
+				Foreground(lipgloss.AdaptiveColor{Light: "#64748b", Dark: "#64748b"})
 )
 
 // padRight pads plain text to width using visible terminal cell width before ANSI styling.
@@ -180,33 +171,29 @@ func planeStyleFor(plane string) lipgloss.Style {
 	}
 }
 
-// styleSemanticBadge renders a sophialabs.ca tinted glass pill in TTY mode and compact text in Ascii mode.
+// StyleSemanticBadge renders a foreground-only semantic status token in TTY mode and plain text in Ascii mode.
 func StyleSemanticBadge(token string) string {
 	if lipgloss.ColorProfile() == termenv.Ascii {
 		return token
 	}
-	return semanticPillStyleFor(token).Render(" " + token + " ")
+	return semanticPillStyleFor(token).Render(token)
 }
 
-// styleSemanticBadgeWidth renders a tinted pill badge padded cleanly to exact visible column width.
+// StyleSemanticBadgeWidth renders a semantic status token padded cleanly to exact visible column width.
 func StyleSemanticBadgeWidth(token string, width int) string {
-	style := semanticPillStyleFor(token)
 	if lipgloss.ColorProfile() == termenv.Ascii {
 		return padRight(token, width)
 	}
-	pillText := " " + token + " "
-	pillVis := lipgloss.Width(pillText)
-	if pillVis > width {
-		return PadStyled(token, width, style)
-	}
-	return style.Render(pillText) + strings.Repeat(" ", width-pillVis)
+	return PadStyled(token, width, semanticPillStyleFor(token))
 }
 
 func semanticPillStyleFor(token string) lipgloss.Style {
 	switch strings.ToUpper(strings.TrimSpace(token)) {
-	case "PASS", "DONE", "CONNECTED", "HEALTHY", "ACTIVE", "VERIFIED", "SYNC":
+	case "PASS", "DONE", "VERIFIED", "SYNC":
 		return pillSuccessStyle
-	case "EDIT":
+	case "CONNECTED", "HEALTHY":
+		return UiValueStyle
+	case "EDIT", "ACTIVE":
 		return pillCyanStyle
 	case "PLAN", "LEARN":
 		return pillPurpleStyle
@@ -221,18 +208,17 @@ func semanticPillStyleFor(token string) lipgloss.Style {
 	}
 }
 
-// kvLine formats an aligned "  Label : Value" telemetry line.
+// KvLine formats an aligned "  Label  Value" telemetry line using clean column padding.
 func KvLine(label string, labelWidth int, value string) string {
-	return fmt.Sprintf("  %s %s %s",
+	return fmt.Sprintf("  %s  %s",
 		PadStyled(label, labelWidth, UiLabelStyle),
-		UiMutedStyle.Render(":"),
 		value)
 }
 
-// renderTaskStartedBanner prints the canonical task worktree inception banner.
+// RenderTaskStartedBanner prints the canonical task worktree inception banner.
 func RenderTaskStartedBanner(key, wtPath, phase string) {
 	fmt.Printf("%s %s\n  %s %s\n  %s %s\n",
-		RenderBrandTitle("🚀 Started task:"), StyleTaskKey(key),
+		RenderBrandTitle("Started task:"), StyleTaskKey(key),
 		UiLabelStyle.Render("Worktree:"), UiCommandStyle.Render(wtPath),
 		UiLabelStyle.Render("Phase:"), StyleSemanticBadge(phase))
 }
@@ -246,9 +232,6 @@ func FormatCLIError(err error) string {
 	if errors.As(err, &nErr) && nErr != nil {
 		var sb strings.Builder
 		codeChip := pillDangerStyle.Render("[" + nErr.Code + "]")
-		if lipgloss.ColorProfile() != termenv.Ascii {
-			codeChip = pillDangerStyle.Render(" " + nErr.Code + " ")
-		}
 		sb.WriteString(fmt.Sprintf("%s %s %s\n",
 			UiDangerStyle.Render("✗ Error:"),
 			codeChip,

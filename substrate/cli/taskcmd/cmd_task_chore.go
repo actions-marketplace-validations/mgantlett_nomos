@@ -215,9 +215,9 @@ func DetectDefaultBranch(dir string) string {
 
 // RenderLearnedPitfallsBriefing prints read-only axioms, learned pitfalls, and verified patterns from Mneme.
 func RenderLearnedPitfallsBriefing(repoRoot, taskTitle string, scopePaths []string) {
-	renderMemorySection("Repo Axioms", "🏛️ ", tui.UiHeaderStyle, tui.UiValueStyle, mem.RecallRepoAxiomsReadOnly(repoRoot, taskTitle, scopePaths, 2))
-	renderMemorySection("Learned Pitfalls", "⚡", tui.UiWarnStyle, tui.UiValueStyle, mem.RecallRepoPitfallsReadOnly(repoRoot, scopePaths, 3))
-	renderMemorySection("Verified Patterns", "🧩", tui.UiHeaderStyle, tui.UiMutedStyle, mem.RecallRepoPatternsReadOnly(repoRoot, taskTitle, scopePaths, 2))
+	renderMemorySection("Repo Axioms", "•", tui.UiHeaderStyle, tui.UiValueStyle, mem.RecallRepoAxiomsReadOnly(repoRoot, taskTitle, scopePaths, 2))
+	renderMemorySection("Learned Pitfalls", "!", tui.UiWarnStyle, tui.UiValueStyle, mem.RecallRepoPitfallsReadOnly(repoRoot, scopePaths, 3))
+	renderMemorySection("Verified Patterns", "•", tui.UiHeaderStyle, tui.UiMutedStyle, mem.RecallRepoPatternsReadOnly(repoRoot, taskTitle, scopePaths, 2))
 }
 
 func renderMemorySection(label, icon string, hdrStyle, itemStyle interface{ Render(...string) string }, items []string) {

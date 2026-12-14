@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.47.0] - 2026-12-14
+
+> Open-Core executable runbook drift verifier and Pareto autotuning ratchet; Chronological session dialogue, subagent role linking, tool outputs, and configurable event limit; Add `threshold_overrides`, `probe_severities`, `custom_gates`, and plugin protocol v1; Align README Hero Terminal SVG with Austere CLI Typography (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --sync-workspace` (package-manager installs: check `nomos update --check --json` for `upgrade_command`, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx -y @mgantlett/nomos@latest xray . --json` or `uvx --refresh nomos-cli xray . --json`.
+- **Active Surfaces**: `intent/`, `intent/architecture/specs/`, `nomos cli`, `nomos verify`, `nomos.yaml`.
+
+### Intent & Specifications (`intent/`, `README.md`, `intent/architecture/specs/`)
+- **Align README Hero Terminal SVG with Austere CLI Typography (`INT-2666`)**: Removed the 5-stop hot-pink `#f472b6` title gradient (`brandTitleGrad`), 4-stop purple `horizonRule` gradients, and `#c084fc` radial glow.
+- **Promote animated blinking Nomos owl emblem to README masthead (`INT-2652`)**: Adopt the 24fps 8-bit alpha animated Nomos cybernetic owl emblem on the README masthead for crisp light and dark theme rendering while retaining `nomos_logo`.png.
+- **Document ERR_DRIFTED_REFERENCE, ERR_CORRECTNESS_GATE_FAILED, and ERR_NO_PARETO_GAIN in Section 4.23 (`INT-2640`)**: Section 4.23 cites ERR_DRIFTED_REFERENCE, ERR_CORRECTNESS_GATE_FAILED, and ERR_NO_PARETO_GAIN; `NCTE-100` lint and 58/58 gates pass.
+- **Replace merged README crest with Z2 Nomos icon and transparent SophiaLabs footer glyph (`INT-2630`)**.
+- **Add ThresholdOverrideRule and CustomGateConfig Go struct blocks to SSoT spec (`INT-2618`)**: Add ThresholdOverrideRule and CustomGateConfig Go SSoT struct blocks.
+- **Mirror ThresholdOverrides, ProbeSeverities, CustomGates, AllowedPlugins, and PatternProperties in SSoT specs (`INT-2616`)**.
+
+### CLI, Distribution & Hooks (`nomos cli`)
+- **Report Boundary-Suppressed Plugins Clearly in EnrichMissingPluginError (`SUB-4565`)**: Improved `EnrichMissingPluginError` in `substrate/cli/root.go` and `substrate/cli/help_render.go` so invoking an external plugin command suppressed by the active repository's `nomos.yaml` (`governance.boundary.prohibited_commands` or `allowed_plugins`) reports the boundary policy suppression explicitly instead of suggesting the plugin binary is missing from `PATH`.
+- **Refine CLI Lipgloss Theme to Austere Systems Typography (`SUB-4563`)**: Replaced per-character RGB hero and divider gradients in `RenderBrandTitle` and `UiRule` with flat bold high-contrast headers (`UiHeaderStyle`) and a single muted slate hairline (`UiRuleStyle`).
+- **Filter Windows plugins to executable extensions and fix cross-OS plugin shims (`SUB-4545`)**: Windows plugin discovery restricts to .exe/.cmd/.bat and TestPluginDiscoveryWithAllowlistAndProtocolEnv passes on Windows and Unix.
+
+### Verification & Quality Gates (`nomos verify`)
+- **Implement Open-Core executable runbook drift verifier and Pareto autotuning ratchet (`INT-2639`, `SUB-4525`)**: Go test ./src/nomos/modules/empiricallab/... ./cli/... passes, `TC-LAB-RUNBOOK-01` and `TC-LAB-AUTOTUNE-01` are verified, and 58/58 Open-Core gates pass.
+
+### Configuration & Workspace (`nomos.yaml`, `README.md`)
+- **Add `threshold_overrides`, `probe_severities`, `custom_gates`, and plugin protocol v1 (`INT-2615`, `SUB-4487`)**.
+
+### Task, Memory & Session (`session`)
+- **Chronological session dialogue, subagent role linking, tool outputs, and configurable event limit (`INT-2625`, `SUB-4501`)**: Sort session events chronologically including MODEL_REPLY and tool outputs, link `invoke_subagent` conversationId+Role deterministically, align turn counts, and expose GetSessionDetailWithOptions.
+
+### Release & Packaging
+- **Align Official MCP Registry `server.json` description with 58 DoD gates (`SUB-4519`)**.
+- **Update VS Code extension icon to Z2 macro visor N1 owl (`SUB-4508`)**.
+
+---
+
 ## [v4.46.1] - 2026-12-11
 
 > Parallelize polyglot Software Physics corpus passes and add O(1) regex pre-guards; Use standalone high-contrast N1 owl head for VS Code extension icon; Size up merged SophiaLabs-Nomos crest header in README; Revert unpushed v4.46.1 pin prep and scope SinkEffect union to equal-hop ties (Apache 2.0)
