@@ -540,6 +540,9 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 ### 4.6 Embedded Template Target-Language AST Gates (`#PolyglotASTEngine`)
 `polyast.ResolveEmbeddedTemplateLanguage` and `polyast.StripGoTemplatePlaceholders` scan `.ts.tmpl`, `.tsx.tmpl`, `.js.tmpl`, `.mjs.tmpl`, `.py.tmpl`, and `.sh.tmpl` scaffold templates under target-language rules. Placeholder stripping preserves exact line counts so `MaxFileLOC`, `: any` escape checks, and unchecked-error scans enforce parity before scaffolding. Embedded `.tmpl` scaffolds also register as standalone topology entrypoints so host scans report zero false-positive dust.
 
+### 4.7 Stylesheet Reachability & 1,200-LOC Ceiling
+`polygate.FindUnimportedPolyglotModules` audits non-entrypoint `.css` files under `substrate/` and `src/` for dead stylesheets. It skips minified `*.min.css` bundles, static/build directories, and standard global entrypoints (`app.css`, `global.css`, `index.css`, `main.css`, `reset.css`, `tokens.css`, `variables.css`, `tailwind.css`, `theme.css`). Any remaining stylesheet whose basename has zero references across source, `@import`, template, or documentation files fails reachability. `polygate.EvaluatePackageFanOutViolations` enforces `polygate.MaxStylesheetFileLOC` (`1200`) across tracked `.css` files with brownfield baseline ratcheting and emits a partial-extraction diagnostic.
+
 ---
 
 ## 5. Table-Driven Verification Vectors
@@ -604,6 +607,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-PHYS-05` | `polyglot` | Stable bedrock package imports volatile leaf; hidden Git co-change | Instability $\Delta I$ graph and Dark Matter mining | Inverted gravity fails; Dark Matter pairs surface | `FAIL` | `Cell 1.1 (stability_gradient)` enforces directional stability gravity |
 | `TC-PHYS-06` | `polyglot` | Wire tag, schema key, CLI flag, or SQLite column removed | Git baseline diff against local tag or `main` | Unapproved drops fail; `INT-*` or version bump passes | `FAIL` | `Cell 4.2 (temporal_compat)` enforces backward wire compatibility |
 | `TC-PHYS-07` | `go` | High-`FanIn` bedrock file mutated across 15 unverified worktree steps | Hook trace tracks bedrock unverified edit steps | Emits bedrock pacing advisory at 15 steps | `PASS` | Single-seat CapBAC bedrock pacing keeps 1:1 steps |
+| `TC-TS-34` | `css` | Unreferenced `orphan-widget.css` or `> 1200`-LOC `giant.css` vs `@import` partial and `app.css` | `FindUnimportedPolyglotModules` and `EvaluatePackageFanOutViolations` scan tracked `.css` files | Orphan basename and `LOC > MaxStylesheetFileLOC` (`1200`) flagged; `@import` partial passes | `FAIL` | `Cell 1.1 (max_file_loc)` and `Cell 6.3 (canonical_singularity)` enforce stylesheet ceiling and reachability |
 
 ---
 
@@ -623,5 +627,6 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | 12-language loop amplification & state-entropy probes (`LoopAmplificationFinding`, `StateEntropyFinding`) | `substrate/src/nomos/modules/verify/polyast/loop_amplification.go`, `state_entropy.go`, `dynphys/gates_amplification_entropy.go` | `Cell 1.1 (loop_amplification)`, `Cell 4.1 (state_entropy)` |
 | 12-language flow causality & error-conservation bulkhead probes (`FlowCausalityFinding`, `ErrorConservationFinding`) | `substrate/src/nomos/modules/verify/physast/flow_causality.go`, `error_conservation.go`, `dynphys/gates_causality_conservation.go` | `Cell 7.2 (flow_causality / error_conservation)` |
 | Stability gradient, Dark Matter, & temporal compatibility (`StabilityGradientFinding`, `DarkMatterPair`, `TemporalCompatFinding`) | `substrate/src/nomos/modules/verify/physast/stability_gradient.go`, `dark_matter.go`, `temporal_compat.go`, `dynphys/gates_stability_temporal.go` | `Cell 1.1 (stability_gradient)`, `Cell 4.2 (temporal_compat)` |
+| Stylesheet reachability & 1,200-LOC ceiling (`FindUnimportedPolyglotModules`, `EvaluatePackageFanOutViolations`) | `substrate/src/nomos/modules/verify/polygate/gates_polyglot_arch.go`, `brownfield_ratchet_clones_slop.go` | `Cell 1.1 (max_file_loc)`, `Cell 6.3 (canonical_singularity)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
