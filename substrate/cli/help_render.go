@@ -158,3 +158,25 @@ func styleFlagSpec(spec string) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+func isCommandSuppressedByBoundary(sub string) bool {
+	norm := strings.ToLower(strings.TrimSpace(sub))
+	if norm == "" {
+		return false
+	}
+	prohibited, allowed := resolveActivePluginBoundaries()
+	for _, p := range prohibited {
+		if strings.ToLower(strings.TrimSpace(p)) == norm {
+			return true
+		}
+	}
+	if len(allowed) == 0 {
+		return false
+	}
+	for _, a := range allowed {
+		if strings.ToLower(strings.TrimSpace(a)) == norm {
+			return false
+		}
+	}
+	return true
+}

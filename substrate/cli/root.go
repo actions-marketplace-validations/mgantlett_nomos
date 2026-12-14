@@ -207,6 +207,10 @@ func EnrichMissingPluginError(err error) error {
 		return err
 	}
 	sub := rest[:end]
+	if isCommandSuppressedByBoundary(sub) {
+		return types.NewNomosError(types.ErrCodeCore, "command %q is suppressed in this repository by nomos.yaml boundary policy", sub).
+			WithRemedy(fmt.Sprintf("run 'nomos %s' outside this repository (or in a workspace where %q is permitted), or invoke 'nomos-plugin-%s' directly", sub, sub, sub))
+	}
 	return types.NewNomosError(types.ErrCodeCore, "%s", msg).
 		WithRemedy(fmt.Sprintf("install external plugin 'nomos-plugin-%s' on PATH if required (extensions: https://sophialabs.ca/sovereign)", sub))
 }
