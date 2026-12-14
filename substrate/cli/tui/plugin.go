@@ -116,7 +116,19 @@ func isValidPlugin(pluginsRoot string, entry os.DirEntry) bool {
 	if err != nil || !fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0 {
 		return false
 	}
-	return runtime.GOOS == "windows" || fi.Mode().Perm()&0002 == 0
+	if runtime.GOOS == "windows" {
+		return hasWindowsExecutableExt(entry.Name())
+	}
+	return fi.Mode().Perm()&0111 != 0 && fi.Mode().Perm()&0002 == 0
+}
+
+func hasWindowsExecutableExt(filename string) bool {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".exe", ".cmd", ".bat":
+		return true
+	default:
+		return false
+	}
 }
 
 func buildPluginCmd(pluginsRoot, filename string) *cobra.Command {
