@@ -304,7 +304,7 @@ func (g *PlaneSeparationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateR
 	if cfg != nil {
 		intentRoots = cfg.Governance.QualityGates.IntentSourceRoots
 		substrateRoots = cfg.Governance.QualityGates.SubstrateSourceRoots
-		immutableTests = cfg.Governance.QualityGates.ImmutableTestPaths
+		immutableTests = config.CollectAllImmutablePaths(cfg)
 	}
 	violations := intentlint.EvaluatePlaneViolationsWithRoots(ctx.TaskID, modified, intentRoots, substrateRoots)
 	violations = append(violations, evaluateWorktreeOracleAndScopeViolations(workDir, ctx.TaskID, modified, immutableTests)...)

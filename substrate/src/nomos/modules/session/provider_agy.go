@@ -165,7 +165,7 @@ func getBrainSessionDetailAcrossRoots(roots []string, agentType, sessionID, repo
 	if errRead != nil {
 		return nil, errRead
 	}
-	populateDetailFromLines(detail, lines)
+	populateDetailFromLinesEnriched(detail, lines, 0)
 	enrichBrainDeliberationFromFullTranscript(transcriptPath, lines, detail.Deliberation)
 	detail.Sentinel = EvaluateSentinel(detail, lines, repoRoot)
 	detail.Trajectory = InferTrajectory(detail, lines)

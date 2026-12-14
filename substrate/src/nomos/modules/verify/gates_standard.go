@@ -10,6 +10,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/customgate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
@@ -68,7 +69,7 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 		return nil, types.NewNomosError(types.ErrCodeCore, "cognitive debt walk failed: %v", err)
 	}
 
-	violations := polygate.EvaluateRatchetedCDSViolations(ctx, root, metrics, sources, thresh)
+	violations := customgate.EvaluateCDSWithOverrides(ctx, root, metrics, sources, thresh, polygate.EvaluateRatchetedCDSViolations)
 	if targetDir := polygate.FindSubstrateSrc(root); targetDir != "" {
 		if shadowViolations, sErr := sensorsummary.EvaluateCorePrimitiveShadowingGate(ctx, root, targetDir); sErr == nil {
 			violations = append(violations, shadowViolations...)
@@ -98,7 +99,7 @@ func (g *MaxFileLOCGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 		return nil, types.NewNomosError(types.ErrCodeCore, "file loc walk failed: %v", err)
 	}
 
-	violations := astdebt.EnrichFileLOCViolations(root, polygate.FilterRatchetedFileLOC(ctx, root, metrics, thresh), thresh)
+	violations := astdebt.EnrichFileLOCViolations(root, customgate.FilterFileLOCWithOverrides(ctx, root, metrics, thresh, polygate.FilterRatchetedFileLOC), thresh)
 	return vscope.NewGateOutcome(
 		vscope.GateIdentity{Name: g.Name(), ProbeID: "max_file_loc", Law: 1, Ring: RingSyntactic},
 		violations,
@@ -143,7 +144,7 @@ func (g *ComplexityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 		return nil, types.NewNomosError(types.ErrCodeCore, "complexity walk failed: %v", err)
 	}
 
-	ratchetedFuncs, checkArity := polygate.FilterRatchetedComplexity(ctx, root, funcMetrics, thresh)
+	ratchetedFuncs, checkArity := customgate.FilterComplexityWithOverrides(ctx, root, funcMetrics, thresh, polygate.FilterRatchetedComplexity)
 	violations := astdebt.EnrichComplexityViolations(root, ratchetedFuncs, thresh, checkArity)
 	violations = append(violations, polygate.EvaluateBrownfieldArityRatchet(ctx, root, funcMetrics, thresh)...)
 	violations = append(violations, polygate.EvaluateGoSwitchIdiomViolations(ctx, root)...)

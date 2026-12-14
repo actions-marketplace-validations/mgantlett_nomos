@@ -29,6 +29,7 @@ func mergeAndRollupSessions(rootOverride, repoRoot string, providerSessions []Ag
 		}
 	}
 
+	bindExplicitTranscriptSubagents(rootOverride, sessByID)
 	inferSubagentParentLinks(sessByID, recByID)
 	out := rollupAndCollapseHierarchy(sessByID, recByID)
 	sortSessionsByActive(out)

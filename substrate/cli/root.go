@@ -258,20 +258,21 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	addCommandWithGroup(root, initcmd.NewUpdateCmd(), "diagnostics")
 	addCommandWithGroup(root, initcmd.NewVersionCmd(), "diagnostics")
 
-	tui.DiscoverPlugins(root, resolveActiveProhibitedCommands())
+	prohibited, allowed := resolveActivePluginBoundaries()
+	tui.DiscoverPluginsWithAllowlist(root, prohibited, allowed)
 	return agentGroup, []*cobra.Command{physicsCmd, handshakeCmd, hookCmd, directiveCmd, capabilitiesCmd, sessionCmd, mcpCmd}
 }
 
-func resolveActiveProhibitedCommands() []string {
+func resolveActivePluginBoundaries() ([]string, []string) {
 	repoRoot, err := workspace.FindRepoRoot("")
 	if err != nil || repoRoot == "" {
-		return nil
+		return nil, nil
 	}
 	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil || cfg == nil || !cfg.Governance.Boundary.Enforce {
-		return nil
+		return nil, nil
 	}
-	return cfg.Governance.Boundary.ProhibitedCommands
+	return cfg.Governance.Boundary.ProhibitedCommands, cfg.Governance.Boundary.AllowedPlugins
 }
 
 func addCommandWithGroup(root *cobra.Command, cmd *cobra.Command, groupID string) {

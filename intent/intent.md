@@ -93,6 +93,7 @@ type BoundaryConfig struct {
 	IsolationMode        string   `yaml:"isolation_mode,omitempty" json:"isolation_mode,omitempty"`
 	ProhibitedPackages   []string `yaml:"prohibited_packages,omitempty" json:"prohibited_packages,omitempty"`
 	ProhibitedCommands   []string `yaml:"prohibited_commands,omitempty" json:"prohibited_commands,omitempty"`
+	AllowedPlugins       []string `yaml:"allowed_plugins,omitempty" json:"allowed_plugins,omitempty"`
 	LockDependencies     bool     `yaml:"lock_dependencies,omitempty" json:"lock_dependencies,omitempty"`
 	AllowedMCPServers    []string `yaml:"allowed_mcp_servers,omitempty" json:"allowed_mcp_servers,omitempty"`
 	BlockedMCPServers    []string `yaml:"blocked_mcp_servers,omitempty" json:"blocked_mcp_servers,omitempty"`

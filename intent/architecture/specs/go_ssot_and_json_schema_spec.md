@@ -146,6 +146,9 @@ type QualityGatesConfig struct {
 	ArchitectureBoundaries       []ArchitectureBoundaryRule `yaml:"architecture_boundaries,omitempty" json:"architecture_boundaries,omitempty"`
 	Contracts                    *ContractsBoundaryConfig   `yaml:"contracts,omitempty" json:"contracts,omitempty"`
 	Thresholds                   ThresholdsConfig           `yaml:"thresholds" json:"thresholds"`
+	ThresholdOverrides           []ThresholdOverrideRule    `yaml:"threshold_overrides,omitempty" json:"threshold_overrides,omitempty"`
+	ProbeSeverities              map[string]string          `yaml:"probe_severities,omitempty" json:"probe_severities,omitempty"`
+	CustomGates                  []CustomGateConfig         `yaml:"custom_gates,omitempty" json:"custom_gates,omitempty"`
 }
 
 // BenchmarkRatchetConfig defines opt-in runtime benchmark regression enforcement (#BenchmarkRatchetConfig).
@@ -153,6 +156,35 @@ type BenchmarkRatchetConfig struct {
 	Command          string  `yaml:"command" json:"command"`
 	BaselineFile     string  `yaml:"baseline_file,omitempty" json:"baseline_file,omitempty"`
 	MaxRegressionPct float64 `yaml:"max_regression_pct,omitempty" json:"max_regression_pct,omitempty"`
+}
+
+// ThresholdOverrideRule declares path-scoped AST and coverage threshold overrides (#ThresholdOverrideRule).
+type ThresholdOverrideRule struct {
+	Name                      string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Paths                     []string `yaml:"paths" json:"paths"`
+	MaxCognitiveDebtScore     int      `yaml:"max_cognitive_debt_score,omitempty" json:"max_cognitive_debt_score,omitempty"`
+	MaxCyclomaticComplexity   int      `yaml:"max_cyclomatic_complexity,omitempty" json:"max_cyclomatic_complexity,omitempty"`
+	MaxFileLOC                int      `yaml:"max_file_loc,omitempty" json:"max_file_loc,omitempty"`
+	MaxFuncLOC                int      `yaml:"max_func_loc,omitempty" json:"max_func_loc,omitempty"`
+	MinCommentDensityPct      *int     `yaml:"min_comment_density_pct,omitempty" json:"min_comment_density_pct,omitempty"`
+	MinTestCoveragePct        *int     `yaml:"min_test_coverage_pct,omitempty" json:"min_test_coverage_pct,omitempty"`
+	MinCloneLines             int      `yaml:"min_clone_lines,omitempty" json:"min_clone_lines,omitempty"`
+	MaxFuncParams             int      `yaml:"max_func_params,omitempty" json:"max_func_params,omitempty"`
+	MaxMagicStringDuplication int      `yaml:"max_magic_string_duplication,omitempty" json:"max_magic_string_duplication,omitempty"`
+	MaxPackageFiles           int      `yaml:"max_package_files,omitempty" json:"max_package_files,omitempty"`
+	MaxPackageLOC             int      `yaml:"max_package_loc,omitempty" json:"max_package_loc,omitempty"`
+}
+
+// CustomGateConfig declares a tamper-locked organization verification command (#CustomGateConfig).
+type CustomGateConfig struct {
+	ID             string   `yaml:"id" json:"id"`
+	Name           string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Command        string   `yaml:"command" json:"command"`
+	ScopePaths     []string `yaml:"scope_paths,omitempty" json:"scope_paths,omitempty"`
+	ProtectedPaths []string `yaml:"protected_paths,omitempty" json:"protected_paths,omitempty"`
+	Severity       string   `yaml:"severity,omitempty" json:"severity,omitempty"`
+	TimeoutSeconds int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	Remedy         string   `yaml:"remedy,omitempty" json:"remedy,omitempty"`
 }
 
 // ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries (#ContractsBoundaryConfig).
@@ -211,6 +243,7 @@ type JSONSchemaNode struct {
 	Maximum              *int                       `json:"maximum,omitempty"`
 	Items                *JSONSchemaNode            `json:"items,omitempty"`
 	Properties           map[string]*JSONSchemaNode `json:"properties,omitempty"`
+	PatternProperties    map[string]*JSONSchemaNode `json:"patternProperties,omitempty"`
 	AdditionalProperties *bool                      `json:"additionalProperties,omitempty"`
 }
 ```
@@ -291,6 +324,15 @@ type SourceRootResolver interface {
 }
 ```
 
+### 5.1 Declarative Custom Policy, Path Overrides, Probe Severities, Custom Gates, and Subprocess Plugin Protocol v1
+
+Nomos enforces an asymmetric governance contract between human architects on trunk (`main` / `INT-*`) and coding agents in worktrees (`feat/*` / `SUB-*`):
+
+1. **Path-Scoped Threshold Overrides (`governance.quality_gates.threshold_overrides`):** Ordered rules declare `name`, non-empty `paths` globs, and optional threshold fields (`max_file_loc`, `max_func_loc`, `max_cyclomatic_complexity`, `max_cognitive_debt_score`, `max_func_params`). Rules also support `max_magic_string_duplication`, `max_package_files`, `max_package_loc`, `min_clone_lines`, `min_comment_density_pct`, and `min_test_coverage_pct`. Under `strict_mode: true`, `ThresholdIntegrityGate` rejects any override relaxing statutory bounds while allowing stricter bounds. Under `strict_mode: false`, brownfield relaxations apply on matching globs. Worktree edits weakening `threshold_overrides` against trunk `main` reject verification.
+2. **Per-Probe Advisory Severities (`governance.quality_gates.probe_severities`):** Maps tunable structural or Software Physics `ProbeID` keys to `"error"` or `"warn"`. `ValidateConfig` rejects `"off"` and rejects `"warn"` on constitutional probes (`secret`, `cwe_sinks`, `config_immutability`, `plane_separation`, `threshold_integrity`, `anti_shim`, `worktree_boundary`, `protected_branch`, `commit_schema`, `go_toolchain`, `polyglot_toolchain`). `ValidateConfig` also rejects `"warn"` on `tdd`, `test_hygiene`, `dead_code`, `zero_alias`, `forbidden_literals`, `contract_parity`, `intent_traceability`, `intent_steelman`, `intent_parity`, and `capbac_release`. Under `strict_mode: true`, `"warn"` rejects `ThresholdIntegrityGate`. Under `strict_mode: false`, `ApplyProbeSeverities` converts tunable `"warn"` breaches into advisory passes (`Passed: true`, `DebtFlagged: true`) prefixed with `[ADVISORY warn]`.
+3. **Tamper-Locked Custom Verification Gates (`governance.quality_gates.custom_gates`):** Declarative rules specify unique slug `id` (`^[a-z0-9][a-z0-9_-]*$`), optional `name`, required `command`, `scope_paths`, and `protected_paths`. Rules also accept `severity` (`"error"` or `"warn"`), `timeout_seconds` (`1..600`, default `60`), and optional `remedy`. Empty `custom_gates` keeps the canonical `58`-gate baseline unchanged. Configured gates run with `NOMOS_PLUGIN_PROTOCOL=1` and `NOMOS_REPO_ROOT` and parse optional JSON stdout (`passed`, `message`, `remedy`). Each gate emits `ProbeID: "custom:" + id`, write-locks `protected_paths` on `SUB-*` tasks via `PlaneSeparationGate`, and rejects worktree mutation in `ThresholdIntegrityGate`.
+4. **Plugin Allowlist and Subprocess Plugin Protocol v1 (`governance.boundary.allowed_plugins`):** Optional allowlist restricts `nomos-plugin-<name>` discovery to permitted names absent from `prohibited_commands`. `DiscoverPlugins` preserves Law 6 non-shadowing, symlink rejection, and world-writable rejection. Plugin invocations inject `NOMOS_PLUGIN_PROTOCOL=1`, `NOMOS_REPO_ROOT`, and `NOMOS_CONFIG_PATH` dynamically under Law 5. Plugins communicate outcomes via exit codes `0` (success), `1` (breach), and `2` (usage or config error). Worktree mutations widening or clearing `allowed_plugins` reject verification.
+
 ---
 
 ## 6. Table-Driven Verification Vectors
@@ -321,13 +363,16 @@ type SourceRootResolver interface {
 | `TC-I18N-02` | `i18n.PluralCategory` & `Tn` | Polish CLDR cardinal counts across `0, 1, 2-4, 5-21, 22-24` | **PASS** (Selects `one`, `few`, `many` forms accurately) |
 | `TC-I18N-03` | `ContractParityGate` & `VerifyCatalogParity` | Target catalog (`pl.json` or `pt-br.json`) drops key, plural, token, or uses em-dash | **FAIL** (Rejects catalog parity drift under Law 4) |
 | `TC-I18N-04` | `NewRootCmd` & `RenderVerificationSummary` | `nomos --lang pl --help` or `nomos --lang pt-br --help` executed | **PASS** (Renders localized prose while keeping CLI verbs English) |
+| `TC-SSOT-09` | `GenerateConfigJSONSchema` & `ValidateConfig` | New policy keys reflected; constitutional probe `"warn"` submitted | **PASS** on parity; **REJECT** invalid severity or constitutional `"warn"` |
+| `TC-CST-01` | `EvaluateCustomGates`, `ApplyProbeSeverities`, `ThresholdIntegrityGate` | Custom gate runs; `protected_paths` mutated; worktree weakens config | **PASS** valid custom gate; **REJECT** tamper or downgrade |
+| `TC-PLG-01` | `DiscoverPlugins` & `buildPluginCmd` | `allowed_plugins` filters binaries; protocol env injected | **PASS** allowlisted plugin with env; **REJECT** unlisted or shadowing |
 
 ---
 
 ## 7. Cross-Plane Traceability & DoD Verification
 
-- **Intent Lineage**: `INT-897`.
-- **Substrate SSoT**: `SUB-1672` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/gates_contracts_boundary.go`, `substrate/src/nomos/modules/verify/intentlint/`, `substrate/cli/inspectcmd/`, `nomos.schema.json`).
+- **Intent Lineage**: `INT-897`, `INT-2615`.
+- **Substrate SSoT**: `SUB-1672`, `SUB-4487` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/custom_policy.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/customgate/`, `substrate/cli/tui/plugin.go`, `nomos.schema.json`).
 - **Declarative Inspection Surface**: `substrate/cli/inspectcmd/` consolidates read-only MCP tool schemas, resource descriptors, and `nomos capabilities` lookups onto declarative registry tables.
 - **Canonical 7x3 Matrix Coordinates**: `Cell 4.1 (broken_wire)`, `Cell 4.1 (intent_traceability)`, `Cell 4.1 (intent_steelman)`, `Cell 4.2 (contract_parity)`, `Cell 4.3 (intent_parity)`.
 - **Deterministic Verification**: `nomos verify` enforces byte-for-byte `nomos.schema.json` parity, strict YAML frontmatter validation, and bidirectional Go AST traceability with exit code `0`.

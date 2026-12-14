@@ -32,6 +32,7 @@ type JSONSchemaNode struct {
 	Maximum              *int                       `json:"maximum,omitempty"`
 	Items                *JSONSchemaNode            `json:"items,omitempty"`
 	Properties           map[string]*JSONSchemaNode `json:"properties,omitempty"`
+	PatternProperties    map[string]*JSONSchemaNode `json:"patternProperties,omitempty"`
 	AdditionalProperties *bool                      `json:"additionalProperties,omitempty"`
 }
 
@@ -46,6 +47,7 @@ var configFieldDescriptions = map[string]string{
 	"isolation_mode":               "Workspace mutation isolation policy: worktree (hermetic task worktrees under worktrees/, default when omitted) or branch (Branch Guard blocking edits/commits on default_branch while allowing normal feature-branch commits).",
 	"prohibited_packages":          "Import path substrings disallowed inside this repository.",
 	"prohibited_commands":          "CLI subcommands disallowed inside this repository.",
+	"allowed_plugins":              "Explicit allowlist of permitted external nomos-plugin-<name> subcommands.",
 	"lock_dependencies":            "Reject unapproved dependency graph mutations in worktrees.",
 	"allowed_mcp_servers":          "Explicit allowlist of permitted MCP server identifiers on PreToolUse.",
 	"blocked_mcp_servers":          "Explicit denylist of prohibited MCP server identifiers on PreToolUse.",
@@ -115,6 +117,16 @@ var configFieldDescriptions = map[string]string{
 	"max_magic_string_duplication": "Maximum repeated string literal occurrences per package.",
 	"max_package_files":            "Maximum non-test source files per package directory (statutory: 40).",
 	"max_package_loc":              "Maximum non-test source lines of code per package directory (statutory: 5000).",
+	"threshold_overrides":          "Ordered path-scoped threshold overrides applied to files matching workspace-relative globs.",
+	"paths":                        "Workspace-relative glob patterns governed by this threshold override rule.",
+	"probe_severities":             "Per-probe advisory severity map (error or warn) for tunable structural and Software Physics probes when strict_mode is false.",
+	"custom_gates":                 "Declarative organization verification commands with diff scoping and write-locked protected_paths.",
+	"id":                           "Unique lowercase slug identifier for a custom verification gate.",
+	"scope_paths":                  "Optional workspace-relative globs limiting when a custom gate runs under verify_scope: diff.",
+	"protected_paths":              "Workspace-relative script or policy globs automatically write-locked on SUB-* worktrees.",
+	"severity":                     "Custom gate enforcement severity: error (default) or warn (advisory when strict_mode is false).",
+	"timeout_seconds":              "Maximum subprocess execution timeout in seconds for a custom gate (1-600, default: 60).",
+	"remedy":                       "Actionable fix recipe emitted to the agent when a custom gate rejects verification.",
 	"coordination":                 "Zero-SaaS multi-seat Git-ref task claim coordination settings.",
 	"mode":                         "Distributed coordination mode: local (default single-workstation ledger) or distributed (refs/nomos/claims/* CAS sync).",
 	"remote":                       "Git remote name used for distributed claim CAS synchronization (default: origin).",
@@ -187,43 +199,37 @@ func reflectStructSchema(t reflect.Type, defVal reflect.Value) *JSONSchemaNode {
 	}
 }
 
+type stringEnumSpec struct {
+	enum []string
+	def  string
+}
+
+var stringEnumMetadata = map[string]stringEnumSpec{
+	"ratchet_mode":         {enum: []string{RatchetModeStandard, RatchetModeUpstream}, def: RatchetModeStandard},
+	"verify_scope":         {enum: []string{VerifyScopeDiff, VerifyScopeRepo}, def: VerifyScopeDiff},
+	"intent_twin_mode":     {enum: []string{IntentTwinModeOff, IntentTwinModeFeat, IntentTwinModeStrict}, def: IntentTwinModeOff},
+	"tdd_mode":             {enum: []string{TDDModeOff, TDDModeRatchet, TDDModeDiff, TDDModeStrict}, def: TDDModeStrict},
+	"coverage_mode":        {enum: []string{CoverageModeOff, CoverageModeArtifact, CoverageModeLive}, def: CoverageModeLive},
+	"egress_mode":          {enum: []string{EgressModeStandard, EgressModeOffline, EgressModeAllowlist}, def: EgressModeStandard},
+	"credential_read_mode": {enum: []string{CredentialReadModeHostDeny, CredentialReadModeStrict, CredentialReadModeTaintOnly}, def: CredentialReadModeHostDeny},
+	"isolation_mode":       {enum: []string{IsolationModeWorktree, IsolationModeBranch}, def: IsolationModeWorktree},
+	"mode":                 {enum: []string{CoordinationModeLocal, CoordinationModeDistributed}, def: CoordinationModeLocal},
+	"remote":               {def: DefaultCoordinationRemote},
+	"collision_policy":     {enum: []string{CollisionPolicyAdvisory, CollisionPolicyBlock}, def: CollisionPolicyAdvisory},
+	"locale":               {enum: []string{i18n.LocaleEN, i18n.LocalePL, i18n.LocalePTBR}, def: i18n.LocaleEN},
+	"severity":             {enum: []string{ProbeSeverityError, ProbeSeverityWarn}, def: ProbeSeverityError},
+}
+
 func applyStringEnumMetadata(name string, propNode *JSONSchemaNode) {
-	switch name {
-	case "ratchet_mode":
-		propNode.Enum = []string{RatchetModeStandard, RatchetModeUpstream}
-		propNode.Default = RatchetModeStandard
-	case "verify_scope":
-		propNode.Enum = []string{VerifyScopeDiff, VerifyScopeRepo}
-		propNode.Default = VerifyScopeDiff
-	case "intent_twin_mode":
-		propNode.Enum = []string{IntentTwinModeOff, IntentTwinModeFeat, IntentTwinModeStrict}
-		propNode.Default = IntentTwinModeOff
-	case "tdd_mode":
-		propNode.Enum = []string{TDDModeOff, TDDModeRatchet, TDDModeDiff, TDDModeStrict}
-		propNode.Default = TDDModeStrict
-	case "coverage_mode":
-		propNode.Enum = []string{CoverageModeOff, CoverageModeArtifact, CoverageModeLive}
-		propNode.Default = CoverageModeLive
-	case "egress_mode":
-		propNode.Enum = []string{EgressModeStandard, EgressModeOffline, EgressModeAllowlist}
-		propNode.Default = EgressModeStandard
-	case "credential_read_mode":
-		propNode.Enum = []string{CredentialReadModeHostDeny, CredentialReadModeStrict, CredentialReadModeTaintOnly}
-		propNode.Default = CredentialReadModeHostDeny
-	case "isolation_mode":
-		propNode.Enum = []string{IsolationModeWorktree, IsolationModeBranch}
-		propNode.Default = IsolationModeWorktree
-	case "mode":
-		propNode.Enum = []string{CoordinationModeLocal, CoordinationModeDistributed}
-		propNode.Default = CoordinationModeLocal
-	case "remote":
-		propNode.Default = DefaultCoordinationRemote
-	case "collision_policy":
-		propNode.Enum = []string{CollisionPolicyAdvisory, CollisionPolicyBlock}
-		propNode.Default = CollisionPolicyAdvisory
-	case "locale":
-		propNode.Enum = []string{i18n.LocaleEN, i18n.LocalePL, i18n.LocalePTBR}
-		propNode.Default = i18n.LocaleEN
+	spec, ok := stringEnumMetadata[name]
+	if !ok {
+		return
+	}
+	if len(spec.enum) > 0 {
+		propNode.Enum = spec.enum
+	}
+	if spec.def != "" {
+		propNode.Default = spec.def
 	}
 }
 
@@ -242,8 +248,24 @@ func reflectFieldSchema(ft reflect.Type, defVal reflect.Value, fieldName string)
 	case reflect.Slice:
 		elemNode := reflectFieldSchema(ft.Elem(), reflect.Value{}, "")
 		return &JSONSchemaNode{Type: "array", Items: elemNode}
+	case reflect.Map:
+		return reflectMapSchema(ft, fieldName)
 	default:
 		return reflectScalarSchema(ft, defVal, fieldName)
+	}
+}
+
+func reflectMapSchema(ft reflect.Type, fieldName string) *JSONSchemaNode {
+	closed := false
+	valNode := reflectFieldSchema(ft.Elem(), reflect.Value{}, "")
+	pattern := "^[a-z0-9_]+$"
+	if fieldName == "probe_severities" {
+		valNode.Enum = []string{ProbeSeverityError, ProbeSeverityWarn}
+	}
+	return &JSONSchemaNode{
+		Type:                 "object",
+		PatternProperties:    map[string]*JSONSchemaNode{pattern: valNode},
+		AdditionalProperties: &closed,
 	}
 }
 
@@ -316,5 +338,12 @@ func applyNumericBounds(fieldName string, node *JSONSchemaNode) {
 		minTTL := MinClaimTTLSeconds
 		node.Minimum = &minTTL
 		node.Default = DefaultClaimTTLSeconds
+		return
+	}
+	if fieldName == "timeout_seconds" {
+		maxTimeout := MaxCustomGateTimeoutSeconds
+		node.Minimum = &one
+		node.Maximum = &maxTimeout
+		node.Default = DefaultCustomGateTimeoutSeconds
 	}
 }

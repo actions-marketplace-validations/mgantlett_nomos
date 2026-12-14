@@ -8,6 +8,8 @@
 - **Zero-Install Remote MCP Server (Streamable HTTP):** `https://sophialabs.ca/mcp` (`claude mcp add --transport http nomos https://sophialabs.ca/mcp`)
 - **Zero-Install Public GitHub X-Ray & OpenAPI 3.1:** https://sophialabs.ca/xray (`https://sophialabs.ca/xray.md`, `https://sophialabs.ca/.well-known/openapi.json`)
 - **Documentation:** https://sophialabs.ca/docs/introduction
+- **Declarative `nomos.yaml` & Plugin Protocol Guide:** https://sophialabs.ca/docs/configuration
+- **Interactive `nomos.yaml` Policy Studio Lab:** https://sophialabs.ca/labs/policy-studio
 - **Page 0 Complete Capabilities & Subsystem Map (SSoT):** https://sophialabs.ca/docs/specs/capabilities (`https://sophialabs.ca/docs/specs/capabilities.md`, `CAPABILITIES.md`)
 - **Full Documentation Corpus:** https://sophialabs.ca/llms-full.txt
 - **Engineering Handbook (12 Chapters):** https://sophialabs.ca/handbook
@@ -54,6 +56,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 - **~4ms Pre-Tool Security Airlock & Loop Breaker (`nomos hook`):** Blocks credential reads (`~/.ssh`, `~/.aws`, `~/.kube`), cloud metadata SSRF, unverified "tests pass" claims, and 3-strike tool loops.
 - **Diff-Scoped Mutation Proofs (`nomos verify --pr --mutate-diff`):** Mutates newly added conditionals and return values across Go, TypeScript/JS, and Python to reject tautological unit tests before merge.
 - **Receipt-Gated Episodic Memory (`nomos mem` / `nomos mcp`):** Persists verified `pitfall` and `pattern` lessons in pure-Go SQLite WAL (`mneme.db`) with `<50ms` recall and read-only JSON-RPC 2.0 MCP exposure.
+- **Declarative Policy & Plugin Protocol v1 (`nomos.yaml`):** Human-tunable on `main` (`threshold_overrides`, `probe_severities`, tamper-locked `custom_gates` with `protected_paths`, `allowed_plugins`, and `NOMOS_PLUGIN_PROTOCOL=1`) while locked agent-immutable on `feat/*` and `SUB-*`.
 - **Optional Hermetic Git Worktrees & Collision Radar (`nomos init --worktrees`):** Provisions isolated `worktrees/<repo>-<task>` sandboxes (`nomos task chore | start | sync`), SHA-256 Git Notes receipts, and exported AST symbol collision detection (`MTPO` / `nomos physics`).
 
 ## Canonical CLI Surface

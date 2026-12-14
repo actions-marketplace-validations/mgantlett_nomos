@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/customgate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
@@ -199,6 +200,9 @@ func (g *ThresholdIntegrityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Ga
 	if cfg != nil && (cfg.Governance.QualityGates.EffectiveTDDMode() == config.TDDModeOff || cfg.Governance.QualityGates.EffectiveCoverageMode() == config.CoverageModeOff) {
 		return spec.Fail("tdd_mode and coverage_mode cannot be disabled (off) while strict_mode=true", "set tdd_mode/coverage_mode to strict/live or set governance.quality_gates.strict_mode: false"), nil
 	}
+	if customIssue := customgate.CheckStrictCustomPolicy(cfg); customIssue != "" {
+		return spec.Fail(customIssue, "restore strict error severities and statutory override bounds or set governance.quality_gates.strict_mode: false"), nil
+	}
 	return spec.Pass("threshold integrity verified against canonical statutory baselines"), nil
 }
 
@@ -218,6 +222,9 @@ func checkWorktreeGovernanceDowngrade(ctx *vscope.VerifyContext, wtCfg *config.E
 	}
 	if threshIssue := impact.CheckThresholdsDowngrade(trunkCfg, wtCfg); threshIssue != "" {
 		return threshIssue
+	}
+	if customIssue := customgate.CheckWorktreeCustomPolicyDowngrade(trunkCfg, wtCfg); customIssue != "" {
+		return customIssue
 	}
 	return impact.CheckArchitectureBoundariesDowngrade(trunkCfg, wtCfg)
 }

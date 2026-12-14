@@ -305,6 +305,7 @@ type AgentSession struct {
 	Pinned           bool           `json:"pinned,omitempty"`
 	Archived         bool           `json:"archived,omitempty"`
 	ParentSessionID  string         `json:"parent_session_id,omitempty"`
+	SubagentRole     string         `json:"subagent_role,omitempty"`
 	SubagentCount    int            `json:"subagent_count,omitempty"`
 	ActiveSubagents  int            `json:"active_subagents,omitempty"`
 	FilesEditedCount int            `json:"files_edited_count,omitempty"`
@@ -374,14 +375,16 @@ type DeliberationMetrics struct {
 // SessionDetail captures the deep causal inspection telemetry of an agent session (#SessionDetail).
 type SessionDetail struct {
 	AgentSession
-	ToolsSummary  map[string]int       `json:"tools_summary"`
-	FilesTouched  []SessionFileTouch   `json:"files_touched,omitempty"`
-	Events        []SessionEvent       `json:"events"`
-	RecentPrompts []string             `json:"recent_prompts,omitempty"`
-	Sentinel      *SentinelScorecard   `json:"sentinel,omitempty"`
-	Trajectory    *SessionTrajectory   `json:"trajectory,omitempty"`
-	Deliberation  *DeliberationMetrics `json:"deliberation,omitempty"`
-	Persona       string               `json:"persona,omitempty"`
+	ToolsSummary    map[string]int       `json:"tools_summary"`
+	FilesTouched    []SessionFileTouch   `json:"files_touched,omitempty"`
+	Events          []SessionEvent       `json:"events"`
+	TotalEvents     int                  `json:"total_events"`
+	EventsTruncated bool                 `json:"events_truncated,omitempty"`
+	RecentPrompts   []string             `json:"recent_prompts,omitempty"`
+	Sentinel        *SentinelScorecard   `json:"sentinel,omitempty"`
+	Trajectory      *SessionTrajectory   `json:"trajectory,omitempty"`
+	Deliberation    *DeliberationMetrics `json:"deliberation,omitempty"`
+	Persona         string               `json:"persona,omitempty"`
 }
 
 // SessionDatasetRecord joins session telemetry, Sentinel PRM scores, Git Note receipts, and Mneme learnings (#SessionDatasetRecord).
@@ -522,6 +525,7 @@ type PackageTestReceipt struct {
 | `TC-SES-08` | Universal Hook Session Ledger | `RecordHookLifecycleEvent` across 8 Tier 1 agent harnesses | `PASS` (Persists heartbeat, bounded events, `TurnState`, and `GateBlocked`) |
 | `TC-SES-09` | Subagent & Worktree Rollup | Parent delegates subagent or shares `worktrees/<repo>-<KEY>` | `PASS` (Rolls child `LastActiveAt` and `RUNNING_SUBAGENTS` into parent) |
 | `TC-SES-10` | Nomos-Owned Metadata Isolation | `SaveSessionMetadata` / `SaveSessionName` across all providers | `PASS` (Writes strictly under `NOMOS_HOME` without vendor writes) |
+| `TC-SES-11` | Chronological Dialogue & Subagent Roles | `GetSessionDetailWithOptions` over prompts, replies, outputs, and `invoke_subagent` | `PASS` (Sorts timeline, attaches outputs, links subagent roles, supports full limit) |
 | `TC-LAUNCH-001` | Capability Invocation Telemetry | `RecordInvocationWithDetails` on CLI execution (`CapabilityMetrics`) | `PASS` (Increments `InvocationCount` and updates `LastAccessedAt`) |
 | `TC-LAUNCH-002` | Fail-Safe Telemetry Recording | `RecordInvocationSafe` with unavailable database path | `PASS` (Degrades silently with zero panic or CLI disruption) |
 | `TC-LAUNCH-003` | Capability Matrix Inspection | `nomos capabilities --json` | `PASS` (Emits structured capability and 7x3 gate registry JSON) |

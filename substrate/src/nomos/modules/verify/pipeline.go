@@ -2,6 +2,7 @@
 package verify
 
 import (
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/customgate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"runtime"
@@ -79,7 +80,13 @@ func (p *Pipeline) Execute(ctx *vscope.VerifyContext) (*PipelineReport, error) {
 	if gateErr != nil {
 		return nil, gateErr
 	}
+	customResults, customErr := customgate.EvaluateCustomGates(ctx)
+	if customErr != nil {
+		return nil, customErr
+	}
+	results = append(results, customResults...)
 	enrichCanonicalProbeMetadata(results)
+	customgate.ApplyProbeSeverities(ctx, results)
 	overallPassed := allGatesPassed(results)
 
 	elapsed := time.Since(start).Microseconds()
