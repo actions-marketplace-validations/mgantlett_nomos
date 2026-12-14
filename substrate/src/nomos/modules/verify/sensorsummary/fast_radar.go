@@ -53,6 +53,10 @@ func EvaluateFastFileRadar(repoRoot, filePath string) (*FastFileRadarResult, err
 	evaluateFastSecretAndEnv(wtRoot, absPath, res.File, string(data), res)
 	evaluateFastForbiddenLiterals(ctx, wtRoot, absPath, res)
 	evaluateFastArchitectureBoundaries(ctx, wtRoot, absPath, res)
+	if strings.EqualFold(filepath.Ext(absPath), ".css") {
+		res.Breaches = append(res.Breaches, EvaluateNetNewHorizontalPackingFile(ctx, wtRoot, absPath, res.File, data)...)
+		return res, nil
+	}
 	if !vscope.IsSupportedPolyglotSourceFile(absPath) || impact.IsVerificationSuiteFile(filepath.Base(absPath)) {
 		return res, nil
 	}

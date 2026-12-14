@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -44,18 +45,27 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 	thresh := polygate.ResolveThresholds(ctx)
 	var metrics []astdebt.FileMetric
 	sources := make(map[string][]byte)
+	packingSources := make(map[string][]byte)
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || !polygate.IsPolyglotTargetFile(path) {
+		if walkErr != nil {
+			return nil
+		}
+		isCSS := strings.EqualFold(filepath.Ext(path), ".css") && !vscope.IsExcludedPolyglotDir(filepath.ToSlash(path))
+		isTarget := polygate.IsPolyglotTargetFile(path)
+		if !isTarget && !isCSS {
 			return nil
 		}
 		content, rErr := os.ReadFile(path)
 		if rErr != nil {
 			return nil
 		}
-		if rep, dErr := astdebt.AnalyzeFileDebt(path, content, thresh.MaxComplexity, thresh.MaxFuncLOC); dErr == nil && rep != nil {
-			rel := polygate.RelativeOrFullPath(root, path)
-			metrics = append(metrics, astdebt.FileMetric{Name: rel, LOC: rep.TotalLOC, CDS: rep.DebtScore})
-			sources[rel] = content
+		rel := polygate.RelativeOrFullPath(root, path)
+		packingSources[rel] = content
+		if isTarget {
+			if rep, dErr := astdebt.AnalyzeFileDebt(path, content, thresh.MaxComplexity, thresh.MaxFuncLOC); dErr == nil && rep != nil {
+				metrics = append(metrics, astdebt.FileMetric{Name: rel, LOC: rep.TotalLOC, CDS: rep.DebtScore})
+				sources[rel] = content
+			}
 		}
 		return nil
 	})
@@ -63,6 +73,7 @@ func (g *CognitiveDebtGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 		return nil, types.NewNomosError(types.ErrCodeCore, "cognitive debt walk failed: %v", err)
 	}
 	violations := customgate.EvaluateCDSWithOverrides(ctx, root, metrics, sources, thresh, polygate.EvaluateRatchetedCDSViolations)
+	violations = append(violations, sensorsummary.EvaluateNetNewHorizontalPackingCorpus(ctx, root, packingSources)...)
 	if targetDir := polygate.FindSubstrateSrc(root); targetDir != "" {
 		if shadowViolations, sErr := sensorsummary.EvaluateCorePrimitiveShadowingGate(ctx, root, targetDir); sErr == nil {
 			violations = append(violations, shadowViolations...)

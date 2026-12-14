@@ -1,6 +1,7 @@
 package sensorsummary
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -312,6 +313,56 @@ func evaluateFastDesignSlopAndHygiene(ctx *vscope.VerifyContext, wtRoot, absPath
 	res.Breaches = append(res.Breaches, polygate.FilterNetNewLineViolations(ctx, wtRoot, absPath, curHits, func(baseBytes []byte) []string {
 		return collectFileDesignSlopHits(wtRoot, absPath, relFile, baseBytes)
 	})...)
+	res.Breaches = append(res.Breaches, EvaluateNetNewHorizontalPackingFile(ctx, wtRoot, absPath, relFile, data)...)
+}
+
+// EvaluateNetNewHorizontalPackingFile returns net-new horizontal-packing readability breaches for one file vs Git baseline (@intent polyglot_ast_gate_spec.md).
+func EvaluateNetNewHorizontalPackingFile(
+	ctx *vscope.VerifyContext,
+	root string,
+	absPath string,
+	relPath string,
+	curSrc []byte,
+) []string {
+	curFindings := astdebt.ScanHorizontalPackingFindings(relPath, curSrc)
+	if len(curFindings) == 0 {
+		return nil
+	}
+	baseBytes, hasBase := polygate.LoadBaselineFileBytes(ctx, root, absPath)
+	if !hasBase {
+		return astdebt.ScanHorizontalPacking(relPath, curSrc)
+	}
+	if bytes.Equal(curSrc, baseBytes) {
+		return nil
+	}
+	baseCounts := make(map[string]int)
+	for _, bf := range astdebt.ScanHorizontalPackingFindings(relPath, baseBytes) {
+		baseCounts[bf.Kind+"\x00"+bf.NormalizedLine]++
+	}
+	var netNew []string
+	for _, cf := range curFindings {
+		key := cf.Kind + "\x00" + cf.NormalizedLine
+		if baseCounts[key] > 0 {
+			baseCounts[key]--
+		} else {
+			netNew = append(netNew, cf.Message)
+		}
+	}
+	return netNew
+}
+
+// EvaluateNetNewHorizontalPackingCorpus evaluates net-new horizontal-packing breaches across a file map (@intent polyglot_ast_gate_spec.md).
+func EvaluateNetNewHorizontalPackingCorpus(ctx *vscope.VerifyContext, root string, sources map[string][]byte) []string {
+	keys := make([]string, 0, len(sources))
+	for rel := range sources {
+		keys = append(keys, rel)
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, rel := range keys {
+		out = append(out, EvaluateNetNewHorizontalPackingFile(ctx, root, filepath.Join(root, filepath.FromSlash(rel)), rel, sources[rel])...)
+	}
+	return out
 }
 
 func collectFileDesignSlopHits(wtRoot, absPath, relFile string, data []byte) []string {
