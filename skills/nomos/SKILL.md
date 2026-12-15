@@ -48,5 +48,5 @@ nomos init
 
 ## 4. Complete Capabilities & Subsystem Map (Page 0 SSoT)
 
-- **Local CLI Introspection (`66` Capabilities, `42` Gate `ProbeID`s, `16` Directives):** Run `nomos capabilities [<probe_id>] [--json]` or `nomos --help-agent`.
+- **Local CLI Introspection (`66` Capabilities, `58` Gate `ProbeID`s, `16` Directives):** Run `nomos capabilities [<probe_id>] [--json]` or `nomos --help-agent`.
 - **Zero-Install Agent Markdown Reference:** Fetch `https://sophialabs.ca/docs/specs/capabilities.md` (or read MCP resource `nomos://capabilities/catalog` on `https://sophialabs.ca/mcp` / `nomos mcp`).

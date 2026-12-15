@@ -14,7 +14,7 @@ uvx nomos-cli init --local
 # Launch the local read-only stdio MCP server:
 uvx nomos-cli mcp
 
-# Inspect all 66 compiled capabilities, 8 engines, and 42 gate ProbeIDs (--json):
+# Inspect all 66 compiled capabilities, 8 engines, and 58 gate ProbeIDs (--json):
 uvx nomos-cli capabilities
 ```
 

@@ -1,3 +1,8 @@
+// @intent intent.md
+// @intent nomos_hermetic_worktree_spec.md
+// @intent nomos_intent_traceability_spec.md
+// @intent polyglot_ast_gate_spec.md
+// @intent task_lifecycle_cli_spec.md
 package inspectcmd_test
 
 import (
@@ -210,5 +215,33 @@ func assertSchemaAndChannelMutationsRejected(t *testing.T, repoRoot, capBody str
 		if vErr := inspectcmd.VerifyDocSurfaceParity(tmp, cat); vErr == nil {
 			t.Fatalf("expected VerifyDocSurfaceParity to reject mutation %q", tc.name)
 		}
+	}
+
+	assertDriftedVSCodeManifestRejected(t, cat, schemaBytes, capBody)
+}
+
+// assertDriftedVSCodeManifestRejected verifies VerifyDocSurfaceParity rejects stale 42-gate VS Code manifests.
+func assertDriftedVSCodeManifestRejected(t *testing.T, cat inspectcmd.CapabilitiesCatalog, schemaBytes []byte, capBody string) {
+	t.Helper()
+	tmp := t.TempDir()
+	if wErr := os.WriteFile(filepath.Join(tmp, "llms.txt"), []byte(inspectcmd.RenderCanonicalLLMsTxt(cat)), 0o644); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(filepath.Join(tmp, "nomos.schema.json"), schemaBytes, 0o644); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(filepath.Join(tmp, "CAPABILITIES.md"), []byte(capBody), 0o644); wErr != nil {
+		t.Fatal(wErr)
+	}
+	vscodeDir := filepath.Join(tmp, "packaging", "vscode")
+	if mErr := os.MkdirAll(vscodeDir, 0o755); mErr != nil {
+		t.Fatal(mErr)
+	}
+	driftedPkg := `{"contributes":{"commands":[{"command":"nomos.verify","title":"Verify Workspace (42 DoD Gates)"}]}}`
+	if wErr := os.WriteFile(filepath.Join(vscodeDir, "package.json"), []byte(driftedPkg), 0o644); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if vErr := inspectcmd.VerifyDocSurfaceParity(tmp, cat); vErr == nil {
+		t.Fatalf("expected VerifyDocSurfaceParity to reject stale 42 DoD Gates in packaging/vscode/package.json")
 	}
 }

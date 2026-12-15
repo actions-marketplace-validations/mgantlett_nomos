@@ -15,7 +15,11 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
 
+// staleMinorActionTagRe rejects pinned minor GitHub Actions tags in CAPABILITIES.md.
 var staleMinorActionTagRe = regexp.MustCompile(`mgantlett/nomos@v[0-9]+\.[0-9]+\.[0-9]+`)
+
+// stalePackagingGateCountRe detects drifted 42/52 active gate claims across packaging, skills, and intent specs.
+var stalePackagingGateCountRe = regexp.MustCompile(`\b(?:42|52)(?:/(?:42|52)|\s*-\s*gate|\s+(?:DoD|Polyglot|quality|gate\s+ProbeIDs))\b|` + "`(?:42|52)`\\s+Gate")
 
 var deprecatedDocSurfaceTokens = []string{
 	"tetratelabs/wazero",
@@ -222,7 +226,51 @@ func verifyPage0SchemaAndChannels(repoRoot, capBody string) error {
 	if err := verifyPage0SchemaProps(schemaRaw, capBody); err != nil {
 		return err
 	}
-	return verifyPage0PackagingManifests(repoRoot, capBody)
+	if err := verifyPage0PackagingManifests(repoRoot, capBody); err != nil {
+		return err
+	}
+	return verifyPackagingAndIntentGateCounts(repoRoot)
+}
+
+// verifyPackagingAndIntentGateCounts enforces compiled RegisteredGateCount parity across skills, packaging, and intent specs.
+func verifyPackagingAndIntentGateCounts(repoRoot string) error {
+	probes := verify.RegisteredGateCount()
+	if probes == 42 || probes == 52 {
+		return nil
+	}
+	targets := []string{
+		"intent/intent.md",
+		"skills/nomos/SKILL.md",
+		"packaging/vscode/package.json",
+		"packaging/vscode/extension.js",
+		"packaging/vscode/README.md",
+		"packaging/aur/PKGBUILD",
+		"packaging/npm/README.md",
+		"packaging/pypi/README.md",
+	}
+	if specPaths, err := filepath.Glob(filepath.Join(repoRoot, "intent", "architecture", "specs", "*.md")); err == nil {
+		for _, sp := range specPaths {
+			if rel, rErr := filepath.Rel(repoRoot, sp); rErr == nil {
+				targets = append(targets, filepath.ToSlash(rel))
+			}
+		}
+	}
+	for _, rel := range targets {
+		raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		if m := stalePackagingGateCountRe.FindString(string(raw)); m != "" {
+			return fmt.Errorf("%s contains stale gate count %q (compiled=%d)", rel, m, probes)
+		}
+		if rel == "packaging/vscode/package.json" {
+			want := fmt.Sprintf("(%d DoD Gates)", probes)
+			if !strings.Contains(string(raw), want) {
+				return fmt.Errorf("%s missing compiled gate label %q", rel, want)
+			}
+		}
+	}
+	return nil
 }
 
 // verifyPage0ThresholdCount checks that CAPABILITIES.md matches the compiled ThresholdsConfig field count.
