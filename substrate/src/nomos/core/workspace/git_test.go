@@ -66,6 +66,28 @@ func TestFindRepoRoot(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("relative dot from nested subdir returns absolute repo root", func(t *testing.T) {
+		origWD, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("getwd: %v", err)
+		}
+		t.Cleanup(func() {
+			if chErr := os.Chdir(origWD); chErr != nil {
+				t.Errorf("restore wd: %v", chErr)
+			}
+		})
+		if err := os.Chdir(subDir); err != nil {
+			t.Fatalf("chdir subdir: %v", err)
+		}
+		root, err := FindRepoRoot(".")
+		if err != nil {
+			t.Fatalf("FindRepoRoot('.') from subdir failed: %v", err)
+		}
+		if !filepath.IsAbs(root) || root != repoDir {
+			t.Errorf("FindRepoRoot('.') from subdir = %q; want absolute %q", root, repoDir)
+		}
+	})
 }
 
 func TestFindRepoRoot_Error(t *testing.T) {

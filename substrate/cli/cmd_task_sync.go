@@ -146,6 +146,9 @@ func completeSyncedTaskMetadata(mgr *workspace.Manager, store task.TaskStore, t 
 		rollbackTrunkMergeOnDBError(mgr.RepoRoot, preMergeSHA)
 		return err
 	}
+	if _, pErr := promoteUnblockedTasks(store); pErr != nil {
+		fmt.Fprintf(os.Stderr, "⚠️  Warning: failed promoting unblocked tasks: %v\n", pErr)
+	}
 	completeMTPOSync(mgr.RepoRoot, t.Key)
 	specDigests := collectSyncSpecDigests(mgr.RepoRoot, store, t, touchedFiles)
 	recordReleaseReceipt(mgr.RepoRoot, wtPath, t.Key, rawWalkthrough, now, report, specDigests)
@@ -179,6 +182,44 @@ func cleanupSyncedTaskWorktreeOnly(mgr *workspace.Manager, key string) {
 		tui.StyleTaskKey(key),
 		tui.UiSuccessStyle.Render("synced and released to trunk"))
 	inspectcmd.RenderTaskSyncAnomalyAlert(os.Stdout, mgr.RepoRoot, key)
+}
+
+func promoteUnblockedTasks(store task.TaskStore) ([]string, error) {
+	allList := store.ListTasks()
+	byKey := make(map[string]task.TaskRecord, len(allList))
+	for _, rec := range allList {
+		byKey[rec.Key] = rec
+	}
+	var promoted []string
+	for _, rec := range allList {
+		if !isBlockedTaskReadyToPromote(rec, byKey) {
+			continue
+		}
+		rec.Status = task.StatusReady
+		if err := store.UpdateTask(rec); err != nil {
+			return promoted, err
+		}
+		promoted = append(promoted, rec.Key)
+	}
+	sort.Strings(promoted)
+	return promoted, nil
+}
+
+func isBlockedTaskReadyToPromote(rec task.TaskRecord, byKey map[string]task.TaskRecord) bool {
+	if rec.Status != task.StatusBlocked {
+		return false
+	}
+	for _, depKey := range rec.Dependencies {
+		if dep, ok := byKey[depKey]; !ok || dep.Status != task.StatusDone {
+			return false
+		}
+	}
+	if strings.HasPrefix(rec.TwinKey, "INT-") {
+		if twin, ok := byKey[rec.TwinKey]; !ok || twin.Status != task.StatusDone {
+			return false
+		}
+	}
+	return true
 }
 
 type syncSpecConfig struct {

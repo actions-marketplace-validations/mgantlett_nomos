@@ -352,5 +352,13 @@ func markTaskAbortedBestEffort(key string) error {
 		return nil
 	}
 	t.Status = task.StatusAborted
-	return store.UpdateTask(*t)
+	if err := store.UpdateTask(*t); err != nil {
+		return err
+	}
+	if twinKey := strings.TrimSpace(t.TwinKey); twinKey != "" {
+		if twin, tErr := store.GetTask(twinKey); tErr == nil && twin != nil && !task.IsTerminalStatus(twin.Status) {
+			fmt.Fprintf(os.Stderr, "⚠️  Note: twin task %s remains %s; run 'nomos task abort %s' if superseded\n", twin.Key, twin.Status, twin.Key)
+		}
+	}
+	return nil
 }

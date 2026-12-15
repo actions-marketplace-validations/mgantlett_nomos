@@ -271,6 +271,9 @@ func completeCoupledPairMetadata(pc *coupledPairContext, report *verify.Pipeline
 		rollbackTrunkMergeOnDBError(pc.mgr.RepoRoot, preMergeSHA)
 		return err
 	}
+	if _, pErr := promoteUnblockedTasks(pc.store); pErr != nil {
+		fmt.Fprintf(os.Stderr, "⚠️  Warning: failed promoting unblocked tasks: %v\n", pErr)
+	}
 	completeMTPOSync(pc.mgr.RepoRoot, pc.intTask.Key)
 	completeMTPOSync(pc.mgr.RepoRoot, pc.subTask.Key)
 

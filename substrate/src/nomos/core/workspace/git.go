@@ -94,10 +94,15 @@ func findGitCommonDir(startDir string) (string, error) {
 			if base, err = os.Getwd(); err != nil {
 				return "", err
 			}
+		} else if absBase, absErr := filepath.Abs(base); absErr == nil {
+			base = absBase
 		}
 		gitCommon = filepath.Join(base, gitCommon)
 	}
 	repoRoot := filepath.Clean(filepath.Dir(gitCommon))
+	if absRoot, absErr := filepath.Abs(repoRoot); absErr == nil {
+		repoRoot = absRoot
+	}
 	if isGitDir(repoRoot) {
 		return repoRoot, nil
 	}
@@ -111,6 +116,8 @@ func walkUpForGitDir(startDir string) (string, error) {
 		if curr, err = os.Getwd(); err != nil {
 			return "", err
 		}
+	} else if absCurr, absErr := filepath.Abs(curr); absErr == nil {
+		curr = absCurr
 	}
 	for i := 0; i < 10; i++ {
 		if isGitDir(curr) {

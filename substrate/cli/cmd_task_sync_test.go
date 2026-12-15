@@ -381,3 +381,33 @@ func TestCollectSyncSpecDigests_AutoSealsLateIntentWhenSubTwinDoneWithoutPoisoni
 		t.Fatalf("expected untwinned INT to auto-seal only portal_spec.md, got: %v", gotUntwinned)
 	}
 }
+
+func TestPromoteUnblockedTasks_PromotesSatisfiedBlockedTasks(t *testing.T) {
+	store := task.NewMemoryTaskStore()
+	doneAt := "2026-12-15T18:00:00Z"
+	seed := []task.TaskRecord{
+		{Key: "INT-900", Plane: "intent", Title: "Done intent", Status: task.StatusDone, CompletedAt: &doneAt},
+		{Key: "SUB-900", Plane: "substrate", Title: "Done dep", Status: task.StatusDone, CompletedAt: &doneAt},
+		{Key: "SUB-901", Plane: "substrate", Title: "Unfinished dep", Status: task.StatusTodo},
+		{Key: "SUB-902", Plane: "substrate", Title: "Ready after twin+dep done", Status: task.StatusBlocked, TwinKey: "INT-900", Dependencies: []string{"SUB-900"}},
+		{Key: "SUB-903", Plane: "substrate", Title: "Still blocked by todo dep", Status: task.StatusBlocked, TwinKey: "INT-900", Dependencies: []string{"SUB-901"}},
+	}
+	for _, rec := range seed {
+		if err := store.CreateTask(rec); err != nil {
+			t.Fatalf("seed %s: %v", rec.Key, err)
+		}
+	}
+	promoted, err := promoteUnblockedTasks(store)
+	if err != nil {
+		t.Fatalf("promoteUnblockedTasks: %v", err)
+	}
+	if len(promoted) != 1 || promoted[0] != "SUB-902" {
+		t.Fatalf("expected only SUB-902 promoted, got %v", promoted)
+	}
+	if got, _ := store.GetTask("SUB-902"); got.Status != task.StatusReady {
+		t.Fatalf("expected SUB-902 READY, got %s", got.Status)
+	}
+	if got, _ := store.GetTask("SUB-903"); got.Status != task.StatusBlocked {
+		t.Fatalf("expected SUB-903 still BLOCKED, got %s", got.Status)
+	}
+}
