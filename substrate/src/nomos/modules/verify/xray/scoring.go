@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/interproc"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/physast"
@@ -113,6 +115,31 @@ func applyCloneCountsToHotspots(groups []astdebt.CloneGroup, hotspots map[string
 	}
 }
 
+func applyMagicAndTaxonomyHotspots(
+	magicClusters []verify.MagicStringCluster,
+	taxClusters []sensorsummary.TaxonomyJaccardCluster,
+	hotspots map[string]*XrayHotspot,
+) {
+	for _, mc := range magicClusters {
+		if hs := hotspots[filepath.ToSlash(mc.File)]; hs != nil {
+			preview := mc.Literal
+			if len(preview) > 28 {
+				preview = preview[:25] + "..."
+			}
+			hs.Reasons = append(hs.Reasons, fmt.Sprintf("magic_string=%q(%dx)", preview, mc.Count))
+		}
+	}
+	for _, tc := range taxClusters {
+		if len(tc.Sites) == 0 {
+			continue
+		}
+		if hs := hotspots[filepath.ToSlash(tc.Sites[0].File)]; hs != nil {
+			sample := strings.Join(tc.SampleTokens[:min(len(tc.SampleTokens), 3)], ",")
+			hs.Reasons = append(hs.Reasons, fmt.Sprintf("taxonomy_cluster(%d_files:%s)", tc.FileCount, sample))
+		}
+	}
+}
+
 func applyBoundaryDriftFindings(findings []sensorsummary.BoundaryDriftFinding, rep *XrayReport, hotspots map[string]*XrayHotspot) {
 	for _, f := range findings {
 		hs := hotspots[f.File]
@@ -177,6 +204,9 @@ func applyStructuralAndTemporalPhysicsFindings(absRoot string, sources map[strin
 			CoCommits:   dm.CoCommits,
 			CouplingPct: dm.CouplingPct,
 		})
+		if hs := hotspots[filepath.ToSlash(dm.FileA)]; hs != nil {
+			hs.Reasons = append(hs.Reasons, fmt.Sprintf("dark_matter=%s(%d%%)", filepath.Base(dm.FileB), dm.CouplingPct))
+		}
 	}
 	tempHits, baseRef := physast.ScanTemporalCompatibility(absRoot, rep.DiffBaseRef, false)
 	rep.TemporalBaseRef = baseRef
@@ -317,7 +347,7 @@ func hotspotRankWeight(h *XrayHotspot) int {
 	return h.CDS*3 + h.MaxComplexity*4 + h.Clones*25 + h.Stubs*20 +
 		h.UncheckedErrors*15 + h.SecretLeaks*30 + h.SecuritySinks*35 +
 		h.UntypedBoundaryReads*15 + h.PhantomWireKeys*25 +
-		h.UntrackedWorkarounds*12 + h.LOC/10 + hotspotReachBonus(h)
+		h.UntrackedWorkarounds*12 + len(h.Reasons)*15 + h.LOC/10 + hotspotReachBonus(h)
 }
 
 // hotspotReachBonus boosts hotspots and security sinks reachable from production entrypoints.

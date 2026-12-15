@@ -87,7 +87,9 @@ func (p *ProviderOpenCode) processSinglePartRecord(role, ts string, part openCod
 		toolName := extractOpenCodeToolName(part.Call)
 		detail.ToolsSummary[toolName]++
 		detail.Events = append(detail.Events, SessionEvent{
-			Type: "TOOL_CALL", Timestamp: ts, Title: fmt.Sprintf("Execute %s", toolName),
+			Type:      eventTypeToolCall,
+			Timestamp: ts,
+			Title:     fmt.Sprintf("Execute %s", toolName),
 			Detail: fmt.Sprintf("%v", part.Call), Tool: toolName,
 		})
 		return marshalSyntheticAssistantLine(ts, []rawToolCallItem{{Name: toolName, Args: part.Call}})

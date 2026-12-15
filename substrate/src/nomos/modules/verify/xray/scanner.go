@@ -296,9 +296,10 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	acc.report.BaselineEnvelope.CloneGroupCount = len(clones)
 	applyCloneCountsToHotspots(clones, acc.hotspotsByFile)
 
-	acc.report.MagicStringGroups = verify.CountCorpusMagicStringGroups(
-		acc.nonTestSources, verify.DefaultXrayMagicStringThreshold,
-	) + len(sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources))
+	magicClusters := verify.FindCorpusMagicStringClusters(acc.nonTestSources, verify.DefaultXrayMagicStringThreshold)
+	taxClusters := sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources)
+	acc.report.MagicStringGroups = len(magicClusters) + len(taxClusters)
+	applyMagicAndTaxonomyHotspots(magicClusters, taxClusters, acc.hotspotsByFile)
 	applyBoundaryDriftFindings(sensorsummary.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
 	applyPhysicsFindings(absRoot, acc.nonTestSources, acc.report, acc.hotspotsByFile)
 	sourcePaths := nonTestSourcePaths(acc.nonTestSources)

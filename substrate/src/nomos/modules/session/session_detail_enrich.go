@@ -13,6 +13,7 @@ import (
 const (
 	maxEventBodyChars   = 2400
 	maxPatchPreviewLine = 320
+	eventTypeToolCall   = "TOOL_CALL"
 )
 
 var subagentConvIDRe = regexp.MustCompile(`"conversationId"\s*:\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"`)
@@ -85,7 +86,7 @@ func appendEnrichedToolCalls(detail *SessionDetail, item *transcriptLine) []int 
 			continue
 		}
 		ev := SessionEvent{
-			Type:      "TOOL_CALL",
+			Type:      eventTypeToolCall,
 			Timestamp: item.CreatedAt,
 			Title:     extractEnrichedToolTitle(tc),
 			Detail:    extractToolDetail(tc),
@@ -239,7 +240,7 @@ func sortSessionEventsByTime(events []SessionEvent) {
 func countToolEvents(events []SessionEvent) int {
 	n := 0
 	for _, ev := range events {
-		if ev.Type == "TOOL_CALL" {
+		if ev.Type == eventTypeToolCall {
 			n++
 		}
 	}
@@ -249,7 +250,7 @@ func countToolEvents(events []SessionEvent) int {
 func countParentToolEvents(events []SessionEvent) int {
 	n := 0
 	for _, ev := range events {
-		if ev.Type == "TOOL_CALL" && ev.SubagentID == "" {
+		if ev.Type == eventTypeToolCall && ev.SubagentID == "" {
 			n++
 		}
 	}
@@ -268,7 +269,7 @@ func enrichLedgerToolEvents(ledgerEvents, overlayEvents []SessionEvent) []Sessio
 func indexOverlayToolEvents(overlayEvents []SessionEvent) map[string][]SessionEvent {
 	byTool := make(map[string][]SessionEvent)
 	for _, ev := range overlayEvents {
-		if ev.Type == "TOOL_CALL" && (ev.Output != "" || ev.SubagentID != "") {
+		if ev.Type == eventTypeToolCall && (ev.Output != "" || ev.SubagentID != "") {
 			byTool[ev.Tool] = append(byTool[ev.Tool], ev)
 		}
 	}
@@ -276,7 +277,7 @@ func indexOverlayToolEvents(overlayEvents []SessionEvent) map[string][]SessionEv
 }
 
 func applyOverlayMatchToEvent(ev *SessionEvent, byTool map[string][]SessionEvent) {
-	if ev.Type != "TOOL_CALL" || ev.Output != "" {
+	if ev.Type != eventTypeToolCall || ev.Output != "" {
 		return
 	}
 	for _, c := range byTool[ev.Tool] {

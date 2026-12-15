@@ -253,7 +253,7 @@ func recordToolCall(detail *SessionDetail, item *transcriptLine, tc *rawToolCall
 		title := extractToolTitle(tc)
 		toolDetail := extractToolDetail(tc)
 		detail.Events = append(detail.Events, SessionEvent{
-			Type:      "TOOL_CALL",
+			Type:      eventTypeToolCall,
 			Timestamp: item.CreatedAt,
 			Title:     title,
 			Detail:    toolDetail,

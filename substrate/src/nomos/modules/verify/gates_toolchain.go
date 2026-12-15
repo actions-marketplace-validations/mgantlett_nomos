@@ -200,17 +200,31 @@ func CountFileSecretAndPathLeaks(relSlash string, data []byte) int {
 	return secretTokens + pathLeaks
 }
 
+// MagicStringCluster identifies one over-duplicated string literal cluster and its primary source file (@intent polyglot_ast_gate_spec.md #XrayReport).
+type MagicStringCluster struct {
+	File    string
+	Dir     string
+	Literal string
+	Count   int
+}
+
 // CountCorpusMagicStringGroups counts package-scoped repeated string literal clusters exceeding maxDup (@intent polyglot_ast_gate_spec.md #XrayReport).
 func CountCorpusMagicStringGroups(sources map[string][]byte, maxDup int) int {
+	return len(FindCorpusMagicStringClusters(sources, maxDup))
+}
+
+// FindCorpusMagicStringClusters returns deterministic package-scoped repeated string literal clusters exceeding maxDup (@intent polyglot_ast_gate_spec.md #XrayReport).
+func FindCorpusMagicStringClusters(sources map[string][]byte, maxDup int) []MagicStringCluster {
 	if len(sources) == 0 {
-		return 0
+		return nil
 	}
 	if maxDup <= 0 {
 		maxDup = DefaultXrayMagicStringThreshold
 	}
 	dirFiles, dirs := groupCorpusFilesByDir(sources)
+	perDir := make([][]MagicStringCluster, len(dirs))
 	workers := min(max(runtime.GOMAXPROCS(0), 1), max(len(dirs), 1))
-	var total, cursor atomic.Int64
+	var cursor atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(workers)
 	for range workers {
@@ -218,12 +232,25 @@ func CountCorpusMagicStringGroups(sources map[string][]byte, maxDup int) int {
 			defer wg.Done()
 			fset := token.NewFileSet()
 			for i := int(cursor.Add(1) - 1); i < len(dirs); i = int(cursor.Add(1) - 1) {
-				total.Add(int64(countSingleDirMagicClusters(fset, dirFiles[dirs[i]], sources, maxDup)))
+				perDir[i] = findSingleDirMagicClusters(fset, dirs[i], dirFiles[dirs[i]], sources, maxDup)
 			}
 		}()
 	}
 	wg.Wait()
-	return int(total.Load())
+	var clusters []MagicStringCluster
+	for _, list := range perDir {
+		clusters = append(clusters, list...)
+	}
+	sort.Slice(clusters, func(i, j int) bool {
+		if clusters[i].Count != clusters[j].Count {
+			return clusters[i].Count > clusters[j].Count
+		}
+		if clusters[i].File != clusters[j].File {
+			return clusters[i].File < clusters[j].File
+		}
+		return clusters[i].Literal < clusters[j].Literal
+	})
+	return clusters
 }
 
 func groupCorpusFilesByDir(sources map[string][]byte) (map[string][]string, []string) {
@@ -242,22 +269,50 @@ func groupCorpusFilesByDir(sources map[string][]byte) (map[string][]string, []st
 	return byDir, dirs
 }
 
-func countSingleDirMagicClusters(fset *token.FileSet, files []string, sources map[string][]byte, maxDup int) int {
-	pkgMaps := make(map[string]map[string]int)
+func findSingleDirMagicClusters(
+	fset *token.FileSet,
+	dirKey string,
+	files []string,
+	sources map[string][]byte,
+	maxDup int,
+) []MagicStringCluster {
+	pkgTotals := make(map[string]map[string]int)
+	topFile := make(map[string]map[string]string)
+	topCount := make(map[string]map[string]int)
 	for _, rel := range files {
+		fileMaps := make(map[string]map[string]int)
 		if strings.HasSuffix(rel, astdebt.ExtGo) {
-			collectGoStringLiteralsFromSrc(fset, rel, sources[rel], pkgMaps)
+			collectGoStringLiteralsFromSrc(fset, rel, sources[rel], fileMaps)
 		} else {
-			collectPolyglotStringLiteralsFromBytes(rel, sources[rel], pkgMaps)
+			collectPolyglotStringLiteralsFromBytes(rel, sources[rel], fileMaps)
 		}
-	}
-	groups := 0
-	for _, pkgMap := range pkgMaps {
-		for _, cnt := range pkgMap {
-			if cnt > maxDup {
-				groups++
+		for pkg, litMap := range fileMaps {
+			if pkgTotals[pkg] == nil {
+				pkgTotals[pkg] = make(map[string]int)
+				topFile[pkg] = make(map[string]string)
+				topCount[pkg] = make(map[string]int)
+			}
+			for val, cnt := range litMap {
+				pkgTotals[pkg][val] += cnt
+				if cnt > topCount[pkg][val] {
+					topCount[pkg][val] = cnt
+					topFile[pkg][val] = rel
+				}
 			}
 		}
 	}
-	return groups
+	var out []MagicStringCluster
+	for pkg, litMap := range pkgTotals {
+		for val, cnt := range litMap {
+			if cnt > maxDup {
+				out = append(out, MagicStringCluster{
+					File:    topFile[pkg][val],
+					Dir:     dirKey,
+					Literal: val,
+					Count:   cnt,
+				})
+			}
+		}
+	}
+	return out
 }

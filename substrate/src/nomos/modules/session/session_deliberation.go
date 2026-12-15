@@ -49,7 +49,7 @@ func ComputeDeliberationFromEvents(events []SessionEvent) *DeliberationMetrics {
 			dm.ThinkingBytes += len(ev.Detail)
 			continue
 		}
-		if ev.Type != "TOOL_CALL" {
+		if ev.Type != eventTypeToolCall {
 			continue
 		}
 		readStreak = updateDeliberationToolCounters(ev, readStreak, dm)
