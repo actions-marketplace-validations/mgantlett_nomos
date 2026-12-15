@@ -239,6 +239,7 @@ func verifyPackagingAndIntentGateCounts(repoRoot string) error {
 		return nil
 	}
 	targets := []string{
+		".pre-commit-hooks.yaml",
 		"intent/intent.md",
 		"skills/nomos/SKILL.md",
 		"packaging/vscode/package.json",
@@ -263,12 +264,40 @@ func verifyPackagingAndIntentGateCounts(repoRoot string) error {
 		if m := stalePackagingGateCountRe.FindString(string(raw)); m != "" {
 			return fmt.Errorf("%s contains stale gate count %q (compiled=%d)", rel, m, probes)
 		}
+		if rel == ".pre-commit-hooks.yaml" {
+			want := fmt.Sprintf("(%d Gates)", probes)
+			if !strings.Contains(string(raw), want) {
+				return fmt.Errorf("%s missing compiled gate label %q", rel, want)
+			}
+		}
 		if rel == "packaging/vscode/package.json" {
 			want := fmt.Sprintf("(%d DoD Gates)", probes)
 			if !strings.Contains(string(raw), want) {
 				return fmt.Errorf("%s missing compiled gate label %q", rel, want)
 			}
 		}
+	}
+	return verifyPyPILauncherVersionParity(repoRoot)
+}
+
+var (
+	pyprojectVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
+	pypiFallbackVerRe  = regexp.MustCompile(`(?m)^FALLBACK_VERSION\s*=\s*"([^"]+)"`)
+)
+
+// verifyPyPILauncherVersionParity ensures packaging/pypi FALLBACK_VERSION matches pyproject.toml version.
+func verifyPyPILauncherVersionParity(repoRoot string) error {
+	pyproj, err := os.ReadFile(filepath.Join(repoRoot, "packaging", "pypi", "pyproject.toml"))
+	if err != nil {
+		return nil
+	}
+	initPy, err := os.ReadFile(filepath.Join(repoRoot, "packaging", "pypi", "src", "nomos_cli", "__init__.py"))
+	if err != nil {
+		return fmt.Errorf("read packaging/pypi/src/nomos_cli/__init__.py: %w", err)
+	}
+	pm, fm := pyprojectVersionRe.FindSubmatch(pyproj), pypiFallbackVerRe.FindSubmatch(initPy)
+	if len(pm) < 2 || len(fm) < 2 || string(pm[1]) != string(fm[1]) {
+		return fmt.Errorf("packaging/pypi FALLBACK_VERSION drifted from pyproject.toml version")
 	}
 	return nil
 }

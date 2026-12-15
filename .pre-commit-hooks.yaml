@@ -1,5 +1,5 @@
 - id: nomos-verify
-  name: Nomos Deterministic Quality Gates (42 Gates)
+  name: Nomos Deterministic Quality Gates (58 Gates)
   description: Evaluate diff-scoped Nomos Definition of Done AST and boundary invariants before commit.
   entry: bash -c 'command -v nomos >/dev/null 2>&1 && exec nomos verify || exec npx --yes @mgantlett/nomos verify'
   language: system

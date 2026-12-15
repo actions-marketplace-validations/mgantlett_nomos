@@ -244,6 +244,46 @@ func assertDriftedVSCodeManifestRejected(t *testing.T, cat inspectcmd.Capabiliti
 	if vErr := inspectcmd.VerifyDocSurfaceParity(tmp, cat); vErr == nil {
 		t.Fatalf("expected VerifyDocSurfaceParity to reject stale 42 DoD Gates in packaging/vscode/package.json")
 	}
+	assertPreCommitAndPyPIDriftRejected(t, cat, schemaBytes, capBody)
+}
+
+// assertPreCommitAndPyPIDriftRejected verifies VerifyDocSurfaceParity catches .pre-commit-hooks.yaml and PyPI version drift.
+func assertPreCommitAndPyPIDriftRejected(t *testing.T, cat inspectcmd.CapabilitiesCatalog, schemaBytes []byte, capBody string) {
+	t.Helper()
+	mkBase := func() string {
+		tmp := t.TempDir()
+		for name, data := range map[string][]byte{
+			"llms.txt":          []byte(inspectcmd.RenderCanonicalLLMsTxt(cat)),
+			"nomos.schema.json": schemaBytes,
+			"CAPABILITIES.md":   []byte(capBody),
+		} {
+			if err := os.WriteFile(filepath.Join(tmp, name), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tmp
+	}
+	tmpHook := mkBase()
+	if err := os.WriteFile(filepath.Join(tmpHook, ".pre-commit-hooks.yaml"), []byte("- id: nomos-verify\n  name: Nomos Gates (42 Gates)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := inspectcmd.VerifyDocSurfaceParity(tmpHook, cat); err == nil {
+		t.Fatalf("expected VerifyDocSurfaceParity to reject stale 42 Gates in .pre-commit-hooks.yaml")
+	}
+	tmpPy := mkBase()
+	pypiSrc := filepath.Join(tmpPy, "packaging", "pypi", "src", "nomos_cli")
+	if err := os.MkdirAll(pypiSrc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpPy, "packaging", "pypi", "pyproject.toml"), []byte("version = \"4.48.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pypiSrc, "__init__.py"), []byte("FALLBACK_VERSION = \"4.28.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := inspectcmd.VerifyDocSurfaceParity(tmpPy, cat); err == nil {
+		t.Fatalf("expected VerifyDocSurfaceParity to reject mismatched PyPI FALLBACK_VERSION")
+	}
 }
 
 // TestLayer0CharterMapsAllCompiledPackages ensures every top-level compiled package directory appears in intent/intent.md.
