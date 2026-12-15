@@ -132,18 +132,22 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 - **Declarative Policy & Plugin Protocol v1 (`+"`nomos.yaml`"+`):** Human-tunable on `+"`main`"+` (`+"`threshold_overrides`"+`, `+"`probe_severities`"+`, tamper-locked `+"`custom_gates`"+` with `+"`protected_paths`"+`, `+"`allowed_plugins`"+`, and `+"`NOMOS_PLUGIN_PROTOCOL=1`"+`) while locked agent-immutable on `+"`feat/*`"+` and `+"`SUB-*`"+`.
 - **Optional Hermetic Git Worktrees & Collision Radar (`+"`nomos init --worktrees`"+`):** Provisions isolated `+"`worktrees/<repo>-<task>`"+` sandboxes (`+"`nomos task chore | start | sync`"+`), SHA-256 Git Notes receipts, and exported AST symbol collision detection (`+"`MTPO`"+` / `+"`nomos physics`"+`).
 
-## Canonical CLI Surface
+## Canonical CLI Surface (5 Composable Building Blocks)
 
-- **One-Time Setup & On-Demand Audit:**
-  - `+"`nomos xray [path] [--markdown] [--sarif]`"+` - Read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
+- **1. Scan & Verify (`+"`xray`"+`, `+"`verify`"+`):**
+  - `+"`nomos xray [path] [--json] [--markdown] [--sarif]`"+` - Zero-init read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
+  - `+"`nomos verify [--pr --json] [--check-receipt <path|-> --expect-commit <sha>] [--fixes --json] [--sarif] [--impact]`"+` - Evaluates all %[1]d deterministic gates, seals or verifies offline SHA-256 PR receipts, emits SARIF 2.1.0, and maps 1-hop AST blast radius.
+- **2. Branch & Agent Guard (`+"`init`"+`, `+"`status`"+`):**
   - `+"`nomos init [--local] [--ci] [--worktrees]`"+` - Scaffolds Branch Guard (`+"`nomos.yaml`"+`), brownfield `+"`nomos.baseline.json`"+`, stealth `+"`.git/info/exclude`"+` trials, CI workflows, and agent hooks.
-- **Agent-Driven Verification & Memory (Run Automatically by Hooks / Agents):**
-  - `+"`nomos verify [--pr --mutate-diff] [--sarif] [--impact]`"+` - Evaluates all %[1]d Definition of Done gates, optional diff mutation proofs, SARIF 2.1.0, and 1-hop AST blast radius.
-  - `+"`nomos mem recall \"<query>\" [-A]`"+` - Searches local or cross-repository verified episodic lessons.
-  - `+"`nomos status`"+` - Displays active governance mode, branch/worktree state, and baseline posture.
-  - `+"`nomos --help-agent`"+` - Reveals internal agent lifecycle RPCs (`+"`handshake`"+`, `+"`hook`"+`, `+"`capabilities`"+`, `+"`directive`"+`, `+"`physics`"+`, `+"`session`"+`, `+"`mcp`"+`).
-- **Optional Worktree Lifecycle (`+"`--worktrees`"+` Mode Only):**
+  - `+"`nomos status`"+` - Displays Zero-Init, Branch Guard, or worktree posture, branch state, and next actions.
+- **3. Memory & MCP Plug-In (`+"`mem`"+`, `+"`mcp`"+`):**
+  - `+"`nomos mem recall \"<query>\" [-A]`"+` - Searches local or cross-repository verified SQLite lessons.
+  - `+"`nomos mcp`"+` - Starts the read-only local Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.
+- **4. Optional Multi-Agent Worktrees (`+"`--worktrees`"+` Mode Only):**
   - `+"`nomos task chore \"<title>\"`"+` | `+"`nomos task start <KEY> --edit`"+` | `+"`nomos task sync <KEY> -m \"<summary>\"`"+`
+- **5. Diagnostics & Internal Agent RPCs:**
+  - `+"`nomos issue`"+` | `+"`nomos update`"+` | `+"`nomos version`"+`
+  - `+"`nomos --help-agent`"+` - Reveals internal agent lifecycle RPCs (`+"`handshake`"+`, `+"`hook`"+`, `+"`directive`"+`, `+"`capabilities`"+`, `+"`physics`"+`, `+"`session`"+`).
 `, probes, astCnt, structCnt, rtCnt, secCnt)
 }
 

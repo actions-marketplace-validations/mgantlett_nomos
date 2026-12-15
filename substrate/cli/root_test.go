@@ -119,9 +119,10 @@ func TestRootCmd_HelpOutput(t *testing.T) {
 	}
 
 	expectedGroups := []string{
-		"Workspace & Lifecycle Commands:",
-		"Quality & Invariant Verification Commands:",
-		"Cognitive Memory Commands:",
+		"Scan & Verify Commands:",
+		"Branch & Agent Guard Commands:",
+		"Memory & MCP Plug-In Commands:",
+		"Optional Multi-Agent Worktrees (--worktrees):",
 		"Diagnostics & System Commands:",
 	}
 	for _, grp := range expectedGroups {
@@ -134,16 +135,17 @@ func TestRootCmd_HelpOutput(t *testing.T) {
 func TestRootCmd_CommandGroups(t *testing.T) {
 	root := cli.NewRootCmd()
 	expectedCommandGroups := map[string]string{
+		"xray":         "quality",
+		"verify":       "quality",
 		"init":         "lifecycle",
 		"status":       "lifecycle",
-		"task":         "lifecycle",
-		"verify":       "quality",
 		"handshake":    "agent",
 		"directive":    "agent",
 		"capabilities": "agent",
 		"mem":          "agent",
 		"session":      "agent",
 		"mcp":          "agent",
+		"task":         "worktrees",
 		"issue":        "diagnostics",
 		"update":       "diagnostics",
 		"version":      "diagnostics",
@@ -221,7 +223,7 @@ func TestRootCmd_PolishLocalizationAndLangFlag(t *testing.T) {
 		t.Fatalf("help with --lang pl failed: %v", err)
 	}
 	outFlag := bufFlag.String()
-	for _, want := range []string{"Deterministyczna Warstwa Wykonawcza", "Polecenia jakości i weryfikacji niezmienników:", "verify", "init", "xray", "--lang"} {
+	for _, want := range []string{"5 Komponowalnych Modułów Między Agentami a Git", "Polecenia skanowania i weryfikacji:", "verify", "init", "xray", "--lang"} {
 		if !strings.Contains(outFlag, want) {
 			t.Fatalf("expected Polish help output to contain %q, got:\n%s", want, outFlag)
 		}

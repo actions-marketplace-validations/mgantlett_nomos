@@ -61,7 +61,7 @@ func NewVerifyCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "verify [path]",
-		Short: "Execute automated Definition of Done (DoD) quality gates",
+		Short: "Run deterministic AST, security, and test gates or verify PR proof receipts",
 		Long: `Evaluate deterministic AST, security, and test-hygiene quality gates across feature branches or isolated worktrees.
 Zero trust in conversational claims; non-verbal proof via AST and compilation exit code 0.`,
 		Example: tui.HelpVerifyExample,

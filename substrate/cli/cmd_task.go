@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/spf13/cobra"
 )
@@ -19,15 +23,23 @@ import (
 func NewTaskCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "task",
-		Short: "Manage Living Ledger tasks and execution lifecycles",
-		Long: `Living Ledger task management. Workspace mutability is procedurally locked
-across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
+		Short: "Manage optional isolated Git worktrees and parallel agent task lifecycles",
+		Long: `Optional multi-agent Git worktree lifecycle management (--worktrees mode).
+Isolates concurrent coding agents across dedicated worktrees with phased verification:
+IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 		Example: tui.HelpTaskExample,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
 	}
+	defaultHelp := cmd.HelpFunc()
+	cmd.SetHelpFunc(func(target *cobra.Command, args []string) {
+		renderCobraHelpStyled(target, args, defaultHelp)
+		if target == cmd && shouldShowNonWorktreeTaskHint() {
+			fmt.Fprintln(target.OutOrStdout(), "\nTip: This repository is not configured for --worktrees mode. For everyday single-agent work, edit directly on feat/* branches without 'nomos task' (or run 'nomos init --worktrees' to enable isolated parallel agent worktrees).")
+		}
+	})
 
 	cmd.AddCommand(newTaskCreateCmd())
 	cmd.AddCommand(newTaskPairCmd())
@@ -48,6 +60,21 @@ across lifecycle phases: IDLE -> PLAN -> EDIT -> REVIEW -> SYNC -> LEARN.`,
 	cmd.AddCommand(newTaskDAGCmd())
 	cmd.AddCommand(newTaskShowCmd())
 	return cmd
+}
+
+func shouldShowNonWorktreeTaskHint() bool {
+	repoRoot, err := workspace.FindRepoRoot("")
+	if err != nil || repoRoot == "" {
+		return true
+	}
+	if _, sErr := os.Stat(filepath.Join(repoRoot, constants.FileNomosYAML)); sErr != nil {
+		return true
+	}
+	cfg, cErr := config.LoadConfig(repoRoot)
+	if cErr != nil || cfg == nil {
+		return false
+	}
+	return cfg.Governance.Boundary.EffectiveIsolationMode() == config.IsolationModeBranch
 }
 
 func newTaskListCmd() *cobra.Command {

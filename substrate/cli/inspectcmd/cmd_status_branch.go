@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	isolationModeNone    = "none"
 	stealthMarkerToken   = "# Nomos Local Stealth Trial Start"
 	ciNudgeMinCommits    = 3
 	rungStealthTrial     = 1
@@ -29,6 +30,11 @@ const (
 )
 
 func enrichBranchGuardStatus(r *StatusReport, repoRoot string, isWorktree bool) {
+	if !isWorktree && !isExistingFile(filepath.Join(repoRoot, constants.FileNomosYAML)) {
+		r.IsolationMode = isolationModeNone
+		r.NextActions = zeroInitNextActions()
+		return
+	}
 	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil || cfg == nil {
 		return
@@ -122,6 +128,26 @@ func prependTrunkAction(onTrunk bool, summary string, followUps ...types.ActionA
 		actions = append(actions, types.ActionAffordance{Command: trunkSwitchCmd, Summary: summary})
 	}
 	return append(actions, followUps...)
+}
+
+func zeroInitNextActions() []types.ActionAffordance {
+	return []types.ActionAffordance{
+		{Command: "nomos xray .", Summary: "Run a 5-second read-only codebase health and structural hotspot scan (0 writes)"},
+		{Command: "nomos verify --pr", Summary: "Generate a deterministic gate and SHA-256 PR proof receipt on this branch"},
+		{Command: "nomos init --local", Summary: "Start a zero-footprint local stealth trial (.git/info/exclude, clean git status)"},
+		{Command: "nomos init", Summary: "Enable shared Branch Guard with automatic legacy baseline ratchet"},
+	}
+}
+
+func renderZeroInitStatusReport(out io.Writer, r *StatusReport) {
+	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Zero-Init Status"))
+	fmt.Fprintln(out, tui.KvLine("Governance Mode", 16, tui.UiBoldValueStyle.Render("Uninitialized (Zero-Init Read-Only)")))
+	if r.Project != "" {
+		fmt.Fprintln(out, tui.KvLine("Project Scope", 16, tui.UiBoldValueStyle.Render(r.Project)))
+	}
+	fmt.Fprintln(out, tui.KvLine("Active Branch", 16, tui.UiBoldValueStyle.Render(r.ActiveBranch)))
+	fmt.Fprintln(out, tui.KvLine("Plug-In Seams", 16, tui.UiMutedStyle.Render("nomos xray --json · nomos verify --pr --json · nomos mcp")))
+	tui.RenderNextActions(out, r.NextActions)
 }
 
 func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {

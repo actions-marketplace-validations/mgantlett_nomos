@@ -13,9 +13,9 @@ const (
 
 const (
 	HelpRootExample = `  nomos xray .
-  nomos init
+  nomos verify --pr
   nomos init --local
-  nomos verify
+  nomos mcp
   nomos status`
 
 	HelpInitLong = `Bootstrap or synchronize a repository with Nomos governance contracts:

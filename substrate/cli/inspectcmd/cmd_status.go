@@ -62,9 +62,9 @@ func NewStatusCmd() *cobra.Command {
 	var jsonOutput, allProjects bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Display unified operational status, phase state, and task wavefront",
-		Long: `Emit a comprehensive status report covering active workspace lifecycle phase,
-trunk branch, database connectivity, and repository-scoped Living Ledger task wavefront.`,
+		Short: "Show active repository governance posture, branch state, and next steps",
+		Long: `Emit a status summary covering active repository governance mode (Zero-Init,
+Branch Guard, or isolated worktrees), active Git branch, and recommended next actions.`,
 		Example: tui.HelpStatusExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := collectStatusReportWithScope(allProjects)
@@ -207,6 +207,10 @@ func queryTaskMetrics(dbPath, project string, allProjects bool) (int, int, int, 
 }
 
 func renderStatusReport(out io.Writer, r *StatusReport) {
+	if r.IsolationMode == isolationModeNone && !r.IsWorktree {
+		renderZeroInitStatusReport(out, r)
+		return
+	}
 	if r.IsolationMode == config.IsolationModeBranch && !r.IsWorktree {
 		renderBranchGuardStatusReport(out, r)
 		return

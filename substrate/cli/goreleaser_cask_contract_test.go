@@ -157,10 +157,10 @@ func TestReleaseWorkflowInstallerAndSubstrateCategoryParity(t *testing.T) {
 	}
 
 	rootCmd := NewRootCmd()
-	if rootCmd.Short != "Deterministic execution substrate between coding agents and Git" {
+	if rootCmd.Short != "Composable guardrails, verification receipts, and MCP memory between coding agents and Git" {
 		t.Fatalf("unexpected rootCmd.Short: %q", rootCmd.Short)
 	}
-	if !strings.HasPrefix(rootCmd.Long, "Nomos Open-Core Deterministic Execution Substrate\n") {
+	if !strings.HasPrefix(rootCmd.Long, "Nomos Open-Core: 5 Composable Building Blocks Between Coding Agents and Git\n") {
 		t.Fatalf("unexpected rootCmd.Long header: %q", rootCmd.Long)
 	}
 }
