@@ -458,7 +458,7 @@ type UpdateCheckCache struct {
 
 ### 4.22 Atomic Coupled Two-Plane Sync (`#CoupledPairSync`)
 * **`nomos task sync --pair <INT-KEY> <SUB-KEY> [-m <summary> | -F <walkthrough>]`**: Accepts one bilaterally twinned `INT-*` and `SUB-*` pair in either argument order. Rejects non-twinned pairs, same-plane keys, or missing worktrees (`ERR_VALIDATION_FAILED`).
-* **Per-Branch Purity & Union Verification**: Independently enforces `PlaneSeparationGate` on each worktree before building one detached union scratch worktree. Runs the 42-gate pipeline on the union scratch worktree with `SkipPlaneSeparationForCoupledUnion: true`.
+* **Per-Branch Purity & Union Verification**: Independently enforces `PlaneSeparationGate` on each worktree before building one detached union scratch worktree. Runs the 58-gate pipeline on the union scratch worktree with `SkipPlaneSeparationForCoupledUnion: true`.
 * **Atomic Two-Commit Trunk Landing**: Stores `preMergeSHA` on `main`, then lands `INT` and rebased `SUB` sequentially. Rolls `main` back to `preMergeSHA` on any error. Records `refs/notes/nomos/releases` receipts for both commits, prunes both worktrees, and recompiles once.
 
 ### 4.23 Single-Repo Empirical Lab Verifiers (`nomos verify --runbook` & `--autotune`)
