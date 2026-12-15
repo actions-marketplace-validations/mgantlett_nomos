@@ -9,7 +9,6 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -83,12 +82,8 @@ func scanGoAssertionWeakening(relPath string, baseSrc, curSrc []byte, approvals 
 	if !okBase || !okCur || len(baseMap) == 0 {
 		return nil
 	}
-	names := sortedGoTestNames(baseMap)
-
-	var violations []string
-	var unapprovedRemoved []string
-	for _, name := range names {
-		baseM := baseMap[name]
+	var violations, unapprovedRemoved []string
+	for _, name := range sortedMapStringKeys(baseMap) {
 		curM, exists := curMap[name]
 		if !exists {
 			if !IsTestCaseDeletionApproved(relPath, name, approvals) {
@@ -96,7 +91,7 @@ func scanGoAssertionWeakening(relPath string, baseSrc, curSrc []byte, approvals 
 			}
 			continue
 		}
-		if v := evaluateGoTestFuncDelta(relPath, name, baseM, curM); v != "" {
+		if v := evaluateGoTestFuncDelta(relPath, name, baseMap[name], curM); v != "" {
 			violations = append(violations, v)
 		}
 	}
@@ -107,36 +102,24 @@ func scanGoAssertionWeakening(relPath string, baseSrc, curSrc []byte, approvals 
 }
 
 func sortedGoTestNames(metrics map[string]goTestMetrics) []string {
-	names := make([]string, 0, len(metrics))
-	for name := range metrics {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return sortedMapStringKeys(metrics)
 }
 
 func evaluateGoDeletedTestFuncs(relPath string, baseMap, curMap map[string]goTestMetrics, unapprovedRemoved []string) string {
-	if len(curMap) >= len(baseMap) || len(unapprovedRemoved) == 0 {
+	if len(curMap) >= len(baseMap) || len(unapprovedRemoved) == 0 || sumGoSubtests(curMap) > sumGoSubtests(baseMap) {
 		return ""
 	}
-	if sumGoSubtests(curMap) > sumGoSubtests(baseMap) {
-		return ""
-	}
-	return fmt.Sprintf(
-		"%s: test_case_deleted (removed %s; test funcs %d->%d, assertions %d->%d)",
-		relPath, strings.Join(unapprovedRemoved, ","), len(baseMap), len(curMap),
-		sumGoTotalAsserts(baseMap), sumGoTotalAsserts(curMap),
-	)
+	return fmt.Sprintf("%s: test_case_deleted (removed %s; test funcs %d->%d, assertions %d->%d)", relPath, strings.Join(unapprovedRemoved, ","), len(baseMap), len(curMap), sumGoTotalAsserts(baseMap), sumGoTotalAsserts(curMap))
 }
 
 func evaluateGoTestFuncDelta(relPath, name string, baseM, curM goTestMetrics) string {
-	baseTot, curTot := baseM.totalAsserts(), curM.totalAsserts()
+	baseTot := baseM.totalAsserts()
+	curTot := curM.totalAsserts()
 	if baseTot > 0 && curTot == 0 {
 		return fmt.Sprintf("%s: assertion_stripped (%s: %d->0 assertions)", relPath, name, baseTot)
 	}
 	if curTot < baseTot && curM.logs > baseM.logs {
-		return fmt.Sprintf("%s: fatal_to_log_downgrade (%s: assertions %d->%d, logs %d->%d)",
-			relPath, name, baseTot, curTot, baseM.logs, curM.logs)
+		return fmt.Sprintf("%s: fatal_to_log_downgrade (%s: assertions %d->%d, logs %d->%d)", relPath, name, baseTot, curTot, baseM.logs, curM.logs)
 	}
 	if curTot < baseTot && curM.helperAsserts <= baseM.helperAsserts {
 		return fmt.Sprintf("%s: assertion_erosion (%s: %d->%d assertions)", relPath, name, baseTot, curTot)
@@ -252,15 +235,12 @@ func scanPolyglotAssertionWeakening(relPath string, baseSrc, curSrc []byte) []st
 	if baseM.assertions > 0 && curM.assertions == 0 && curM.helperAsserts <= baseM.helperAsserts {
 		violations = append(violations, fmt.Sprintf("%s: assertion_stripped (%d->0 assertions)", relPath, baseM.assertions))
 	} else if curM.assertions < baseM.assertions && curM.logs > baseM.logs {
-		violations = append(violations, fmt.Sprintf("%s: fatal_to_log_downgrade (assertions %d->%d, logs %d->%d)",
-			relPath, baseM.assertions, curM.assertions, baseM.logs, curM.logs))
+		violations = append(violations, fmt.Sprintf("%s: fatal_to_log_downgrade (assertions %d->%d, logs %d->%d)", relPath, baseM.assertions, curM.assertions, baseM.logs, curM.logs))
 	} else if curM.assertions < baseM.assertions && curM.helperAsserts <= baseM.helperAsserts {
-		violations = append(violations, fmt.Sprintf("%s: assertion_erosion (assertions %d->%d)",
-			relPath, baseM.assertions, curM.assertions))
+		violations = append(violations, fmt.Sprintf("%s: assertion_erosion (assertions %d->%d)", relPath, baseM.assertions, curM.assertions))
 	}
 	if curM.cases < baseM.cases {
-		violations = append(violations, fmt.Sprintf("%s: test_case_deleted (cases %d->%d, assertions %d->%d)",
-			relPath, baseM.cases, curM.cases, baseM.assertions, curM.assertions))
+		violations = append(violations, fmt.Sprintf("%s: test_case_deleted (cases %d->%d, assertions %d->%d)", relPath, baseM.cases, curM.cases, baseM.assertions, curM.assertions))
 	}
 	return violations
 }
@@ -269,10 +249,9 @@ func countPolyglotTestMetrics(src []byte) polyglotTestMetrics {
 	var codeLines []string
 	for _, line := range strings.Split(string(src), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "#[test]") {
-			continue
+		if !strings.HasPrefix(trimmed, "//") && (!strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "#[test]")) {
+			codeLines = append(codeLines, line)
 		}
-		codeLines = append(codeLines, line)
 	}
 	cleaned := strings.Join(codeLines, "\n")
 	helperAsserts := 0

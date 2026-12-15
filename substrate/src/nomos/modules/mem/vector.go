@@ -59,10 +59,9 @@ func DecodeVector(data []byte) []float32 {
 
 // CosineSimilarity computes the cosine of the angle between two float vectors.
 func CosineSimilarity(a, b []float32) float64 {
-	if len(a) == 0 || len(b) == 0 || len(a) != len(b) {
+	if len(a) == 0 || len(a) != len(b) {
 		return 0.0
 	}
-
 	var dotProduct, normA, normB float64
 	for i := range a {
 		valA := float64(a[i])
@@ -71,19 +70,10 @@ func CosineSimilarity(a, b []float32) float64 {
 		normA += valA * valA
 		normB += valB * valB
 	}
-
 	if normA == 0 || normB == 0 {
 		return 0.0
 	}
-
-	sim := dotProduct / (math.Sqrt(normA) * math.Sqrt(normB))
-	if sim > 1.0 {
-		return 1.0
-	}
-	if sim < -1.0 {
-		return -1.0
-	}
-	return sim
+	return max(-1.0, min(1.0, dotProduct/(math.Sqrt(normA)*math.Sqrt(normB))))
 }
 
 // LexicalScore computes word token overlap between a query and a body of text.
@@ -93,19 +83,16 @@ func LexicalScore(query, text string) float64 {
 	if len(qTokens) == 0 || len(tTokens) == 0 {
 		return 0.0
 	}
-
-	tSet := make(map[string]bool)
+	tSet := make(map[string]bool, len(tTokens))
 	for _, t := range tTokens {
 		tSet[t] = true
 	}
-
 	matched := 0
 	for _, q := range qTokens {
 		if tSet[q] {
 			matched++
 		}
 	}
-
 	return float64(matched) / float64(len(qTokens))
 }
 
@@ -218,47 +205,30 @@ func queryLocalEmbedder(text string) ([]float32, error) {
 	if os.Getenv("NOMOS_DISABLE_LOCAL_EMBEDDER") == "1" {
 		return nil, fmt.Errorf("local embedder disabled")
 	}
-
-	endpoint := ResolveLocalEmbeddingEndpoint()
-
-	reqBody := embeddingRequest{
-		Input: []string{text},
-		Model: "nomic-embed-text",
-	}
-	jsonData, err := json.Marshal(reqBody)
+	jsonData, err := json.Marshal(embeddingRequest{Input: []string{text}, Model: "nomic-embed-text"})
 	if err != nil {
 		return nil, err
 	}
-
-	client := &http.Client{
-		Timeout: 500 * time.Millisecond,
-	}
-
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest(http.MethodPost, ResolveLocalEmbeddingEndpoint(), bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "nomos-mem/mneme")
-
-	resp, err := client.Do(req)
+	resp, err := (&http.Client{Timeout: 500 * time.Millisecond}).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("local embedder returned status %d", resp.StatusCode)
 	}
-
 	var embResp embeddingResponse
 	if err := json.NewDecoder(resp.Body).Decode(&embResp); err != nil {
 		return nil, err
 	}
-
 	if len(embResp.Data) == 0 || len(embResp.Data[0].Embedding) == 0 {
 		return nil, fmt.Errorf("empty embedding returned")
 	}
-
 	return embResp.Data[0].Embedding, nil
 }

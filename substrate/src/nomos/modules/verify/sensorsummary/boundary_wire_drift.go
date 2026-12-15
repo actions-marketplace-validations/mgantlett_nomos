@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -58,12 +57,11 @@ func ScanCorpusBoundaryWireDrift(sources map[string][]byte) []BoundaryDriftFindi
 	if len(sources) == 0 {
 		return nil
 	}
-	paths := sortedCorpusPaths(sources)
+	paths := sortedMapStringKeys(sources)
 	wireKeys := make(map[string]bool)
 	quotedSnake := make(map[string]bool)
 	untypedDTOFields := make(map[string]bool)
 	var findings []BoundaryDriftFinding
-
 	for _, rel := range paths {
 		data := sources[rel]
 		if isGeneratedBoundarySource(rel, data) {
@@ -76,27 +74,15 @@ func ScanCorpusBoundaryWireDrift(sources map[string][]byte) []BoundaryDriftFindi
 			untypedDTOFields[f] = true
 		}
 	}
-
 	if len(wireKeys) == 0 {
 		return findings
 	}
 	for _, rel := range paths {
-		data := sources[rel]
-		if isGeneratedBoundarySource(rel, data) {
-			continue
+		if data := sources[rel]; !isGeneratedBoundarySource(rel, data) {
+			findings = append(findings, scanFilePhantomWireKeys(rel, data, wireKeys, quotedSnake, untypedDTOFields)...)
 		}
-		findings = append(findings, scanFilePhantomWireKeys(rel, data, wireKeys, quotedSnake, untypedDTOFields)...)
 	}
 	return findings
-}
-
-func sortedCorpusPaths(sources map[string][]byte) []string {
-	paths := make([]string, 0, len(sources))
-	for rel := range sources {
-		paths = append(paths, filepath.ToSlash(rel))
-	}
-	sort.Strings(paths)
-	return paths
 }
 
 func isGeneratedBoundarySource(rel string, data []byte) bool {
@@ -104,10 +90,7 @@ func isGeneratedBoundarySource(rel string, data []byte) bool {
 	if strings.HasSuffix(lower, ".d.ts") || lower == "generated.ts" || lower == "generated_schemas.ts" {
 		return true
 	}
-	head := string(data)
-	if len(head) > 320 {
-		head = head[:320]
-	}
+	head := string(data[:min(320, len(data))])
 	return strings.Contains(head, "DO NOT EDIT") || strings.Contains(head, "Auto-generated") || strings.Contains(head, "Code generated")
 }
 
@@ -141,17 +124,13 @@ func VerifyCorpusWireBoundary(root string, modifiedRel ...string) string {
 // VerifyCorpusWireBoundaryScoped resolves vscope.ResolveDiffScope and runs VerifyCorpusWireBoundaryCached (@intent polyglot_ast_gate_spec.md #BoundaryDriftFinding).
 func VerifyCorpusWireBoundaryScoped(ctx *vscope.VerifyContext, root string) string {
 	scope, diffScoped := vscope.ResolveDiffScope(ctx, root, root)
-	if diffScoped {
-		if len(scope) == 0 {
-			return ""
-		}
-		modified := make([]string, 0, len(scope))
-		for rel := range scope {
-			modified = append(modified, rel)
-		}
-		return VerifyCorpusWireBoundaryCached(ctx, root, modified...)
+	if !diffScoped {
+		return VerifyCorpusWireBoundaryCached(ctx, root)
 	}
-	return VerifyCorpusWireBoundaryCached(ctx, root)
+	if len(scope) == 0 {
+		return ""
+	}
+	return VerifyCorpusWireBoundaryCached(ctx, root, sortedMapStringKeys(scope)...)
 }
 
 // VerifyCorpusWireBoundaryCached scans root via MemoizedCorpusSourceMap for untyped DTO escapes and phantom wire keys.
@@ -160,15 +139,11 @@ func VerifyCorpusWireBoundaryCached(ctx *vscope.VerifyContext, root string, modi
 	if err != nil && len(sources) == 0 {
 		return ""
 	}
-	newGoTags := collectNewlyDeclaredGoWireKeys(ctx, root, sources, modifiedRel)
-	findings := filterFindingsByScope(ScanCorpusBoundaryWireDrift(sources), modifiedRel, newGoTags)
+	findings := filterFindingsByScope(ScanCorpusBoundaryWireDrift(sources), modifiedRel, collectNewlyDeclaredGoWireKeys(ctx, root, sources, modifiedRel))
 	if len(findings) == 0 {
 		return ""
 	}
-	limit := len(findings)
-	if limit > 5 {
-		limit = 5
-	}
+	limit := min(5, len(findings))
 	parts := make([]string, 0, limit)
 	for i := 0; i < limit; i++ {
 		parts = append(parts, FormatBoundaryDriftFinding(findings[i]))
@@ -177,11 +152,9 @@ func VerifyCorpusWireBoundaryCached(ctx *vscope.VerifyContext, root string, modi
 }
 
 func resolveGitBaseRef(ctx *vscope.VerifyContext, root string) string {
-	if ctx != nil && strings.TrimSpace(ctx.CommitRange) != "" {
-		if idx := strings.Index(ctx.CommitRange, ".."); idx > 0 {
-			if left := strings.TrimSpace(ctx.CommitRange[:idx]); left != "" {
-				return left
-			}
+	if ctx != nil {
+		if left, _, ok := strings.Cut(strings.TrimSpace(ctx.CommitRange), ".."); ok && strings.TrimSpace(left) != "" {
+			return strings.TrimSpace(left)
 		}
 	}
 	for _, branch := range []string{"main", "origin/main", "master", "develop", "trunk"} {
@@ -194,14 +167,19 @@ func resolveGitBaseRef(ctx *vscope.VerifyContext, root string) string {
 	return "HEAD"
 }
 
+func toSlashSet(items []string) map[string]bool {
+	set := make(map[string]bool, len(items))
+	for _, rel := range items {
+		set[filepath.ToSlash(rel)] = true
+	}
+	return set
+}
+
 func collectNewlyDeclaredGoWireKeys(ctx *vscope.VerifyContext, root string, sources map[string][]byte, modifiedRel []string) map[string]bool {
 	if ctx == nil || len(modifiedRel) == 0 || len(sources) == 0 || !vscope.HasGitMetadata(root) {
 		return nil
 	}
-	allowed := make(map[string]bool, len(modifiedRel))
-	for _, rel := range modifiedRel {
-		allowed[filepath.ToSlash(rel)] = true
-	}
+	allowed := toSlashSet(modifiedRel)
 	baseKeys := make(map[string]bool)
 	modified := make(map[string]bool)
 	baseRef := resolveGitBaseRef(ctx, root)
@@ -232,10 +210,7 @@ func filterFindingsByScope(findings []BoundaryDriftFinding, modifiedRel []string
 	if len(modifiedRel) == 0 || len(findings) == 0 {
 		return findings
 	}
-	allowed := make(map[string]bool, len(modifiedRel))
-	for _, rel := range modifiedRel {
-		allowed[filepath.ToSlash(rel)] = true
-	}
+	allowed := toSlashSet(modifiedRel)
 	var out []BoundaryDriftFinding
 	for _, f := range findings {
 		if allowed[filepath.ToSlash(f.File)] || (f.Kind == KindPhantomWireKey && newGoTags[f.ClosestTag]) {

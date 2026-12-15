@@ -32,27 +32,20 @@ func SweepRepoPitfallHygiene(store *Store, repoRoot, repoID string, now time.Tim
 	return rep
 }
 
-// isAuthoritativeRepoRoot returns true when repoRoot is a real repository checkout on disk.
 func isAuthoritativeRepoRoot(repoRoot string) bool {
 	clean := strings.TrimSpace(repoRoot)
 	if clean == "" {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(clean, ".git")); err == nil {
-		return true
-	}
-	if _, err := os.Stat(filepath.Join(clean, "nomos.yaml")); err == nil {
-		return true
-	}
-	return false
+	_, gErr := os.Stat(filepath.Join(clean, ".git"))
+	_, yErr := os.Stat(filepath.Join(clean, "nomos.yaml"))
+	return gErr == nil || yErr == nil
 }
 
-// isEphemeralTestAssertionContent delegates to isPolyglotEphemeralTestContent for polyglot single-test assertion traps.
 func isEphemeralTestAssertionContent(content string) bool {
 	return isPolyglotEphemeralTestContent(content)
 }
 
-// sweepStalePitfallsWithReceipts tombstones dead-directory pitfalls, bare legacy traps, expired test assertions, and cooled 1x guardrails.
 func sweepStalePitfallsWithReceipts(store *Store, all []*Memory, repoRoot, normRepo string, checkDiskPaths bool, now time.Time, rep *PitfallHygieneReport) []*Memory {
 	topicDepths := countPitfallTopicChain(all, normRepo)
 	var deadScopeCands, expiredCands []*Memory
@@ -61,16 +54,13 @@ func sweepStalePitfallsWithReceipts(store *Store, all []*Memory, repoRoot, normR
 		if !isActiveRepoPitfall(m, normRepo) {
 			continue
 		}
-		dismiss, deadScope := classifyStaleOrNoisePitfall(m, repoRoot, checkDiskPaths, now)
-		if dismiss {
+		if dismiss, deadScope := classifyStaleOrNoisePitfall(m, repoRoot, checkDiskPaths, now); dismiss {
 			if deadScope {
 				deadScopeCands = append(deadScopeCands, m)
 			} else {
 				expiredCands = append(expiredCands, m)
 			}
-			continue
-		}
-		if isCooledOnceGuardrail(m, topicDepths[strings.ToLower(m.Topic)], now) {
+		} else if isCooledOnceGuardrail(m, topicDepths[strings.ToLower(m.Topic)], now) {
 			cooledIDs = append(cooledIDs, m.ID)
 		}
 	}
@@ -105,22 +95,20 @@ func isCooledOnceGuardrail(m *Memory, topicDepth int, now time.Time) bool {
 	return now.Sub(m.CreatedAt) > defaultUnscopedPitfallCoolWindow
 }
 
-// supersedeSingleRecord marks a single active memory record superseded by canonID in SQLite.
 func (s *Store) supersedeSingleRecord(id, canonID int) bool {
 	if s == nil || id <= 0 {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if res, err := s.db.Exec(`UPDATE memories SET status = 'superseded', superseded_by = ? WHERE id = ? AND status = 'active'`, canonID, id); err == nil {
-		if n, rErr := res.RowsAffected(); rErr == nil {
-			return n > 0
-		}
+	res, err := s.db.Exec(`UPDATE memories SET status = 'superseded', superseded_by = ? WHERE id = ? AND status = 'active'`, canonID, id)
+	if err != nil {
+		return false
 	}
-	return false
+	n, rErr := res.RowsAffected()
+	return rErr == nil && n > 0
 }
 
-// isMissingRepoScopeDir checks whether a relative directory scope has been removed from repoRoot.
 func isMissingRepoScopeDir(repoRoot, scope string) bool {
 	clean := strings.TrimSpace(scope)
 	if clean == "" || clean == workspaceScopeLabel || clean == "root" || clean == "." {
@@ -133,50 +121,42 @@ func isMissingRepoScopeDir(repoRoot, scope string) bool {
 	return !info.IsDir()
 }
 
-// isExpiredEphemeralTestPitfall returns true when a unit-test assertion failure has aged past its 72h retry window.
 func isExpiredEphemeralTestPitfall(m *Memory, now time.Time) bool {
-	if !isEphemeralTestAssertionContent(m.Content) || m.CreatedAt.IsZero() {
-		return false
-	}
-	return now.Sub(m.CreatedAt) > ephemeralTestAssertionTTL
+	return isEphemeralTestAssertionContent(m.Content) && !m.CreatedAt.IsZero() && now.Sub(m.CreatedAt) > ephemeralTestAssertionTTL
 }
 
-// extractScopeFromPitfallTopic parses the trailing <scope> segment from pitfall:<gate>:<scope>.
-func extractScopeFromPitfallTopic(topic string) string {
+func parsePitfallTopic(topic string) (string, string) {
 	trimmed := strings.TrimSpace(topic)
 	if !strings.HasPrefix(strings.ToLower(trimmed), "pitfall:") {
-		return ""
+		return "", ""
 	}
 	rest := trimmed[len("pitfall:"):]
-	idx := strings.IndexByte(rest, ':')
-	if idx < 0 || idx+1 >= len(rest) {
-		return ""
+	gate, scope, found := strings.Cut(rest, ":")
+	if !found {
+		return strings.ToLower(rest), ""
 	}
-	return strings.TrimSpace(rest[idx+1:])
+	return strings.ToLower(gate), strings.TrimSpace(scope)
 }
 
-// extractGateSlugFromPitfallTopic parses the <gate> slug from pitfall:<gate>:<scope>.
+func extractScopeFromPitfallTopic(topic string) string {
+	_, scope := parsePitfallTopic(topic)
+	return scope
+}
+
 func extractGateSlugFromPitfallTopic(topic string) string {
-	trimmed := strings.ToLower(strings.TrimSpace(topic))
-	if !strings.HasPrefix(trimmed, "pitfall:") {
-		return ""
+	gate, scope := parsePitfallTopic(topic)
+	if scope == "" {
+		return gate
 	}
-	rest := trimmed[len("pitfall:"):]
-	idx := strings.IndexByte(rest, ':')
-	if idx <= 0 {
-		return rest
-	}
-	return rest[:idx]
+	return gate
 }
 
-// trapFileAndCeilingPatterns compile Trap diagnostic matchers for source paths and LOC/file-count ceilings.
 var (
 	openCoreTrapSourceFileRe = regexp.MustCompile(`\b([A-Za-z0-9_-]+/[A-Za-z0-9_./-]+\.(?:go|ts|js|mjs|svelte|py|rs|md|json|yaml|yml))\b`)
 	openCoreTrapMaxLocRe     = regexp.MustCompile(`\b([A-Za-z0-9_-]+/[A-Za-z0-9_./-]+)\s+has\s+\d+\s+LOC\s+\(exceeds\s+(?:brownfield\s+ceiling\s+\d+,\s+)?max\s+(\d+)\)`)
 	openCoreTrapPkgCountRe   = regexp.MustCompile(`\b([A-Za-z0-9_-]+/[A-Za-z0-9_./-]+)\s+has\s+\d+\s+non-test\s+source\s+files\s+\(exceeds\s+(?:brownfield\s+ceiling\s+\d+,\s+)?max\s+(\d+)\)`)
 )
 
-// isPitfallDeletedOrHealedOnDisk checks whether a KindPitfall or KindDeadEnd cites absent files or healed LOC/file-count ceilings.
 func isPitfallDeletedOrHealedOnDisk(repoRoot string, m *Memory) bool {
 	if m == nil || (m.Kind != KindPitfall && m.Kind != KindDeadEnd) || strings.TrimSpace(repoRoot) == "" {
 		return false
@@ -197,27 +177,30 @@ func isPitfallDeletedOrHealedOnDisk(repoRoot string, m *Memory) bool {
 	return allOpenCoreCitedTrapFilesAbsent(repoRoot, trap)
 }
 
-// extractObservedTrapOrDeadEndBody isolates the observed trap or rolled-back file clause ahead of the fix suffix.
 func extractObservedTrapOrDeadEndBody(m *Memory) string {
 	sep := "-> Verified Fix"
 	if m.Kind == KindDeadEnd {
 		sep = "-> Winning Fix"
 	}
-	parts := strings.SplitN(m.Content, sep, 2)
-	return strings.TrimSpace(parts[0])
+	body, _, _ := strings.Cut(m.Content, sep)
+	return strings.TrimSpace(body)
 }
 
-// checkOpenCoreHealedLocTrap returns (true, true) when a Max File LOC target is absent or shrunk to <=90% of max LOC.
-func checkOpenCoreHealedLocTrap(repoRoot, trap string) (bool, bool) {
-	m := openCoreTrapMaxLocRe.FindStringSubmatch(trap)
+func parseTrapTargetCeiling(re *regexp.Regexp, trap string) (string, int, bool) {
+	m := re.FindStringSubmatch(trap)
 	if len(m) != 3 {
+		return "", 0, false
+	}
+	limit, err := strconv.Atoi(m[2])
+	return m[1], limit, err == nil && limit > 0
+}
+
+func checkOpenCoreHealedLocTrap(repoRoot, trap string) (bool, bool) {
+	rel, maxLOC, ok := parseTrapTargetCeiling(openCoreTrapMaxLocRe, trap)
+	if !ok {
 		return false, false
 	}
-	maxLOC, err := strconv.Atoi(m[2])
-	if err != nil || maxLOC <= 0 {
-		return false, false
-	}
-	raw, rErr := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(m[1])))
+	raw, rErr := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
 	if rErr != nil {
 		return true, os.IsNotExist(rErr)
 	}
@@ -228,49 +211,32 @@ func checkOpenCoreHealedLocTrap(repoRoot, trap string) (bool, bool) {
 	return true, lines <= (maxLOC*9)/10
 }
 
-// checkOpenCoreHealedPkgCountTrap returns (true, true) when a package file-count target sits strictly below max files.
 func checkOpenCoreHealedPkgCountTrap(repoRoot, trap string) (bool, bool) {
-	m := openCoreTrapPkgCountRe.FindStringSubmatch(trap)
-	if len(m) != 3 {
+	rel, maxFiles, ok := parseTrapTargetCeiling(openCoreTrapPkgCountRe, trap)
+	if !ok {
 		return false, false
 	}
-	maxFiles, err := strconv.Atoi(m[2])
-	if err != nil || maxFiles <= 0 {
-		return false, false
-	}
-	entries, dErr := os.ReadDir(filepath.Join(repoRoot, filepath.FromSlash(m[1])))
+	entries, dErr := os.ReadDir(filepath.Join(repoRoot, filepath.FromSlash(rel)))
 	if dErr != nil {
 		return true, os.IsNotExist(dErr)
 	}
 	nonTest := 0
 	for _, e := range entries {
-		if !e.IsDir() && !isOpenCoreTestFilename(e.Name()) {
+		if !e.IsDir() && !workspace.IsTestFileName(e.Name()) {
 			nonTest++
 		}
 	}
 	return true, nonTest < maxFiles
 }
 
-// isOpenCoreTestFilename identifies unit-test filenames excluded from non-test package file counts.
-func isOpenCoreTestFilename(name string) bool {
-	return workspace.IsTestFileName(name)
-}
-
-// allOpenCoreCitedTrapFilesAbsent returns true when >=1 directory-anchored Trap file is cited under an existing top-level dir and none exist.
 func allOpenCoreCitedTrapFilesAbsent(repoRoot, trap string) bool {
-	matches := openCoreTrapSourceFileRe.FindAllStringSubmatch(trap, 8)
 	checked := 0
-	for _, m := range matches {
-		if len(m) < 2 {
-			continue
-		}
-		rel := m[1]
-		topSeg := strings.SplitN(rel, "/", 2)[0]
-		if info, err := os.Stat(filepath.Join(repoRoot, topSeg)); err != nil || !info.IsDir() {
+	for _, m := range openCoreTrapSourceFileRe.FindAllStringSubmatch(trap, 8) {
+		if len(m) < 2 || !hasExistingTopLevelDir(repoRoot, m[1]) {
 			continue
 		}
 		checked++
-		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(rel))); err == nil {
+		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(m[1]))); err == nil {
 			return false
 		}
 	}

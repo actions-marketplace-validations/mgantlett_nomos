@@ -102,13 +102,13 @@ type MCPToolResult struct {
 	IsError           bool             `json:"isError,omitempty"`
 }
 
-// NewMCPCmd constructs the hidden agent command for serving read-only MCP over stdio.
+// NewMCPCmd constructs the Memory & MCP Plug-In command for serving read-only MCP over stdio.
 func NewMCPCmd(version string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "mcp",
-		Short: "Serve read-only Model Context Protocol (MCP) JSON-RPC 2.0 over stdio",
-		Long: `Start a zero-dependency stdio MCP server exposing read-only orientation,
-backlog DAG, Mneme memory recall, blast-radius impact, and X-Ray tools.`,
+		Short: "Start read-only Model Context Protocol (MCP) JSON-RPC 2.0 stdio server",
+		Long: `Start a zero-dependency stdio MCP server exposing read-only repository
+health (X-Ray), impact maps, project memory recall, and capabilities tools.`,
 		Example: "  # Connect an MCP client over stdio:\n  nomos mcp",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

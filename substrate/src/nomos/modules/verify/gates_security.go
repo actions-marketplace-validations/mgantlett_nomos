@@ -140,13 +140,30 @@ type IPLeakGate struct{}
 // Name returns the canonical display name.
 func (g *IPLeakGate) Name() string { return "Sovereign IP Leak & Dependency Gate (Law 5)" }
 
-var bannedSovereignPrefixes = []string{
-	"github.com/mgantlett/nomos-sovereign",
-	"github.com/mgantlett/nomos-swarm",
-	"github.com/mgantlett/gsi-sub-sov",
-	"github.com/mgantlett/gsi-mem-sov",
-	"github.com/mgantlett/gsi-inf-sov",
-	"github.com/mgantlett/gsi-int-sov",
+var (
+	bannedSovereignPrefixes = []string{
+		"github.com/mgantlett/nomos-sovereign",
+		"github.com/mgantlett/nomos-swarm",
+		"github.com/mgantlett/gsi-sub-sov",
+		"github.com/mgantlett/gsi-mem-sov",
+		"github.com/mgantlett/gsi-inf-sov",
+		"github.com/mgantlett/gsi-int-sov",
+	}
+	mdLinkRegex = regexp.MustCompile(`\[[^\]]+\]\(([^)]+)\)`)
+)
+
+func collectScopedSecurityFiles(ctx *vscope.VerifyContext, root string) ([]string, error) {
+	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
+		return collectSecurityWalkFiles(ctx, root)
+	}
+	var files []string
+	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr == nil && info != nil && !info.IsDir() {
+			files = append(files, path)
+		}
+		return nil
+	})
+	return files, err
 }
 
 // Evaluate scans Go source files for banned sovereign imports.
@@ -156,49 +173,20 @@ func (g *IPLeakGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, er
 	if err != nil {
 		return nil, err
 	}
-	return vscope.NewGateOutcome(
-		spec,
-		violations,
-		"zero sovereign IP leaks detected in open-core codebase",
-		"prohibited sovereign import(s)",
-		"remove sovereign package imports from open-core substrate",
-	), nil
+	return vscope.NewGateOutcome(spec, violations, "zero sovereign IP leaks detected in open-core codebase", "prohibited sovereign import(s)", "remove sovereign package imports from open-core substrate"), nil
 }
 
 func scanIPLeaksScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
-		return scanIPLeaks(ctx, root)
-	}
-	var violations []string
-	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || impact.IsVerificationSuiteFile(info.Name()) || !vscope.IsSupportedPolyglotSourceFile(path) {
-			return nil
-		}
-		rel := polygate.RelativeOrFullPath(root, path)
-		for _, val := range impact.ExtractPolyglotFileImports(path) {
-			if isBannedImport(val) {
-				violations = append(violations, fmt.Sprintf("%s: imports %s", rel, val))
-			}
-		}
-		return nil
-	})
-	return violations, err
-}
-
-func scanIPLeaks(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	var violations []string
-	files, err := collectSecurityWalkFiles(ctx, root)
+	files, err := collectScopedSecurityFiles(ctx, root)
 	if err != nil {
-		return violations, err
+		return nil, err
 	}
+	var violations []string
 	for _, path := range files {
 		if impact.IsVerificationSuiteFile(filepath.Base(path)) || !vscope.IsSupportedPolyglotSourceFile(path) {
 			continue
 		}
-		rel, rErr := filepath.Rel(root, path)
-		if rErr != nil {
-			rel = path
-		}
+		rel := polygate.RelativeOrFullPath(root, path)
 		for _, val := range impact.ExtractPolyglotFileImports(path) {
 			if isBannedImport(val) {
 				violations = append(violations, fmt.Sprintf("%s: imports %s", rel, val))
@@ -237,37 +225,17 @@ func (g *BrokenWireGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult
 }
 
 func scanBrokenLinksScoped(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	if !vscope.IsBrownfieldRatchetActive(ctx) || (ctx != nil && ctx.AllFiles) || !vscope.HasGitMetadata(root) {
-		return scanBrokenLinks(ctx, root)
-	}
-	var broken []string
-	linkRegex := regexp.MustCompile(`\[[^\]]+\]\(([^)]+)\)`)
-	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
-			return nil
-		}
-		if data, rErr := vscope.MemoizedReadFile(ctx, path); rErr == nil {
-			broken = append(broken, checkLinksInContent(root, path, string(data), linkRegex)...)
-		}
-		return nil
-	})
-	return broken, err
-}
-
-func scanBrokenLinks(ctx *vscope.VerifyContext, root string) ([]string, error) {
-	var broken []string
-	linkRegex := regexp.MustCompile(`\[[^\]]+\]\(([^)]+)\)`)
-	files, err := collectSecurityWalkFiles(ctx, root)
+	files, err := collectScopedSecurityFiles(ctx, root)
 	if err != nil {
-		return broken, err
+		return nil, err
 	}
+	var broken []string
 	for _, path := range files {
 		if !strings.HasSuffix(path, ".md") {
 			continue
 		}
-		data, rErr := vscope.MemoizedReadFile(ctx, path)
-		if rErr == nil {
-			broken = append(broken, checkLinksInContent(root, path, string(data), linkRegex)...)
+		if data, rErr := vscope.MemoizedReadFile(ctx, path); rErr == nil {
+			broken = append(broken, checkLinksInContent(root, path, string(data), mdLinkRegex)...)
 		}
 	}
 	return broken, nil

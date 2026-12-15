@@ -59,7 +59,7 @@ func loadTrapBuffer(path string) []GateTrapEntry {
 func mergeTrapEntries(repoRoot string, touchedFiles []string, existing, incoming []GateTrapEntry, now string) []GateTrapEntry {
 	byKey := make(map[string]GateTrapEntry, len(existing)+len(incoming))
 	var order []string
-	add := func(e GateTrapEntry) {
+	for _, e := range append(append([]GateTrapEntry(nil), existing...), incoming...) {
 		if strings.TrimSpace(e.Scope) == "" {
 			e.Scope = DeriveTrapScope(repoRoot, e.Message, touchedFiles)
 		}
@@ -71,12 +71,6 @@ func mergeTrapEntries(repoRoot string, touchedFiles []string, existing, incoming
 			order = append(order, k)
 		}
 		byKey[k] = e
-	}
-	for _, e := range existing {
-		add(e)
-	}
-	for _, e := range incoming {
-		add(e)
 	}
 	out := make([]GateTrapEntry, 0, len(order))
 	for _, k := range order {
@@ -95,29 +89,23 @@ func DistillTaskLearnings(repoRoot, taskKey, walkthrough string, touchedFiles []
 	if len(entries) == 0 {
 		return 0, nil
 	}
-
-	store, err := NewStore("")
-	if err != nil {
+	var saved int
+	if err := withDefaultStore(func(store *Store) error {
+		repoID := filepath.Base(filepath.Clean(repoRoot))
+		saved = persistDistilledTraps(store, entries, trapDistillContext{
+			repoRoot:     repoRoot,
+			repoID:       repoID,
+			touchedFiles: touchedFiles,
+			taskKey:      taskKey,
+			walkthrough:  walkthrough,
+			fixSummary:   summarizeWalkthroughFix(walkthrough),
+		})
+		SweepRepoPitfallHygiene(store, repoRoot, repoID, time.Now().UTC())
+		return nil
+	}); err != nil {
 		return 0, err
 	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
-		}
-	}()
-
-	repoID := filepath.Base(filepath.Clean(repoRoot))
-	saved := persistDistilledTraps(store, entries, trapDistillContext{
-		repoRoot:     repoRoot,
-		repoID:       repoID,
-		touchedFiles: touchedFiles,
-		taskKey:      taskKey,
-		walkthrough:  walkthrough,
-		fixSummary:   summarizeWalkthroughFix(walkthrough),
-	})
-	SweepRepoPitfallHygiene(store, repoRoot, repoID, time.Now().UTC())
 	removeTaskRecallLedger(repoRoot, taskKey)
-
 	if rErr := os.Remove(bufPath); rErr != nil && !os.IsNotExist(rErr) {
 		return saved, rErr
 	}
@@ -167,17 +155,6 @@ func persistDistilledTraps(store *Store, entries []GateTrapEntry, dctx trapDisti
 	return saved
 }
 
-func resolveAlignedTrapScope(repoRoot, salient string, entry GateTrapEntry, touchedFiles []string) string {
-	scope := DeriveTrapScope(repoRoot, salient, touchedFiles)
-	if scope != "" && scope != workspaceScopeLabel {
-		return scope
-	}
-	if entry.Scope != "" && entry.Scope != workspaceScopeLabel {
-		return entry.Scope
-	}
-	return DeriveTrapScope(repoRoot, entry.Message, touchedFiles)
-}
-
 func (s *Store) supersedeOlderTopicPitfalls(repoID, topic string, newestID int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -186,6 +163,16 @@ func (s *Store) supersedeOlderTopicPitfalls(repoID, topic string, newestID int) 
 	if _, err := s.db.Exec(query, newestID, strings.TrimSpace(repoID), strings.TrimSpace(topic), newestID); err != nil {
 		return
 	}
+}
+
+func resolveAlignedTrapScope(repoRoot, salient string, entry GateTrapEntry, touchedFiles []string) string {
+	if scope := DeriveTrapScope(repoRoot, salient, touchedFiles); scope != "" && scope != workspaceScopeLabel {
+		return scope
+	}
+	if entry.Scope != "" && entry.Scope != workspaceScopeLabel {
+		return entry.Scope
+	}
+	return DeriveTrapScope(repoRoot, entry.Message, touchedFiles)
 }
 
 // RecallRepoPitfalls retrieves active distilled pitfalls strictly partitioned to repoRoot and records active task access (@intent: #Memory).
@@ -205,34 +192,19 @@ func recallRepoPitfallsWithTask(repoRoot, taskKey string, touchedFiles []string,
 	if limit <= 0 {
 		limit = 3
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
+	var out []string
+	withLoadedDefaultStore(func(store *Store, all []*Memory) {
+		repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
+		targetScope := DeriveDirectoryScope(repoRoot, touchedFiles)
+		topicDepths := countPitfallTopicChain(all, repoID)
+		candidates := filterEligibleRepoPitfalls(all, repoRoot, taskKey, repoID, targetScope, time.Now().UTC())
+		if len(candidates) == 0 {
+			return
 		}
-	}()
-
-	all, err := store.ListAll()
-	if err != nil {
-		return nil
-	}
-
-	repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
-	targetScope := DeriveDirectoryScope(repoRoot, touchedFiles)
-	topicDepths := countPitfallTopicChain(all, repoID)
-	candidates := filterEligibleRepoPitfalls(all, repoRoot, taskKey, repoID, targetScope, time.Now().UTC())
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	rankRepoPitfallsWithDepth(candidates, targetScope, topicDepths)
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	return collectRecalledContents(store, repoRoot, taskKey, targetScope, candidates, recordAccess)
+		rankRepoPitfallsWithDepth(candidates, targetScope, topicDepths)
+		out = collectRecalledContents(store, repoRoot, taskKey, targetScope, candidates[:min(limit, len(candidates))], recordAccess)
+	})
+	return out
 }
 
 // rankRepoPitfallsWithDepth orders candidates by directory scope match, recurring depth (>=2), and recency.
@@ -253,8 +225,7 @@ func rankRepoPitfallsWithDepth(candidates []*Memory, targetScope string, topicDe
 }
 
 func formatPitfallTopic(gateName, scope string) string {
-	cleanGate := strings.ToLower(strings.TrimSpace(gateName))
-	cleanGate = strings.ReplaceAll(cleanGate, " ", "_")
+	cleanGate := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(gateName)), " ", "_")
 	if len(cleanGate) > 48 {
 		cleanGate = strings.TrimRight(cleanGate[:48], "_")
 	}
@@ -263,8 +234,7 @@ func formatPitfallTopic(gateName, scope string) string {
 
 func summarizeWalkthroughFix(walkthrough string) string {
 	for _, raw := range strings.Split(walkthrough, "\n") {
-		line := cleanWalkthroughProseLine(raw)
-		if len(line) >= 8 {
+		if line := cleanWalkthroughProseLine(raw); len(line) >= 8 {
 			return truncateEllipsis(line, 120)
 		}
 	}
@@ -276,9 +246,7 @@ func cleanWalkthroughProseLine(raw string) string {
 	if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "|") {
 		return ""
 	}
-	line = strings.TrimLeft(line, "-*0123456789.) ")
-	line = strings.ReplaceAll(line, "**", "")
-	line = strings.TrimSpace(line)
+	line = strings.TrimSpace(strings.ReplaceAll(strings.TrimLeft(line, "-*0123456789.) "), "**", ""))
 	if strings.HasSuffix(line, ":") {
 		return ""
 	}

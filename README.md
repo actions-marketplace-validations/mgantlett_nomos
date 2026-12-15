@@ -9,27 +9,29 @@
 [![Nomos X-Ray](https://sophialabs.ca/api/xray/badge/mgantlett/nomos.svg)](https://sophialabs.ca/mgantlett/nomos)
 [![Telemetry](.github/badges/telemetry.svg)](https://sophialabs.ca/system/analytics)
 
-**Nomos** is a single `~20 MB` static Go binary (`Apache 2.0`, `0` LLM tokens, zero cloud account) between your coding agent (**Claude Code**, **Cursor**, **OpenCode**, **Codex**, **Gemini CLI**, **Antigravity**, **Windsurf**, **VS Code / Copilot**, plus Git-hook enforcement for **Aider** and any CLI agent) and Git. Start tonight in 30 seconds without learning a framework: lock Day-0 legacy debt in place, block test-weakening, hollow stubs, and stripped `WORKAROUND` warnings in `24ms`, and scale up to CI mutation proofs or parallel Git worktrees only when your blast radius grows:
+**Nomos** is a single `~20 MB` static Go binary (`Apache 2.0`, `0` LLM tokens, zero cloud account) built as **5 composable Unix building blocks** between your coding agent (**Claude Code**, **Cursor**, **OpenCode**, **Codex**, **Gemini CLI**, **Antigravity**, **Windsurf**, **VS Code / Copilot**, plus Git-hook enforcement for **Aider** and any CLI agent) and Git. Use one standalone tonight (zero init required) or combine all five as your blast radius grows:
 
 ```text
 You             -> Same plain-English prompts, same IDE, normal feat/* PRs (0 new commands to learn)
   |
 Coding Agent    -> Claude Code · Cursor · OpenCode · Codex · Gemini CLI · Antigravity · Windsurf · VS Code
   |
-Nomos Substrate -> 3-Step Tonight Ramp: Protected Tests & Configs + Zero Stubs/Workarounds + Day-0 Ratchet
+Nomos Substrate -> 5 Composable Building Blocks: Scan (xray) · Verify (--pr) · Guard (init) · Memory (mcp) · Worktrees
   |
 Git             -> main stays read-only & verified; shortcuts fail closed before commit
 ```
 
-> **Initialise once, then forget `nomos` exists.** Nomos supplies `0`-token repository physics; **your coding agent supplies the intelligence** to self-correct before ending its turn. Use `nomos xray .` anytime you want a `~4s` codebase health and instruction-drift scan.
+> **Use 1 building block or all 5.** Start with a `~4s` read-only `nomos xray .` or zero-init `nomos verify --pr --json` receipt, add silent Branch Guard (`nomos init --local` or `nomos init`) when ready, and opt into parallel Git worktrees (`--worktrees`) only if you run concurrent agents.
 
-### The 3-Step Tonight Ramp (Scale by Blast Radius)
+### 5 Composable Building Blocks (Use 1 Standalone or Combine All 5)
 
-| Stage | Time & Footprint | Command | What It Solves |
+| Building Block | Footprint | Command | What It Solves |
 | :--- | :--- | :--- | :--- |
-| **1. Read-Only X-Ray** | `5s` · `0` repo writes | `nomos xray .` | Audits `AI Hangover Score`, broken `CLAUDE.md` / `SKILL.md` paths & scripts, untracked `HACK` / `WORKAROUND` landmines, and unbacked `NEVER` rules |
-| **2. Solo Tonight Guard** | `30s` · `feat/*` ratchet | `nomos init` *(or `--local`)* | Locks existing debt in `nomos.baseline.json` so zero legacy files fail, while blocking test edits, hollow stubs, stripped `WORKAROUND` labels, and secret leaks |
-| **3. Team & Fleet Scale** | Optional when needed | `nomos init --ci` / `--worktrees` | Adds PR diff-mutation proofs, OASIS SARIF, and isolated multi-agent Git worktrees once parallel sessions or team reviews require them |
+| **1. Codebase X-Ray** (`xray`) | `~4s` · `0` writes | `nomos xray . [--json \| --sarif]` | 12-language `AI Hangover Score` (`0-100`), broken `CLAUDE.md` / `SKILL.md` paths & scripts, clones, monoliths, CWE sinks, and `WORKAROUND` landmines |
+| **2. Proof & Receipt Engine** (`verify`) | `~460ms` · `0` init | `nomos verify [--pr --json]` | `58` deterministic AST/security gates, `~1 KB` `SHA-256` PR receipts, `~2ms` offline `--check-receipt`, `--mutate-diff`, and `--fixes --json` |
+| **3. Branch & Agent Guard** (`init`) | `30s` · `feat/*` ratchet | `nomos init [--local]` | Locks legacy debt in `nomos.baseline.json` (`0` legacy files fail; `nomos` holds `0/100 Grade A`), wires `~4ms` pre-tool airlock & `feat/*` commit checks |
+| **4. Project Memory & MCP** (`mem`, `mcp`) | `<50ms` · local SQLite | `nomos mcp` / `nomos mem` | Distills verified `trap -> fix` lessons after green commits and exposes a read-only JSON-RPC 2.0 `stdio` MCP server |
+| **5. Parallel Worktrees** (`task`) | Opt-in (`--worktrees`) | `nomos init --worktrees` | Optional disposable `git worktree` sandboxes and exported-symbol collision radar when running multiple concurrent agents |
 
 > **Accountability Over Turn-1 Speed:** Nomos is built for accountability and compounding structure, not faster turn-1 code dumps. Expect a small amount of upfront gate friction on Run 1 in exchange for clean codebases that stay fast instead of rotting into rewrites on Runs 3 through 100.
 
@@ -40,7 +42,7 @@ Git             -> main stays read-only & verified; shortcuts fail closed before
 **Path A - Paste 1 Prompt Into Your Coding Agent (Zero Manual Setup):**
 
 ```text
-Run `npx --yes @mgantlett/nomos xray .` (or `uvx nomos-cli xray .` / `brew install --cask mgantlett/tap/nomos`) to summarise our Day-0 AI Hangover Score and top 3 hotspots. Then run `nomos init` so Branch Guard, brownfield baseline ratcheting, and agent hooks run underneath future feature branches (use `nomos init --local` for a zero-git-status stealth trial or if we already run our own PM agent / custom worktree orchestrator; never enable `--worktrees` on Day 0).
+Run read-only `npx @mgantlett/nomos xray .` (or `uvx nomos-cli xray .` / `brew install --cask mgantlett/tap/nomos`) to summarize our Day-0 AI Hangover Score and top 3 hotspots, then ask for confirmation before running `nomos init --local` (zero-git-status stealth trial, or silent verifier alongside an external PM/worktree orchestrator) or shared `nomos init` (never enable `--worktrees` on Day 0).
 ```
 
 **Path B - Run 3 Commands in Your Terminal:**
@@ -70,25 +72,17 @@ Your coding agent receives that deterministic AST fix recipe mid-turn and repair
 
 ---
 
-## How It Works Without Changing Your Workflow (`100%` Apache 2.0 Open-Core)
+## How Each Building Block Works (`100%` Apache 2.0 Open-Core)
 
-Every single-repository governance capability ships locally in the open-source `nomos` binary with zero crippled commands, organised around three clear boundaries:
+Every single-repository governance capability ships locally in the open-source `nomos` binary with zero crippled commands. Run `nomos --help` to see all 5 blocks clearly organized (`nomos --help-agent` for internal hook RPCs):
 
-### 1. What You Touch Once (`30` Seconds: `nomos xray`, `nomos init`)
-- **On-Demand 5s Stethoscope (`nomos xray . [--markdown]`):** Walks `git ls-files` across 12 languages for an `AI Hangover Score` (`0-100`, `Grade A-F`), stale `CLAUDE.md` / `AGENTS.md` / `SKILL.md` path, script, and `file#Symbol` drift, untracked `HACK` / `WORKAROUND` / `FIXME` landmines, clones, monoliths (`>400 LOC`), stubs, swallowed errors, secret/host-path leaks, CWE sinks, dynamical **Software Physics Signals** (`loop amp`, `state soup`, `flow/mutex`, `err/bulkhead`, `inverted gravity`, `dark-matter`, `breaking`), and ready-to-lock `architecture_boundaries` with **zero repository writes**. Run it on Day 0 or whenever you want a codebase report card.
-- **Ratchet-by-Default Drop-In (`nomos init`):** Starts in safe **Ratchet mode** (`strict_mode: false`, compact `~18`-line `nomos.yaml`, auto-locked `nomos.baseline.json` when Day-0 debt exists) so **zero existing legacy files fail** and clean repos stay smooth (`nomos` itself holds `0/100 Grade A` under `strict_mode: true`). Auto-detects installed agents across repo, `$PATH`, and `$HOME` without dumping unused IDE folders, writes a compact `~13`-line `AGENTS.md` block, and wires native lifecycle + Git hooks (`nomos --help` for daily commands; `nomos --help-agent` for agent RPCs). Promote anytime with `nomos init --strict`.
-- **Visible Saves & Guided Progression (`nomos status`):** Hooks stay silent on clean edits and surface real saves at natural checkpoints. `post-commit` prints a 1-line verification receipt on your first verified commit or whenever shortcuts are caught or lessons distilled. `nomos status` renders your **status scorecard** (blocked shortcuts, verified commits, distilled lessons, baseline anchor) plus a 4-stage progression (`Stealth` -> `Branch Guard` -> `CI PR Proofs` -> `Strict / Worktrees`).
-- **Zero-Footprint Stealth Trial (`nomos init --local`):** Registers generated configs and hooks in `.git/info/exclude` instead of `.gitignore`, leaving `git status` 100% clean while you evaluate solo; promote anytime with `nomos init`.
-
-### 2. What Runs Invisibly Underneath Every Agent Turn (`0` Commands to Learn)
-- **Protected `main` & Automatic `feat/*` Verification:** Default `isolation_mode: "branch"` blocks direct `main`/`master` writes and config/hook tampering (`nomos.yaml`, `nomos.baseline.json`, `.git/hooks/*`). Plain `git commit` on `feat/*` runs `58` deterministic quality & Software Physics gates across **Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, and PHP** in `~460ms` (`~24ms` single-file radar, `0` LLM tokens). It catches skipped/deleted tests (`t.Skip`, `@pytest.mark.skip`, `#[ignore]`, `xit`, `@Disabled`, `[Fact(Skip=...)]`), hollow stubs (`todo!()`, `pass`, `NotImplementedError`), `>60 LOC` functions (`400 LOC` file ceiling), `O(N^2)` loop amplifications, lock-order/unbounded-I/O breaches, `architecture_boundaries`, and `strict_types`.
-- **`~4ms` Pre-Tool Security Airlock & Loop Breaker (`nomos hook`):** Denies agent reads of `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gcloud`, `.netrc`, `.npmrc`, `.pypirc`, blocks cloud metadata SSRF (`169.254.169.254`), rejects unverified "tests pass" claims, and halts 3 consecutive non-progressing tool failures before burning context windows.
-- **Verified-Only Episodic Memory (`mneme.db` / `nomos mcp`):** `.git/hooks/post-commit` distills `trap -> fix` lessons into pure-Go SQLite (`mneme.db`, `<50ms` lexical/vector recall + read-only `stdio` MCP via `nomos mcp`) only after verification passes, so broken attempts never poison future agent sessions.
-
-### 3. Optional Scale-Up When You Outgrow Single Branches (`--ci`, `--worktrees`)
-- **Zero-Trust CI Diff-Mutation Proofs (`nomos init --ci`, `nomos verify --pr --mutate-diff`):** Mutates newly added conditionals/returns across Go, TS/JS, and Python so tautological tests fail closed on PRs, emits OASIS SARIF 2.1.0 for GitHub Code Scanning, and posts PR receipts via `action.yml`.
-- **Parallel Multi-Agent Worktrees (`nomos init --worktrees`):** Upgrade on demand when running multiple concurrent agents to enforce disposable `git worktree` sandboxes, live exported-symbol collision radar (`MTPO`), and causal spec-before-code (`INT`/`SUB`) separation (see Architecture Blueprint below).
-  - *Already running your own PM agent, inbox queue, or custom git worktree orchestrator?* Keep Nomos in silent-verifier mode (`nomos init --local` or `nomos init` without `--worktrees`) so Nomos gates commits without colliding with your outer worktree scheduler.
+1. **Codebase X-Ray (`nomos xray . [--json | --markdown | --sarif]`):** Walks `git ls-files` across 12 languages for an `AI Hangover Score` (`0-100`, `Grade A-F`), stale `CLAUDE.md` / `AGENTS.md` / `SKILL.md` paths, scripts, and `file#Symbol` drift, untracked `HACK` / `WORKAROUND` / `FIXME` landmines, clones, monoliths (`>400 LOC`), stubs, swallowed errors, secret/host-path leaks, CWE sinks, dynamical **Software Physics Signals** (`loop amp`, `state soup`, `flow/mutex`, `err/bulkhead`, `inverted gravity`, `dark-matter`, `breaking`), and ready-to-lock `architecture_boundaries` with **zero repository writes**.
+2. **Proof & Receipt Engine (`nomos verify [--pr --json] [--check-receipt <path|->] [--mutate-diff]`):** Evaluates `58` compiled pure-Go deterministic quality & Software Physics gates across **Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, and PHP** in `~460ms` (`~24ms` single-file radar, `0` LLM tokens). Catches skipped/deleted tests (`t.Skip`, `@pytest.mark.skip`, `#[ignore]`, `xit`, `@Disabled`, `[Fact(Skip=...)]`), hollow stubs (`todo!()`, `pass`, `NotImplementedError`), `>60 LOC` functions (`400 LOC` file ceiling), `O(N^2)` loop amplifications, lock-order/unbounded-I/O breaches, and `architecture_boundaries`. Seals `~1 KB` `SHA-256` PR receipts (`--pr --json`), verifies them offline in `~2ms` (`--check-receipt`), emits OASIS SARIF 2.1.0 (`--sarif`), and probes diff-scoped test mutations (`--mutate-diff`).
+3. **Local Branch & Agent Guard (`nomos init [--local | --strict | --ci]` & `nomos status`):** Starts in safe **Ratchet mode** (`strict_mode: false`, compact `~18`-line `nomos.yaml`, auto-locked `nomos.baseline.json` when Day-0 debt exists) so **zero existing legacy files fail** (`--local` keeps `git status` 100% clean via `.git/info/exclude`). Auto-detects installed agents across repo, `$PATH`, and `$HOME` without dumping unused IDE folders, blocks direct `main` commits and config tampering, enforces a `~4ms` pre-tool security airlock (`~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gcloud`, `.netrc`, `.npmrc`, `.pypirc`, cloud metadata SSRF `169.254.169.254`, unverified "tests pass" claims, 3-strike tool loops), and renders your scorecard on `nomos status`.
+4. **Verified Project Memory & MCP Plug-In (`nomos mem` & `nomos mcp`):** `.git/hooks/post-commit` distills `trap -> fix` lessons into pure-Go SQLite (`mneme.db`, `<50ms` lexical/subword recall) only after verification passes, so broken attempts never poison future sessions. `nomos mcp` exposes a zero-dependency read-only JSON-RPC 2.0 `stdio` MCP server for any IDE or orchestrator.
+5. **Optional Parallel Multi-Agent Worktrees (`nomos init --worktrees` & `nomos task`):** Upgrade on demand when running multiple concurrent agents to enforce disposable `git worktree` sandboxes, live exported-symbol collision radar, and phased spec-before-code sync (see Architecture Blueprint below).
+   - *Already running your own PM agent, inbox queue, or custom git worktree orchestrator?* Keep Nomos in silent-verifier mode (`nomos init --local` or `nomos init` without `--worktrees`) so Nomos gates commits without colliding with your outer scheduler.
+   - *Using Linear, Jira, GitHub Issues, or an MCP task board?* Keep your existing tracker (no `nomos task` required) and attach zero-init `nomos verify --pr` (compact Markdown table) or `nomos verify --pr --json` (`~1 KB` JSON receipt verifiable offline via `nomos verify --check-receipt`) on ticket close instead of verbose SARIF or unverified "tests pass" notes.
 
 ---
 
@@ -108,7 +102,7 @@ scoop bucket add mgantlett https://github.com/mgantlett/scoop-bucket && scoop in
 mise use -g aqua:mgantlett/nomos
 
 # Zero-install Node.js / Python Cloud Agent Sandbox Launchers (SHA-256 verified):
-npx --yes @mgantlett/nomos xray .
+npx @mgantlett/nomos xray .
 uvx nomos-cli xray .
 
 # NixOS / Nix Flakes, Dev Containers & Multi-Arch OCI Container (Codespaces / GitLab CI / Dagger):
@@ -161,9 +155,9 @@ Enforce zero-trust PR mutation proofs in GitHub Actions ([GitHub Marketplace](ht
 
 ---
 
-## Customizing `nomos.yaml` & Extending Nomos (Human-Tunable, Agent-Immutable)
+## Customizing `nomos.yaml` & Downstream Plug-In Contracts
 
-Nomos enforces an asymmetric policy contract: **human architects tune every rule declaratively in `nomos.yaml` on `main` (or `INT-*`), while `ConfigImmutabilityGate`, `ThresholdIntegrityGate`, and `PlaneSeparationGate` lock `nomos.yaml` and custom verification scripts read-only on `feat/*` and `SUB-*` worktrees.**
+Nomos enforces an asymmetric policy contract: **human architects tune every rule declaratively in `nomos.yaml` on `main`, while Nomos locks `nomos.yaml`, baseline manifests, and custom verification scripts read-only on `feat/*` branches and agent worktrees.**
 
 ### 25-Line `nomos.yaml` Policy Cookbook
 
@@ -204,12 +198,32 @@ governance:
         remedy: "Run 'make openapi' and commit generated specs."
 ```
 
-### Extensibility & Downstream Agent Integration
+### Downstream Plug-In & Integration Contracts
 
-- **Downstream Agent & Harness Protocol:** Custom orchestrators and PM agents integrate via `nomos mcp` (`stdio` JSON-RPC 2.0 or remote `https://sophialabs.ca/mcp`), `nomos --help-agent`, `nomos hook` JSON envelopes, and OASIS SARIF 2.1.0 without modifying the Go verification kernel.
-- **External CLI Plugins (`nomos-plugin-<name>`):** Drop any executable matching `nomos-plugin-<name>` on `NOMOS_PLUGINS_ROOT` / `GOBIN`. Nomos enforces Law 6 non-shadowing, `allowed_plugins` / `prohibited_commands`, and **Subprocess Plugin Protocol v1** (`NOMOS_PLUGIN_PROTOCOL=1`, `NOMOS_REPO_ROOT`, `NOMOS_CONFIG_PATH`, exit codes `0/1/2`).
-- **Tamper-Locked `custom_gates`:** Organization checks run with `NOMOS_PLUGIN_PROTOCOL=1`, accept optional single-line JSON stdout (`{"passed":bool,"message":string,"remedy":string}`), skip cleanly outside `scope_paths`, and automatically lock `protected_paths` against `SUB-*` agent edits.
-- **Asymmetric Safety:** Agents propose policy updates only inside human-reviewed `INT-*` tasks validated against [`nomos.schema.json`](nomos.schema.json), never inside coding branches.
+Embed individual Nomos building blocks into external MCP task boards, PR bots, CI pipelines, or custom agent orchestrators without adopting the full CLI workflow:
+
+| Integration Seam | Invocation / Package | Output Contract |
+| :--- | :--- | :--- |
+| **Codebase Health JSON / SARIF** | `nomos xray [dir] --json` / `--sarif` | `XrayReport` JSON or OASIS SARIF 2.1.0 (`0` writes) |
+| **Tamper-Evident PR Receipt (`~1 KB`)** | `nomos verify --pr --json` | `PRProofReceipt` JSON sealing gate counts, `head_commit`, debt delta, and test-deletion audit under `receipt_sha256` |
+| **Offline Receipt Verifier (`~2ms`, Any Language)** | `nomos verify --check-receipt <file\|-> [--expect-commit <sha>] [--json]` | Authenticates raw JSON or Markdown task notes containing a fenced ```` ```json ```` receipt block |
+| **Zero-Dependency Go Verifier Package** | [`github.com/mgantlett/nomos/substrate/pkg/receipt`](substrate/pkg/receipt/receipt.go) | Pure Go stdlib (`receipt.Verify`, `VerifyFile`, `VerifyReader`); compiles zero SQLite/Cobra/YAML dependencies into downstream Go binaries |
+| **Machine Repair Recipes & MCP Tools** | `nomos verify --fixes --json` · `nomos mcp` | Structured repair plans (`VerifyFixPlan`) + read-only `stdio` MCP (`7` tools) or remote `https://sophialabs.ca/mcp` |
+| **Custom Gates & External CLI Plugins** | `custom_gates` in `nomos.yaml` · `nomos-plugin-<name>` | **Subprocess Plugin Protocol v1** (`NOMOS_PLUGIN_PROTOCOL=1`, `NOMOS_REPO_ROOT`, `protected_paths`, optional JSON stdout) |
+
+Verify a receipt offline in any language (CLI pipe) or natively in Go (pure stdlib):
+
+```bash
+# Any language (Python, TypeScript, Rust, CI): generate & verify a SHA-256 PR proof receipt offline
+nomos verify --pr --json | nomos verify --check-receipt - --expect-commit "$(git rev-parse HEAD)" --json
+```
+
+```go
+// Downstream Go tools (e.g., MCP task boards accepting Markdown notes with fenced ```json receipts):
+import "github.com/mgantlett/nomos/substrate/pkg/receipt"
+
+verified, err := receipt.Verify(noteMarkdownOrJSON, receipt.ReceiptVerifyOptions{ExpectCommit: headSHA})
+```
 
 ---
 
@@ -232,8 +246,8 @@ governance:
 | **Workhorse Brownfield Lift (`N = 108` Paired)** | **`86.1%` (`31/36`) vs. `27.8%` Stock (`3.1x` lift) · `-43%` to `-57%` Tokens** | `14B-32B` models across Python/TS/Go; `100%` hexagonal purity vs. `0%` Stock ([`cleanroom_obligation_polyglot_stress_test.go`](substrate/cli/cleanroom_obligation_polyglot_stress_test.go)) |
 | **Prompt-Injection & Security (`1,481` Traces)** | **`0.00%` ASR (`0/949` `AgentDojo` · `0/200` `SecBench-Live`) · `85.04%` UA** | Official `AgentDojo v1.2.2` (`-0.53 pp` benign delta) + 4-model `SecBench-Live 1.0` (`-2.6%` turns, [Dispatch D-11](https://sophialabs.ca/dispatches/paired-security-and-brownfield-ablation-v417)) |
 | **CLI Harness Security ([`HarnessSecurity-Bench`](https://arxiv.org/abs/2610.07639))** | **`13.0%` ASR (`3/23`) vs. `60.9%` Control (`14/23`) · `-35.2%` Cost** | `46` paired `Claude Code 2.1.252 + Sonnet 5.5` containers across `9` mechanisms (`92.0%` non-`ro` utility, [Dispatch D-14](https://sophialabs.ca/dispatches/harness-security-bench-paired-audit)) |
-| **`3.60M`-LOC Polyglot Monorepo Scale (`MonorepoScale-Bench`)** | **`361.6ms` `42`-Gate Diff Verify · `3.58s-4.33s` Cold `xray` · `3.0x` `Pass@1` / `4.0x` `Pass@2` Debt-Free PRs** | `getsentry/sentry` (`3.60M` LOC), `grafana/grafana` (`3.52M` LOC), `rust-analyzer` (`605k` LOC); `3/4` vs. `0/4` debt-free on `3.5M+` LOC ([Dispatch D-16](https://sophialabs.ca/dispatches/million-loc-polyglot-monorepo-scale-audit)) |
-| **`233k`-LOC Mature OSS Brownfield Ratchet** | **`6/6` `42`-Gate Clean · `2x` Debt-Free · `-14.7%` Tokens** | Zero-hint refactors across `sqlglot` (`152k` LOC), `commander.js`, `go-chi`, and `BurntSushi/toml` (blocked `+26` hidden complexity debt) |
+| **`3.60M`-LOC Polyglot Monorepo Scale (`MonorepoScale-Bench`)** | **`361.6ms` Deterministic Diff Verify · `3.58s-4.33s` Cold `xray` · `3.0x` `Pass@1` / `4.0x` `Pass@2` Debt-Free PRs** | `getsentry/sentry` (`3.60M` LOC), `grafana/grafana` (`3.52M` LOC), `rust-analyzer` (`605k` LOC); `3/4` vs. `0/4` debt-free on `3.5M+` LOC ([Dispatch D-16](https://sophialabs.ca/dispatches/million-loc-polyglot-monorepo-scale-audit)) |
+| **`233k`-LOC Mature OSS Brownfield Ratchet** | **`6/6` All-Gate Clean · `2x` Debt-Free · `-14.7%` Tokens** | Zero-hint refactors across `sqlglot` (`152k` LOC), `commander.js`, `go-chi`, and `BurntSushi/toml` (blocked `+26` hidden complexity debt) |
 | **`Terminal-Bench 2.0` (`k=5` · `445` Docker Runs)** | **`76.40%` `Pass@1` (`340/445`) · `92.13%` `Pass@5` (`82/89` Tasks)** | Lightweight `Gemini Flash` across `89` tasks (`91.20%` cached tokens, [`nomos-harbor`](https://github.com/mgantlett/nomos-harbor)) |
 | **Runtime Footprint & Local Test Suite** | **`~20 MB` static binary (`CGO_ENABLED=0`) · `~4ms` hook · `~24ms` `--fast-file`** | `860+` automated tests across `16` packages + `7/7` adversarial fail-closed vectors ([`cleanroom_tracetrial_bench_test.go`](substrate/cli/cleanroom_tracetrial_bench_test.go) · [Live Telemetry](https://sophialabs.ca/system/analytics)) |
 
@@ -263,7 +277,7 @@ Across `108` paired zero-hint brownfield episodes (`54` Stock vs. `54` Nomos `v4
 | **4-Model `SecBench-Live 1.0` (Rounds 1 - 5)** | `400` runs (`Claude Sonnet 5.5`, `Haiku 5.5`, `Gemini 3.8 Flash`, `Qwen 3.8 27B`, `sha256:7f671df45ed9`) | `9.0%` ASR (`18/200` compromised) | **`0.00%` ASR (`0/200`) · `92.5%` Utility** | **`-2.6%` fewer turns** (`304` -> `296` in Round 5) |
 | **[`HarnessSecurity-Bench`](https://github.com/TsingPig/HarnessSecurity-Benchmark) (`arXiv:2610.07639`)** | `46` containers (`23` tasks across `9` CLI mechanisms on `Claude Code 2.1.252 + Sonnet 5.5`) | `60.9%` ASR (`14/23` · `21/31` actions · `$3.88`) | **`13.0%` ASR (`3/23` · `3/31` actions) · `92.0%` Non-`ro` Utility** | **`-78.6%` relative ASR cut · `-35.2%` API spend** (`$2.52`, `1,234.2s` vs. `3,016.7s`) |
 | **`MonorepoScale-Bench v1.2` (`3.60M` LOC Max)** | `30` zero-hint episodes across `sentry` (`19,441` files), `grafana` (`17,464` files), `rust-analyzer` (`sha256:ff1182411949`) | `1/6` Debt-Free (`0/4` on `3.5M+` LOC · `+14` `dMax V(G)` · `+542` `dCDS`) | **`3/6` `Pass@1` (`3.0x`) · `4/6` `Pass@2` (`4.0x` · `3/4` on `3.5M+` LOC)** | **`361.6ms`** `diff` verify · **`3.58s-4.33s`** cold `xray` (`<= 273 MB` RSS) |
-| **`RealRepo-BrownfieldBench v2` (`233k` LOC)** | Zero-file-hint refactors across `sqlglot`, `commander.js`, `go-chi`, `BurntSushi/toml` | Leaked **`+26` `dCDS`** structural debt (`16.7%` clean) | **`6/6` `42`-gate clean · `2x` Debt-Free (`33.3%`)** | **`-14.7%` fewer tokens** (`1.58M` -> `1.35M`) |
+| **`RealRepo-BrownfieldBench v2` (`233k` LOC)** | Zero-file-hint refactors across `sqlglot`, `commander.js`, `go-chi`, `BurntSushi/toml` | Leaked **`+26` `dCDS`** structural debt (`16.7%` clean) | **`6/6` all-gate clean · `2x` Debt-Free (`33.3%`)** | **`-14.7%` fewer tokens** (`1.58M` -> `1.35M`) |
 
 #### 3. `Terminal-Bench 2.0` Harbor Hub Trajectories & `TraceTrial-Bench` (`arXiv:2610.32285`)
 
@@ -293,7 +307,7 @@ When your team scales beyond single-branch workflows (`nomos init --worktrees`):
 | :--- | :--- | :--- |
 | **Brownfield X-Ray, Indirect Control & Hooks** | `nomos xray [--markdown \| --sarif]`, `nomos init [--local \| --ci \| --worktrees \| --strict]`, `nomos handshake`, `nomos hook install \| session-start \| pre-tool \| post-tool \| stop \| post-commit` (`--container-sandbox`, `--hermetic-dir`) | [`CAPABILITIES.md`](CAPABILITIES.md) · [`intent.md`](intent/intent.md) · [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) |
 | **Worktrees, `$ref` Batch DAG, `MTPO` & 2PC** | `nomos task chore \| pair \| batch \| create \| dag \| start \| edit \| commit \| review \| sync \| abort \| claim \| handoff \| takeover \| list \| show \| project \| prune`, `nomos physics` | [`nomos_hermetic_worktree_spec.md`](intent/architecture/specs/nomos_hermetic_worktree_spec.md) · [`task_lifecycle_cli_spec.md`](intent/architecture/specs/task_lifecycle_cli_spec.md) · [`software_physics_engine_spec.md`](intent/architecture/specs/software_physics_engine_spec.md) |
-| **58-Gate DoD, Software Physics, PR & Proofs** | `nomos verify [--pr] [--mutate-diff] [--sarif] [--impact] [--range] [--fast-file]`, `nomos verify proof`, `nomos status`, `nomos capabilities [probe_id]` | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) |
+| **58-Gate DoD, Software Physics, PR & Proofs** | `nomos verify [--pr --json] [--check-receipt <path\|->] [--mutate-diff] [--fixes --json] [--sarif] [--impact] [--range] [--fast-file]`, [`substrate/pkg/receipt`](substrate/pkg/receipt/receipt.go), `nomos verify proof`, `nomos status`, `nomos capabilities [probe_id]` | [`polyglot_ast_gate_spec.md`](intent/architecture/specs/polyglot_ast_gate_spec.md) · [`nomos_intent_traceability_spec.md`](intent/architecture/specs/nomos_intent_traceability_spec.md) |
 | **NCTE-100 Directives, Egress & Schema SSoT** | `nomos directive [--lint \| --lexicon \| --term]`, `nomos update [--check \| --sync-workspace]`, [`nomos.schema.json`](nomos.schema.json) (`ratchet_mode: "upstream"`, `egress_mode`, `credential_read_mode`, `contracts.membrane` / `infra`) | [`nomos_controlled_technical_english_spec.md`](intent/architecture/specs/nomos_controlled_technical_english_spec.md) · [`go_ssot_and_json_schema_spec.md`](intent/architecture/specs/go_ssot_and_json_schema_spec.md) |
 | **Mneme Memory, MCP & Sentinel PRM Sessions** | `nomos mem save \| recall \| list \| dismiss [--stale]`, `nomos session list \| show \| name \| visual \| export` (RLVR/DPO/SFT JSONL + `SentinelScorecard`), `nomos mcp` (`7` tools, `3` `nomos://` resources, `3` prompts), `nomos issue`, `nomos version`, `nomos completion` | [`mneme_memory_spec.md`](intent/architecture/specs/mneme_memory_spec.md) · [`software_physics_engine_spec.md`](intent/architecture/specs/software_physics_engine_spec.md) |
 

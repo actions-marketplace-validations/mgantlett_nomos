@@ -281,7 +281,7 @@ Every `nomos verify` run evaluates **58 deterministic sensor probes** organized 
 | :--- | :--- | :--- |
 | **1. POSIX Installer (Linux / macOS / WSL2)** | `curl -fsSL https://sophialabs.ca/install \| bash` | `install.sh` / `uninstall.sh` |
 | **2. Homebrew Tap (macOS & Linux)** | `brew install --cask mgantlett/tap/nomos` | `.goreleaser.yaml` |
-| **3. Node / `npx` Zero-Install Launcher** | `npx --yes @mgantlett/nomos xray .` | [`packaging/npm/package.json`](packaging/npm/package.json) |
+| **3. Node / `npx` Zero-Install Launcher** | `npx @mgantlett/nomos xray .` | [`packaging/npm/package.json`](packaging/npm/package.json) |
 | **4. Python / `uvx` Zero-Install Launcher** | `uvx nomos-cli xray .` (or `pipx run nomos-cli xray .`) | [`packaging/pypi/pyproject.toml`](packaging/pypi/pyproject.toml) |
 | **5. Arch Linux / Omarchy AUR** | `makepkg -si` on verified `PKGBUILD` | [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) |
 | **6. Go 1.26+ Source Build** | `GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest` | `substrate/go.mod` |

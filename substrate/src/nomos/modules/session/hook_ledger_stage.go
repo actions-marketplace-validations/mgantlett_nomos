@@ -110,7 +110,12 @@ func applyPreToolMutation(rec *HookLedgerRecord, in HookLifecycleInput, ts strin
 	if in.Denied {
 		rec.GateBlocked = true
 		appendBoundedLedgerEvent(rec, SessionEvent{
-			Type: "TOOL_CALL", Timestamp: ts, Title: "Blocked: " + tool, Detail: truncateString(in.DenyReason, 240), Tool: tool, IsError: true,
+			Type:      eventTypeToolCall,
+			Timestamp: ts,
+			Title:     "Blocked: " + tool,
+			Detail:    truncateString(in.DenyReason, 240),
+			Tool:      tool,
+			IsError:   true,
 		})
 		return
 	}
@@ -126,7 +131,12 @@ func recordLedgerToolEffects(rec *HookLedgerRecord, in HookLifecycleInput, tool,
 	if isDelegationToolName(tool) {
 		rec.SpawnedSubagents++
 		rec.LastDelegationAt = now
-		appendBoundedLedgerEvent(rec, SessionEvent{Type: "TOOL_CALL", Timestamp: ts, Title: "Spawned subagent", Tool: tool})
+		appendBoundedLedgerEvent(rec, SessionEvent{
+			Type:      eventTypeToolCall,
+			Timestamp: ts,
+			Title:     "Spawned subagent",
+			Tool:      tool,
+		})
 		return
 	}
 	if isQuestionToolName(tool) {
@@ -139,7 +149,11 @@ func recordLedgerToolEffects(rec *HookLedgerRecord, in HookLifecycleInput, tool,
 		detail = strings.TrimSpace(in.TargetFile)
 	}
 	appendBoundedLedgerEvent(rec, SessionEvent{
-		Type: "TOOL_CALL", Timestamp: ts, Title: tool, Detail: truncateString(detail, 240), Tool: tool,
+		Type:      eventTypeToolCall,
+		Timestamp: ts,
+		Title:     tool,
+		Detail:    truncateString(detail, 240),
+		Tool:      tool,
 	})
 }
 
@@ -230,7 +244,12 @@ func applyStopMutation(rec *HookLedgerRecord, in HookLifecycleInput, ts string) 
 		rec.SelfStopped = false
 		rec.GateBlocked = true
 		appendBoundedLedgerEvent(rec, SessionEvent{
-			Type: "TOOL_CALL", Timestamp: ts, Title: "Stop Gate Blocked", Detail: truncateString(in.DenyReason, 240), Tool: "stop", IsError: true,
+			Type:      eventTypeToolCall,
+			Timestamp: ts,
+			Title:     "Stop Gate Blocked",
+			Detail:    truncateString(in.DenyReason, 240),
+			Tool:      "stop",
+			IsError:   true,
 		})
 		return
 	}

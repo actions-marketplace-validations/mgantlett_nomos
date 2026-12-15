@@ -46,43 +46,37 @@ func attachRecallGuardrails(results []*SearchResult, all []*Memory) {
 	}
 }
 
-// buildGuardrailIndex indexes superseded ancestors by successor ID and active warnings by normalized topic.
+func sortMemoriesByIDDesc(list []*Memory) {
+	sort.Slice(list, func(i, j int) bool { return list[i].ID > list[j].ID })
+}
+
 func buildGuardrailIndex(all []*Memory) *guardrailIndex {
-	idx := &guardrailIndex{
-		bySuccessor: make(map[int][]*Memory),
-		byTopicWarn: make(map[string][]*Memory),
-	}
+	idx := &guardrailIndex{bySuccessor: make(map[int][]*Memory), byTopicWarn: make(map[string][]*Memory)}
 	for _, rec := range all {
 		if rec == nil {
 			continue
 		}
 		if rec.Status == StatusSuperseded && rec.SupersededBy > 0 {
 			idx.bySuccessor[rec.SupersededBy] = append(idx.bySuccessor[rec.SupersededBy], rec)
-			continue
-		}
-		if (rec.Status == StatusActive || rec.Status == "") && isWarningMemoryKind(rec.Kind) {
+		} else if isActiveMemoryStatus(rec) && isWarningMemoryKind(rec.Kind) {
 			if key := normalizeTopicKey(rec.Topic); key != "" {
 				idx.byTopicWarn[key] = append(idx.byTopicWarn[key], rec)
 			}
 		}
 	}
-	for succID := range idx.bySuccessor {
-		list := idx.bySuccessor[succID]
-		sort.Slice(list, func(i, j int) bool { return list[i].ID > list[j].ID })
+	for _, list := range idx.bySuccessor {
+		sortMemoriesByIDDesc(list)
 	}
-	for tKey := range idx.byTopicWarn {
-		list := idx.byTopicWarn[tKey]
-		sort.Slice(list, func(i, j int) bool { return list[i].ID > list[j].ID })
+	for _, list := range idx.byTopicWarn {
+		sortMemoriesByIDDesc(list)
 	}
 	return idx
 }
 
-// collectResultGuardrails gathers up to maxGuardrailsPerResult lineage and dead-end warnings for target.
 func collectResultGuardrails(target *Memory, idx *guardrailIndex) []RecallGuardrail {
 	seen := map[int]bool{target.ID: true}
 	var out []RecallGuardrail
 	targetSig := NormalizeMemorySignature(target.RepoID, target.Kind, target.Content)
-
 	appendLineageGuardrails(target.ID, targetSig, idx, seen, &out)
 	if len(out) < maxGuardrailsPerResult && isGuardrailEligibleKind(target.Kind) {
 		appendTopicDeadEndGuardrails(target, idx, seen, &out)
@@ -90,7 +84,6 @@ func collectResultGuardrails(target *Memory, idx *guardrailIndex) []RecallGuardr
 	return out
 }
 
-// appendLineageGuardrails walks up to maxLineageWalkHops backward along SupersededBy while skipping duplicate clones.
 func appendLineageGuardrails(startID int, targetSig string, idx *guardrailIndex, seen map[int]bool, out *[]RecallGuardrail) {
 	frontier := []int{startID}
 	for hop := 0; hop < maxLineageWalkHops && len(frontier) > 0 && len(*out) < maxGuardrailsPerResult; hop++ {
@@ -100,8 +93,7 @@ func appendLineageGuardrails(startID int, targetSig string, idx *guardrailIndex,
 				if seen[anc.ID] {
 					continue
 				}
-				seen[anc.ID] = true
-				next = append(next, anc.ID)
+				seen[anc.ID], next = true, append(next, anc.ID)
 				if NormalizeMemorySignature(anc.RepoID, anc.Kind, anc.Content) == targetSig {
 					continue
 				}
@@ -120,7 +112,6 @@ func appendLineageGuardrails(startID int, targetSig string, idx *guardrailIndex,
 	}
 }
 
-// appendTopicDeadEndGuardrails attaches same-repo active dead_end and pitfall warnings matching target.Topic.
 func appendTopicDeadEndGuardrails(target *Memory, idx *guardrailIndex, seen map[int]bool, out *[]RecallGuardrail) {
 	tKey := normalizeTopicKey(target.Topic)
 	if tKey == "" {
@@ -232,7 +223,6 @@ func RecallRepoAxiomsForTask(repoRoot, taskKey, queryHint string, touchedFiles [
 	return recallRepoAxiomsWithTask(repoRoot, taskKey, queryHint, touchedFiles, limit, true)
 }
 
-// recallRepoAxiomsWithTask ranks active KindAxiom memories partitioned to repoRoot and optionally records task access.
 func recallRepoAxiomsWithTask(repoRoot, taskKey, queryHint string, touchedFiles []string, limit int, recordAccess bool) []string {
 	if strings.TrimSpace(repoRoot) == "" {
 		return nil
@@ -240,31 +230,17 @@ func recallRepoAxiomsWithTask(repoRoot, taskKey, queryHint string, touchedFiles 
 	if limit <= 0 {
 		limit = 2
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
+	var out []string
+	withLoadedDefaultStore(func(store *Store, all []*Memory) {
+		repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
+		candidates := filterActiveRepoAxioms(all, repoID)
+		if len(candidates) == 0 {
+			return
 		}
-	}()
-
-	all, err := store.ListAll()
-	if err != nil {
-		return nil
-	}
-	repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
-	candidates := filterActiveRepoAxioms(all, repoID)
-	if len(candidates) == 0 {
-		return nil
-	}
-	combinedHint := buildAxiomQueryHint(queryHint, touchedFiles)
-	rankRepoAxioms(candidates, combinedHint)
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	return collectRecalledAxiomContents(store, repoRoot, taskKey, candidates, recordAccess)
+		rankRepoAxioms(candidates, buildAxiomQueryHint(queryHint, touchedFiles))
+		out = collectRecalledAxiomContents(store, repoRoot, taskKey, candidates[:min(limit, len(candidates))], recordAccess)
+	})
+	return out
 }
 
 // filterActiveRepoAxioms returns active KindAxiom records strictly matching repoID.

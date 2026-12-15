@@ -51,11 +51,8 @@ func ValidateAdvisoryWriteKind(kind MemoryKind) error {
 	case "", KindReflection, KindAxiom, KindDecision, KindFact, KindPreference, KindArchitecture, KindDeadEnd:
 		return nil
 	case KindPitfall, KindPattern, KindRelease, KindTask, KindCommit, KindReview, KindLegacySpec:
-		return types.NewNomosError(
-			types.ErrCodeValidationFailed,
-			"memory kind %q is statutory and minted strictly by 2PC 'nomos task sync'",
-			normalized,
-		).WithRemedy("use an advisory kind (--kind reflection, --kind axiom, --kind decision, or --kind dead-end) for manual 'nomos mem save'")
+		return types.NewNomosError(types.ErrCodeValidationFailed, "memory kind %q is statutory and minted strictly by 2PC 'nomos task sync'", normalized).
+			WithRemedy("use an advisory kind (--kind reflection, --kind axiom, --kind decision, or --kind dead-end) for manual 'nomos mem save'")
 	default:
 		return types.NewNomosError(types.ErrCodeValidationFailed, "unsupported memory kind %q", kind).
 			WithRemedy("valid advisory kinds: reflection, axiom, decision, fact, preference, architecture, dead_end")
@@ -89,10 +86,10 @@ type Memory struct {
 // MemoryFilter encapsulates criteria for querying stored memories.
 type MemoryFilter struct {
 	TaskID           string
-	Kind             MemoryKind
 	Topic            string
-	Status           MemoryStatus
 	RepoID           string
+	Kind             MemoryKind
+	Status           MemoryStatus
 	IncludeCrossRepo bool
 	Limit            int
 }
@@ -178,11 +175,9 @@ func (s *Store) Save(m *Memory) error {
 	if err := prepareMemoryForSave(m); err != nil {
 		return err
 	}
-
 	embBytes := EncodeVector(m.Embedding)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	if m.Status == StatusActive {
 		if existingID := s.findActiveDuplicateIDLocked(m.RepoID, m.Kind, m.Content); existingID > 0 {
 			s.reinforceExistingLocked(existingID)
@@ -190,7 +185,6 @@ func (s *Store) Save(m *Memory) error {
 			return nil
 		}
 	}
-
 	query := `INSERT INTO memories (repo_id, kind, topic, content, task_id, embedding, created_at, status, superseded_by, access_count)
 	          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	res, err := s.db.Exec(query, strings.TrimSpace(m.RepoID), string(m.Kind), strings.TrimSpace(m.Topic),
@@ -199,7 +193,6 @@ func (s *Store) Save(m *Memory) error {
 	if err != nil {
 		return types.NewNomosError(types.ErrCodeSubstrate, "failed inserting memory: %v", err)
 	}
-
 	if id, idErr := res.LastInsertId(); idErr == nil {
 		m.ID = int(id)
 	}
@@ -238,18 +231,15 @@ func prepareMemoryForSave(m *Memory) error {
 func (s *Store) Get(id int) (*Memory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	query := `SELECT id, repo_id, kind, topic, content, task_id, embedding, created_at, status, superseded_by, access_count
 	          FROM memories WHERE id = ?`
-	row := s.db.QueryRow(query, id)
-	return scanMemoryRow(row)
+	return scanMemoryRow(s.db.QueryRow(query, id))
 }
 
 // ListAll returns all stored memories.
 func (s *Store) ListAll() ([]*Memory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	query := `SELECT id, repo_id, kind, topic, content, task_id, embedding, created_at, status, superseded_by, access_count
 	          FROM memories ORDER BY id DESC`
 	rows, err := s.db.Query(query)
@@ -257,7 +247,6 @@ func (s *Store) ListAll() ([]*Memory, error) {
 		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed querying memories: %v", err)
 	}
 	defer rows.Close()
-
 	return collectMemoryRows(rows)
 }
 
@@ -267,7 +256,6 @@ func (s *Store) Query(filter MemoryFilter) ([]*Memory, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	var matched []*Memory
 	for _, m := range all {
 		if !matchesMemoryFilter(m, filter) {
@@ -282,16 +270,10 @@ func (s *Store) Query(filter MemoryFilter) ([]*Memory, error) {
 }
 
 func matchesMemoryFilter(m *Memory, filter MemoryFilter) bool {
-	if filter.Kind != "" && m.Kind != filter.Kind {
+	if (filter.Kind != "" && m.Kind != filter.Kind) || (filter.Topic != "" && !strings.EqualFold(m.Topic, filter.Topic)) {
 		return false
 	}
-	if filter.Topic != "" && !strings.EqualFold(m.Topic, filter.Topic) {
-		return false
-	}
-	if filter.Status != "" && effectiveMemoryStatus(m.Status) != filter.Status {
-		return false
-	}
-	if filter.TaskID != "" && !strings.EqualFold(m.TaskID, filter.TaskID) {
+	if (filter.Status != "" && effectiveMemoryStatus(m.Status) != filter.Status) || (filter.TaskID != "" && !strings.EqualFold(m.TaskID, filter.TaskID)) {
 		return false
 	}
 	if !filter.IncludeCrossRepo && filter.RepoID != "" {
@@ -315,9 +297,7 @@ func effectiveMemoryStatus(s MemoryStatus) MemoryStatus {
 func (s *Store) RecordAccess(id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	query := `UPDATE memories SET access_count = access_count + 1 WHERE id = ?`
-	_, err := s.db.Exec(query, id)
+	_, err := s.db.Exec(`UPDATE memories SET access_count = access_count + 1 WHERE id = ?`, id)
 	return err
 }
 
@@ -335,19 +315,14 @@ type memScanner interface {
 
 func scanMemoryRow(scanner memScanner) (*Memory, error) {
 	var (
-		m            Memory
-		embBytes     []byte
-		createdStr   string
-		kindStr      string
-		statusStr    string
-		supersededBy sql.NullInt64
+		m                              Memory
+		embBytes                       []byte
+		createdStr, kindStr, statusStr string
+		supersededBy                   sql.NullInt64
 	)
-	err := scanner.Scan(&m.ID, &m.RepoID, &kindStr, &m.Topic, &m.Content, &m.TaskID,
-		&embBytes, &createdStr, &statusStr, &supersededBy, &m.AccessCount)
-	if err != nil {
+	if err := scanner.Scan(&m.ID, &m.RepoID, &kindStr, &m.Topic, &m.Content, &m.TaskID, &embBytes, &createdStr, &statusStr, &supersededBy, &m.AccessCount); err != nil {
 		return nil, err
 	}
-
 	m.Kind = MemoryKind(kindStr)
 	m.Status = MemoryStatus(statusStr)
 	m.Embedding = DecodeVector(embBytes)

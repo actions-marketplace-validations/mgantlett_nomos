@@ -40,6 +40,15 @@ type UIAntiMaskSentinelGate struct{}
 // Name returns the canonical display name of the UI anti-mask gate.
 func (g *UIAntiMaskSentinelGate) Name() string { return "UI Anti-Mask Invariant" }
 
+func scopedGateResult(gateName, scope, msg string, passed bool) *vscope.GateResult {
+	return &vscope.GateResult{
+		GateName:       gateName,
+		Passed:         passed,
+		ExecutionScope: scope,
+		Message:        msg,
+	}
+}
+
 // Evaluate asserts that frontend UI components avoid silent catch fallbacks and type-erasing contract masks.
 func (g *UIAntiMaskSentinelGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	spec := vscope.GateIdentity{Name: g.Name()}
@@ -47,51 +56,27 @@ func (g *UIAntiMaskSentinelGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Ga
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	membrane := cfg.Governance.QualityGates.GetContractsBoundary().Membrane
 	if membrane != nil && membrane.IsExplicitlyDisabled() {
-		return &vscope.GateResult{
-			GateName:       g.Name(),
-			Passed:         true,
-			ExecutionScope: sensorsummary.ScopeConfigDisabled,
-			Message:        "UI anti-mask disabled in configuration (skip)",
-		}, nil
+		return scopedGateResult(g.Name(), sensorsummary.ScopeConfigDisabled, "UI anti-mask disabled in configuration (skip)", true), nil
 	}
-
 	var frontendRoots []string
 	if membrane != nil {
 		frontendRoots = membrane.FrontendRoots
 	}
 	allUIFiles := collectUIComponentFiles(ctx, root, cfg.Governance.QualityGates.Exclude, frontendRoots, false)
 	if len(allUIFiles) == 0 {
-		return &vscope.GateResult{
-			GateName:       g.Name(),
-			Passed:         true,
-			ExecutionScope: sensorsummary.ScopeNotApplicable,
-			Message:        "no frontend UI components (.svelte/.tsx/.jsx/.vue) detected (not applicable)",
-		}, nil
+		return scopedGateResult(g.Name(), sensorsummary.ScopeNotApplicable, "no frontend UI components (.svelte/.tsx/.jsx/.vue) detected (not applicable)", true), nil
 	}
-
 	targetFiles := allUIFiles
 	if isInfraDiffScoped(ctx, root, cfg) {
 		targetFiles = collectUIComponentFiles(ctx, root, cfg.Governance.QualityGates.Exclude, frontendRoots, true)
 		if len(targetFiles) == 0 {
-			return &vscope.GateResult{
-				GateName:       g.Name(),
-				Passed:         true,
-				ExecutionScope: sensorsummary.ScopeNoFilesInScope,
-				Message:        "0 frontend UI files in diff scope",
-			}, nil
+			return scopedGateResult(g.Name(), sensorsummary.ScopeNoFilesInScope, "0 frontend UI files in diff scope", true), nil
 		}
 	}
-
-	violations := scanUIAntiMaskTargets(root, targetFiles)
-	if len(violations) > 0 {
+	if violations := scanUIAntiMaskTargets(root, targetFiles); len(violations) > 0 {
 		return failUIAntiMask(spec, violations), nil
 	}
-	return &vscope.GateResult{
-		GateName:       g.Name(),
-		Passed:         true,
-		ExecutionScope: sensorsummary.ScopeASTVerified,
-		Message:        fmt.Sprintf("UI anti-mask verified: %d frontend component(s) scanned", len(targetFiles)),
-	}, nil
+	return scopedGateResult(g.Name(), sensorsummary.ScopeASTVerified, fmt.Sprintf("UI anti-mask verified: %d frontend component(s) scanned", len(targetFiles)), true), nil
 }
 
 func failUIAntiMask(spec vscope.GateIdentity, violations []string) *vscope.GateResult {
@@ -180,10 +165,12 @@ type uiScriptSlice struct {
 }
 
 func scanUIAntiMaskSource(relPath, content string) []string {
-	slices := extractUIScriptSlices(relPath, content)
 	var out []string
-	for _, s := range slices {
-		out = append(out, scanScriptDirectives(relPath, s)...)
+	for _, s := range extractUIScriptSlices(relPath, content) {
+		for _, m := range uiTSDirectiveRe.FindAllStringIndex(s.body, -1) {
+			line := s.startLine + strings.Count(s.body[:m[0]], "\n")
+			out = append(out, fmt.Sprintf("%s:%d (@ts-ignore/@ts-nocheck mask)", relPath, line))
+		}
 		sanitized := maskCommentsAndStringsKeepLines(s.body)
 		out = append(out, scanRegexMatchesWithLines(relPath, s.startLine, sanitized, uiSilentPromiseCatchRe, "silent .catch fallback")...)
 		out = append(out, scanRegexMatchesWithLines(relPath, s.startLine, sanitized, uiAsAnyEscapeRe, "type-erasing 'as any'")...)
@@ -200,23 +187,14 @@ func extractUIScriptSlices(relPath, content string) []uiScriptSlice {
 	locMatches := uiScriptBlockRe.FindAllStringSubmatchIndex(content, -1)
 	slices := make([]uiScriptSlice, 0, len(locMatches))
 	for _, loc := range locMatches {
-		if len(loc) < 4 {
-			continue
+		if len(loc) >= 4 {
+			slices = append(slices, uiScriptSlice{
+				body:      content[loc[2]:loc[3]],
+				startLine: 1 + strings.Count(content[:loc[2]], "\n"),
+			})
 		}
-		innerStart, innerEnd := loc[2], loc[3]
-		startLine := 1 + strings.Count(content[:innerStart], "\n")
-		slices = append(slices, uiScriptSlice{body: content[innerStart:innerEnd], startLine: startLine})
 	}
 	return slices
-}
-
-func scanScriptDirectives(relPath string, s uiScriptSlice) []string {
-	var out []string
-	for _, m := range uiTSDirectiveRe.FindAllStringIndex(s.body, -1) {
-		line := s.startLine + strings.Count(s.body[:m[0]], "\n")
-		out = append(out, fmt.Sprintf("%s:%d (@ts-ignore/@ts-nocheck mask)", relPath, line))
-	}
-	return out
 }
 
 func scanRegexMatchesWithLines(relPath string, startLine int, src string, re *regexp.Regexp, label string) []string {

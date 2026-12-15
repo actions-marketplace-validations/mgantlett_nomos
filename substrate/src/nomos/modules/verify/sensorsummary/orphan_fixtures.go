@@ -12,20 +12,10 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
-var fixtureRootSegments = map[string]bool{
-	"testdata":    true,
-	"fixtures":    true,
-	"conformance": true,
-	"examples":    true,
-}
-
-var exemptFixtureDocNames = map[string]bool{
-	"readme.md":  true,
-	"license":    true,
-	"license.md": true,
-	".gitkeep":   true,
-	".gitignore": true,
-}
+var (
+	fixtureRootSegments   = map[string]bool{"testdata": true, "fixtures": true, "conformance": true, "examples": true}
+	exemptFixtureDocNames = map[string]bool{"readme.md": true, "license": true, "license.md": true, ".gitkeep": true, ".gitignore": true}
+)
 
 type fixtureConsumerCorpus struct {
 	allText       string
@@ -90,20 +80,14 @@ func collectAllRepoFixtures(root string) []string {
 			}
 			return nil
 		}
-		rel, rErr := filepath.Rel(root, path)
-		if rErr != nil {
-			return nil
-		}
-		slash := filepath.ToSlash(rel)
-		if isCandidateFixtureRelPath(slash) {
-			out = append(out, slash)
+		if rel, rErr := filepath.Rel(root, path); rErr == nil {
+			if slash := filepath.ToSlash(rel); isCandidateFixtureRelPath(slash) {
+				out = append(out, slash)
+			}
 		}
 		return nil
 	})
-	if walkErr != nil {
-		sort.Strings(out)
-		return out
-	}
+	_ = walkErr // best-effort walk; return discovered fixtures even on transient walk error
 	sort.Strings(out)
 	return out
 }
@@ -113,22 +97,15 @@ func shouldSkipFixtureWalkDir(path, root, name string) bool {
 		return false
 	}
 	low := strings.ToLower(name)
-	if strings.HasPrefix(low, ".") && low != ".github" {
-		return true
-	}
-	return workspace.IsIgnoredScanDir(name)
+	return (strings.HasPrefix(low, ".") && low != ".github") || workspace.IsIgnoredScanDir(name)
 }
 
 func isCandidateFixtureRelPath(relSlash string) bool {
-	baseLow := strings.ToLower(filepath.Base(relSlash))
-	if exemptFixtureDocNames[baseLow] || isConsumerTestOrBuildFile(relSlash) {
+	if exemptFixtureDocNames[strings.ToLower(filepath.Base(relSlash))] || isConsumerTestOrBuildFile(relSlash) {
 		return false
 	}
 	parts := strings.Split(relSlash, "/")
-	if len(parts) < 2 {
-		return false
-	}
-	for _, seg := range parts[:len(parts)-1] {
+	for _, seg := range parts[:max(0, len(parts)-1)] {
 		if fixtureRootSegments[strings.ToLower(seg)] {
 			return true
 		}
@@ -149,15 +126,8 @@ func isConsumerTestOrBuildFile(relSlash string) bool {
 	return base == "makefile" || base == "justfile" || base == "package.json" || base == "pyproject.toml" || base == "cargo.toml"
 }
 
-func isEmbedCapableSourceFile(relSlash string) bool {
-	return workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(relSlash))
-}
-
 func buildFixtureConsumerCorpus(root string, candidates []string) fixtureConsumerCorpus {
-	candSet := make(map[string]bool, len(candidates))
-	for _, c := range candidates {
-		candSet[c] = true
-	}
+	candSet := toSlashSet(candidates)
 	var sb strings.Builder
 	walkedDirs := make(map[string]bool)
 	walkErr := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -173,9 +143,7 @@ func buildFixtureConsumerCorpus(root string, candidates []string) fixtureConsume
 		appendConsumerFileContent(root, path, candSet, &sb, walkedDirs)
 		return nil
 	})
-	if walkErr != nil {
-		return fixtureConsumerCorpus{allText: sb.String(), dirWalkedDirs: walkedDirs}
-	}
+	_ = walkErr // best-effort walk; use collected consumer corpus
 	return fixtureConsumerCorpus{allText: sb.String(), dirWalkedDirs: walkedDirs}
 }
 
@@ -189,7 +157,7 @@ func appendConsumerFileContent(root, path string, candSet map[string]bool, sb *s
 		return
 	}
 	isConsumer := isConsumerTestOrBuildFile(slash)
-	if !isConsumer && !isEmbedCapableSourceFile(slash) {
+	if !isConsumer && !workspace.IsCorePolyglotLanguage(workspace.LanguageByExt(slash)) {
 		return
 	}
 	raw, err := os.ReadFile(path)

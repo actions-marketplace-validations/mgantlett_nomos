@@ -6,16 +6,16 @@ Zero-dependency Node.js (`npx`) launcher for [**Nomos**](https://github.com/mgan
 
 ```bash
 # Run a read-only 5-second AI Hangover Score & AST hotspot audit:
-npx --yes @mgantlett/nomos xray .
+npx @mgantlett/nomos xray .
 
 # Initialize non-breaking Branch Guard & Day-0 brownfield baseline ratchet:
-npx --yes @mgantlett/nomos init --local
+npx @mgantlett/nomos init --local
 
 # Launch the local read-only stdio MCP server:
-npx --yes @mgantlett/nomos mcp
+npx @mgantlett/nomos mcp
 
 # Inspect all 66 compiled capabilities, 8 engines, and 42 gate ProbeIDs (--json):
-npx --yes @mgantlett/nomos capabilities
+npx @mgantlett/nomos capabilities
 ```
 
 Or connect directly to the zero-install remote Streamable HTTP MCP surface:

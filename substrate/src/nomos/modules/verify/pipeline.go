@@ -87,25 +87,21 @@ func (p *Pipeline) Execute(ctx *vscope.VerifyContext) (*PipelineReport, error) {
 	results = append(results, customResults...)
 	enrichCanonicalProbeMetadata(results)
 	customgate.ApplyProbeSeverities(ctx, results)
-	overallPassed := allGatesPassed(results)
-
-	elapsed := time.Since(start).Microseconds()
+	passedCount := countPassed(results)
 	cellReports := buildCellReports(results)
-	lawReports := buildLawReports(cellReports)
 	scanRoot := ctx.WorktreePath
 	if scanRoot == "" {
 		scanRoot = ctx.RepoRoot
 	}
-
 	return &PipelineReport{
-		Passed:              overallPassed,
-		DurationMicros:      elapsed,
+		Passed:              passedCount == len(results),
+		DurationMicros:      time.Since(start).Microseconds(),
 		GatesTotal:          len(results),
-		GatesPassed:         countPassed(results),
+		GatesPassed:         passedCount,
 		SensorSummary:       sensorsummary.SummarizeSensors(results),
 		UnindexedExtensions: sensorsummary.ScanUnindexedExtensions(scanRoot),
 		GateResults:         results,
-		LawReports:          lawReports,
+		LawReports:          buildLawReports(cellReports),
 		CellReports:         cellReports,
 	}, nil
 }
@@ -117,26 +113,14 @@ func evaluateGatesBounded(gates []vscope.Gate, ctx *vscope.VerifyContext) ([]*vs
 	if n == 0 {
 		return results, nil
 	}
-
-	workers := runtime.GOMAXPROCS(0)
-	if workers > 6 {
-		workers = 6
-	}
-	if workers < 1 {
-		workers = 1
-	}
-	if workers > n {
-		workers = n
-	}
-
+	workers := min(max(runtime.GOMAXPROCS(0), 1), min(6, n))
 	jobs := make(chan int, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		jobs <- i
 	}
 	close(jobs)
-
 	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -148,29 +132,23 @@ func evaluateGatesBounded(gates []vscope.Gate, ctx *vscope.VerifyContext) ([]*vs
 					continue
 				}
 				if res == nil {
-					res = &vscope.GateResult{GateName: g.Name(), Passed: false, Message: "nil gate result returned"}
+					res = &vscope.GateResult{
+						GateName: g.Name(),
+						Passed:   false,
+						Message:  "nil gate result returned",
+					}
 				}
 				results[idx] = res
 			}
 		}()
 	}
 	wg.Wait()
-
 	for _, err := range errs {
 		if err != nil {
 			return nil, err
 		}
 	}
 	return results, nil
-}
-
-func allGatesPassed(results []*vscope.GateResult) bool {
-	for _, res := range results {
-		if !res.Passed && !res.Skipped {
-			return false
-		}
-	}
-	return true
 }
 
 func countPassed(results []*vscope.GateResult) int {
@@ -223,7 +201,6 @@ func enrichCanonicalProbeMetadata(results []*vscope.GateResult) {
 	}
 }
 
-// buildCellReports maps gate results into the 21 canonical invariant cells.
 func buildCellReports(results []*vscope.GateResult) []*CellReport {
 	resMap := make(map[string]*vscope.GateResult, len(results))
 	for _, r := range results {
@@ -232,13 +209,10 @@ func buildCellReports(results []*vscope.GateResult) []*CellReport {
 		}
 		resMap[r.GateName] = r
 	}
-
 	cells := DefaultBaselineCells()
 	reports := make([]*CellReport, 0, len(cells))
-
 	for _, cell := range cells {
-		cr := aggregateCell(cell, resMap)
-		reports = append(reports, cr)
+		reports = append(reports, aggregateCell(cell, resMap))
 	}
 	return reports
 }
@@ -255,7 +229,6 @@ func aggregateCell(cell InvariantCellSpec, resMap map[string]*vscope.GateResult)
 		ProbeCount: len(cell.ProbeIDs),
 		Probes:     make([]*vscope.GateResult, 0, len(cell.ProbeIDs)),
 	}
-
 	for _, pid := range cell.ProbeIDs {
 		if r, ok := resMap[pid]; ok {
 			cr.Probes = append(cr.Probes, r)
@@ -282,10 +255,8 @@ func buildLawReports(cells []*CellReport) []*LawReport {
 			Cells:  make([]*CellReport, 0, 3),
 		}
 	}
-
 	for _, c := range cells {
-		idx := c.Law - 1
-		if idx >= 0 && idx < 7 {
+		if idx := c.Law - 1; idx >= 0 && idx < 7 {
 			laws[idx].TotalCells++
 			laws[idx].DurationMicros += c.DurationMicros
 			laws[idx].Cells = append(laws[idx].Cells, c)

@@ -25,9 +25,9 @@ func bindMemScopeFlags(cmd *cobra.Command, project *string, jsonOutput *bool) {
 func NewMemCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mem",
-		Short: "Nomos Mneme receipt-gated episodic memory",
-		Long: `Nomos Mneme receipt-gated episodic memory subsystem. Records reflections,
-axioms, and architectural decisions with hybrid subword, lexical, and optional local embedding recall.`,
+		Short: "Query and save verified project lessons in local SQLite memory",
+		Long: `Local SQLite project memory store. Records verified pitfalls, patterns,
+reflections, and architectural decisions with fast offline lexical and subword recall.`,
 		Example: tui.HelpMemExample,
 	}
 	cmd.AddCommand(NewMemSaveCmd(), newMemRecallCmd(), newMemListCmd(), newMemDismissCmd())

@@ -530,6 +530,8 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 
 `ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool in sorted path order and skips vendored UI/locale bundles. It tallies unimplemented code extensions into `UnscannedCodeFiles`, `UnscannedCodeLOC`, `CoveragePct`, and `CoverageState`. When `CoveragePct < 50%`, it sets `Grade = "N/A"` and `HangoverScore = 0`. It discovers executable, route, manifest (`composer.json` PSR-4/files), classic browser script, suite, and library roots without letting `*.config.*` files hijack web roots. `ArchitectureBoundariesGate` and `EvaluateUnreachedFilesGate` enforce unified 1:1 reachability parity across `nomos verify` and `nomos xray`.
 
+`FindCorpusMagicStringClusters` and `ScanTaxonomyJaccardClusters` attribute corpus literal and taxonomy clusters onto `XrayHotspot.Reasons` with literal previews and repeat counts. Every non-zero `MagicStringGroups` or `DarkMatterPairs` signal surfaces concrete file hotspots across terminal, Markdown, and JSON reports.
+
 `DetectPolyglotCWESinks` also flags net-new `CWE-295` disabled TLS verification, `CWE-78` dynamic shell interpolation, and `CWE-522` direct host credential-store file reads. `ScanRatchetedCWELeaks` ratchets all five CWE classes against baseline snapshots so legacy brownfield files pass while rejecting net-new sinks. `ScanRepository` joins topology BFS `depthMap` and `parentMap` paths onto `XrayHotspot` (`EntrypointHops`, `EntrypointPath`) and aggregates production-reachable sinks in `XrayReport.ReachableSinks`. `hotspotRankWeight` and `FormatHotspotTriggerSummary` surface reachable security sinks above unreached helpers across CLI, Markdown, SARIF, `ui://nomos/xray`, and VS Code.
 
 ### 4.5 Diff Micro-Mutation, Design-Slop, & Wire-Drift Sensors
@@ -539,6 +541,12 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 
 ### 4.6 Embedded Template Target-Language AST Gates (`#PolyglotASTEngine`)
 `polyast.ResolveEmbeddedTemplateLanguage` and `polyast.StripGoTemplatePlaceholders` scan `.ts.tmpl`, `.tsx.tmpl`, `.js.tmpl`, `.mjs.tmpl`, `.py.tmpl`, and `.sh.tmpl` scaffold templates under target-language rules. Placeholder stripping preserves exact line counts so `MaxFileLOC`, `: any` escape checks, and unchecked-error scans enforce parity before scaffolding. Embedded `.tmpl` scaffolds also register as standalone topology entrypoints so host scans report zero false-positive dust.
+
+### 4.7 Stylesheet Reachability & 1,200-LOC Ceiling
+`polygate.FindUnimportedPolyglotModules` audits non-entrypoint `.css` files under `substrate/` and `src/` for dead stylesheets. It skips minified `*.min.css` bundles, static/build directories, and standard global entrypoints (`app.css`, `global.css`, `index.css`, `main.css`, `reset.css`, `tokens.css`, `variables.css`, `tailwind.css`, `theme.css`). Any remaining stylesheet whose basename has zero references across source, `@import`, template, or documentation files fails reachability. `polygate.EvaluatePackageFanOutViolations` enforces `polygate.MaxStylesheetFileLOC` (`1200`) across tracked `.css` files with brownfield baseline ratcheting and emits a partial-extraction diagnostic.
+
+### 4.8 Horizontal-Packing Readability Sensor
+`astdebt.ScanHorizontalPacking` rejects horizontal newline-golfing across non-test Go, TypeScript, JavaScript, Svelte, Python, brace-language, and CSS production files. It flags single-line multi-field type definitions, `>= 4`-parameter signatures exceeding `110` columns, and `>= 3`-key composite literals exceeding `90` columns. It also rejects multi-statement semicolon lines, control-flow one-line function bodies, and multi-property single-line CSS rules outside `@keyframes` stops. `sensorsummary.EvaluateNetNewHorizontalPackingFile` subtracts baseline findings so `CognitiveDebtGate` and `FastFileRadar` enforce strictly on net-new or modified lines.
 
 ---
 
@@ -604,6 +612,9 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-PHYS-05` | `polyglot` | Stable bedrock package imports volatile leaf; hidden Git co-change | Instability $\Delta I$ graph and Dark Matter mining | Inverted gravity fails; Dark Matter pairs surface | `FAIL` | `Cell 1.1 (stability_gradient)` enforces directional stability gravity |
 | `TC-PHYS-06` | `polyglot` | Wire tag, schema key, CLI flag, or SQLite column removed | Git baseline diff against local tag or `main` | Unapproved drops fail; `INT-*` or version bump passes | `FAIL` | `Cell 4.2 (temporal_compat)` enforces backward wire compatibility |
 | `TC-PHYS-07` | `go` | High-`FanIn` bedrock file mutated across 15 unverified worktree steps | Hook trace tracks bedrock unverified edit steps | Emits bedrock pacing advisory at 15 steps | `PASS` | Single-seat CapBAC bedrock pacing keeps 1:1 steps |
+| `TC-TS-34` | `css` | Unreferenced `orphan-widget.css` or `> 1200`-LOC `giant.css` vs `@import` partial and `app.css` | `FindUnimportedPolyglotModules` and `EvaluatePackageFanOutViolations` scan tracked `.css` files | Orphan basename and `LOC > MaxStylesheetFileLOC` (`1200`) flagged; `@import` partial passes | `FAIL` | `Cell 1.1 (max_file_loc)` and `Cell 6.3 (canonical_singularity)` enforce stylesheet ceiling and reachability |
+| `TC-TS-35` | `polyglot` | Packed struct, 4-param sig, 3-key literal, `a(); b()`, or 2-prop CSS | `ScanHorizontalPacking` and baseline diff filter scan non-test lines | Net-new packed lines fail; getters and `@keyframes` pass | `FAIL` | `Cell 1.1 (cognitive_debt)` blocks horizontal newline-golfing |
+| `TC-XRAY-11` | `go` | Package repeating literal `>10` times with clean functions | `ScanRepository` attributes cluster to top file `XrayHotspot.Reasons` | `MagicStringGroups == 1` and `Hotspots` names literal | `PASS` | X-Ray surfaces concrete hotspots on non-zero cluster debt |
 
 ---
 
@@ -623,5 +634,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | 12-language loop amplification & state-entropy probes (`LoopAmplificationFinding`, `StateEntropyFinding`) | `substrate/src/nomos/modules/verify/polyast/loop_amplification.go`, `state_entropy.go`, `dynphys/gates_amplification_entropy.go` | `Cell 1.1 (loop_amplification)`, `Cell 4.1 (state_entropy)` |
 | 12-language flow causality & error-conservation bulkhead probes (`FlowCausalityFinding`, `ErrorConservationFinding`) | `substrate/src/nomos/modules/verify/physast/flow_causality.go`, `error_conservation.go`, `dynphys/gates_causality_conservation.go` | `Cell 7.2 (flow_causality / error_conservation)` |
 | Stability gradient, Dark Matter, & temporal compatibility (`StabilityGradientFinding`, `DarkMatterPair`, `TemporalCompatFinding`) | `substrate/src/nomos/modules/verify/physast/stability_gradient.go`, `dark_matter.go`, `temporal_compat.go`, `dynphys/gates_stability_temporal.go` | `Cell 1.1 (stability_gradient)`, `Cell 4.2 (temporal_compat)` |
+| Stylesheet reachability & 1,200-LOC ceiling (`FindUnimportedPolyglotModules`, `EvaluatePackageFanOutViolations`) | `substrate/src/nomos/modules/verify/polygate/gates_polyglot_arch.go`, `brownfield_ratchet_clones_slop.go` | `Cell 1.1 (max_file_loc)`, `Cell 6.3 (canonical_singularity)` |
+| Horizontal-packing readability sensor (`ScanHorizontalPacking`, `EvaluateNetNewHorizontalPackingFile`) | `substrate/src/nomos/modules/verify/astdebt/horizontal_packing.go`, `sensorsummary/fast_radar_cwe_clones.go` | `Cell 1.1 (cognitive_debt)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.

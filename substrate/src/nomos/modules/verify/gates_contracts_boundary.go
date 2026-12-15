@@ -142,31 +142,16 @@ func (g *InfraPortIngressGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 	cfg := vscope.ResolveVerifyConfig(ctx)
 	infra := cfg.Governance.QualityGates.GetContractsBoundary().Infra
 	if infra.IsExplicitlyDisabled() {
-		return &vscope.GateResult{
-			GateName:       g.Name(),
-			Passed:         true,
-			ExecutionScope: sensorsummary.ScopeConfigDisabled,
-			Message:        "infra port ingress disabled in configuration (skip)",
-		}, nil
+		return scopedGateResult(g.Name(), sensorsummary.ScopeConfigDisabled, "infra port ingress disabled in configuration (skip)", true), nil
 	}
 	declFiles, autoArmed := resolveInfraEnvDeclFiles(root, infra)
 	if !infra.Enabled && !autoArmed {
-		return &vscope.GateResult{
-			GateName:       g.Name(),
-			Passed:         true,
-			ExecutionScope: sensorsummary.ScopeNotApplicable,
-			Message:        "no .env.example or infra declarations detected (not applicable)",
-		}, nil
+		return scopedGateResult(g.Name(), sensorsummary.ScopeNotApplicable, "no .env.example or infra declarations detected (not applicable)", true), nil
 	}
 	diffScoped := isInfraDiffScoped(ctx, root, cfg)
 	envVars, scannedFiles := findCodeEnvVars(ctx, root, diffScoped, cfg.Governance.QualityGates.Exclude)
 	if diffScoped && scannedFiles == 0 {
-		return &vscope.GateResult{
-			GateName:       g.Name(),
-			Passed:         true,
-			ExecutionScope: sensorsummary.ScopeNoFilesInScope,
-			Message:        "0 modified files in diff scope",
-		}, nil
+		return scopedGateResult(g.Name(), sensorsummary.ScopeNoFilesInScope, "0 modified files in diff scope", true), nil
 	}
 	if (infra.FailOnOrphanEnv || autoArmed) && len(declFiles) > 0 {
 		if failRes := checkInfraOrphanEnvVars(spec, root, declFiles, envVars); failRes != nil {

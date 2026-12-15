@@ -147,26 +147,21 @@ func resolveScanThresholds(absRoot string, opts XrayScanOptions) polyast.EngineT
 	th := polyast.DefaultEngineThresholds()
 	if cfg, err := config.LoadConfig(filepath.Join(absRoot, constants.FileNomosYAML)); err == nil && cfg != nil {
 		ct := cfg.Governance.QualityGates.Thresholds
-		if ct.MaxFileLOC > 0 {
-			th.MaxFileLOC = ct.MaxFileLOC
-		}
-		if ct.MaxFuncLOC > 0 {
-			th.MaxFuncLOC = ct.MaxFuncLOC
-		}
-		if ct.MaxCyclomaticComplexity > 0 {
-			th.MaxComplexity = ct.MaxCyclomaticComplexity
-		}
+		th.MaxFileLOC = positiveOr(ct.MaxFileLOC, th.MaxFileLOC)
+		th.MaxFuncLOC = positiveOr(ct.MaxFuncLOC, th.MaxFuncLOC)
+		th.MaxComplexity = positiveOr(ct.MaxCyclomaticComplexity, th.MaxComplexity)
 	}
-	if opts.MaxFileLOC > 0 {
-		th.MaxFileLOC = opts.MaxFileLOC
-	}
-	if opts.MaxFuncLOC > 0 {
-		th.MaxFuncLOC = opts.MaxFuncLOC
-	}
-	if opts.MaxComplexity > 0 {
-		th.MaxComplexity = opts.MaxComplexity
-	}
+	th.MaxFileLOC = positiveOr(opts.MaxFileLOC, th.MaxFileLOC)
+	th.MaxFuncLOC = positiveOr(opts.MaxFuncLOC, th.MaxFuncLOC)
+	th.MaxComplexity = positiveOr(opts.MaxComplexity, th.MaxComplexity)
 	return th
+}
+
+func positiveOr(val, fallback int) int {
+	if val > 0 {
+		return val
+	}
+	return fallback
 }
 
 func sanitizeProjectName(absRoot string) string {
@@ -193,14 +188,7 @@ func isBundledArtifactFileName(name string) bool {
 }
 
 func isMinifiedSourceChunk(lang string, loc, byteLen int) bool {
-	if (lang != "typescript" && lang != "javascript") || byteLen < 2048 {
-		return false
-	}
-	lines := loc
-	if lines < 1 {
-		lines = 1
-	}
-	return byteLen/lines > 300
+	return (lang == "typescript" || lang == "javascript") && byteLen >= 2048 && byteLen/max(1, loc) > 300
 }
 
 func isReadableRegularFile(d fs.DirEntry) bool {
@@ -242,11 +230,24 @@ func computeImplementationMetrics(relSlash, lang string, loc int, data []byte, t
 	workarounds := sensorsummary.CountUntrackedWorkarounds(relSlash, data)
 	maxComp, maxFnLOC, oversized := summarizeFunctionBounds(funcs, thresholds)
 	fm := fileEvalMetrics{
-		relSlash: relSlash, lang: lang, loc: loc, cds: cds,
-		maxComp: maxComp, maxFnLOC: maxFnLOC, maxParams: maxParams, maxNesting: maxNesting,
-		stubs: stubs, sinks: sinks, unchecked: unchecked,
-		secretLeak: secretTokens + pathLeaks, secretTokens: secretTokens, pathLeaks: pathLeaks,
-		highArity: highArity, deepNest: deepNest, workarounds: workarounds, funcs: funcs,
+		relSlash:     relSlash,
+		lang:         lang,
+		loc:          loc,
+		cds:          cds,
+		maxComp:      maxComp,
+		maxFnLOC:     maxFnLOC,
+		maxParams:    maxParams,
+		maxNesting:   maxNesting,
+		stubs:        stubs,
+		sinks:        sinks,
+		unchecked:    unchecked,
+		secretLeak:   secretTokens + pathLeaks,
+		secretTokens: secretTokens,
+		pathLeaks:    pathLeaks,
+		highArity:    highArity,
+		deepNest:     deepNest,
+		workarounds:  workarounds,
+		funcs:        funcs,
 	}
 	return fm, oversized
 }
@@ -295,9 +296,10 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	acc.report.BaselineEnvelope.CloneGroupCount = len(clones)
 	applyCloneCountsToHotspots(clones, acc.hotspotsByFile)
 
-	acc.report.MagicStringGroups = verify.CountCorpusMagicStringGroups(
-		acc.nonTestSources, verify.DefaultXrayMagicStringThreshold,
-	) + len(sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources))
+	magicClusters := verify.FindCorpusMagicStringClusters(acc.nonTestSources, verify.DefaultXrayMagicStringThreshold)
+	taxClusters := sensorsummary.ScanTaxonomyJaccardClusters(acc.nonTestSources)
+	acc.report.MagicStringGroups = len(magicClusters) + len(taxClusters)
+	applyMagicAndTaxonomyHotspots(magicClusters, taxClusters, acc.hotspotsByFile)
 	applyBoundaryDriftFindings(sensorsummary.ScanCorpusBoundaryWireDrift(acc.nonTestSources), acc.report, acc.hotspotsByFile)
 	applyPhysicsFindings(absRoot, acc.nonTestSources, acc.report, acc.hotspotsByFile)
 	sourcePaths := nonTestSourcePaths(acc.nonTestSources)
@@ -308,15 +310,6 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	acc.report.BaselineEnvelope.ObservedInstructionDrift = intPtr(instructionDriftTotal(acc.report.InstructionDrift))
 	acc.report.BaselineEnvelope.ObservedUntrackedWorkarounds = intPtr(acc.report.UntrackedWorkarounds)
 	applyTopologyMetrics(absRoot, acc)
-	if acc.report.Topology != nil {
-		for i := range acc.report.Topology.Spine {
-			if hs := acc.hotspotsByFile[acc.report.Topology.Spine[i].File]; hs != nil {
-				acc.report.Topology.Spine[i].Language = hs.Language
-				acc.report.Topology.Spine[i].LOC = hs.LOC
-				acc.report.Topology.Spine[i].CDS = hs.CDS
-			}
-		}
-	}
 	applyCoverageGuard(acc.report)
 	if acc.report.CoverageState == "unsupported_primary" {
 		acc.report.HangoverScore = 0

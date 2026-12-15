@@ -124,11 +124,7 @@ func extractTypeAliasesFromFile(fset *token.FileSet, subDir, path string) []stri
 		}
 		for _, spec := range gd.Specs {
 			if ts, ok := spec.(*ast.TypeSpec); ok && ts.Assign.IsValid() {
-				rel, rErr := filepath.Rel(subDir, path)
-				if rErr != nil {
-					rel = path
-				}
-				aliases = append(aliases, fmt.Sprintf("%s:%s", filepath.ToSlash(rel), ts.Name.Name))
+				aliases = append(aliases, fmt.Sprintf("%s:%s", filepath.ToSlash(polygate.RelativeOrFullPath(subDir, path)), ts.Name.Name))
 			}
 		}
 	}
@@ -212,26 +208,27 @@ func collectPolyglotStringLiteralsFromBytes(path string, data []byte, counts map
 	}
 }
 
+var ignoredCommonLiterals = map[string]bool{
+	"intent": true, "substrate": true, "main": true, "REVIEW": true, "EDIT": true, "PLAN": true,
+	"IDLE": true, "SYNC": true, "DONE": true, "strings": true, "status": true, "error": true,
+	"nomos": true, "message": true, "id": true, "data": true, "type": true, "name": true,
+	"json": true, "ok": true, "text": true, "string": true, "number": true, "object": true,
+	"boolean": true, "undefined": true, "function": true,
+}
+
 func isIgnoredLiteral(val string) bool {
-	if len(val) <= 3 {
+	if len(val) <= 3 || ignoredCommonLiterals[val] {
 		return true
 	}
 	if strings.Contains(val, "%") || strings.HasPrefix(val, "http") || strings.HasPrefix(val, "SELECT") {
 		return true
 	}
-	if strings.Contains(val, "/") || strings.Contains(val, "\n") || strings.Contains(val, `\n`) || strings.Contains(val, "- ") || strings.HasSuffix(val, ".go") || strings.Contains(val, `:"`) {
-		return true
+	for _, sub := range []string{"/", "\n", `\n`, "- ", `:"`} {
+		if strings.Contains(val, sub) {
+			return true
+		}
 	}
-	common := map[string]bool{
-		"intent": true, "substrate": true, "main": true, "REVIEW": true,
-		"EDIT": true, "PLAN": true, "IDLE": true, "SYNC": true, "DONE": true,
-		"strings": true, "status": true, "error": true, "nomos": true,
-		"message": true, "id": true, "data": true,
-		"type": true, "name": true, "json": true, "ok": true, "text": true,
-		"string": true, "number": true, "object": true, "boolean": true,
-		"undefined": true, "function": true,
-	}
-	return common[val]
+	return strings.HasSuffix(val, ".go")
 }
 
 func countPolyglotFiles(root string, dirs []string) (int, error) {
@@ -263,15 +260,8 @@ func (g *ZeroFilesystemAliasGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.G
 	root := vscope.ResolveTargetRoot(ctx)
 	var symlinks []string
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			rel, rErr := filepath.Rel(root, path)
-			if rErr != nil {
-				rel = path
-			}
-			symlinks = append(symlinks, rel)
+		if walkErr == nil && info != nil && info.Mode()&os.ModeSymlink != 0 {
+			symlinks = append(symlinks, polygate.RelativeOrFullPath(root, path))
 		}
 		return nil
 	})

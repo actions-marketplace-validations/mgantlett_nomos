@@ -121,7 +121,9 @@ func (p *ProviderClaudeCode) processClaudeAssistantRecord(rec claudeRecord, deta
 		}
 		detail.ToolsSummary[it.Name]++
 		detail.Events = append(detail.Events, SessionEvent{
-			Type: "TOOL_CALL", Timestamp: ts, Title: fmt.Sprintf("Execute %s", it.Name),
+			Type:      eventTypeToolCall,
+			Timestamp: ts,
+			Title:     fmt.Sprintf("Execute %s", it.Name),
 			Detail: extractClaudeToolDetail(it.Input), Tool: it.Name,
 		})
 		toolCalls = append(toolCalls, rawToolCallItem{Name: it.Name, Args: it.Input})

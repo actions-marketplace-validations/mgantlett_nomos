@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/storage"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 )
@@ -81,11 +80,10 @@ func (s *Store) findActiveDuplicateIDLocked(repoID string, kind MemoryKind, cont
 }
 
 func (s *Store) reinforceExistingLocked(id int) {
-	if s.db == nil || id <= 0 {
-		return
-	}
-	if _, err := s.db.Exec(`UPDATE memories SET access_count = access_count + 1 WHERE id = ?`, id); err != nil {
-		return
+	if s.db != nil && id > 0 {
+		if _, err := s.db.Exec(`UPDATE memories SET access_count = access_count + 1 WHERE id = ?`, id); err != nil {
+			return
+		}
 	}
 }
 
@@ -95,27 +93,25 @@ func (s *Store) Maintain(opts MaintainOptions) (*MaintainReport, error) {
 	if retentionDays <= 0 {
 		retentionDays = defaultInactiveRetentionDays
 	}
-
 	all, err := s.ListAll()
 	if err != nil {
 		return nil, err
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	rep := &MaintainReport{}
-	rep.DuplicatesSuperseded = s.deduplicateActiveClonesLocked(all)
-	rep.InactivePurged = s.purgeExpiredInactiveLocked(all, retentionDays)
-	if strings.TrimSpace(opts.RepoRoot) != "" {
-		rep.StaleAxiomsPruned = s.pruneStalePathMemoriesLocked(all, opts.RepoRoot)
-	}
 	minVac := opts.MinVacuumBytes
 	if minVac <= 0 {
 		minVac = defaultMinMemVacuumBytes
 	}
-	rep.Vacuumed = storage.VacuumIfFragmented(s.db, minVac)
-	rep.WALCheckpointed = s.checkpointAndOptimizeLocked()
+	rep := &MaintainReport{
+		DuplicatesSuperseded: s.deduplicateActiveClonesLocked(all),
+		InactivePurged:       s.purgeExpiredInactiveLocked(all, retentionDays),
+		Vacuumed:             storage.VacuumIfFragmented(s.db, minVac),
+		WALCheckpointed:      s.checkpointAndOptimizeLocked(),
+	}
+	if strings.TrimSpace(opts.RepoRoot) != "" {
+		rep.StaleAxiomsPruned = s.pruneStalePathMemoriesLocked(all, opts.RepoRoot)
+	}
 	return rep, nil
 }
 
@@ -138,7 +134,7 @@ func (s *Store) deduplicateActiveClonesLocked(all []*Memory) int {
 		sort.Slice(list, func(i, j int) bool { return list[i].ID > list[j].ID })
 		canonicalID := list[0].ID
 		for _, dup := range list[1:] {
-			if s.markCloneSupersededLocked(dup.ID, canonicalID) {
+			if s.execAffectedLocked(`UPDATE memories SET status = ?, superseded_by = ? WHERE id = ? AND (status = ? OR status = '')`, string(StatusSuperseded), canonicalID, dup.ID, string(StatusActive)) {
 				superseded++
 			}
 		}
@@ -165,17 +161,12 @@ func PruneRepoStalePathMemories(repoRoot string) int {
 	if !isAuthoritativeRepoRoot(repoRoot) {
 		return 0
 	}
-	store, err := NewStore(config.ResolveMnemeDBPath())
-	if err != nil {
-		return 0
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
-		}
-	}()
-	pruned, pErr := store.PruneStalePathMemories(repoRoot)
-	if pErr != nil {
+	var pruned int
+	if err := withDefaultStore(func(store *Store) error {
+		n, pErr := store.PruneStalePathMemories(repoRoot)
+		pruned = n
+		return pErr
+	}); err != nil {
 		return 0
 	}
 	return pruned
@@ -201,11 +192,8 @@ func (s *Store) pruneStalePathMemoriesLocked(all []*Memory, repoRoot string) int
 	return pruned
 }
 
-func (s *Store) markCloneSupersededLocked(dupID, canonicalID int) bool {
-	res, err := s.db.Exec(
-		`UPDATE memories SET status = ?, superseded_by = ? WHERE id = ? AND (status = ? OR status = '')`,
-		string(StatusSuperseded), canonicalID, dupID, string(StatusActive),
-	)
+func (s *Store) execAffectedLocked(query string, args ...any) bool {
+	res, err := s.db.Exec(query, args...)
 	if err != nil {
 		return false
 	}
@@ -222,21 +210,12 @@ func (s *Store) purgeExpiredInactiveLocked(all []*Memory, retentionDays int) int
 			continue
 		}
 		if rec.Status == StatusTombstoned || (rec.Status == StatusSuperseded && !protected[rec.ID]) {
-			if s.deleteMemoryRowLocked(rec.ID) {
+			if s.execAffectedLocked(`DELETE FROM memories WHERE id = ?`, rec.ID) {
 				purged++
 			}
 		}
 	}
 	return purged
-}
-
-func (s *Store) deleteMemoryRowLocked(id int) bool {
-	res, err := s.db.Exec(`DELETE FROM memories WHERE id = ?`, id)
-	if err != nil {
-		return false
-	}
-	n, rErr := res.RowsAffected()
-	return rErr == nil && n > 0
 }
 
 func (s *Store) checkpointAndOptimizeLocked() bool {
@@ -328,6 +307,18 @@ func withDefaultStore(fn func(*Store) error) error {
 	return fn(store)
 }
 
+func withLoadedDefaultStore(fn func(*Store, []*Memory)) {
+	if err := withDefaultStore(func(store *Store) error {
+		all, err := store.ListAll()
+		if err == nil {
+			fn(store, all)
+		}
+		return err
+	}); err != nil {
+		return
+	}
+}
+
 const initTopologyTopic = "init-topology"
 
 // SeedRepositoryArchitectureBaseline idempotently persists a Day-0 KindArchitecture memory
@@ -335,17 +326,13 @@ const initTopologyTopic = "init-topology"
 func SeedRepositoryArchitectureBaseline(repoRoot, summary string) error {
 	cleanRoot := filepath.Clean(strings.TrimSpace(repoRoot))
 	cleanSummary := strings.TrimSpace(summary)
-	if cleanRoot == "" || cleanSummary == "" {
-		return nil
-	}
-	if shouldSkipEphemeralTempSeed(cleanRoot) {
+	if cleanRoot == "" || cleanSummary == "" || shouldSkipEphemeralTempSeed(cleanRoot) {
 		return nil
 	}
 	repoID := strings.ToLower(filepath.Base(cleanRoot))
 	if repoID == "" || repoID == "." {
 		return nil
 	}
-
 	return withDefaultStore(func(store *Store) error {
 		rec := &Memory{
 			RepoID:  repoID,

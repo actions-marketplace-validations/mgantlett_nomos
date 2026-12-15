@@ -367,3 +367,37 @@ func TestScanRepository_Wave2APhysicsFindings(t *testing.T) {
 		t.Fatalf("expected Physics Signals line in terminal xray output, got:\n%s", term)
 	}
 }
+
+// @verifies TC-XRAY-11
+func TestScanRepository_SurfacesMagicStringClusterInHotspots(t *testing.T) {
+	root := t.TempDir()
+	pkgDir := filepath.Join(root, "pkg", "events")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var src strings.Builder
+	src.WriteString("package events\n\nfunc Labels() []string {\n\treturn []string{\n")
+	for i := 0; i < 12; i++ {
+		src.WriteString("\t\t\"TOOL_CALL\",\n")
+	}
+	src.WriteString("\t}\n}\n")
+	if err := os.WriteFile(filepath.Join(pkgDir, "events.go"), []byte(src.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := xray.ScanRepository(root, xray.DefaultScanOptions())
+	if err != nil {
+		t.Fatalf("ScanRepository failed: %v", err)
+	}
+	if rep.MagicStringGroups != 1 || rep.HangoverScore < 1 {
+		t.Fatalf("expected MagicStringGroups=1 and HangoverScore>=1, got groups=%d score=%d", rep.MagicStringGroups, rep.HangoverScore)
+	}
+	if len(rep.Hotspots) == 0 || !strings.Contains(strings.Join(rep.Hotspots[0].Reasons, ","), `magic_string="TOOL_CALL"(12x)`) {
+		t.Fatalf("expected magic_string hotspot attribution, got %+v", rep.Hotspots)
+	}
+	if term := xray.FormatTerminal(rep); !strings.Contains(term, `magic_string="TOOL_CALL"(12x)`) {
+		t.Fatalf("expected terminal output to identify magic string hotspot, got:\n%s", term)
+	}
+	if md := xray.FormatMarkdown(rep); !strings.Contains(md, `magic_string="TOOL_CALL"(12x)`) {
+		t.Fatalf("expected markdown output to identify magic string hotspot, got:\n%s", md)
+	}
+}

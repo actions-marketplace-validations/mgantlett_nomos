@@ -42,32 +42,18 @@ func recallRepoPatternsWithTask(repoRoot, taskKey, queryHint string, touchedFile
 	if limit <= 0 {
 		limit = 3
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
+	var out []string
+	withLoadedDefaultStore(func(store *Store, all []*Memory) {
+		repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
+		candidates := filterActiveRepoPatterns(all, repoRoot, taskKey, repoID)
+		if len(candidates) == 0 {
+			return
 		}
-	}()
-
-	all, err := store.ListAll()
-	if err != nil {
-		return nil
-	}
-	repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
-	candidates := filterActiveRepoPatterns(all, repoRoot, taskKey, repoID)
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	targetScope := DeriveDirectoryScope(repoRoot, touchedFiles)
-	rankRepoPatterns(candidates, targetScope, queryHint)
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	return collectRecalledContents(store, repoRoot, taskKey, targetScope, candidates, recordAccess)
+		targetScope := DeriveDirectoryScope(repoRoot, touchedFiles)
+		rankRepoPatterns(candidates, targetScope, queryHint)
+		out = collectRecalledContents(store, repoRoot, taskKey, targetScope, candidates[:min(limit, len(candidates))], recordAccess)
+	})
+	return out
 }
 
 func filterActiveRepoPatterns(all []*Memory, repoRoot, taskKey, repoID string) []*Memory {
@@ -132,57 +118,40 @@ func RecallGraduationCandidates(repoRoot string, limit int) []string {
 	if limit <= 0 {
 		limit = 3
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
+	var out []string
+	withLoadedDefaultStore(func(_ *Store, all []*Memory) {
+		repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
+		topicDepths := countPitfallTopicChain(all, repoID)
+		var eligible []*Memory
+		for _, m := range all {
+			if isGraduationEligibleWithDepth(m, repoID, topicDepths[strings.ToLower(m.Topic)]) {
+				eligible = append(eligible, m)
+			}
 		}
-	}()
-
-	all, err := store.ListAll()
-	if err != nil {
-		return nil
-	}
-	repoID := strings.ToLower(filepath.Base(filepath.Clean(repoRoot)))
-	topicDepths := countPitfallTopicChain(all, repoID)
-	var eligible []*Memory
-	for _, m := range all {
-		if isGraduationEligibleWithDepth(m, repoID, topicDepths[strings.ToLower(m.Topic)]) {
-			eligible = append(eligible, m)
+		sort.SliceStable(eligible, func(i, j int) bool {
+			di := topicDepths[strings.ToLower(eligible[i].Topic)]
+			dj := topicDepths[strings.ToLower(eligible[j].Topic)]
+			if di != dj {
+				return di > dj
+			}
+			if eligible[i].AccessCount != eligible[j].AccessCount {
+				return eligible[i].AccessCount > eligible[j].AccessCount
+			}
+			return eligible[i].ID > eligible[j].ID
+		})
+		eligible = eligible[:min(limit, len(eligible))]
+		out = make([]string, 0, len(eligible))
+		for _, c := range eligible {
+			out = append(out, formatGraduationCandidateLine(c, topicDepths[strings.ToLower(c.Topic)]))
 		}
-	}
-	sort.SliceStable(eligible, func(i, j int) bool {
-		di := topicDepths[strings.ToLower(eligible[i].Topic)]
-		dj := topicDepths[strings.ToLower(eligible[j].Topic)]
-		if di != dj {
-			return di > dj
-		}
-		if eligible[i].AccessCount != eligible[j].AccessCount {
-			return eligible[i].AccessCount > eligible[j].AccessCount
-		}
-		return eligible[i].ID > eligible[j].ID
 	})
-	if len(eligible) > limit {
-		eligible = eligible[:limit]
-	}
-	out := make([]string, 0, len(eligible))
-	for _, c := range eligible {
-		depth := topicDepths[strings.ToLower(c.Topic)]
-		out = append(out, formatGraduationCandidateLine(c, depth))
-	}
 	return out
 }
 
 func countPitfallTopicChain(all []*Memory, repoID string) map[string]int {
 	counts := make(map[string]int)
 	for _, m := range all {
-		if m == nil || m.Kind != KindPitfall || m.Status == StatusTombstoned {
-			continue
-		}
-		if strings.ToLower(strings.TrimSpace(m.RepoID)) == repoID {
+		if m != nil && m.Kind == KindPitfall && m.Status != StatusTombstoned && strings.ToLower(strings.TrimSpace(m.RepoID)) == repoID {
 			counts[strings.ToLower(m.Topic)]++
 		}
 	}
@@ -194,24 +163,18 @@ func isBuiltInStructuralASTTopic(topic string) bool {
 }
 
 func isGraduationEligibleWithDepth(m *Memory, repoID string, topicDepth int) bool {
-	if m == nil || m.Status != StatusActive || m.Kind != KindPitfall {
+	if m == nil || m.Status != StatusActive || m.Kind != KindPitfall || strings.ToLower(strings.TrimSpace(m.RepoID)) != repoID {
 		return false
 	}
-	if strings.ToLower(strings.TrimSpace(m.RepoID)) != repoID || isEphemeralTestAssertionContent(m.Content) {
-		return false
-	}
-	if isBuiltInStructuralASTTopic(m.Topic) || m.AccessCount >= CleanStreakCoolingThreshold {
+	if isEphemeralTestAssertionContent(m.Content) || isBuiltInStructuralGateTopic(m.Topic) || m.AccessCount >= CleanStreakCoolingThreshold {
 		return false
 	}
 	return topicDepth >= 2 || m.AccessCount >= GraduationAccessThreshold
 }
 
 func formatGraduationCandidateLine(c *Memory, depth int) string {
-	if depth < 1 {
-		depth = 1
-	}
 	return fmt.Sprintf("[Tier A->B (recurred %dx · %dx recalled) #%d %s] Promote recurring invariant to nomos.yaml: %s",
-		depth, c.AccessCount, c.ID, c.Topic, formatSnippet(c.Content, 96))
+		max(1, depth), c.AccessCount, c.ID, c.Topic, formatSnippet(c.Content, 96))
 }
 
 // ResolveHotScopeReflex inspects active directory pitfalls for post-tool AST sensitization (@intent intent.md mneme_memory_spec.md #HotScopeReflex).
@@ -224,21 +187,12 @@ func ResolveHotScopeReflex(repoRoot, relDir string) *HotScopeReflex {
 	if _, err := os.Stat(config.ResolveMnemeDBPath()); err != nil {
 		return nil
 	}
-	store, err := NewStore("")
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		if cErr := store.Close(); cErr != nil {
-			// closed
-		}
-	}()
-	all, err := store.ListAll()
-	if err != nil {
-		return nil
-	}
-	repoID := strings.ToLower(filepath.Base(filepath.Clean(cleanRoot)))
-	return buildHotScopeReflex(all, repoID, cleanDir, countPitfallTopicChain(all, repoID))
+	var reflex *HotScopeReflex
+	withLoadedDefaultStore(func(_ *Store, all []*Memory) {
+		repoID := strings.ToLower(filepath.Base(filepath.Clean(cleanRoot)))
+		reflex = buildHotScopeReflex(all, repoID, cleanDir, countPitfallTopicChain(all, repoID))
+	})
+	return reflex
 }
 
 func buildHotScopeReflex(all []*Memory, repoID, cleanDir string, topicDepths map[string]int) *HotScopeReflex {
@@ -283,7 +237,7 @@ func isActiveHotScopeCandidate(m *Memory, repoID, cleanDir string) bool {
 	if m == nil || m.Status != StatusActive || m.Kind != KindPitfall {
 		return false
 	}
-	if strings.ToLower(strings.TrimSpace(m.RepoID)) != repoID || !isBuiltInStructuralASTTopic(m.Topic) {
+	if strings.ToLower(strings.TrimSpace(m.RepoID)) != repoID || !isBuiltInStructuralGateTopic(m.Topic) {
 		return false
 	}
 	return strings.EqualFold(extractScopeFromPitfallTopic(m.Topic), cleanDir)

@@ -11,7 +11,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
@@ -66,12 +65,8 @@ func checkTrivialPassShim(fn *ast.FuncDecl) bool {
 	if fn == nil || fn.Body == nil || len(fn.Body.List) != 1 {
 		return false
 	}
-	stmt := fn.Body.List[0]
-	ret, ok := stmt.(*ast.ReturnStmt)
-	if !ok || len(ret.Results) == 0 {
-		return false
-	}
-	return isTrivialGateReturn(ret)
+	ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
+	return ok && isTrivialGateReturn(ret)
 }
 
 func isTrivialGateReturn(ret *ast.ReturnStmt) bool {
@@ -83,23 +78,23 @@ func isTrivialGateReturn(ret *ast.ReturnStmt) bool {
 		return false
 	}
 	for _, elt := range comp.Elts {
-		if isPassedTrueKV(elt) {
-			return true
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			k, kOk := kv.Key.(*ast.Ident)
+			v, vOk := kv.Value.(*ast.Ident)
+			if kOk && vOk && k.Name == "Passed" && v.Name == "true" {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 func extractGateCompositeLit(expr ast.Expr) *ast.CompositeLit {
-	var comp *ast.CompositeLit
 	if unary, ok := expr.(*ast.UnaryExpr); ok && unary.Op == token.AND {
-		if c, okCast := unary.X.(*ast.CompositeLit); okCast {
-			comp = c
-		}
-	} else if c, okCast := expr.(*ast.CompositeLit); okCast {
-		comp = c
+		expr = unary.X
 	}
-	if comp == nil {
+	comp, ok := expr.(*ast.CompositeLit)
+	if !ok {
 		return nil
 	}
 	if ident, ok := comp.Type.(*ast.Ident); ok && ident.Name == "GateResult" {
@@ -109,16 +104,6 @@ func extractGateCompositeLit(expr ast.Expr) *ast.CompositeLit {
 		return comp
 	}
 	return nil
-}
-
-func isPassedTrueKV(elt ast.Expr) bool {
-	kv, ok := elt.(*ast.KeyValueExpr)
-	if !ok {
-		return false
-	}
-	k, kOk := kv.Key.(*ast.Ident)
-	v, vOk := kv.Value.(*ast.Ident)
-	return kOk && vOk && k.Name == "Passed" && v.Name == "true"
 }
 
 func checkSinglePanicShim(stmt ast.Stmt) bool {
@@ -205,18 +190,20 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	return spec.Pass("zero anti-shim violations detected"), nil
 }
 
-func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, policy antiShimPolicy) []string {
-	relPath, rErr := filepath.Rel(root, path)
-	if rErr != nil {
-		relPath = path
+func scanRawAntiShimBytes(root, relPath string, raw []byte, forbidSuppressions bool) []string {
+	out := scanCoverageAndImportFallbackViolations(root, relPath, raw)
+	out = append(out, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, raw)...)
+	if forbidSuppressions {
+		out = append(out, sensorsummary.ScanSuppressionEscapes(relPath, raw)...)
 	}
+	return out
+}
+
+func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, policy antiShimPolicy) []string {
+	relPath := polygate.RelativeOrFullPath(root, path)
 	fileViolations := collectLiveAntiShimViolations(ctx, root, path, relPath, policy.forbiddenShims, policy.forbidSuppressions)
 	filtered := polygate.FilterNetNewLineViolations(ctx, root, path, fileViolations, func(baseBytes []byte) []string {
-		baseOut := scanCoverageAndImportFallbackViolations(root, relPath, baseBytes)
-		baseOut = append(baseOut, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, baseBytes)...)
-		if policy.forbidSuppressions {
-			baseOut = append(baseOut, sensorsummary.ScanSuppressionEscapes(relPath, baseBytes)...)
-		}
+		baseOut := scanRawAntiShimBytes(root, relPath, baseBytes, policy.forbidSuppressions)
 		tempOut := polygate.ScanTempBaselineViolations(path, baseBytes, func(tmpPath string) []string {
 			out := scanCustomForbiddenShims(tmpPath, relPath, policy.forbiddenShims)
 			if !strings.HasSuffix(path, ".go") {
@@ -241,11 +228,7 @@ func evaluateAntiShimTargetFile(ctx *vscope.VerifyContext, root, path string, po
 func collectLiveAntiShimViolations(ctx *vscope.VerifyContext, root, path, relPath string, forbiddenShims []string, forbidSuppressions bool) []string {
 	fileViolations := scanCustomForbiddenShims(path, relPath, forbiddenShims)
 	if raw, rErr := os.ReadFile(path); rErr == nil {
-		fileViolations = append(fileViolations, scanCoverageAndImportFallbackViolations(root, relPath, raw)...)
-		fileViolations = append(fileViolations, sensorsummary.ScanUntrackedWorkaroundViolations(relPath, raw)...)
-		if forbidSuppressions {
-			fileViolations = append(fileViolations, sensorsummary.ScanSuppressionEscapes(relPath, raw)...)
-		}
+		fileViolations = append(fileViolations, scanRawAntiShimBytes(root, relPath, raw, forbidSuppressions)...)
 	}
 	if !strings.HasSuffix(path, ".go") {
 		return append(fileViolations, scanPolyglotAntiShim(path, relPath)...)

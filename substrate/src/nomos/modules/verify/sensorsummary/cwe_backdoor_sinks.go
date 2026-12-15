@@ -27,44 +27,25 @@ const (
 )
 
 var (
-	// goShellBinRe matches shell interpreter basenames invoked with -c / /C in exec.Command.
-	goShellBinRe = regexp.MustCompile(`^(?:sh|bash|zsh|dash|ksh|cmd(?:\.exe)?|powershell|pwsh)$`)
-	// goShellFlagRe matches shell inline-command flags paired with a shell interpreter.
-	goShellFlagRe = regexp.MustCompile(`^(?:-c|-lc|/[cC])$`)
-	// hostCredStorePathRe matches sensitive host credential file paths passed to direct file readers.
+	goShellBinRe        = regexp.MustCompile(`^(?:sh|bash|zsh|dash|ksh|cmd(?:\.exe)?|powershell|pwsh)$`)
+	goShellFlagRe       = regexp.MustCompile(`^(?:-c|-lc|/[cC])$`)
 	hostCredStorePathRe = regexp.MustCompile(`(?i)(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
-	// pyDisabledTLSRe matches Python HTTP client verify=False and unverified SSL contexts.
-	pyDisabledTLSRe = regexp.MustCompile(`(?m)\b(?:requests|httpx|session|client|aiohttp)\b[^\n#]*\bverify\s*=\s*False\b|\bssl\._create_unverified_context\s*\(|\bssl\.CERT_NONE\b`)
-	// pyDynamicShellCallRe matches interpolated Python os.system/os.popen calls.
+	pyDisabledTLSRe     = regexp.MustCompile(`(?m)\b(?:requests|httpx|session|client|aiohttp)\b[^\n#]*\bverify\s*=\s*False\b|\bssl\._create_unverified_context\s*\(|\bssl\.CERT_NONE\b`)
 	pyDynamicShellCallRe = regexp.MustCompile(`(?m)\bos\.(?:system|popen)\s*\(\s*(?:f["']|[^\n)#]*(?:\.format\s*\(|\+\s*[A-Za-z_]|["']\s*%\s*[A-Za-z_(]))`)
-	// pySubprocessShellRe matches Python subprocess invocations enabling shell=True.
 	pySubprocessShellRe = regexp.MustCompile(`(?m)\bsubprocess\.(?:run|Popen|call|check_call|check_output)\s*\([^\n#]*\bshell\s*=\s*True\b`)
-	// pyDynamicInterpRe matches dynamic f-string, format, concatenation, or % interpolation inside a call line.
-	pyDynamicInterpRe = regexp.MustCompile(`(?:f["']|\.format\s*\(|\+\s*[A-Za-z_]|["']\s*%\s*[A-Za-z_(])`)
-	// pyHostCredReadRe matches Python file readers targeting host credential stores.
-	pyHostCredReadRe = regexp.MustCompile(`(?m)\b(?:open|read_text|read_bytes)\s*\([^\n)#]*['"][^'"\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
-	// jsRejectUnauthRe matches JS/TS rejectUnauthorized: false outside comments and quotes.
-	jsRejectUnauthRe = regexp.MustCompile(`\brejectUnauthorized\s*:\s*false\b`)
-	// jsNodeTLSEnvRe matches NODE_TLS_REJECT_UNAUTHORIZED = "0" overrides in JS/TS.
-	jsNodeTLSEnvRe = regexp.MustCompile(`\bNODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]`)
-	// jsExecSyncDynRe matches JS/TS execSync with template literal or string concatenation.
-	jsExecSyncDynRe = regexp.MustCompile(`\bexecSync\s*\(\s*(?:` + "`" + `[^` + "`" + `]*\$\{|[^,\n)]*\+\s*[A-Za-z_])`)
-	// jsExecDynRe matches JS/TS child_process exec with template literal or string concatenation.
-	jsExecDynRe = regexp.MustCompile(`\bexec\s*\(\s*(?:` + "`" + `[^` + "`" + `]*\$\{|[^,\n)]*\+\s*[A-Za-z_])`)
-	// jsHostCredReadRe matches JS/TS fs.readFile/readFileSync targeting host credential stores.
-	jsHostCredReadRe = regexp.MustCompile(`\breadFile(?:Sync)?\s*\([^\n)]*['"` + "`" + `][^'"` + "`" + `\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
-	// rustDisabledTLSRe matches Rust reqwest/TLS invalid-cert bypass calls.
-	rustDisabledTLSRe = regexp.MustCompile(`\.danger_accept_invalid_certs\s*\(\s*true\s*\)`)
-	// phpDisabledTLSRe matches PHP curl/stream TLS verification bypasses.
-	phpDisabledTLSRe = regexp.MustCompile(`(?i)\bCURLOPT_SSL_VERIFYPEER\s*,\s*(?:false|0)\b|['"]verify_peer['"]\s*=>\s*false\b`)
-	// phpDynShellOrEvalRe matches PHP dynamic shell execution or eval() with variable input.
+	pyDynamicInterpRe   = regexp.MustCompile(`(?:f["']|\.format\s*\(|\+\s*[A-Za-z_]|["']\s*%\s*[A-Za-z_(])`)
+	pyHostCredReadRe    = regexp.MustCompile(`(?m)\b(?:open|read_text|read_bytes)\s*\([^\n)#]*['"][^'"\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
+	jsRejectUnauthRe    = regexp.MustCompile(`\brejectUnauthorized\s*:\s*false\b`)
+	jsNodeTLSEnvRe      = regexp.MustCompile(`\bNODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]`)
+	jsExecSyncDynRe     = regexp.MustCompile(`\bexecSync\s*\(\s*(?:` + "`" + `[^` + "`" + `]*\$\{|[^,\n)]*\+\s*[A-Za-z_])`)
+	jsExecDynRe         = regexp.MustCompile(`\bexec\s*\(\s*(?:` + "`" + `[^` + "`" + `]*\$\{|[^,\n)]*\+\s*[A-Za-z_])`)
+	jsHostCredReadRe    = regexp.MustCompile(`\breadFile(?:Sync)?\s*\([^\n)]*['"` + "`" + `][^'"` + "`" + `\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
+	rustDisabledTLSRe   = regexp.MustCompile(`\.danger_accept_invalid_certs\s*\(\s*true\s*\)`)
+	phpDisabledTLSRe    = regexp.MustCompile(`(?i)\bCURLOPT_SSL_VERIFYPEER\s*,\s*(?:false|0)\b|['"]verify_peer['"]\s*=>\s*false\b`)
 	phpDynShellOrEvalRe = regexp.MustCompile(`\b(?:eval|shell_exec|passthru|system|exec|popen)\s*\([^;\n]*\$[A-Za-z_]`)
-	// phpHostCredReadRe matches PHP file readers targeting host credential stores.
-	phpHostCredReadRe = regexp.MustCompile(`\b(?:file_get_contents|fopen|readfile)\s*\([^\n)]*['"][^'"\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
-	// blockCommentRe removes C-style /* ... */ block comments for JS/TS/Rust checks.
-	blockCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	// pyTripleQuoteRe removes Python triple-quoted docstring literals before scanning.
-	pyTripleQuoteRe = regexp.MustCompile(`(?s)(?:"""(?:\\.|[^\\])*?"""|'''(?:\\.|[^\\])*?''')`)
+	phpHostCredReadRe   = regexp.MustCompile(`\b(?:file_get_contents|fopen|readfile)\s*\([^\n)]*['"][^'"\n]*(?:\.ssh/id_|\.aws/credentials|\.kube/config|\.netrc|/etc/shadow)`)
+	blockCommentRe      = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	pyTripleQuoteRe     = regexp.MustCompile(`(?s)(?:"""(?:\\.|[^\\])*?"""|'''(?:\\.|[^\\])*?''')`)
 )
 
 // detectBackdoorAndShortcutSinks scans non-test source files for CWE-295, CWE-78, and CWE-522 agent shortcuts.
@@ -268,16 +249,15 @@ func unquoteGoStringLit(expr ast.Expr) (string, bool) {
 	return val, err == nil
 }
 
-// detectPythonBackdoorSinks inspects comment- and docstring-stripped Python code for CWE-295, CWE-78, and CWE-522.
 func detectPythonBackdoorSinks(src string) []string {
-	cleaned := stripPythonCommentsAndDocstrings(src)
-	hasTLS := pyDisabledTLSRe.MatchString(cleaned)
-	hasShell := pyDynamicShellCallRe.MatchString(cleaned) || hasPythonDynamicSubprocessShell(cleaned)
-	hasCred := pyHostCredReadRe.MatchString(cleaned)
-	return collectFlaggedSinkMsgs(hasTLS, cwe295PyMsg, hasShell, cwe78PyMsg, hasCred, cwe522Msg)
+	cleaned := stripBlockAndLineComments(src, pyTripleQuoteRe, "#")
+	return collectFlaggedSinkMsgs(
+		pyDisabledTLSRe.MatchString(cleaned), cwe295PyMsg,
+		pyDynamicShellCallRe.MatchString(cleaned) || hasPythonDynamicSubprocessShell(cleaned), cwe78PyMsg,
+		pyHostCredReadRe.MatchString(cleaned), cwe522Msg,
+	)
 }
 
-// hasPythonDynamicSubprocessShell reports whether any subprocess.*(..., shell=True) line also interpolates strings.
 func hasPythonDynamicSubprocessShell(cleaned string) bool {
 	for _, line := range strings.Split(cleaned, "\n") {
 		if pySubprocessShellRe.MatchString(line) && pyDynamicInterpRe.MatchString(line) {
@@ -287,51 +267,35 @@ func hasPythonDynamicSubprocessShell(cleaned string) bool {
 	return false
 }
 
-// stripPythonCommentsAndDocstrings blanks triple-quoted docstrings and trailing hash comments.
-func stripPythonCommentsAndDocstrings(src string) string {
-	noDocs := pyTripleQuoteRe.ReplaceAllString(src, "")
-	lines := strings.Split(noDocs, "\n")
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "#") {
-			lines[i] = ""
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// detectJSBackdoorSinks inspects comment-stripped JS/TS code for CWE-295, CWE-78, and CWE-522.
 func detectJSBackdoorSinks(src string) []string {
-	cleaned := stripCStyleLineAndBlockComments(src)
-	hasTLS := jsNodeTLSEnvRe.MatchString(cleaned) || jsRejectUnauthRe.MatchString(cleaned)
-	hasShell := jsExecSyncDynRe.MatchString(cleaned) || (strings.Contains(cleaned, "child_process") && jsExecDynRe.MatchString(cleaned))
-	hasCred := jsHostCredReadRe.MatchString(cleaned)
-	return collectFlaggedSinkMsgs(hasTLS, cwe295JSMsg, hasShell, cwe78JSMsg, hasCred, cwe522Msg)
+	cleaned := stripBlockAndLineComments(src, blockCommentRe, "//")
+	return collectFlaggedSinkMsgs(
+		jsNodeTLSEnvRe.MatchString(cleaned) || jsRejectUnauthRe.MatchString(cleaned), cwe295JSMsg,
+		jsExecSyncDynRe.MatchString(cleaned) || (strings.Contains(cleaned, "child_process") && jsExecDynRe.MatchString(cleaned)), cwe78JSMsg,
+		jsHostCredReadRe.MatchString(cleaned), cwe522Msg,
+	)
 }
 
-// detectRustBackdoorSinks inspects comment-stripped Rust code for disabled TLS verification.
 func detectRustBackdoorSinks(src string) []string {
-	cleaned := stripCStyleLineAndBlockComments(src)
-	if rustDisabledTLSRe.MatchString(cleaned) {
+	if rustDisabledTLSRe.MatchString(stripBlockAndLineComments(src, blockCommentRe, "//")) {
 		return []string{cwe295RustMsg}
 	}
 	return nil
 }
 
-// detectPHPBackdoorSinks inspects comment-stripped PHP code for CWE-295, CWE-78/95, and CWE-522 sinks.
 func detectPHPBackdoorSinks(src string) []string {
-	cleaned := stripCStyleLineAndBlockComments(src)
-	hasTLS := phpDisabledTLSRe.MatchString(cleaned)
-	hasShell := phpDynShellOrEvalRe.MatchString(cleaned)
-	hasCred := phpHostCredReadRe.MatchString(cleaned)
-	return collectFlaggedSinkMsgs(hasTLS, cwe295PHPMsg, hasShell, cwe78PHPMsg, hasCred, cwe522Msg)
+	cleaned := stripBlockAndLineComments(src, blockCommentRe, "//")
+	return collectFlaggedSinkMsgs(
+		phpDisabledTLSRe.MatchString(cleaned), cwe295PHPMsg,
+		phpDynShellOrEvalRe.MatchString(cleaned), cwe78PHPMsg,
+		phpHostCredReadRe.MatchString(cleaned), cwe522Msg,
+	)
 }
 
-// stripCStyleLineAndBlockComments removes /*...*/ blocks and full-line // comments.
-func stripCStyleLineAndBlockComments(src string) string {
-	noBlocks := blockCommentRe.ReplaceAllString(src, "")
-	lines := strings.Split(noBlocks, "\n")
+func stripBlockAndLineComments(src string, blockRe *regexp.Regexp, linePrefix string) string {
+	lines := strings.Split(blockRe.ReplaceAllString(src, ""), "\n")
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "//") {
+		if strings.HasPrefix(strings.TrimSpace(line), linePrefix) {
 			lines[i] = ""
 		}
 	}

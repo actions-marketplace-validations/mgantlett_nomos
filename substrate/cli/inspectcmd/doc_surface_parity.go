@@ -100,9 +100,9 @@ Git Repository  -> main stays read-only & verified; broken shortcuts fail closed
 
 When a developer asks an AI coding agent to install or configure Nomos in their repository, follow these 4 rules:
 
-1. **Install or Invoke Static Binary:** Run `+"`npx --yes @mgantlett/nomos xray .`"+` (zero-install Node wrapper), `+"`uvx nomos-cli xray .`"+` (zero-install Python wrapper), `+"`brew install --cask mgantlett/tap/nomos`"+` (macOS/Linux), `+"`GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest`"+`, or connect the zero-install remote MCP at `+"`https://sophialabs.ca/mcp`"+` (or run `+"`curl -fsSL https://sophialabs.ca/install | bash`"+` in a human terminal when shell pipes are allowed).
+1. **Install or Invoke Static Binary:** Run `+"`npx @mgantlett/nomos xray .`"+` (zero-install Node wrapper), `+"`uvx nomos-cli xray .`"+` (zero-install Python wrapper), `+"`brew install --cask mgantlett/tap/nomos`"+` (macOS/Linux), `+"`GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest`"+`, or connect the zero-install remote MCP at `+"`https://sophialabs.ca/mcp`"+` (or run `+"`curl -fsSL https://sophialabs.ca/install | bash`"+` in a human terminal when shell pipes are allowed).
 2. **Audit Read-Only First (`+"`0`"+` Writes):** Run `+"`nomos xray .`"+` and report the Day-0 `+"`AI Hangover Score`"+` (`+"`0-100`"+`, `+"`Grade A-F`"+`) and top 3 structural hotspots to the user.
-3. **Default to Non-Breaking Branch Guard (`+"`nomos init`"+`):** Run `+"`nomos init`"+` to enable `+"`isolation_mode: \"branch\"`"+`, auto-freeze existing legacy debt in `+"`nomos.baseline.json`"+` so zero untouched legacy files fail, and wire native hooks for installed agents (use `+"`nomos init --local`"+` if the user wants a stealth `+"`.git/info/exclude`"+` trial with untouched `+"`git status`"+`). **If the repo already runs an external PM agent or custom worktree orchestrator, use `+"`nomos init --local`"+` as a silent verifier only and never layer `+"`nomos init --worktrees`"+` on top. Never run `+"`nomos init --worktrees`"+` on Day 0 unless explicitly requested.**
+3. **Ask Before Initializing Non-Breaking Branch Guard (`+"`nomos init`"+`):** Ask for user confirmation after reporting `+"`nomos xray .`"+` findings, then run `+"`nomos init`"+` to enable `+"`isolation_mode: \"branch\"`"+`, auto-freeze existing legacy debt in `+"`nomos.baseline.json`"+` so zero untouched legacy files fail, and wire native hooks for installed agents (or `+"`nomos init --local`"+` if the user wants a stealth `+"`.git/info/exclude`"+` trial with untouched `+"`git status`"+`). **If the repo already runs an external PM agent or custom worktree orchestrator, use `+"`nomos init --local`"+` as a silent verifier only and never layer `+"`nomos init --worktrees`"+` on top. Never run `+"`nomos init --worktrees`"+` on Day 0 unless explicitly requested.**
 4. **Operate Invisibly Afterward:** Tell the user setup is complete and their workflow stays unchanged on `+"`feat/*`"+` branches. Resolve any future `+"`nomos verify`"+` or hook rejections yourself without weakening tests (`+"`t.Skip`"+`, deleted assertions, `+"`// TODO`"+` stubs) and never ask the human to run `+"`nomos`"+` CLI commands manually.
 `, probes, engines)
 }
@@ -113,7 +113,7 @@ func renderLLMsCapabilitiesAndCLI(probes int) string {
 ## Quickstart & Progressive Onboarding
 
 `+"```bash"+`
-# Zero-install (agent-safe): npx --yes @mgantlett/nomos xray .  |  uvx nomos-cli xray .
+# Zero-install (read-only): npx @mgantlett/nomos xray .  |  uvx nomos-cli xray .
 brew install --cask mgantlett/tap/nomos   # Or: curl -fsSL https://sophialabs.ca/install | bash
 nomos xray .              # 5-second read-only AI Hangover Score & structural hotspot audit across 12 languages
 nomos init                # Default: Branch Guard + brownfield nomos.baseline.json ratchet + auto-detected agent hooks
@@ -132,18 +132,22 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
 - **Declarative Policy & Plugin Protocol v1 (`+"`nomos.yaml`"+`):** Human-tunable on `+"`main`"+` (`+"`threshold_overrides`"+`, `+"`probe_severities`"+`, tamper-locked `+"`custom_gates`"+` with `+"`protected_paths`"+`, `+"`allowed_plugins`"+`, and `+"`NOMOS_PLUGIN_PROTOCOL=1`"+`) while locked agent-immutable on `+"`feat/*`"+` and `+"`SUB-*`"+`.
 - **Optional Hermetic Git Worktrees & Collision Radar (`+"`nomos init --worktrees`"+`):** Provisions isolated `+"`worktrees/<repo>-<task>`"+` sandboxes (`+"`nomos task chore | start | sync`"+`), SHA-256 Git Notes receipts, and exported AST symbol collision detection (`+"`MTPO`"+` / `+"`nomos physics`"+`).
 
-## Canonical CLI Surface
+## Canonical CLI Surface (5 Composable Building Blocks)
 
-- **One-Time Setup & On-Demand Audit:**
-  - `+"`nomos xray [path] [--markdown] [--sarif]`"+` - Read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
+- **1. Scan & Verify (`+"`xray`"+`, `+"`verify`"+`):**
+  - `+"`nomos xray [path] [--json] [--markdown] [--sarif]`"+` - Zero-init read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
+  - `+"`nomos verify [--pr --json] [--check-receipt <path|-> --expect-commit <sha>] [--fixes --json] [--sarif] [--impact]`"+` - Evaluates all %[1]d deterministic gates, seals or verifies offline SHA-256 PR receipts, emits SARIF 2.1.0, and maps 1-hop AST blast radius.
+- **2. Branch & Agent Guard (`+"`init`"+`, `+"`status`"+`):**
   - `+"`nomos init [--local] [--ci] [--worktrees]`"+` - Scaffolds Branch Guard (`+"`nomos.yaml`"+`), brownfield `+"`nomos.baseline.json`"+`, stealth `+"`.git/info/exclude`"+` trials, CI workflows, and agent hooks.
-- **Agent-Driven Verification & Memory (Run Automatically by Hooks / Agents):**
-  - `+"`nomos verify [--pr --mutate-diff] [--sarif] [--impact]`"+` - Evaluates all %[1]d Definition of Done gates, optional diff mutation proofs, SARIF 2.1.0, and 1-hop AST blast radius.
-  - `+"`nomos mem recall \"<query>\" [-A]`"+` - Searches local or cross-repository verified episodic lessons.
-  - `+"`nomos status`"+` - Displays active governance mode, branch/worktree state, and baseline posture.
-  - `+"`nomos --help-agent`"+` - Reveals internal agent lifecycle RPCs (`+"`handshake`"+`, `+"`hook`"+`, `+"`capabilities`"+`, `+"`directive`"+`, `+"`physics`"+`, `+"`session`"+`, `+"`mcp`"+`).
-- **Optional Worktree Lifecycle (`+"`--worktrees`"+` Mode Only):**
+  - `+"`nomos status`"+` - Displays Zero-Init, Branch Guard, or worktree posture, branch state, and next actions.
+- **3. Memory & MCP Plug-In (`+"`mem`"+`, `+"`mcp`"+`):**
+  - `+"`nomos mem recall \"<query>\" [-A]`"+` - Searches local or cross-repository verified SQLite lessons.
+  - `+"`nomos mcp`"+` - Starts the read-only local Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.
+- **4. Optional Multi-Agent Worktrees (`+"`--worktrees`"+` Mode Only):**
   - `+"`nomos task chore \"<title>\"`"+` | `+"`nomos task start <KEY> --edit`"+` | `+"`nomos task sync <KEY> -m \"<summary>\"`"+`
+- **5. Diagnostics & Internal Agent RPCs:**
+  - `+"`nomos issue`"+` | `+"`nomos update`"+` | `+"`nomos version`"+`
+  - `+"`nomos --help-agent`"+` - Reveals internal agent lifecycle RPCs (`+"`handshake`"+`, `+"`hook`"+`, `+"`directive`"+`, `+"`capabilities`"+`, `+"`physics`"+`, `+"`session`"+`).
 `, probes, astCnt, structCnt, rtCnt, secCnt)
 }
 

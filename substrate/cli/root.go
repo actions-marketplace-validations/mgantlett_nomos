@@ -83,9 +83,10 @@ func applyLocalizedRootStrings(rootCmd *cobra.Command, agentGroup *cobra.Group, 
 	rootCmd.Short = i18n.T("cli.root.short")
 	rootCmd.Long = i18n.T("cli.root.long")
 	groupKeys := map[string]string{
-		"lifecycle":   "cli.root.group.lifecycle",
 		"quality":     "cli.root.group.quality",
+		"lifecycle":   "cli.root.group.lifecycle",
 		groupAgent:    "cli.root.group.agent",
+		"worktrees":   "cli.root.group.worktrees",
 		"diagnostics": "cli.root.group.diagnostics",
 	}
 	if expandedAgent {
@@ -228,20 +229,20 @@ func recordRootExecutionAnomaly(repoRoot string, err error) {
 func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	agentGroup := &cobra.Group{ID: groupAgent, Title: i18n.T("cli.root.group.agent")}
 	root.AddGroup(
-		&cobra.Group{ID: "lifecycle", Title: i18n.T("cli.root.group.lifecycle")},
 		&cobra.Group{ID: "quality", Title: i18n.T("cli.root.group.quality")},
+		&cobra.Group{ID: "lifecycle", Title: i18n.T("cli.root.group.lifecycle")},
 		agentGroup,
+		&cobra.Group{ID: "worktrees", Title: i18n.T("cli.root.group.worktrees")},
 		&cobra.Group{ID: "diagnostics", Title: i18n.T("cli.root.group.diagnostics")},
 	)
 
-	addCommandWithGroup(root, NewInitCmd(), "lifecycle")
-	addCommandWithGroup(root, inspectcmd.NewStatusCmd(), "lifecycle")
-	addCommandWithGroup(root, NewTaskCmd(), "lifecycle")
-
-	addCommandWithGroup(root, NewVerifyCmd(), "quality")
 	addCommandWithGroup(root, NewXrayCmd(), "quality")
+	addCommandWithGroup(root, NewVerifyCmd(), "quality")
 	physicsCmd := NewPhysicsCmd()
 	addHiddenCommandWithGroup(root, physicsCmd, "quality")
+
+	addCommandWithGroup(root, NewInitCmd(), "lifecycle")
+	addCommandWithGroup(root, inspectcmd.NewStatusCmd(), "lifecycle")
 
 	handshakeCmd := NewHandshakeCmd()
 	hookCmd := hookcmd.NewHookCmd(RootCmdVersion, newHookInstallCmd())
@@ -256,7 +257,9 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 	addHiddenCommandWithGroup(root, capabilitiesCmd, groupAgent)
 	addCommandWithGroup(root, inspectcmd.NewMemCmd(), groupAgent)
 	addHiddenCommandWithGroup(root, sessionCmd, groupAgent)
-	addHiddenCommandWithGroup(root, mcpCmd, groupAgent)
+	addCommandWithGroup(root, mcpCmd, groupAgent)
+
+	addCommandWithGroup(root, NewTaskCmd(), "worktrees")
 
 	addCommandWithGroup(root, inspectcmd.NewIssueCmd(), "diagnostics")
 	addCommandWithGroup(root, initcmd.NewUpdateCmd(), "diagnostics")
@@ -264,7 +267,7 @@ func registerSubcommands(root *cobra.Command) (*cobra.Group, []*cobra.Command) {
 
 	prohibited, allowed := resolveActivePluginBoundaries()
 	tui.DiscoverPluginsWithAllowlist(root, prohibited, allowed)
-	return agentGroup, []*cobra.Command{physicsCmd, handshakeCmd, hookCmd, directiveCmd, capabilitiesCmd, sessionCmd, mcpCmd}
+	return agentGroup, []*cobra.Command{physicsCmd, handshakeCmd, hookCmd, directiveCmd, capabilitiesCmd, sessionCmd}
 }
 
 func resolveActivePluginBoundaries() ([]string, []string) {

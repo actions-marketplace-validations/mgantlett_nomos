@@ -154,7 +154,7 @@ func mergeOverlayPromptsAndThoughts(overlayEvents, ledgerEvents []SessionEvent) 
 	merged := make([]SessionEvent, 0, len(enrichedLedger)+len(overlayEvents))
 	hasFullOverlayTools := countToolEvents(overlayEvents) > countParentToolEvents(enrichedLedger)
 	for _, ev := range overlayEvents {
-		if isDialogueEventType(ev.Type) || (hasFullOverlayTools && ev.Type == "TOOL_CALL") {
+		if isDialogueEventType(ev.Type) || (hasFullOverlayTools && ev.Type == eventTypeToolCall) {
 			merged = append(merged, ev)
 		}
 	}

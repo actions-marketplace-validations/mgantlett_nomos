@@ -37,31 +37,24 @@ var (
 type CommitSchemaGate struct{}
 
 // Name returns the canonical name of the Commit Schema quality gate.
-func (g *CommitSchemaGate) Name() string {
-	return "Commit Schema Invariant Gate"
-}
+func (g *CommitSchemaGate) Name() string { return "Commit Schema Invariant Gate" }
 
 // Evaluate parses all active branch commits (or HEAD fallback) to ensure format and anti-shim compliance.
 func (g *CommitSchemaGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
+	spec := vscope.GateIdentity{Name: g.Name()}
 	if ctx != nil && ctx.IsBaseline {
-		return &vscope.GateResult{
-			GateName: g.Name(),
-			Passed:   true,
-			Message:  "baseline trunk verification mode; historical commit schema check bypassed",
-		}, nil
+		return spec.Pass("baseline trunk verification mode; historical commit schema check bypassed"), nil
 	}
 	root := vscope.ResolveTargetRootOrDot(ctx)
 	branchMode := isBranchIsolationConfig(ctx)
 	if isPreCommitExempt(root) {
 		return evaluateUncommittedWorktreeGate(g.Name(), ctx, root, branchMode), nil
 	}
-
 	mode := intentlint.ResolveIntentTwinMode(ctx)
 	commits := collectBranchCommitsForSchemaAudit(root)
 	if len(commits) == 0 {
 		return evaluateSingleHeadCommitWithIsolation(g.Name(), root, mode, branchMode)
 	}
-
 	for _, entry := range commits {
 		res, err := checkCommitComplianceWithIsolation(g.Name(), root, entry.body, mode, branchMode)
 		if err != nil || !res.Passed {
@@ -71,12 +64,7 @@ func (g *CommitSchemaGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResu
 			return res, err
 		}
 	}
-
-	return &vscope.GateResult{
-		GateName: g.Name(),
-		Passed:   true,
-		Message:  fmt.Sprintf("verified %d branch commit(s) against Commit Schema invariant", len(commits)),
-	}, nil
+	return spec.Pass(fmt.Sprintf("verified %d branch commit(s) against Commit Schema invariant", len(commits))), nil
 }
 
 // evaluateUncommittedWorktreeGate enforces fail-closed Intent Twin preflight on uncommitted SUB-* worktrees during nomos verify.
@@ -100,23 +88,15 @@ func isBranchIsolationConfig(ctx *vscope.VerifyContext) bool {
 	return cfg != nil && cfg.Governance.Boundary.EffectiveIsolationMode() == config.IsolationModeBranch
 }
 
-func evaluateSingleHeadCommit(gateName, root string) (*vscope.GateResult, error) {
-	return evaluateSingleHeadCommitWithIsolation(gateName, root, "", false)
-}
-
-func evaluateSingleHeadCommitWithMode(gateName, root, mode string) (*vscope.GateResult, error) {
-	return evaluateSingleHeadCommitWithIsolation(gateName, root, mode, false)
-}
-
 func evaluateSingleHeadCommitWithIsolation(gateName, root, mode string, branchMode bool) (*vscope.GateResult, error) {
-	cmd := workspace.SafeGitCommand(root, "log", "-1", "--format=%B")
-	out, err := cmd.CombinedOutput()
+	spec := vscope.GateIdentity{Name: gateName}
+	out, err := workspace.SafeGitCommand(root, "log", "-1", "--format=%B").CombinedOutput()
 	if err != nil {
-		return &vscope.GateResult{GateName: gateName, Passed: true, Message: "no commit history to evaluate"}, nil
+		return spec.Pass("no commit history to evaluate"), nil
 	}
 	commitMsg := strings.TrimSpace(string(out))
 	if commitMsg == "" {
-		return &vscope.GateResult{GateName: gateName, Passed: false, Message: "HEAD commit message is empty", Remedy: remedyAmendCommit}, nil
+		return spec.Fail("HEAD commit message is empty", remedyAmendCommit), nil
 	}
 	return checkCommitComplianceWithIsolation(gateName, root, commitMsg, mode, branchMode)
 }
@@ -126,29 +106,32 @@ type auditedCommitEntry struct {
 	body     string
 }
 
-func collectBranchCommitsForSchemaAudit(worktreePath string) []auditedCommitEntry {
+func activeFeatureBranch(worktreePath string) string {
 	if worktreePath == "" {
-		return nil
+		return ""
 	}
-	branchOut, err := workspace.SafeGitCommand(worktreePath, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	out, err := workspace.SafeGitCommand(worktreePath, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
+		return ""
+	}
+	name := strings.TrimSpace(string(out))
+	if name == "" || name == "HEAD" || workspace.IsProtectedBranch(name) {
+		return ""
+	}
+	return name
+}
+
+func collectBranchCommitsForSchemaAudit(worktreePath string) []auditedCommitEntry {
+	if activeFeatureBranch(worktreePath) == "" {
 		return nil
 	}
-	branchName := strings.TrimSpace(string(branchOut))
-	if workspace.IsProtectedBranch(branchName) || branchName == "" || branchName == "HEAD" {
-		return nil
-	}
-	shas := resolveClosestTrunkDivergenceSHAs(worktreePath)
 	var entries []auditedCommitEntry
-	for _, sha := range shas {
-		out, lErr := workspace.SafeGitCommand(worktreePath, "log", "-1", "--format=%B", sha).Output()
-		if lErr != nil {
+	for _, sha := range resolveClosestTrunkDivergenceSHAs(worktreePath) {
+		out, err := workspace.SafeGitCommand(worktreePath, "log", "-1", "--format=%B", sha).Output()
+		if err != nil {
 			continue
 		}
-		short := sha
-		if len(short) > 7 {
-			short = short[:7]
-		}
+		short := sha[:min(7, len(sha))]
 		entries = append(entries, auditedCommitEntry{shortSHA: short, body: strings.TrimSpace(string(out))})
 	}
 	return entries
@@ -164,8 +147,7 @@ func resolveClosestTrunkDivergenceSHAs(worktreePath string) []string {
 		if err != nil {
 			continue
 		}
-		shas := polygate.NonEmptyLines(string(revOut))
-		if len(shas) > 0 && (best == nil || len(shas) < len(best)) {
+		if shas := polygate.NonEmptyLines(string(revOut)); len(shas) > 0 && (best == nil || len(shas) < len(best)) {
 			best = shas
 		}
 	}
@@ -173,23 +155,14 @@ func resolveClosestTrunkDivergenceSHAs(worktreePath string) []string {
 }
 
 func isPreCommitExempt(worktreePath string) bool {
-	if worktreePath == "" {
-		return false
-	}
-	branchOut, branchErr := workspace.SafeGitCommand(worktreePath, "rev-parse", "--abbrev-ref", "HEAD").CombinedOutput()
-	if branchErr != nil {
-		return false
-	}
-	branchName := strings.TrimSpace(string(branchOut))
-	if workspace.IsProtectedBranch(branchName) || branchName == "" || branchName == "HEAD" {
+	if activeFeatureBranch(worktreePath) == "" {
 		return false
 	}
 	for _, t := range workspace.ProtectedTrunkBranches {
 		if workspace.SafeGitCommand(worktreePath, "rev-parse", "--verify", t).Run() != nil {
 			continue
 		}
-		revOut, revErr := workspace.SafeGitCommand(worktreePath, "rev-list", t+"..HEAD").CombinedOutput()
-		if revErr == nil && strings.TrimSpace(string(revOut)) == "" {
+		if revOut, err := workspace.SafeGitCommand(worktreePath, "rev-list", t+"..HEAD").CombinedOutput(); err == nil && strings.TrimSpace(string(revOut)) == "" {
 			return true
 		}
 	}
@@ -197,11 +170,7 @@ func isPreCommitExempt(worktreePath string) bool {
 }
 
 func checkCommitCompliance(gateName, commitMsg string) (*vscope.GateResult, error) {
-	return checkCommitComplianceInWorktree(gateName, "", commitMsg, "")
-}
-
-func checkCommitComplianceWithMode(gateName, commitMsg, mode string) (*vscope.GateResult, error) {
-	return checkCommitComplianceInWorktree(gateName, "", commitMsg, mode)
+	return checkCommitComplianceWithIsolation(gateName, "", commitMsg, "", false)
 }
 
 func checkCommitComplianceInWorktree(gateName, worktreeDir, commitMsg, mode string) (*vscope.GateResult, error) {

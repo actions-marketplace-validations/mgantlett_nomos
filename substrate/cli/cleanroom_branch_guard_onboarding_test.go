@@ -281,15 +281,18 @@ func TestRootCmd_TwoTierHelpAndHelpAgentSurface(t *testing.T) {
 	if dErr != nil {
 		t.Fatalf("nomos --help failed: %v", dErr)
 	}
-	if !strings.Contains(defaultOut, "Cognitive Memory Commands:") || strings.Contains(defaultOut, "Agent Boot & Cognitive Memory Commands:") {
-		t.Errorf("TC-HELP-01: expected default help to render 'Cognitive Memory Commands:' without Agent Boot prefix, got:\n%s", defaultOut)
+	if !strings.Contains(defaultOut, "Memory & MCP Plug-In Commands:") || strings.Contains(defaultOut, "Agent Lifecycle, Memory & MCP Commands:") {
+		t.Errorf("TC-HELP-01: expected default help to render 'Memory & MCP Plug-In Commands:' without expanded prefix, got:\n%s", defaultOut)
 	}
-	for _, visible := range []string{"init", "status", "task", "verify", "xray", "mem", "issue", "update", "version", "--help-agent"} {
+	if !strings.Contains(defaultOut, "Optional Multi-Agent Worktrees (--worktrees):") {
+		t.Errorf("TC-HELP-01: expected default help to render opt-in worktrees group, got:\n%s", defaultOut)
+	}
+	for _, visible := range []string{"xray", "verify", "init", "status", "mem", "mcp", "task", "issue", "update", "version", "--help-agent"} {
 		if !strings.Contains(defaultOut, visible) {
 			t.Errorf("TC-HELP-01: expected default help to include %q, got:\n%s", visible, defaultOut)
 		}
 	}
-	for _, hidden := range []string{"handshake", "hook", "directive", "capabilities", "physics", "session", "mcp"} {
+	for _, hidden := range []string{"handshake", "hook", "directive", "capabilities", "physics", "session"} {
 		if strings.Contains(defaultOut, "\n  "+hidden+" ") {
 			t.Errorf("TC-HELP-01: expected internal RPC %q hidden in command list, got:\n%s", hidden, defaultOut)
 		}
@@ -300,14 +303,96 @@ func TestRootCmd_TwoTierHelpAndHelpAgentSurface(t *testing.T) {
 		if aErr != nil {
 			t.Fatalf("nomos %v failed: %v", args, aErr)
 		}
-		if !strings.Contains(agentOut, "Agent Boot & Cognitive Memory Commands:") {
-			t.Errorf("TC-HELP-01: expected %v to render 'Agent Boot & Cognitive Memory Commands:', got:\n%s", args, agentOut)
+		if !strings.Contains(agentOut, "Agent Lifecycle, Memory & MCP Commands:") {
+			t.Errorf("TC-HELP-01: expected %v to render 'Agent Lifecycle, Memory & MCP Commands:', got:\n%s", args, agentOut)
 		}
 		for _, revealed := range []string{"handshake", "hook", "directive", "capabilities", "physics", "session", "mcp"} {
 			if !strings.Contains(agentOut, "\n  "+revealed+" ") {
 				t.Errorf("TC-HELP-01: expected %v to list %q in command list, got:\n%s", args, revealed, agentOut)
 			}
 		}
+	}
+}
+
+// @verifies TC-STATUS-BG-03
+func TestZeroInitStatusAndNonWorktreeTaskHint(t *testing.T) {
+	t.Setenv(constants.EnvNomosHome, t.TempDir())
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(t.TempDir(), constants.FileMnemeDB))
+	t.Setenv("HOME", t.TempDir())
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	uninitDir := t.TempDir()
+	runGitOrFail(t, uninitDir, "init", "-b", "main")
+	runGitOrFail(t, uninitDir, "config", "user.name", "Nomos Test")
+	runGitOrFail(t, uninitDir, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(uninitDir, "README.md"), []byte("# Uninit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitOrFail(t, uninitDir, "add", "README.md")
+	runGitOrFail(t, uninitDir, "commit", "-m", "initial commit")
+
+	if err := os.Chdir(uninitDir); err != nil {
+		t.Fatal(err)
+	}
+	statusOut, sErr := runRootCLIForTest(t, "", "status")
+	if sErr != nil {
+		t.Fatalf("nomos status in uninit repo failed: %v", sErr)
+	}
+	for _, want := range []string{"Nomos Zero-Init Status", "Uninitialized (Zero-Init Read-Only)", "nomos xray .", "nomos init --local"} {
+		if !strings.Contains(statusOut, want) {
+			t.Errorf("TC-STATUS-BG-03: expected %q in uninit status output, got:\n%s", want, statusOut)
+		}
+	}
+	for _, forbid := range []string{"Living Ledger", "CapBAC Lease", "Database Status"} {
+		if strings.Contains(statusOut, forbid) {
+			t.Errorf("TC-STATUS-BG-03: unexpected worktree token %q in uninit status:\n%s", forbid, statusOut)
+		}
+	}
+
+	taskUninitOut, tErr := runRootCLIForTest(t, "", "task")
+	if tErr != nil {
+		t.Fatalf("nomos task in uninit repo failed: %v", tErr)
+	}
+	if !strings.Contains(taskUninitOut, "not configured for --worktrees mode") {
+		t.Errorf("TC-STATUS-BG-03: expected non-worktree tip on nomos task in uninit repo, got:\n%s", taskUninitOut)
+	}
+
+	if _, iErr := runRootCLIForTest(t, "", "init"); iErr != nil {
+		t.Fatalf("nomos init failed: %v", iErr)
+	}
+	taskBranchOut, tbErr := runRootCLIForTest(t, "", "task")
+	if tbErr != nil {
+		t.Fatalf("nomos task in branch guard repo failed: %v", tbErr)
+	}
+	if !strings.Contains(taskBranchOut, "not configured for --worktrees mode") {
+		t.Errorf("TC-STATUS-BG-03: expected non-worktree tip on nomos task in branch guard repo, got:\n%s", taskBranchOut)
+	}
+
+	wtDir := t.TempDir()
+	runGitOrFail(t, wtDir, "init", "-b", "main")
+	runGitOrFail(t, wtDir, "config", "user.name", "Nomos Test")
+	runGitOrFail(t, wtDir, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(wtDir, "README.md"), []byte("# WT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitOrFail(t, wtDir, "add", "README.md")
+	runGitOrFail(t, wtDir, "commit", "-m", "initial commit")
+	if err := os.Chdir(wtDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, wErr := runRootCLIForTest(t, "", "init", "--worktrees"); wErr != nil {
+		t.Fatalf("nomos init --worktrees failed: %v", wErr)
+	}
+	taskWTOut, twErr := runRootCLIForTest(t, "", "task")
+	if twErr != nil {
+		t.Fatalf("nomos task in worktree repo failed: %v", twErr)
+	}
+	if strings.Contains(taskWTOut, "not configured for --worktrees mode") {
+		t.Errorf("TC-STATUS-BG-03: expected worktree repo to omit non-worktree tip, got:\n%s", taskWTOut)
 	}
 }
 
