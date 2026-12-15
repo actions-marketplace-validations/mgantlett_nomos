@@ -218,11 +218,11 @@ func operationalSurfaceContractCases() []repoContractCase {
 			relPath: "llms.txt",
 			mustHave: []string{
 				"brew install --cask mgantlett/tap/nomos",
-				"npx --yes @mgantlett/nomos xray .",
+				"npx @mgantlett/nomos xray .",
 				"https://sophialabs.ca/mcp",
 				"https://sophialabs.ca/.well-known/openapi.json",
 			},
-			forbid: []string{"cockpit"},
+			forbid: []string{"cockpit", "npx --yes"},
 		},
 		{
 			name:    "npm launcher package manifest exposes Apache-2.0 CLI wrapper template",

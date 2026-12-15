@@ -42,7 +42,7 @@ Git             -> main stays read-only & verified; shortcuts fail closed before
 **Path A - Paste 1 Prompt Into Your Coding Agent (Zero Manual Setup):**
 
 ```text
-Run `npx --yes @mgantlett/nomos xray .` (or `uvx nomos-cli xray .` / `brew install --cask mgantlett/tap/nomos`) to summarise our Day-0 AI Hangover Score and top 3 hotspots. Then run `nomos init` so Branch Guard, brownfield baseline ratcheting, and agent hooks run underneath future feature branches (use `nomos init --local` for a zero-git-status stealth trial or if we already run our own PM agent / custom worktree orchestrator; never enable `--worktrees` on Day 0).
+Run read-only `npx @mgantlett/nomos xray .` (or `uvx nomos-cli xray .` / `brew install --cask mgantlett/tap/nomos`) to summarize our Day-0 AI Hangover Score and top 3 hotspots, then ask for confirmation before running `nomos init --local` (zero-git-status stealth trial, or silent verifier alongside an external PM/worktree orchestrator) or shared `nomos init` (never enable `--worktrees` on Day 0).
 ```
 
 **Path B - Run 3 Commands in Your Terminal:**
@@ -102,7 +102,7 @@ scoop bucket add mgantlett https://github.com/mgantlett/scoop-bucket && scoop in
 mise use -g aqua:mgantlett/nomos
 
 # Zero-install Node.js / Python Cloud Agent Sandbox Launchers (SHA-256 verified):
-npx --yes @mgantlett/nomos xray .
+npx @mgantlett/nomos xray .
 uvx nomos-cli xray .
 
 # NixOS / Nix Flakes, Dev Containers & Multi-Arch OCI Container (Codespaces / GitLab CI / Dagger):

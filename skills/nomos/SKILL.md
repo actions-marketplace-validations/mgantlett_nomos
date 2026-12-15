@@ -12,8 +12,8 @@ Nomos is a compiled `~20 MB` `CGO_ENABLED=0` static Go binary (`Apache-2.0`, `0`
 Check `command -v nomos`. If missing, prefer zero-pipe, sandbox-safe invocations first:
 
 ```bash
-# Zero-install Node.js or Python wrappers (agent-sandbox safe):
-npx --yes @mgantlett/nomos xray .
+# Zero-install Node.js or Python wrappers (read-only):
+npx @mgantlett/nomos xray .
 uvx nomos-cli xray .
 
 # Package managers & zero-install remote MCP tools/resources (nomos://capabilities/catalog):
