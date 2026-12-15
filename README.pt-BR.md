@@ -26,6 +26,18 @@ git switch -c feat/auth
 
 ---
 
+## 5 Blocos Modulares (Use 1 Isoladamente ou Combine os 5)
+
+| Bloco | Comando | O que resolve |
+| :--- | :--- | :--- |
+| **1. Scanner X-Ray** (`xray`) | `nomos xray . [--json \| --sarif]` | Análise somente leitura em 12 linguagens (`0` gravações), pontos críticos e deriva de instruções |
+| **2. Motor de Provas e Recibos** (`verify`) | `nomos verify [--pr --json]` / `--check-receipt` | `58` barreiras determinísticas AST/segurança, recibos PR `SHA-256` (`~1 KB`) e verificação offline em `~2ms` |
+| **3. Proteção de Branch e Agente** (`init`) | `nomos init [--local]` / `nomos status` | Congela dívida legada em `nomos.baseline.json`, protege `feat/*` e aplica airlock de `~4ms` |
+| **4. Memória do Projeto e MCP** (`mem`, `mcp`) | `nomos mcp` / `nomos mem recall` | Lições verificadas em SQLite local (`mneme.db`) e servidor MCP JSON-RPC 2.0 somente leitura |
+| **5. Worktrees Paralelos** (`task`) | `nomos init --worktrees` | Sandboxes `git worktree` opcionais e radar de colisão de símbolos para agentes concorrentes |
+
+---
+
 ## Suporte ao português do Brasil (`--lang pt-br`, `NOMOS_LANG`, `nomos.yaml`)
 
 O Nomos mantém verbos de CLI (`verify`, `init`, `xray`), códigos de erro (`ERR_*`), chaves de `nomos.yaml` e diretivas de agente em inglês ASCII para garantir previsibilidade de scripts e agentes. As mensagens voltadas ao usuário seguem a precedência determinística:
@@ -37,12 +49,12 @@ O Nomos mantém verbos de CLI (`verify`, `init`, `xray`), códigos de erro (`ERR
 
 ---
 
-## As Sete Leis do Nomos (42 barreiras determinísticas de qualidade)
+## As Sete Leis do Nomos (58 barreiras determinísticas de qualidade)
 
 | Lei | Nome | Garantia arquitetural |
 | :---: | :--- | :--- |
 | **1** | **Inversão de Núcleo Duplo** | O núcleo em Go governa o estado da fase; o agente atua sob controle indireto. |
-| **2** | **Prova Não Verbal** | Todo merge exige passagem nas `42/42` barreiras e testes `@verifies TC-*`. |
+| **2** | **Prova Não Verbal** | Todo merge exige passagem nas `58/58` barreiras e testes `@verifies TC-*`. |
 | **3** | **Worktree Hermético** | A branch `main` permanece somente leitura; alterações isolam-se em `branch` ou `worktree`. |
 | **4** | **Fonte Única de Verdade (SSoT)** | Contratos Go, `nomos.schema.json` e catálogos `i18n` mantêm paridade estrita. |
 | **5** | **Zero Caminhos Fixos** | Caminhos resolvem-se dinamicamente sem literais de estação de trabalho no código. |
@@ -51,8 +63,8 @@ O Nomos mantém verbos de CLI (`verify`, `init`, `xray`), códigos de erro (`ERR
 
 ---
 
-## Escalonamento progressivo (`--ci`, `--worktrees`)
+## Contratos de Plug-In e Escalonamento Progressivo (`--ci`, `--worktrees`)
 
-- **Provas de PR em CI (`nomos init --ci`):** gera workflows offline para GitHub Actions e GitLab CI com relatórios OASIS SARIF 2.1.0 e provas de mutação (`nomos verify --pr --mutate-diff`).
+- **Provas de PR em CI e Integrações (`nomos verify --pr --json`, `--check-receipt`):** gera recibos PR `SHA-256` (`~1 KB`), valida offline em `~2ms` (`nomos verify --check-receipt <arquivo|-> --expect-commit <sha>`) ou pelo pacote Go stdlib puro ([`substrate/pkg/receipt`](substrate/pkg/receipt/receipt.go)), além de workflows offline para GitHub Actions / GitLab CI (`nomos init --ci`, SARIF 2.1.0, `--mutate-diff`).
 - **Worktrees paralelos isolados (`nomos init --worktrees`):** ativa diretórios `git worktree` separados, detecção de colisão de símbolos (`MTPO`) e separação entre especificações (`INT-*`) e código (`SUB-*`).
-- **Memória episódica com recibos (`nomos mem`):** grava padrões e armadilhas verificadas em SQLite local (`mneme.db`) e expõe consultas via `nomos mcp`.
+- **Memória do projeto e plug-in MCP (`nomos mem`, `nomos mcp`):** grava padrões e armadilhas verificadas em SQLite local (`mneme.db`) e expõe consultas via `nomos mcp`.
