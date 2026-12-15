@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.48.0] - 2026-12-15
+
+> Organize 5-block root help with visible mcp, Zero-Init status card, task hint, and llms.txt parity; Add zero-dep substrate/pkg/receipt verifier and verify --check-receipt; Add diff-ratcheted horizontal-packing readability sensor to `cognitive_debt` and FastFileRadar; Reframe README (en/pl/pt-BR) around 5 composable building blocks and downstream plug-in contracts (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --check --json` (inspect `upgrade_command`, upgrade binary, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx @mgantlett/nomos@4.48.0 xray . --json` or `uvx nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos cli`, `nomos verify`, `nomos mem`, `session`.
+
+### Intent & Specifications (`README.md`)
+- **Reframe README (en/pl/pt-BR) around 5 composable building blocks and downstream plug-in contracts (`INT-2678`)**: `README.md`, `README.pl.md`, and `README.pt-BR.md` present the 5 building blocks, downstream JSON/MCP/pkg/receipt contracts, 58-gate parity, and pass `TC-REL-012` and nomos verify 58/58.
+- **Document portable nomos verify --pr [--json] external task-board receipts in README (`INT-2675`)**: Surface portable nomos verify --pr [--json] external task-board receipts.
+
+### CLI, Distribution & Hooks (`nomos cli`, `README.md`)
+- **Set local git author config in `cmd_verify_receipt_test` for CI runners (`SUB-4596`)**: Set repo-local git author identity in `cmd_verify_receipt_test`.
+- **Harden open-core agent setup prompts and remove npx auto-confirm flags (`SUB-4592`)**: Align open-core READMEs, llms.txt SSoT, `CAPABILITIES.md`, `SKILL.md`, and npm wrapper docs with security-conscious agent onboarding by removing auto-confirm npx --yes flags and requiring human approval before nomos init mutates repository hooks.
+- **Organize 5-block root help with visible mcp, Zero-Init status card, task hint, and llms.txt parity (`INT-2677`, `SUB-4587`)**: 5-block nomos --help with visible mcp, Zero-Init status card, non-worktree task hint, 3-locale i18n & llms.txt parity.
+
+### Verification & Quality Gates (`nomos verify`)
+- **Add diff-ratcheted horizontal-packing readability sensor to `cognitive_debt` and FastFileRadar (`INT-2674`, `SUB-4584`)**: Enforce 5 horizontal-packing rules on net-new/modified non-test lines across Go, polyglot code, Svelte, and CSS in CognitiveDebtGate and FastFileRadar.
+
+### Task, Memory & Session (`nomos mem`, `nomos verify`)
+- **Deduplicate open-core hotspot helpers for package headroom (`SUB-4571`)**.
+
+### Release & Packaging (`session`)
+- **Surface magic-string and taxonomy debt in X-Ray hotspots and deduplicate session literals to 0 debt (`INT-2681`, `SUB-4597`)**: Attach magic-string and taxonomy clusters to XrayHotspot.Reasons and deduplicate session literals so nomos xray scores 0/100.
+- **Add zero-dep substrate/pkg/receipt verifier and verify --check-receipt (`INT-2676`, `SUB-4586`)**: Pure-stdlib substrate/pkg/receipt verifier and nomos verify --check-receipt [--expect-commit].
+- **Enforce orphan CSS reachability and 1200-LOC stylesheet ceiling in polygate (`INT-2669`, `SUB-4578`)**: Enforce orphan CSS reachability and 1200-LOC stylesheet ceiling.
+
+---
+
 ## [v4.47.0] - 2026-12-14
 
 > Open-Core executable runbook drift verifier and Pareto autotuning ratchet; Chronological session dialogue, subagent role linking, tool outputs, and configurable event limit; Add `threshold_overrides`, `probe_severities`, `custom_gates`, and plugin protocol v1; Align README Hero Terminal SVG with Austere CLI Typography (Apache 2.0)
