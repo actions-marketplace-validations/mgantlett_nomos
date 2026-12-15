@@ -1,14 +1,21 @@
 package inspectcmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
+	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
+
+var staleMinorActionTagRe = regexp.MustCompile(`mgantlett/nomos@v[0-9]+\.[0-9]+\.[0-9]+`)
 
 var deprecatedDocSurfaceTokens = []string{
 	"tetratelabs/wazero",
@@ -172,7 +179,10 @@ func VerifyDocSurfaceParity(repoRoot string, cat CapabilitiesCatalog) error {
 	if !strings.Contains(capBody, wantSummary) {
 		return fmt.Errorf("CAPABILITIES.md missing canonical summary clause %q", wantSummary)
 	}
-	return checkCapDocDeprecatedAndMissingIDs(capBody, string(llmsRaw), cat)
+	if err := checkCapDocDeprecatedAndMissingIDs(capBody, string(llmsRaw), cat); err != nil {
+		return err
+	}
+	return verifyPage0SchemaAndChannels(repoRoot, capBody)
 }
 
 func checkCapDocDeprecatedAndMissingIDs(capBody, llmsBody string, cat CapabilitiesCatalog) error {
@@ -188,6 +198,118 @@ func checkCapDocDeprecatedAndMissingIDs(capBody, llmsBody string, cat Capabiliti
 		token := strings.TrimPrefix(strings.TrimPrefix(item.ID, "cli-"), "dir-")
 		if !strings.Contains(capBody, token) {
 			return fmt.Errorf("CAPABILITIES.md missing compiled %s capability %q", item.Type, item.ID)
+		}
+	}
+	return nil
+}
+
+// verifyPage0SchemaAndChannels enforces CAPABILITIES.md parity against nomos.schema.json, ThresholdsConfig, and packaging manifests.
+func verifyPage0SchemaAndChannels(repoRoot, capBody string) error {
+	if match := staleMinorActionTagRe.FindString(capBody); match != "" {
+		return fmt.Errorf("CAPABILITIES.md pins stale action version %q; use floating major tag (e.g. @v4)", match)
+	}
+	schemaPath := filepath.Join(repoRoot, "nomos.schema.json")
+	schemaRaw, err := os.ReadFile(schemaPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read nomos.schema.json: %w", err)
+	}
+	if err := verifyPage0ThresholdCount(capBody); err != nil {
+		return err
+	}
+	if err := verifyPage0SchemaProps(schemaRaw, capBody); err != nil {
+		return err
+	}
+	return verifyPage0PackagingManifests(repoRoot, capBody)
+}
+
+// verifyPage0ThresholdCount checks that CAPABILITIES.md matches the compiled ThresholdsConfig field count.
+func verifyPage0ThresholdCount(capBody string) error {
+	t := reflect.TypeFor[config.ThresholdsConfig]()
+	count := 0
+	for i := range t.NumField() {
+		if tag := t.Field(i).Tag.Get("yaml"); tag != "" && tag != "-" {
+			count++
+		}
+	}
+	want := fmt.Sprintf("%d Statutory Thresholds", count)
+	if !strings.Contains(capBody, want) {
+		return fmt.Errorf("CAPABILITIES.md missing threshold count phrase %q", want)
+	}
+	return nil
+}
+
+// verifyPage0SchemaProps checks that every object property declared in nomos.schema.json appears in CAPABILITIES.md.
+func verifyPage0SchemaProps(schemaRaw []byte, capBody string) error {
+	var root map[string]any
+	if err := json.Unmarshal(schemaRaw, &root); err != nil {
+		return fmt.Errorf("parse nomos.schema.json: %w", err)
+	}
+	props := make(map[string]struct{})
+	collectSchemaPropertyNames(root, props)
+	names := make([]string, 0, len(props))
+	for name := range props {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !strings.Contains(capBody, "`"+name+"`") && !strings.Contains(capBody, "."+name+"`") && !strings.Contains(capBody, "`"+name+":") {
+			return fmt.Errorf("CAPABILITIES.md missing nomos.schema.json property `%s`", name)
+		}
+	}
+	return nil
+}
+
+// collectSchemaPropertyNames recursively extracts property keys from top-level and nested JSON schema objects.
+func collectSchemaPropertyNames(node map[string]any, out map[string]struct{}) {
+	rawProps, ok := node["properties"].(map[string]any)
+	if !ok {
+		return
+	}
+	for name, child := range rawProps {
+		out[name] = struct{}{}
+		if childMap, ok := child.(map[string]any); ok {
+			collectSchemaPropertyNames(childMap, out)
+		}
+	}
+}
+
+// verifyPage0PackagingManifests checks that every packaging channel directory and root distribution manifest is listed in CAPABILITIES.md.
+func verifyPage0PackagingManifests(repoRoot, capBody string) error {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, "packaging"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read packaging dir: %w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		token := "packaging/" + entry.Name()
+		if !strings.Contains(capBody, token) {
+			return fmt.Errorf("CAPABILITIES.md missing packaging channel %q", token)
+		}
+	}
+	manifests := []string{
+		"install.sh",
+		".goreleaser.yaml",
+		"action.yml",
+		"skills/nomos/SKILL.md",
+		".claude-plugin/plugin.json",
+		"server.json",
+		"flake.nix",
+		"Dockerfile",
+		".pre-commit-hooks.yaml",
+	}
+	for _, rel := range manifests {
+		if _, statErr := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(rel))); statErr == nil {
+			if !strings.Contains(capBody, rel) {
+				return fmt.Errorf("CAPABILITIES.md missing distribution manifest %q", rel)
+			}
 		}
 	}
 	return nil
