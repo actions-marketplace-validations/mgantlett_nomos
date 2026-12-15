@@ -245,3 +245,46 @@ func assertDriftedVSCodeManifestRejected(t *testing.T, cat inspectcmd.Capabiliti
 		t.Fatalf("expected VerifyDocSurfaceParity to reject stale 42 DoD Gates in packaging/vscode/package.json")
 	}
 }
+
+// TestLayer0CharterMapsAllCompiledPackages ensures every top-level compiled package directory appears in intent/intent.md.
+// @verifies TC-SSOT-08
+func TestLayer0CharterMapsAllCompiledPackages(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	rawIntent, err := os.ReadFile(filepath.Join(repoRoot, "intent", "intent.md"))
+	if err != nil {
+		t.Fatalf("read intent/intent.md: %v", err)
+	}
+	body := string(rawIntent)
+	roots := []struct {
+		dir    string
+		prefix string
+	}{
+		{dir: filepath.Join(repoRoot, "substrate", "src", "nomos", "core"), prefix: "core/"},
+		{dir: filepath.Join(repoRoot, "substrate", "src", "nomos", "modules"), prefix: "modules/"},
+		{dir: filepath.Join(repoRoot, "substrate", "cmd"), prefix: "cmd/"},
+		{dir: filepath.Join(repoRoot, "substrate", "pkg"), prefix: "pkg/"},
+	}
+	for _, r := range roots {
+		entries, rErr := os.ReadDir(r.dir)
+		if rErr != nil {
+			t.Fatalf("read %s: %v", r.dir, rErr)
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			needle := r.prefix + entry.Name()
+			if !strings.Contains(body, needle) {
+				t.Fatalf("intent/intent.md missing compiled package %q", needle)
+			}
+		}
+	}
+	for _, nested := range []string{"modules/verify/interproc", "modules/task/claims"} {
+		if !strings.Contains(body, nested) {
+			t.Fatalf("intent/intent.md missing nested package %q", nested)
+		}
+	}
+}
