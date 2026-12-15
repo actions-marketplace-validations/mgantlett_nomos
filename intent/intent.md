@@ -3,7 +3,7 @@ authors:
   - Mark Gantlett
   - Nomos Open-Core Substrate
 classification: public
-date: "2026-10-01"
+date: "2026-12-15"
 plane: intent
 ssot_repository: nomos
 status: active
@@ -49,15 +49,15 @@ Every task executes on either the **Intent Plane (`INT-<N>`)** or the **Substrat
 - **Intent Plane (`INT-<N>`)**: Mutates Layer 0 (`intent/intent.md`), Layer 1 (`nomos.yaml`), and Layer 2 (`intent/architecture/specs/*_spec.md`).
 - **Substrate Plane (`SUB-<N>`)**: Mutates Layer 3 (`substrate/**`), binds `@verifies TC-*` tests, and seals `2PC` Git Notes receipts.
 
-Ambient lifecycle hooks govern all five Tier 1 providers (Claude Code, Gemini CLI, OpenCode, Cursor, Antigravity) across `nomos init` and `nomos hook install`.
+Ambient lifecycle hooks govern all eight Tier 1 providers across `nomos init` and `nomos hook install`. Supported providers include Claude Code, Codex CLI, Gemini CLI, OpenCode, Cursor, Windsurf, VS Code, and Antigravity.
 
 | Law # | Law Name | Core Architectural Invariant | Enforcing Substrate Gate |
 | :---: | :--- | :--- | :--- |
 | **1** | **Dual-Core Inversion** | Go core governs phase state; coding agents operate under indirect control. | `Cell 1.2 (phase_discipline)` |
-| **2** | **Non-Verbal Proof** | Every merge requires `42/42` gate exit `0` and `@verifies TC-*` bindings. | `Cell 2.2 (go_toolchain)` |
+| **2** | **Non-Verbal Proof** | Every merge requires `58/58` gate exit `0` and `@verifies TC-*` bindings. | `Cell 2.2 (go_toolchain)` |
 | **3** | **Hermetic Worktree** | Trunk `main` remains read-only; mutations occur inside `worktrees/nomos-<KEY>`. | `Cell 3.2 (hermetic_worktree)` |
 | **4** | **Single Source of Truth** | Every contract possesses one compiled Go struct and reflected JSON Schema. | `Cell 4.1 (intent_traceability)` |
-| **5** | **Zero-Hardcoded-Path** | Paths resolve dynamically from repository root with zero workstation literals. | `Cell 5.2 (forbidden_literals)` |
+| **5** | **Zero-Hardcoded-Path** | Paths resolve dynamically from repository root with zero workstation literals. | `Cell 5.1 (forbidden_literals)` |
 | **6** | **Canonical Singularity** | Zero CLI aliases, duplicate domain specs, or filesystem symlinks exist. | `Cell 6.2 (zero_alias)` |
 | **7** | **Fail-Closed Pre-Flight** | Cross-plane commits, boundary breaches, and stale obligations reject execution. | `Cell 7.1 (plane_separation)` |
 
@@ -131,6 +131,6 @@ func ValidateWorktreeBoundary(repoRoot, currentBranch, targetFile string) error
 1. **Bilateral Task Lineage**: `INT-1941`, `SUB-2134`, `INT-1943`, `SUB-2147`, `INT-1951`, `INT-1952`, `INT-2023`, `SUB-2408`, `INT-2332`, `SUB-3935`, `INT-2362`, and `SUB-3974`.
 2. **IDE Extension Packaging (`packaging/vscode`)**: Publisher `sophialabs` (`sophialabs.nomos-cli`) ships a zero-dependency Apache-2.0 VS Code and Open VSX extension. It enforces read-only Day-0 X-Ray defaults, user-consented SHA-256 binary downloads, on-save fast-file diagnostics, and CI `.vsix` packaging.
 3. **Context7 Documentation Indexing (`context7.json`)**: Root `context7.json` defines curated documentation exclusions and Day-0 agent onboarding rules for Context7 retrieval. It preserves Apache-2.0 open-core boundaries and points zero-install lookups to `https://sophialabs.ca/mcp`.
-2. **Enforcing 7x3 Matrix Coordinates**: `Cell 4.1 (intent_steelman)`, `Cell 4.1 (intent_traceability)`, `Cell 6.1 (zero_filesystem_alias)`, and `Cell 7.1 (plane_separation)`.
-3. **Executable Obligation Suite**: `substrate/cli/intent_manifesto_obligations_test.go` binds `TC-INT-01` through `TC-INT-06` and all 8 canonical domain specifications.
-4. **Verification Command**: Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.
+4. **Enforcing 7x3 Matrix Coordinates**: `Cell 4.1 (intent_steelman)`, `Cell 4.1 (intent_traceability)`, `Cell 6.2 (zero_filesystem_alias)`, and `Cell 7.1 (plane_separation)`.
+5. **Executable Obligation Suite**: `substrate/cli/intent_manifesto_obligations_test.go` binds `TC-INT-01` through `TC-INT-06` and all 8 canonical domain specifications.
+6. **Verification Command**: Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.

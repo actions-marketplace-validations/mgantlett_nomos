@@ -325,7 +325,7 @@ type DiffMutationReport struct {
 	Survivors       []DiffMutant `json:"survivors,omitempty"`
 }
 
-// GatePostureSummary captures 42-gate verification posture for PR proof sealing (#GatePostureSummary).
+// GatePostureSummary captures 58-gate verification posture for PR proof sealing (#GatePostureSummary).
 type GatePostureSummary struct {
 	GatesPassed  int  `json:"gates_passed"`
 	GatesTotal   int  `json:"gates_total"`
@@ -366,7 +366,7 @@ type TestDeletionAudit struct {
 	ApprovalRequired  bool     `json:"approval_required"`
 }
 
-// PRProofReceipt seals 42-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
+// PRProofReceipt seals 58-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
 type PRProofReceipt struct {
 	SchemaVersion     string                    `json:"schema_version"`
 	ProjectName       string                    `json:"project_name"`
