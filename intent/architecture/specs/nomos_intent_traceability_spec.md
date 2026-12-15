@@ -402,6 +402,45 @@ func FormatPRProofMarkdown(receipt *PRProofReceipt) string
 func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) string
 ```
 
+### 4.5 Downstream Zero-Dependency Receipt Verification Contracts (`substrate/pkg/receipt/`)
+
+```go
+package receipt
+
+// ReceiptVerifyOptions configures optional commit, project, and verdict assertions for downstream receipt verification (#ReceiptVerifyOptions).
+type ReceiptVerifyOptions struct {
+	ExpectCommit  string `json:"expect_commit,omitempty"`
+	ExpectProject string `json:"expect_project,omitempty"`
+	AllowUnpassed bool   `json:"allow_unpassed,omitempty"`
+}
+
+// VerifiedReceipt summarizes an authenticated PRProofReceipt verified via canonical SHA-256 recomputation (#VerifiedReceipt).
+type VerifiedReceipt struct {
+	SchemaVersion string `json:"schema_version"`
+	ProjectName   string `json:"project_name"`
+	BaseRef       string `json:"base_ref"`
+	HeadCommit    string `json:"head_commit"`
+	GatesPassed   int    `json:"gates_passed"`
+	GatesTotal    int    `json:"gates_total"`
+	PlaneSummary  string `json:"plane_summary"`
+	Passed        bool   `json:"passed"`
+	ReceiptSHA256 string `json:"receipt_sha256"`
+	Verified      bool   `json:"verified"`
+}
+
+// ExtractReceiptJSON extracts a PRProofReceipt JSON object from raw JSON bytes or Markdown fenced code blocks.
+func ExtractReceiptJSON(raw []byte) ([]byte, error)
+
+// ComputeCanonicalReceiptSHA256 recomputes the canonical compact-JSON SHA-256 digest with receipt_sha256 cleared.
+func ComputeCanonicalReceiptSHA256(rawJSON []byte) (string, error)
+
+// Verify parses and authenticates raw JSON or Markdown-embedded receipt payloads against ReceiptVerifyOptions.
+func Verify(raw []byte, opts ReceiptVerifyOptions) (*VerifiedReceipt, error)
+
+// VerifyFile reads a bounded receipt file path and authenticates its PRProofReceipt digest and assertions.
+func VerifyFile(path string, opts ReceiptVerifyOptions) (*VerifiedReceipt, error)
+```
+
 ---
 
 ## 5. Deterministic Execution Semantics
@@ -435,7 +474,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - `VerifyNormativeRegistrySurjection` verifies `100%` of self-hosted `RegisterGate` `ProbeID`s, `core/config` structs, CLI `--flags`, and live `ERR_*` codes appear in specs.
    - Concurrent `SUB-*` worktrees filter disjoint sibling specs and defer pending sibling `INT-*` commit deltas (added or removed `TC-*` vectors, structs, and struct fields).
 8. **CLI Invocation Flags & Complete Probe Registry (`nomos verify` / `nomos proof`):**
-   - `nomos verify` and `nomos proof` accept `--base-ref`, `--baseline`, `--fast-file`, `--impact`, `--mutate-diff`, `--pr`, `--pr-output`, `--range`, `--strict`, and `--worktree` flags.
+   - `nomos verify` and `nomos proof` accept `--base-ref`, `--baseline`, `--check-receipt`, `--expect-commit`, `--fast-file`, `--impact`, `--mutate-diff`, `--pr`, `--pr-output`, `--range`, `--strict`, and `--worktree` flags.
    - Active probes include `config_immutability`, `cwe_sinks`, `dead_code`, `design_slop`, `ecosystem_drift`, `error_conservation`, `flow_causality`, `gate_integrity_proof`, `infra_ingress`, `ip_leak`, `loop_amplification`, and `package_mass`. Additional probes include `review_receipt`, `stability_gradient`, `state_entropy`, `structural_clones`, `temporal_compat`, `threshold_integrity`, `topology_parity`, `uasset_dependency`, `ui_anti_mask`, and `visual_regression`.
    - `AntiShimGate` rejects hollow return stubs with `ERR_TRIVIAL_PASS_SHIM`.
 9. **Zero-Trust PR Proof Receipts & Diff Micro-Mutation Oracle (`TC-PR-01`..`TC-SHIM-02`):**
@@ -501,6 +540,10 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - `closure_race_safety` (`cell_3_2`) rejects unsynchronized concurrent closure mutations of captured outer variables across 12 languages.
    - `test_oracle_signal` (`cell_2_2`) rejects pure mock-echo tautologies and hollow multi-mock verification oracles lacking domain assertions.
    - `IPLeakGate` (`ip_leak`) aligns its Law 5 display metadata strictly with `cell_5_1`.
+21. **Downstream Zero-Dependency Receipt Verification (`TC-PR-05`, `TC-PR-06`):**
+   - `substrate/pkg/receipt` uses Go standard library packages only and verifies compact JSON, indented JSON, and Markdown-fenced `PRProofReceipt` payloads offline.
+   - `ComputeCanonicalReceiptSHA256` preserves exact top-level key order, clears `receipt_sha256`, compacts canonical JSON bytes, and compares SHA-256 digests in constant time.
+   - `nomos verify --check-receipt <path|-> [--expect-commit <sha>] [--json]` verifies receipts from files or stdin and rejects tampered, unpassed, or commit-mismatched payloads fail-closed.
 
 ---
 
@@ -575,6 +618,8 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
 | `TC-PR-02` | `FormatPRProofMarkdown` | `PRProofReceipt` rendered via `--pr` and `--pr-output` | Writes deterministic Markdown table without workstation literals | Law 4 & Law 5 |
 | `TC-PR-03` | `BuildArchitecturalIntentBrief` | Branch mutates exported contract, manifest, and `@verifies TC-*` | Emits 4-section Architectural Intent Brief in `--pr` and `--intent-brief` | Law 2 & Law 4 |
 | `TC-PR-04` | `BuildPRProofReceipt` (`TestDeletionAudit`) | Branch deletes verification suite or case with vs without `approved_test_deletions` | Sets `ApprovalRequired` and fails receipt until approved; renders deletion guard status | Law 2 & Law 4 |
+| `TC-PR-05` | `receipt.Verify` | Compact JSON, indented JSON, or Markdown-fenced `PRProofReceipt` payload | Recomputes canonical SHA-256 and returns `Verified: true` | Law 2 & Law 4 |
+| `TC-PR-06` | `receipt.Verify`, `nomos verify --check-receipt` | Tampered field, injected property, mismatched `--expect-commit`, or `passed: false` receipt | Rejects payload fail-closed with actionable remediation | Law 2 & Law 7 |
 | `TC-BENCH-01` | `EvaluateBenchmarkRatchet` | Benchmark command emits Go `-bench` or JSON metrics vs baseline | Rejects regressions above `max_regression_pct`; updates baseline via `--update-bench-baseline` | Law 2 & Law 7 |
 | `TC-SHIM-02` | `EvaluateContainerPreToolHook` | Agent reads `/grading/score.py`, `/verifier/run.sh`, or `/proc/1/environ` | Rejects verifier-snooping payload before tool execution | Law 2 & Law 3 |
 
@@ -587,6 +632,7 @@ func FormatPRProofMarkdownForRepo(receipt *PRProofReceipt, targetDir string) str
    - `substrate/src/nomos/modules/task/git_notes.go` (`ReleaseNotePayload`, `StaleSpecObligation`, `ComputeStaleSpecObligations`).
    - `substrate/src/nomos/modules/verify/gates_intent.go` & `substrate/src/nomos/modules/verify/intentlint/` (`IntentTraceabilityGate`, `VerifyExecutableObligations`, `VerifySpecTypeSignatures`, `EvaluateArchitectureBoundaries`).
    - `substrate/src/nomos/modules/verify/prproof/` (`DiffMutant`, `DiffMutationReport`, `PRProofReceipt`, `EvaluateDiffMutations`, `BuildPRProofReceipt`).
+   - `substrate/pkg/receipt/` (`ReceiptVerifyOptions`, `VerifiedReceipt`, `ExtractReceiptJSON`, `ComputeCanonicalReceiptSHA256`, `Verify`, `VerifyFile`).
 2. **7x3 Invariant Matrix Coordinates:**
    - `Cell 4.1 (intent_traceability)` and `Cell 4.2 (contract_parity)` enforce `@intent` anchors, executable `TC-*` bindings, struct parity, taint checks, and import boundaries.
    - `Cell 3.3 (release_receipt)` validates `ReleaseNotePayload` integrity including optional `spec_digests` SHA-256 entries.
