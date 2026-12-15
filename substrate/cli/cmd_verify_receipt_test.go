@@ -16,6 +16,8 @@ func buildCLISampleReceipt(t *testing.T) ([]byte, *prproof.PRProofReceipt) {
 	t.Helper()
 	repoDir := t.TempDir()
 	runGitOrFail(t, repoDir, "init", "-b", "main")
+	runGitOrFail(t, repoDir, "config", "user.name", "Nomos Test")
+	runGitOrFail(t, repoDir, "config", "user.email", "test@example.com")
 	if err := os.WriteFile(filepath.Join(repoDir, "app.txt"), []byte("ok\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
