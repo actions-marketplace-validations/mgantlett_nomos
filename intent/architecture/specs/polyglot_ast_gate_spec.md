@@ -530,6 +530,8 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 
 `ScanRepository` evaluates candidate source files across a `GOMAXPROCS` worker pool in sorted path order and skips vendored UI/locale bundles. It tallies unimplemented code extensions into `UnscannedCodeFiles`, `UnscannedCodeLOC`, `CoveragePct`, and `CoverageState`. When `CoveragePct < 50%`, it sets `Grade = "N/A"` and `HangoverScore = 0`. It discovers executable, route, manifest (`composer.json` PSR-4/files), classic browser script, suite, and library roots without letting `*.config.*` files hijack web roots. `ArchitectureBoundariesGate` and `EvaluateUnreachedFilesGate` enforce unified 1:1 reachability parity across `nomos verify` and `nomos xray`.
 
+`FindCorpusMagicStringClusters` and `ScanTaxonomyJaccardClusters` attribute corpus literal and taxonomy clusters onto `XrayHotspot.Reasons` with literal previews and repeat counts. Every non-zero `MagicStringGroups` or `DarkMatterPairs` signal surfaces concrete file hotspots across terminal, Markdown, and JSON reports.
+
 `DetectPolyglotCWESinks` also flags net-new `CWE-295` disabled TLS verification, `CWE-78` dynamic shell interpolation, and `CWE-522` direct host credential-store file reads. `ScanRatchetedCWELeaks` ratchets all five CWE classes against baseline snapshots so legacy brownfield files pass while rejecting net-new sinks. `ScanRepository` joins topology BFS `depthMap` and `parentMap` paths onto `XrayHotspot` (`EntrypointHops`, `EntrypointPath`) and aggregates production-reachable sinks in `XrayReport.ReachableSinks`. `hotspotRankWeight` and `FormatHotspotTriggerSummary` surface reachable security sinks above unreached helpers across CLI, Markdown, SARIF, `ui://nomos/xray`, and VS Code.
 
 ### 4.5 Diff Micro-Mutation, Design-Slop, & Wire-Drift Sensors
@@ -612,6 +614,7 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-PHYS-07` | `go` | High-`FanIn` bedrock file mutated across 15 unverified worktree steps | Hook trace tracks bedrock unverified edit steps | Emits bedrock pacing advisory at 15 steps | `PASS` | Single-seat CapBAC bedrock pacing keeps 1:1 steps |
 | `TC-TS-34` | `css` | Unreferenced `orphan-widget.css` or `> 1200`-LOC `giant.css` vs `@import` partial and `app.css` | `FindUnimportedPolyglotModules` and `EvaluatePackageFanOutViolations` scan tracked `.css` files | Orphan basename and `LOC > MaxStylesheetFileLOC` (`1200`) flagged; `@import` partial passes | `FAIL` | `Cell 1.1 (max_file_loc)` and `Cell 6.3 (canonical_singularity)` enforce stylesheet ceiling and reachability |
 | `TC-TS-35` | `polyglot` | Packed struct, 4-param sig, 3-key literal, `a(); b()`, or 2-prop CSS | `ScanHorizontalPacking` and baseline diff filter scan non-test lines | Net-new packed lines fail; getters and `@keyframes` pass | `FAIL` | `Cell 1.1 (cognitive_debt)` blocks horizontal newline-golfing |
+| `TC-XRAY-11` | `go` | Package repeating literal `>10` times with clean functions | `ScanRepository` attributes cluster to top file `XrayHotspot.Reasons` | `MagicStringGroups == 1` and `Hotspots` names literal | `PASS` | X-Ray surfaces concrete hotspots on non-zero cluster debt |
 
 ---
 
