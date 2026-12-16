@@ -39,7 +39,7 @@
   "init.flag.local": "Zarejestruj pliki Nomos w .git/info/exclude dla lokalnej próby bez śladu w repozytorium",
   "init.flag.strict": "Wymuś strict_mode: true bez automatycznego łagodzenia baseline",
   "init.flag.ci": "Wygeneruj offline workflow GitHub Actions i GitLab CI uruchamiające nomos verify",
-  "init.flag.agents": "Lista docelowych agentów rozdzielona przecinkami (claude, cursor, opencode, gemini, agy lub all)",
+  "init.flag.agents": "Lista docelowych agentów rozdzielona przecinkami (claude, cursor, opencode, gemini, agy, vscode, codex, windsurf lub all)",
   "xray.short": "Skanuj kondycję repozytorium, punkty zapalne i dług AI (0 zapisów)",
   "xray.flag.diff": "Ogranicz skanowanie X-Ray do plików dodanych lub zmodyfikowanych od podanego ref Git oraz nieśledzonych",
   "xray.flag.functions": "Wyświetl zwartą tabelę złożoności funkcji (cognitive, cyclomatic, nesting, npath, exits, wrappers)",
