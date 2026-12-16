@@ -2,6 +2,8 @@
 package config
 
 import (
+	"fmt"
+	"path"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -308,4 +310,89 @@ func IntentTwinModeRank(mode string) (int, bool) {
 	default:
 		return -1, false
 	}
+}
+
+// EffectiveControlPlaneLock returns normalized control_plane_lock, defaulting to deny in strict_mode and ask otherwise (@intent: #BoundaryConfig).
+func (b *BoundaryConfig) EffectiveControlPlaneLock(strictMode bool) string {
+	if b != nil {
+		if norm := strings.ToLower(strings.TrimSpace(b.ControlPlaneLock)); norm != "" {
+			return norm
+		}
+	}
+	if strictMode {
+		return ControlPlaneLockDeny
+	}
+	return ControlPlaneLockAsk
+}
+
+var (
+	controlPlaneLockRanks = map[string]int{
+		ControlPlaneLockOff:  0,
+		ControlPlaneLockAsk:  1,
+		ControlPlaneLockDeny: 2,
+	}
+	gitIngressModeRanks = map[string]int{
+		GitIngressModeOff:        0,
+		GitIngressModeWarn:       1,
+		GitIngressModeQuarantine: 2,
+	}
+)
+
+func lookupOptionalModeRank(mode string, table map[string]int) (int, bool) {
+	norm := strings.ToLower(strings.TrimSpace(mode))
+	if norm == "" {
+		return -1, true
+	}
+	rank, ok := table[norm]
+	if !ok {
+		return -1, false
+	}
+	return rank, true
+}
+
+// ControlPlaneLockRank returns strictness rank (0=off, 1=ask, 2=deny) and validity (@intent: #BoundaryConfig).
+func ControlPlaneLockRank(mode string) (int, bool) {
+	return lookupOptionalModeRank(mode, controlPlaneLockRanks)
+}
+
+// EffectiveGitIngressMode returns normalized git_ingress_mode, defaulting to warn (@intent: #BoundaryConfig).
+func (b *BoundaryConfig) EffectiveGitIngressMode() string {
+	if b != nil {
+		if norm := strings.ToLower(strings.TrimSpace(b.GitIngressMode)); norm != "" {
+			return norm
+		}
+	}
+	return GitIngressModeWarn
+}
+
+// GitIngressModeRank returns strictness rank (0=off, 1=warn, 2=quarantine) and validity (@intent: #BoundaryConfig).
+func GitIngressModeRank(mode string) (int, bool) {
+	return lookupOptionalModeRank(mode, gitIngressModeRanks)
+}
+
+// ValidatePinnedAgentConfigs validates workspace-relative paths and lowercase 64-hex SHA-256 digests (@intent: #BoundaryConfig).
+func ValidatePinnedAgentConfigs(pins map[string]string) error {
+	for rawPath, rawDigest := range pins {
+		clean := path.Clean(strings.ReplaceAll(strings.TrimSpace(rawPath), "\\", "/"))
+		if clean == "" || clean == "." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "..") || strings.Contains(clean, "/../") {
+			return fmt.Errorf("pinned_agent_configs key %q must be a clean workspace-relative path", rawPath)
+		}
+		if !isLowerHexSHA256(strings.TrimSpace(rawDigest)) {
+			return fmt.Errorf("pinned_agent_configs[%q] must be a 64-character lowercase hex SHA-256 digest", rawPath)
+		}
+	}
+	return nil
+}
+
+func isLowerHexSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }

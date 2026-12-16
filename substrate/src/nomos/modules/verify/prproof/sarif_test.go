@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
@@ -125,5 +126,27 @@ func TestFromVerifyReport_MapsGateFailureLocations(t *testing.T) {
 	first := res.Locations[0].PhysicalLocation
 	if first.ArtifactLocation.URI != "substrate/cli/foo.go" || first.Region == nil || first.Region.StartLine != 42 {
 		t.Fatalf("unexpected first SARIF physicalLocation: %+v", first)
+	}
+}
+
+func TestSarifFromXrayReport_IncludesAgentIngressFindings(t *testing.T) {
+	rep := &xray.XrayReport{
+		AgentIngressIssues: []agentingress.AgentIngressFinding{
+			{
+				RuleID:  agentingress.RuleCITrap,
+				File:    ".github/workflows/ai.yml",
+				Line:    9,
+				Summary: "PromptPwnd untrusted event interpolation",
+				Remedy:  "sanitize event body",
+			},
+		},
+	}
+	log := SarifFromXrayReport(rep, "4.49.1")
+	if len(log.Runs) != 1 || len(log.Runs[0].Results) != 1 {
+		t.Fatalf("expected 1 agent ingress SARIF result, got %+v", log)
+	}
+	got := log.Runs[0].Results[0]
+	if got.RuleID != agentingress.RuleCITrap || got.Level != "error" || got.Locations[0].PhysicalLocation.Region.StartLine != 9 {
+		t.Fatalf("unexpected agent ingress SARIF result: %+v", got)
 	}
 }

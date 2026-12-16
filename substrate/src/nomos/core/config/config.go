@@ -24,6 +24,20 @@ const (
 	// EgressModeAllowlist restricts outbound agent HTTP/HTTPS egress to AllowedEgressDomains.
 	EgressModeAllowlist = "allowlist"
 
+	// ControlPlaneLockAsk requires operator approval before an agent mutates control-plane configs (default in Branch Guard).
+	ControlPlaneLockAsk = "ask"
+	// ControlPlaneLockDeny hard-denies agent mutations targeting control-plane configs (default in strict_mode and SUB-* worktrees).
+	ControlPlaneLockDeny = "deny"
+	// ControlPlaneLockOff disables the PreToolUse control-plane self-escalation lock.
+	ControlPlaneLockOff = "off"
+
+	// GitIngressModeWarn emits a terminal quarantine banner and ShieldEvent on poisoned git pull/checkout (default).
+	GitIngressModeWarn = "warn"
+	// GitIngressModeQuarantine neutralizes unpinned auto-exec manifests into .tmp/nomos-quarantine on pull/checkout.
+	GitIngressModeQuarantine = "quarantine"
+	// GitIngressModeOff disables post-merge and post-checkout git-ingress scans.
+	GitIngressModeOff = "off"
+
 	// PolyglotPresetOpenAPI verifies OpenAPI/Swagger routes and component schemas against TS, Go, and Python consumers.
 	PolyglotPresetOpenAPI = "openapi-consumer"
 	// PolyglotPresetSQLModel verifies SQL DDL table columns against Go, Python, and TypeScript models and queries.
@@ -79,6 +93,9 @@ type BoundaryConfig struct {
 	BlockedEgressDomains []string                `yaml:"blocked_egress_domains,omitempty" json:"blocked_egress_domains,omitempty"`
 	CredentialReadMode   string                  `yaml:"credential_read_mode,omitempty" json:"credential_read_mode,omitempty"`
 	BlockedReadPaths     []string                `yaml:"blocked_read_paths,omitempty" json:"blocked_read_paths,omitempty"`
+	ControlPlaneLock     string                  `yaml:"control_plane_lock,omitempty" json:"control_plane_lock,omitempty"`
+	GitIngressMode       string                  `yaml:"git_ingress_mode,omitempty" json:"git_ingress_mode,omitempty"`
+	PinnedAgentConfigs   map[string]string       `yaml:"pinned_agent_configs,omitempty" json:"pinned_agent_configs,omitempty"`
 }
 
 // EffectiveEgressMode returns normalized egress_mode, defaulting to "standard" (@intent: #BoundaryConfig).

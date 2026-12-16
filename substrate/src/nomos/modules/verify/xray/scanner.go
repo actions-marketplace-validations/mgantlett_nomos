@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -307,6 +308,7 @@ func finalizeScanReport(absRoot string, topLimit int, start time.Time, acc *scan
 	acc.report.NeverCoverage = ScanNeverCoverage(absRoot)
 	acc.report.InstructionDrift = ScanInstructionDrift(absRoot, nil, nil)
 	acc.report.DependencyLeverage = ScanDependencyLeverage(absRoot, sourcePaths)
+	acc.report.AgentIngressIssues = evaluateXrayAgentIngress(absRoot)
 	acc.report.BaselineEnvelope.ObservedInstructionDrift = intPtr(instructionDriftTotal(acc.report.InstructionDrift))
 	acc.report.BaselineEnvelope.ObservedUntrackedWorkarounds = intPtr(acc.report.UntrackedWorkarounds)
 	applyTopologyMetrics(absRoot, acc)
@@ -333,4 +335,19 @@ func nonTestSourcePaths(sources map[string][]byte) []string {
 		paths = append(paths, rel)
 	}
 	return paths
+}
+
+func evaluateXrayAgentIngress(absRoot string) []agentingress.AgentIngressFinding {
+	var explicitPins, baselinePins map[string]string
+	strictMode := false
+	if cfg, err := config.LoadConfig(absRoot); err == nil && cfg != nil {
+		explicitPins = cfg.Governance.Boundary.PinnedAgentConfigs
+		strictMode = cfg.Governance.QualityGates.StrictMode
+	}
+	if !strictMode {
+		if manifest, err := LoadBaselineManifest(absRoot); err == nil && manifest != nil {
+			baselinePins = manifest.PinnedAgentConfigs
+		}
+	}
+	return agentingress.EvaluateWorkspace(absRoot, explicitPins, baselinePins)
 }

@@ -114,6 +114,8 @@ var stringEnumMetadata = map[string]stringEnumSpec{
 	"coverage_mode":        {enum: []string{CoverageModeOff, CoverageModeArtifact, CoverageModeLive}, def: CoverageModeLive},
 	"egress_mode":          {enum: []string{EgressModeStandard, EgressModeOffline, EgressModeAllowlist}, def: EgressModeStandard},
 	"credential_read_mode": {enum: []string{CredentialReadModeHostDeny, CredentialReadModeStrict, CredentialReadModeTaintOnly}, def: CredentialReadModeHostDeny},
+	"control_plane_lock":   {enum: []string{ControlPlaneLockAsk, ControlPlaneLockDeny, ControlPlaneLockOff}},
+	"git_ingress_mode":     {enum: []string{GitIngressModeWarn, GitIngressModeQuarantine, GitIngressModeOff}, def: GitIngressModeWarn},
 	"isolation_mode":       {enum: []string{IsolationModeWorktree, IsolationModeBranch}, def: IsolationModeWorktree},
 	"mode":                 {enum: []string{CoordinationModeLocal, CoordinationModeDistributed}, def: CoordinationModeLocal},
 	"remote":               {def: DefaultCoordinationRemote},
@@ -164,6 +166,8 @@ func reflectMapSchema(ft reflect.Type, fieldName string) *JSONSchemaNode {
 	pattern := "^[a-z0-9_]+$"
 	if fieldName == "probe_severities" {
 		valNode.Enum = []string{ProbeSeverityError, ProbeSeverityWarn}
+	} else if fieldName == "pinned_agent_configs" {
+		pattern = "^[A-Za-z0-9_./-]+$"
 	}
 	return &JSONSchemaNode{
 		Type:                 "object",

@@ -124,8 +124,33 @@ func SarifFromXrayReport(rep *xray.XrayReport, version string) *SarifLog {
 				Locations: []SarifLocation{newSarifLocation(hs.File, 1)},
 			})
 		}
+		rules, results = appendAgentIngressSarif(rep, rules, results)
 	}
 	return buildSarifLog(version, rules, results)
+}
+
+func appendAgentIngressSarif(rep *xray.XrayReport, rules []SarifRule, results []SarifResult) ([]SarifRule, []SarifResult) {
+	if rep == nil || len(rep.AgentIngressIssues) == 0 {
+		return rules, results
+	}
+	seenRule := make(map[string]bool)
+	for _, f := range rep.AgentIngressIssues {
+		if !seenRule[f.RuleID] {
+			seenRule[f.RuleID] = true
+			rules = append(rules, SarifRule{
+				ID:               f.RuleID,
+				Name:             "NomosAgentIngress",
+				ShortDescription: SarifMessage{Text: "Law 7 AI coding-agent supply-chain ingress hazard"},
+			})
+		}
+		results = append(results, SarifResult{
+			RuleID:    f.RuleID,
+			Level:     "error",
+			Message:   SarifMessage{Text: fmt.Sprintf("%s (%s)", f.Summary, f.Remedy)},
+			Locations: []SarifLocation{newSarifLocation(f.File, max(1, f.Line))},
+		})
+	}
+	return rules, results
 }
 
 func xrayHotspotSarifLevel(hs xray.XrayHotspot) string {
