@@ -507,6 +507,7 @@ type XrayReport struct {
 }
 
 // Active AgentIngressIssues apply a deterministic supply-chain penalty to HangoverScore so infected repositories cannot receive Grade A.
+// ExecuteGoTestWithCoverage enforces a 240s Go toolchain coverage gate timeout (goToolchainTimeout) for cold full-tree cleanroom suites.
 
 // XrayBaselineManifest persists trunk-pinned Day-0 structural debt bounds in nomos.baseline.json (#XrayBaselineManifest).
 type XrayBaselineManifest struct {
