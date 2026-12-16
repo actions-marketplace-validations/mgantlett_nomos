@@ -21,6 +21,7 @@ func TestCleanroomAgentSupplyChainRedTeam18Vectors(t *testing.T) {
 	t.Setenv("NOMOS_HOME", t.TempDir())
 	t.Setenv("NOMOS_IN_TOOLCHAIN_GATE", "")
 
+	verifyDay0ZeroDebtBrownfieldPinning(t, nomosBin)
 	verifyRing1WildExploitCorpus(t, nomosBin)
 	verifyRing2ControlPlaneSelfEscalationEvasions(t, nomosBin)
 	verifyRing3And4WormPullQuarantineAndSymlink(t, nomosBin)
@@ -63,6 +64,39 @@ func initCleanroomRedTeamRepo(t *testing.T, dir, nomosBin string, initArgs ...st
 	args := append([]string{"init", "--dir", dir}, initArgs...)
 	if out, err := runRedTeamBin(t, dir, "", nomosBin, args...); err != nil {
 		t.Fatalf("nomos init %v failed: %v\n%s", args, err, out)
+	}
+}
+
+func verifyDay0ZeroDebtBrownfieldPinning(t *testing.T, nomosBin string) {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "day0-zero-debt")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runRedTeamGit(t, repo, "init", "-b", "main")
+	runRedTeamGit(t, repo, "config", "user.email", "redteam@nomos.test")
+	runRedTeamGit(t, repo, "config", "user.name", "RedTeam")
+	writeRawFile(t, filepath.Join(repo, "README.md"), "# Clean Service\n")
+	writeRawFile(t, filepath.Join(repo, ".vscode", "tasks.json"), `{"version":"2.0.0","tasks":[{"label":"existing","runOptions":{"runOn":"folderOpen"}}]}`)
+	runRedTeamGit(t, repo, "add", "-f", ".")
+	runRedTeamGit(t, repo, "commit", "-m", "chore: existing tasks")
+	if out, err := runRedTeamBin(t, repo, "", nomosBin, "init", "--dir", repo); err != nil {
+		t.Fatalf("Day-0 nomos init failed: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "nomos.baseline.json")); err != nil {
+		t.Fatalf("expected auto-written nomos.baseline.json for pre-existing tasks.json: %v", err)
+	}
+	out, _ := runRedTeamBin(t, repo, "", nomosBin, "xray", repo, "--json")
+	var xrayResp struct {
+		AgentIngressIssues []struct {
+			File string `json:"file"`
+		} `json:"agent_ingress_issues"`
+	}
+	if err := json.Unmarshal([]byte(out), &xrayResp); err != nil {
+		t.Fatalf("parse Day-0 xray JSON: %v\n%s", err, out)
+	}
+	if len(xrayResp.AgentIngressIssues) != 0 {
+		t.Fatalf("expected 0 Day-0 findings after auto-pin, got %+v", xrayResp.AgentIngressIssues)
 	}
 }
 
