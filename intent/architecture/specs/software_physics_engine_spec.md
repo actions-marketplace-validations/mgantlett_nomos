@@ -403,6 +403,37 @@ type SessionDatasetRecord struct {
 ```
 
 ```go
+package scorecard
+
+// AgentDisciplineRow summarizes repo-local verification yield and shortcut catches for one coding agent (#AgentDisciplineRow).
+type AgentDisciplineRow struct {
+	Agent             string  `json:"agent"`
+	DisplayName       string  `json:"display_name"`
+	Sessions          int     `json:"sessions"`
+	VerifyRuns        int     `json:"verify_runs"`
+	FirstPassVerifies int     `json:"first_pass_verifies"`
+	FirstPassYieldPct float64 `json:"first_pass_yield_pct"`
+	MeanCyclesToGreen float64 `json:"mean_cycles_to_green"`
+	ShimInterceptions int     `json:"shim_interceptions"`
+	ShortcutsBlocked  int     `json:"shortcuts_blocked"`
+	VerifiedCommits   int     `json:"verified_commits"`
+	MnemeDeflections  int     `json:"mneme_deflections"`
+	DisciplineScore   int     `json:"discipline_score"`
+}
+
+// AgentDisciplineScorecard aggregates repo-local per-agent discipline telemetry for bake-off cards (#AgentDisciplineScorecard).
+type AgentDisciplineScorecard struct {
+	RepoID              string               `json:"repo_id"`
+	TotalSessions       int                  `json:"total_sessions"`
+	TotalVerifyRuns     int                  `json:"total_verify_runs"`
+	TotalShimCatches    int                  `json:"total_shim_catches"`
+	TotalBlocked        int                  `json:"total_blocked"`
+	OverallFirstPassPct float64              `json:"overall_first_pass_pct"`
+	Agents              []AgentDisciplineRow `json:"agents"`
+}
+```
+
+```go
 package telemetry
 
 // CapabilityMetrics represents the persisted invocation metrics for a capability (#CapabilityMetrics).
@@ -540,12 +571,15 @@ type PackageTestReceipt struct {
 | `TC-PHY-08` | Package Merkle Test Cache | Upstream internal import mutated while leaf package stays untouched | Recomputes downstream importer and skips unrelated packages |
 | `TC-PHY-09` | Phase-Tiered Suite Execution | `EDIT`-phase `-short` run vs `REVIEW`/`SYNC` full run | `EDIT` short runs never write full Merkle receipts |
 | `TC-PHY-10` | Federated Sibling Consumer Radar | Exported Go package, script, or template path changed with `federated_consumers` active | Emits `#FederatedConsumerSignal` warnings within `2s` deadline |
+| `TC-SCORE-01` | Per-Agent Discipline Aggregation | `BuildRepoScorecard` across `claude`, `agy`, `cursor`, `opencode`, `gemini`, `codex` | `PASS` (Computes first-pass yield, cycles-to-green, shim catches, and rank) |
+| `TC-SCORE-02` | Shield & Session Telemetry Join | Hook ledger sessions merged with `shield_events` per-agent breakdown | `PASS` (Combines verify cycles, anti-cheat shims, and verified commits) |
+| `TC-SCORE-03` | Bake-Off Card Renderers | `FormatTerminal`, `FormatSVG`, and `nomos session scorecard` flags | `PASS` (Emits aligned table, JSON, and standalone dark-slate SVG card) |
 
 ---
 
 ## 6. Cross-Plane Traceability & DoD Verification
 
-1. **Compiled Physics SSoT**: `substrate/cli/physics.go` and `substrate/src/nomos/modules/mtpo/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, and `VerifySyncSerializability`.
+1. **Compiled Physics SSoT**: `substrate/cli/physics.go`, `substrate/src/nomos/modules/mtpo/`, and `substrate/src/nomos/modules/session/scorecard/` enforce `WorktreeHull`, `CollisionVector`, `MTPOLedgerEntry`, `VerifySyncSerializability`, `AgentDisciplineRow`, and `AgentDisciplineScorecard` (`INT-2712` / `SUB-4655`).
 2. **Cohesive Verify & CLI Boundaries**: `vscope` centralizes `ResolveTargetRoot` and `NewGateOutcome`, `intentlint` owns twin-surface and obligation checks, `sensorsummary` hosts `EvaluateFastFileRadar`, and `taskcmd`/`initcmd` encapsulate subcommand execution.
 3. **Enforcing 7x3 Matrix Cells**: Verified continuously by `Cell 1.1 (complexity / max_file_loc / package_mass / cognitive_debt / structural_clones / design_slop)`, `Cell 3.2 (hermetic_worktree)`, `Cell 3.3 (release_receipt)`, and `Cell 4.2 (contract_parity)`.
 4. **Deterministic Gate Execution**: Run `nomos verify` to pass all registered Definition of Done quality gates across the 21 Invariant Cells with exit code `0`.

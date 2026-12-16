@@ -342,12 +342,14 @@ $$\text{Score} = (0.75 \times \text{CosineSimilarity} + 0.25 \times \text{Lexica
 | `TC-SHIELD-02` | Shield summary aggregation | `QueryShieldSummary(repoRoot)` | Returns lifetime, 7-day, 30-day blocks, deflections, categories, commits, and lessons. |
 | `TC-SHIELD-03` | Branch catch watermark reset | `QueryBranchShieldCatches` before and after `verified_commit` | Counts branch shortcut catches (excluding deflections) since last commit; resets to `0`. |
 | `TC-SHIELD-04` | First-pass Mneme deflection | Clean worktree verify after recalled pitfalls with 0 catches | Records `mneme_deflection` once per worktree without inflating `shortcuts_blocked`. |
+| `TC-SCORE-01` | Per-agent shield attribution | `RecordShieldEventForAgent` and `QueryAgentShieldBreakdown` with `agent_type` column | Migrates `shield_events` and aggregates per-agent blocks, shims, and commits. |
+| `TC-SCORE-02` | Ambient agent vendor resolution | `ResolveAmbientAgentVendor` and `nomos://scorecard` MCP resource read | Resolves agent vendor env markers and serves scorecard JSON read-only. |
 
 ---
 
 ## 7. Cross-Plane Traceability & DoD Verification
 
-- **Intent Lineage**: `INT-735`, `INT-855`, `INT-899`, `INT-926`, `INT-927`, `INT-1944`, `INT-1956`, `INT-1962`, `INT-1984`, `INT-2055`, `INT-2192`, `INT-2206`, `INT-2208`, `INT-2260`, `INT-2294`, `INT-2378`, `INT-2708`.
-- **Substrate SSoT**: `SUB-1213`, `SUB-1524`, `SUB-1680`, `SUB-2157`, `SUB-2203`, `SUB-2211`, `SUB-2279`, `SUB-3099`, `SUB-3383`, `SUB-3404`, `SUB-3407`, `SUB-3533`, `SUB-3851`, `SUB-4009`, `SUB-4651` (`substrate/src/nomos/modules/mem/*.go`, `substrate/src/nomos/modules/verify/fast_radar.go`, `substrate/cli/maintenance_hook.go`, `substrate/cli/inspectcmd/cmd_mem.go`, `substrate/cli/inspectcmd/cmd_mem_dismiss.go`).
+- **Intent Lineage**: `INT-735`, `INT-855`, `INT-899`, `INT-926`, `INT-927`, `INT-1944`, `INT-1956`, `INT-1962`, `INT-1984`, `INT-2055`, `INT-2192`, `INT-2206`, `INT-2208`, `INT-2260`, `INT-2294`, `INT-2378`, `INT-2708`, `INT-2712`.
+- **Substrate SSoT**: `SUB-1213`, `SUB-1524`, `SUB-1680`, `SUB-2157`, `SUB-2203`, `SUB-2211`, `SUB-2279`, `SUB-3099`, `SUB-3383`, `SUB-3404`, `SUB-3407`, `SUB-3533`, `SUB-3851`, `SUB-4009`, `SUB-4651`, `SUB-4655` (`substrate/src/nomos/modules/mem/*.go`, `substrate/src/nomos/modules/session/scorecard/*.go`, `substrate/src/nomos/modules/verify/fast_radar.go`, `substrate/cli/maintenance_hook.go`, `substrate/cli/inspectcmd/cmd_mem.go`, `substrate/cli/inspectcmd/cmd_mem_dismiss.go`).
 - **Canonical 7x3 Matrix Coordinates**: `Cell 1.1 (boundary)`, `Cell 4.1 (intent_traceability)`, `Cell 6.2 (zero_alias)`.
 - **Deterministic Verification**: `nomos verify` executes unit tests across `substrate/src/nomos/modules/mem/` and validates Database Encapsulation and CLI zero-alias invariants with exit code `0`.
