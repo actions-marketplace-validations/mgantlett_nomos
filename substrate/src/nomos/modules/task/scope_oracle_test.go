@@ -132,6 +132,34 @@ func TestEvaluateTaskWritePolicy_AskFirstDenylistAndRoles(t *testing.T) {
 	}
 }
 
+// @verifies TC-ASC-07
+func TestASC07WorktreeControlPlaneSubDenyVsIntAndNarrowScope(t *testing.T) {
+	repo := t.TempDir()
+	unscopedSub := &TaskRecord{Key: "SUB-77", Plane: "substrate"}
+	broadSub := &TaskRecord{Key: "SUB-78", Plane: "substrate", ScopePaths: []string{"**"}}
+	docsSub := &TaskRecord{Key: "SUB-79", Plane: "substrate", Role: RoleDocs}
+	narrowSub := &TaskRecord{Key: "SUB-80", Plane: "substrate", ScopePaths: []string{".github/workflows/**"}}
+	intentRec := &TaskRecord{Key: "INT-77", Plane: "intent"}
+
+	for _, rel := range []string{".vscode/settings.json", ".cursor/mcp.json", "AGENTS.md", "CLAUDE.md", ".github/workflows/ci.yml"} {
+		if v := EvaluateTaskWritePolicy(repo, "SUB-77", rel, unscopedSub, nil, nil); v.Decision != WriteDecisionDeny {
+			t.Fatalf("expected unscoped SUB-* to deny %s, got %+v", rel, v)
+		}
+		if v := EvaluateTaskWritePolicy(repo, "SUB-78", rel, broadSub, nil, nil); v.Decision != WriteDecisionDeny {
+			t.Fatalf("expected broad-wildcard SUB-* to deny %s, got %+v", rel, v)
+		}
+		if v := EvaluateTaskWritePolicy(repo, "INT-77", rel, intentRec, nil, nil); v.Decision != WriteDecisionAllow {
+			t.Fatalf("expected INT-* to allow %s, got %+v", rel, v)
+		}
+	}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-79", "AGENTS.md", docsSub, nil, nil); v.Decision != WriteDecisionDeny {
+		t.Fatalf("expected SUB-* docs role to deny AGENTS.md, got %+v", v)
+	}
+	if v := EvaluateTaskWritePolicy(repo, "SUB-80", ".github/workflows/ci.yml", narrowSub, nil, nil); v.Decision != WriteDecisionAllow {
+		t.Fatalf("expected explicit narrow control-plane scope to allow .github/workflows/ci.yml, got %+v", v)
+	}
+}
+
 func writeScopeFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	full := filepath.Join(root, filepath.FromSlash(rel))

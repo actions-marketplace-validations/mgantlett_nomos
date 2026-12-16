@@ -81,10 +81,14 @@ func evaluateShellWriteFenceGuard(cmdLine, baseCwd string) shellguard.HookDecisi
 	var pendingAsk shellguard.HookDecision
 	for _, rawTarget := range shellguard.ExtractShellMutationTargets(cmdLine) {
 		resolved := shellguard.NormalizeCanonicalPath(rawTarget, baseCwd)
-		if !isPermittedWorktreePath(resolved, baseCwd) {
+		var dec shellguard.HookDecision
+		if isPermittedWorktreePath(resolved, baseCwd) {
+			dec = evaluateWorktreeTaskWriteFence(resolved)
+		} else if repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(resolved); isBranch {
+			dec = evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch, cfg)
+		} else {
 			continue
 		}
-		dec := evaluateWorktreeTaskWriteFence(resolved)
 		if dec.Decision == hookDecisionDeny {
 			return dec
 		}

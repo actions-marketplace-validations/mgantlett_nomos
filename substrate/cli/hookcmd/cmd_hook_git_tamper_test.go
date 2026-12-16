@@ -64,7 +64,7 @@ func TestPreToolAllowsNonDotGitRepositoryFiles(t *testing.T) {
 		t.Fatalf("checkout feat branch failed: %v\n%s", err, string(out))
 	}
 
-	for _, rel := range []string{"app.go", ".gitignore", ".github/workflows/ci.yml"} {
+	for _, rel := range []string{"app.go", ".gitignore", ".github/PULL_REQUEST_TEMPLATE.md"} {
 		p := &shellguard.HookPayload{ToolName: "Edit", TargetFile: rel, Cwd: repoDir}
 		if dec := EvaluatePreToolHook(p, ""); dec.Decision != hookDecisionAllow {
 			t.Fatalf("expected allow for benign target %q, got %+v", rel, dec)

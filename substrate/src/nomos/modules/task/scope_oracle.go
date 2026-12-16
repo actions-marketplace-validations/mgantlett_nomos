@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
@@ -73,6 +75,9 @@ func evaluateHardWriteDeny(wtRoot, upperKey, cleanRel string, rec *TaskRecord, i
 	if strings.HasPrefix(upperKey, "SUB-") && matchesAnyScopeGlob(cleanRel, immutableTestPaths) {
 		return fmt.Sprintf("Immutable Verification Oracle Violation (Law 2 & Law 7): '%s' matches governance.quality_gates.immutable_test_paths", cleanRel)
 	}
+	if deny := evaluateSubControlPlaneWriteDeny(wtRoot, upperKey, cleanRel, rec); deny != "" {
+		return deny
+	}
 	if rec == nil {
 		return ""
 	}
@@ -119,6 +124,52 @@ func isDocsRelPath(relPath string) bool {
 	}
 	ext := path.Ext(lower)
 	return ext == ".md" || ext == ".mdx" || ext == ".rst" || ext == ".txt"
+}
+
+func evaluateSubControlPlaneWriteDeny(wtRoot, upperKey, cleanRel string, rec *TaskRecord) string {
+	if !strings.HasPrefix(upperKey, "SUB-") || !agentingress.IsAgentControlPlaneRelPath(cleanRel) || isControlPlaneLockOff(wtRoot) {
+		return ""
+	}
+	if rec != nil && strings.EqualFold(strings.TrimSpace(rec.Role), RoleDocs) {
+		return fmt.Sprintf("Control-Plane Self-Escalation Lock (ASC-LOCK-01, Law 7): SUB-* docs-role task %s cannot modify agent instruction or control-plane path '%s'", upperKey, cleanRel)
+	}
+	if rec != nil && hasExplicitNarrowControlPlaneScope(cleanRel, rec.ScopePaths) {
+		return ""
+	}
+	return fmt.Sprintf("Control-Plane Self-Escalation Lock (ASC-LOCK-01, Law 7): SUB-* task %s cannot modify agent control-plane path '%s'; use an INT-* task or declare an explicit narrow control-plane scope path", upperKey, cleanRel)
+}
+
+func isControlPlaneLockOff(wtRoot string) bool {
+	if strings.TrimSpace(wtRoot) == "" {
+		return false
+	}
+	cfg, err := config.LoadConfig(wtRoot)
+	if err != nil || cfg == nil {
+		return false
+	}
+	return cfg.Governance.Boundary.EffectiveControlPlaneLock(cfg.Governance.QualityGates.StrictMode) == config.ControlPlaneLockOff
+}
+
+var narrowControlPlaneDirPrefixes = map[string]bool{
+	".claude": true, ".cursor": true, ".vscode": true, ".codex": true,
+	".windsurf": true, ".opencode": true, ".devcontainer": true,
+	".github/workflows": true, ".github/hooks": true,
+	path.Join(".gemini", "hooks"): true, path.Join(".agents", "skills"): true,
+}
+
+func hasExplicitNarrowControlPlaneScope(cleanRel string, scopePaths []string) bool {
+	for _, raw := range scopePaths {
+		norm := normalizeScopeRelPath(raw)
+		if norm == "" || norm == "*" || norm == "**" || !matchesAnyScopeGlob(cleanRel, []string{norm}) {
+			continue
+		}
+		trimmed := strings.TrimSuffix(strings.TrimSuffix(norm, "/**"), "/*")
+		lowerTrimmed := strings.ToLower(trimmed)
+		if agentingress.IsAgentControlPlaneRelPath(lowerTrimmed) || narrowControlPlaneDirPrefixes[lowerTrimmed] {
+			return true
+		}
+	}
+	return false
 }
 
 // EvaluateTaskWriteBoundaries enforces hard Never write boundaries (immutable_test_paths,
