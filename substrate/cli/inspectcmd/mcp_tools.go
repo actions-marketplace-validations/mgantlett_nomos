@@ -106,12 +106,20 @@ func buildCoreSessionToolDescriptors(dirProp map[string]any) []MCPToolDescriptor
 		newReadOnlyTool(
 			"nomos_status",
 			"Inspect Workspace & Database Health Status",
-			"Return a concise snapshot of workspace lifecycle phase, active Git branch, SQLite ledger health, and aggregate task counts. "+
-				"Use when checking overall host/database readiness or current branch state. Do NOT use when requesting full JIT phase playbooks (use nomos_handshake instead) or scanning code debt (use nomos_xray instead).",
+			"Return a concise snapshot of workspace lifecycle phase, active Git branch, SQLite ledger health, Shield effectiveness counters, and aggregate task counts. "+
+				"Use when checking overall host/database readiness, Shield saves, or current branch state. Do NOT use when requesting full JIT phase playbooks (use nomos_handshake instead) or scanning code debt (use nomos_xray instead).",
 			map[string]any{}, nil,
 			objectSchema(map[string]any{
 				"phase":  stringProp("Current workspace lifecycle phase."),
 				"branch": stringProp("Current Git branch name."),
+				"shield": objectSchema(map[string]any{
+					"shortcuts_blocked":    intProp("Lifetime pre-trunk shortcuts intercepted."),
+					"blocked_last_7_days":  intProp("Shortcuts intercepted in the last 7 days."),
+					"blocked_last_30_days": intProp("Shortcuts intercepted in the last 30 days."),
+					"mneme_deflections":    intProp("First-pass clean verifications after recalled pitfalls."),
+					"verified_commits":     intProp("Verified commits and task sync releases."),
+					"distilled_lessons":    intProp("Active distilled Mneme pitfalls and patterns."),
+				}, nil),
 			}, nil),
 		),
 	}

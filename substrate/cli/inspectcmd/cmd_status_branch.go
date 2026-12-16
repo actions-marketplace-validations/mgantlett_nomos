@@ -2,7 +2,9 @@ package inspectcmd
 
 import (
 	"fmt"
+	"html"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -242,4 +244,51 @@ func formatGraduationLadder(currentRung int) string {
 		}
 	}
 	return strings.Join(parts, tui.UiMutedStyle.Render(" -> "))
+}
+
+func validateStatusOutputFlags(jsonOutput, badgeOutput, badgeSVGOutput bool) error {
+	count := 0
+	for _, set := range []bool{jsonOutput, badgeOutput, badgeSVGOutput} {
+		if set {
+			count++
+		}
+	}
+	if count > 1 {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine --json, --badge, and --badge-svg on nomos status").
+			WithRemedy("specify at most one output format (--json, --badge, or --badge-svg)")
+	}
+	return nil
+}
+
+func formatShieldBadgeValue(sum *mem.ShieldSummary) (string, string) {
+	if sum == nil || sum.ShortcutsBlocked == 0 {
+		return "active · 0 shortcuts", "#0ea5e9"
+	}
+	return fmt.Sprintf("%d shortcuts blocked", sum.ShortcutsBlocked), "#10b981"
+}
+
+// FormatShieldBadgeMarkdown returns a shareable Shields.io Markdown Shield effectiveness badge (#ShieldSummary).
+func FormatShieldBadgeMarkdown(sum *mem.ShieldSummary) string {
+	value, hexColor := formatShieldBadgeValue(sum)
+	encoded := url.PathEscape(strings.ReplaceAll(value, "-", "--"))
+	color := strings.TrimPrefix(hexColor, "#")
+	return fmt.Sprintf("[![Nomos Shield](https://img.shields.io/badge/Nomos_Shield-%s-%s?style=flat-square)](https://github.com/mgantlett/nomos)", encoded, color)
+}
+
+// FormatShieldBadgeSVG renders a deterministic standalone flat-square SVG Shield effectiveness badge (#ShieldSummary).
+func FormatShieldBadgeSVG(sum *mem.ShieldSummary) string {
+	label := "Nomos Shield"
+	value, color := formatShieldBadgeValue(sum)
+	leftW := 94
+	rightW := len(value)*7 + 16
+	totalW := leftW + rightW
+	leftCenter := leftW * 5
+	rightCenter := (leftW + rightW/2) * 10
+	escVal := html.EscapeString(value)
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="20" role="img" aria-label="%s: %s">`+
+		`<title>%s: %s</title>`+
+		`<g shape-rendering="crispEdges"><rect width="%d" height="20" fill="#1e293b"/><rect x="%d" width="%d" height="20" fill="%s"/></g>`+
+		`<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">`+
+		`<text x="%d" y="140" transform="scale(.1)">%s</text><text x="%d" y="140" transform="scale(.1)">%s</text></g></svg>`,
+		totalW, label, escVal, label, escVal, leftW, leftW, rightW, color, leftCenter, label, rightCenter, escVal)
 }

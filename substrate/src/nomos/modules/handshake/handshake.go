@@ -13,6 +13,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
@@ -47,6 +48,7 @@ type HandshakeEvent struct {
 	StaleObligations     []task.StaleSpecObligation `json:"stale_obligations,omitempty"`
 	StrictMode           bool                       `json:"strict_mode"`
 	BrownfieldTopology   *BrownfieldTopologyBrief   `json:"brownfield_topology,omitempty"`
+	Shield               *mem.ShieldSummary         `json:"shield,omitempty"`
 	AutoArmedSurfaces    []string                   `json:"auto_armed_surfaces,omitempty"`
 	NextActions          []types.ActionAffordance   `json:"next_actions,omitempty"`
 	DeprecatedTerms      map[string]string          `json:"deprecated_terms,omitempty"`
@@ -116,6 +118,7 @@ func SynthesizeDynamicHandshake(repoRoot string) (*HandshakeEvent, error) {
 		StaleObligations:     resolveHandshakeStaleObligations(primaryRoot),
 		StrictMode:           strictMode,
 		BrownfieldTopology:   bfTopology,
+		Shield:               queryHandshakeShieldSummary(primaryRoot),
 		NextActions:          nextActions,
 		Timestamp:            time.Now().UTC().Format(time.RFC3339),
 	}

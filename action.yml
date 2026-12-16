@@ -26,6 +26,26 @@ inputs:
     required: false
     default: ''
 
+outputs:
+  verdict:
+    description: 'Verification verdict (PASS or FAIL)'
+    value: ${{ steps.verify.outputs.verdict }}
+  gates-passed:
+    description: 'Number of deterministic DoD quality gates passed'
+    value: ${{ steps.verify.outputs.gates-passed }}
+  gates-total:
+    description: 'Total deterministic DoD quality gates evaluated'
+    value: ${{ steps.verify.outputs.gates-total }}
+  debt-delta:
+    description: 'X-Ray structural debt score delta relative to base-ref'
+    value: ${{ steps.verify.outputs.debt-delta }}
+  pre-review-catches:
+    description: 'Pre-review agent shortcuts intercepted and repaired on branch'
+    value: ${{ steps.verify.outputs.pre-review-catches }}
+  receipt-sha256:
+    description: 'Canonical SHA-256 digest of the sealed PRProofReceipt'
+    value: ${{ steps.verify.outputs.receipt-sha256 }}
+
 runs:
   using: 'composite'
   steps:
@@ -74,6 +94,7 @@ runs:
         echo "$BIN_DIR" >> "$GITHUB_PATH"
 
     - name: Execute Zero-Trust PR Verification & Seal Receipt
+      id: verify
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -98,12 +119,35 @@ runs:
         if [ "${INPUT_MUTATE_DIFF}" = "true" ]; then
           EXTRA_FLAGS+=(--mutate-diff)
         fi
+        RECEIPT_JSON="$RUNNER_TEMP/nomos-pr-receipt.json"
         VERIFY_EXIT=0
-        nomos verify --pr --base-ref "${INPUT_BASE_REF}" --pr-output "${INPUT_RECEIPT_PATH}" "${EXTRA_FLAGS[@]}" || VERIFY_EXIT=$?
+        nomos verify --pr --json --base-ref "${INPUT_BASE_REF}" --pr-output "${INPUT_RECEIPT_PATH}" "${EXTRA_FLAGS[@]}" > "${RECEIPT_JSON}" || VERIFY_EXIT=$?
+        if [ -f "${RECEIPT_JSON}" ] && [ -n "${GITHUB_OUTPUT:-}" ] && command -v python3 >/dev/null 2>&1; then
+          python3 - "${RECEIPT_JSON}" "${GITHUB_OUTPUT}" <<'PY' || true
+        import json, sys
+        with open(sys.argv[1], "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+        delta = (d.get("debt_delta") or {}).get("delta_score", 0)
+        rows = {
+            "verdict": "PASS" if d.get("passed") else "FAIL",
+            "gates-passed": str(d.get("gates_passed", 0)),
+            "gates-total": str(d.get("gates_total", 0)),
+            "debt-delta": str(delta),
+            "pre-review-catches": str(d.get("pre_review_catches", 0)),
+            "receipt-sha256": str(d.get("receipt_sha256", "")),
+        }
+        with open(sys.argv[2], "a", encoding="utf-8") as out:
+            for k, v in rows.items():
+                out.write(f"{k}={v}\n")
+        PY
+        fi
         if [ -n "${INPUT_SARIF_PATH}" ]; then
           nomos verify --sarif > "${INPUT_SARIF_PATH}" || true
         fi
-        if [ -f "${INPUT_RECEIPT_PATH}" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-          cat "${INPUT_RECEIPT_PATH}" >> "$GITHUB_STEP_SUMMARY"
+        if [ -f "${INPUT_RECEIPT_PATH}" ]; then
+          cat "${INPUT_RECEIPT_PATH}"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat "${INPUT_RECEIPT_PATH}" >> "$GITHUB_STEP_SUMMARY"
+          fi
         fi
         exit "${VERIFY_EXIT}"

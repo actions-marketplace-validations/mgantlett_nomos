@@ -165,3 +165,46 @@ func TestWorktreeStatus_PopulatesAndRendersShieldScoreAndDeflections(t *testing.
 		t.Fatalf("unexpected worktree StatusReport.Shield: %+v", r.Shield)
 	}
 }
+
+// @verifies TC-STATUS-BG-04
+func TestStatusCmd_ShieldBadgeMarkdownSVGAndFlagValidation(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(t.TempDir(), constants.FileMnemeDB))
+
+	wtRepo := workspace.InitHermeticGitRepo(t)
+	cfg := "project: badge-demo\ndefault_branch: main\ngovernance:\n  boundary:\n    enforce: true\n    isolation_mode: \"worktrees\"\n"
+	if err := os.WriteFile(filepath.Join(wtRepo, constants.FileNomosYAML), []byte(cfg), 0644); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+	mem.RecordShieldEvent(wtRepo, mem.ShieldCategoryAntiCheat, "AntiShimGate", "feature/SUB-9", "stub")
+	mem.RecordShieldEvent(wtRepo, mem.ShieldCategoryTrunkGuard, "BranchGuard", "main", "trunk")
+	t.Chdir(wtRepo)
+
+	mdCmd := NewStatusCmd()
+	var mdBuf bytes.Buffer
+	mdCmd.SetOut(&mdBuf)
+	mdCmd.SetArgs([]string{"--badge"})
+	if err := mdCmd.Execute(); err != nil {
+		t.Fatalf("nomos status --badge failed: %v", err)
+	}
+	if !strings.Contains(mdBuf.String(), "Nomos_Shield-2%20shortcuts%20blocked") {
+		t.Fatalf("TC-STATUS-BG-04: unexpected --badge output: %s", mdBuf.String())
+	}
+
+	svgCmd := NewStatusCmd()
+	var svgBuf bytes.Buffer
+	svgCmd.SetOut(&svgBuf)
+	svgCmd.SetArgs([]string{"--badge-svg"})
+	if err := svgCmd.Execute(); err != nil {
+		t.Fatalf("nomos status --badge-svg failed: %v", err)
+	}
+	if !strings.Contains(svgBuf.String(), "<svg") || !strings.Contains(svgBuf.String(), "2 shortcuts blocked") {
+		t.Fatalf("TC-STATUS-BG-04: unexpected --badge-svg output: %s", svgBuf.String())
+	}
+
+	badCmd := NewStatusCmd()
+	badCmd.SetArgs([]string{"--json", "--badge"})
+	if err := badCmd.Execute(); err == nil {
+		t.Fatalf("TC-STATUS-BG-04: expected error when combining --json and --badge")
+	}
+}

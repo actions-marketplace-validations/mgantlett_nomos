@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
 )
 
@@ -131,7 +132,9 @@ func resourceDescriptor(uri, name, title, desc, mime string) map[string]any {
 func listReadOnlyResources() []map[string]any {
 	return []map[string]any{
 		resourceDescriptor("nomos://status", "nomos-workspace-status", "Nomos Workspace Status & Wavefront",
-			"Current governance phase, active branch, database health, and unblocked task wavefront.", mimeJSON),
+			"Current governance phase, active branch, database health, Shield effectiveness, and unblocked task wavefront.", mimeJSON),
+		resourceDescriptor("nomos://shield", "nomos-shield-effectiveness", "Nomos Shield Effectiveness & Prevented-Entropy Ledger",
+			"Repository-scoped pre-trunk shortcut blocks (lifetime, 7d, 30d), Mneme pitfall deflections, verified commits, and active lessons.", mimeJSON),
 		resourceDescriptor("nomos://capabilities", "nomos-capabilities-catalog", "Nomos Quality Gates, Hooks & Directives Catalog",
 			"Authoritative JSON catalog of active quality gates, ambient hooks, engines, and directives.", mimeJSON),
 		resourceDescriptor("nomos://directives", "nomos-jit-directives", "Embedded JIT Phase Directives",
@@ -175,6 +178,12 @@ func handleResourceRead(req MCPRequest) MCPResponse {
 	switch uri {
 	case "nomos://status":
 		text, isErr = marshalToolJSON(CollectStatusReport())
+	case "nomos://shield":
+		sum, err := mem.QueryShieldSummary(resolveTargetDir(""))
+		if err != nil {
+			return errorResponse(req.ID, rpcErrInvalidParams, err.Error())
+		}
+		text, isErr = marshalToolJSON(sum)
 	case "nomos://capabilities", "nomos://capabilities/catalog":
 		text, isErr = execCapabilitiesTool(nil)
 	case "nomos://directives":

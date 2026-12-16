@@ -150,10 +150,10 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
   - `+"`nomos verify [--pr --json] [--check-receipt <path|-> --expect-commit <sha>] [--fixes --json] [--sarif] [--impact]`"+` - Evaluates all %[1]d deterministic gates, seals or verifies offline SHA-256 PR receipts, emits SARIF 2.1.0, and maps 1-hop AST blast radius.
 - **2. Branch & Agent Guard (`+"`init`"+`, `+"`status`"+`):**
   - `+"`nomos init [--local] [--ci] [--worktrees]`"+` - Scaffolds Branch Guard (`+"`nomos.yaml`"+`), brownfield `+"`nomos.baseline.json`"+`, stealth `+"`.git/info/exclude`"+` trials, CI workflows, and agent hooks.
-  - `+"`nomos status`"+` - Displays Zero-Init, Branch Guard, or worktree posture, branch state, and next actions.
+  - `+"`nomos status [--json] [--badge] [--badge-svg]`"+` - Displays Zero-Init, Branch Guard, or worktree posture, Prevented-Entropy Shield Scorecard (7d/30d catches, Mneme deflections, verified commits), shareable Shield badges, and next actions.
 - **3. Memory & MCP Plug-In (`+"`mem`"+`, `+"`mcp`"+`):**
   - `+"`nomos mem recall \"<query>\" [-A]`"+` - Searches local or cross-repository verified SQLite lessons.
-  - `+"`nomos mcp`"+` - Starts the read-only local Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.
+  - `+"`nomos mcp`"+` - Starts the read-only local Model Context Protocol (MCP) JSON-RPC 2.0 stdio server (`+"`nomos://status`"+`, `+"`nomos://shield`"+`, `+"`nomos://capabilities`"+`).
 - **4. Optional Multi-Agent Worktrees (`+"`--worktrees`"+` Mode Only):**
   - `+"`nomos task chore \"<title>\"`"+` | `+"`nomos task start <KEY> --edit`"+` | `+"`nomos task sync <KEY> -m \"<summary>\"`"+`
 - **5. Diagnostics & Internal Agent RPCs:**

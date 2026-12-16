@@ -96,6 +96,10 @@ func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) 
 		"nomos.baseline.json",
 		"VERIFY_EXIT=0",
 		"|| VERIFY_EXIT=$?",
+		"outputs:",
+		"id: verify",
+		"pre-review-catches:",
+		"receipt-sha256:",
 		`cat "${INPUT_RECEIPT_PATH}" >> "$GITHUB_STEP_SUMMARY"`,
 		`exit "${VERIFY_EXIT}"`,
 	} {

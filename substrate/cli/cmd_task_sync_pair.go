@@ -13,6 +13,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
@@ -341,6 +342,7 @@ func recordReleaseReceiptForSHA(in releaseReceiptInput) {
 
 	tokenID := resolveCapBACTokenID(in.key)
 	receipt := task.ComputeReleaseReceipt(in.key, in.commitSHA, in.now, tokenID)
+	preTrunkCatches, deflections := collectTaskSyncShieldSaves(in.repoRoot, in.wtPath, in.key)
 	payload := task.ReleaseNotePayload{
 		TaskKey:            in.key,
 		CommitSHA:          in.commitSHA,
@@ -350,6 +352,8 @@ func recordReleaseReceiptForSHA(in releaseReceiptInput) {
 		CapBACTokenID:      tokenID,
 		SessionID:          resolveTaskSyncSessionID(in.repoRoot, in.key),
 		HookTrace:          buildReleaseHookTraceSnapshot(in.wtPath),
+		PreTrunkCatches:    preTrunkCatches,
+		MnemeDeflections:   deflections,
 		SpecDigests:        in.specDigests,
 		WalkthroughContent: walkthroughContent,
 		SHA256Receipt:      receipt,
@@ -366,4 +370,28 @@ func recordReleaseReceiptForSHA(in releaseReceiptInput) {
 	fmt.Printf("📜 %s %s\n",
 		tui.UiSuccessStyle.Render("Cryptographic release receipt recorded in Git Notes"),
 		tui.UiMutedStyle.Render("(refs/notes/nomos/releases)"))
+	announceTaskSyncShieldSaves(in.key, preTrunkCatches, deflections)
+}
+
+func collectTaskSyncShieldSaves(repoRoot, wtPath, key string) (int, int) {
+	catches := mem.QueryBranchShieldCatches(repoRoot, hookcmd.ResolveTaskShieldBranch("", key))
+	deflections := 0
+	if tr := hookcmd.LoadHookSessionTrace(wtPath); tr != nil && tr.DeflectionRecorded {
+		deflections = 1
+	}
+	return catches, deflections
+}
+
+func announceTaskSyncShieldSaves(key string, catches, deflections int) {
+	if catches <= 0 && deflections <= 0 {
+		return
+	}
+	var parts []string
+	if catches > 0 {
+		parts = append(parts, fmt.Sprintf("%d pre-trunk shortcut(s) caught and repaired", catches))
+	}
+	if deflections > 0 {
+		parts = append(parts, fmt.Sprintf("%d Mneme pitfall(s) deflected", deflections))
+	}
+	fmt.Printf("🛡️  %s %s %s\n", tui.UiSuccessStyle.Render("Nomos Shield:"), strings.Join(parts, " · "), tui.UiMutedStyle.Render("("+key+")"))
 }

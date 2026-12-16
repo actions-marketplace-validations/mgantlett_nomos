@@ -40,6 +40,14 @@ func recallMnemeHandshakeContext(primaryRoot, activeTask string, modifiedFiles [
 	return ctx
 }
 
+func queryHandshakeShieldSummary(primaryRoot string) *mem.ShieldSummary {
+	sum, err := mem.QueryShieldSummary(primaryRoot)
+	if err != nil || sum == nil {
+		return nil
+	}
+	return sum
+}
+
 func resolveActiveTaskContext(activeTask string) (string, []string) {
 	if strings.TrimSpace(activeTask) == "" {
 		return "", nil
