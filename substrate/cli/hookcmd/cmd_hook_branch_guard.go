@@ -23,20 +23,10 @@ func evaluateTrunkShellRedirectGuard(cmdLine, baseCwd, hermeticDir string) shell
 	if hermeticDir != "" {
 		return shellguard.AllowDecision()
 	}
-	var pendingAsk shellguard.HookDecision
-	for _, redir := range shellguard.ExtractTrackedShellRedirects(cmdLine, baseCwd) {
-		dec := checkRedirectTargetAgainstTrunk(redir.Target, redir.Cwd)
-		if dec.Decision == hookDecisionDeny {
-			return dec
-		}
-		if dec.Decision == hookDecisionAsk && pendingAsk.Decision == "" {
-			pendingAsk = dec
-		}
-	}
-	if pendingAsk.Decision == hookDecisionAsk {
-		return pendingAsk
-	}
-	return shellguard.AllowDecision()
+	redirs := shellguard.ExtractTrackedShellRedirects(cmdLine, baseCwd)
+	return foldHookDecisions(len(redirs), func(i int) shellguard.HookDecision {
+		return checkRedirectTargetAgainstTrunk(redirs[i].Target, redirs[i].Cwd)
+	})
 }
 
 func checkRedirectTargetAgainstTrunk(rawTarget, cwd string) shellguard.HookDecision {

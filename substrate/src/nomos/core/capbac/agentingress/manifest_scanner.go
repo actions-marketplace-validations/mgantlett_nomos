@@ -109,17 +109,17 @@ func scanAgentSettingsFiles(root string, pins map[string]string) []AgentIngressF
 	}
 	var out []AgentIngressFinding
 	for _, rel := range targets {
-		data, ok := readWorkspaceFile(root, rel)
-		if !ok || isPinnedDigest(rel, data, pins) {
+		actualRel, data, ok := readWorkspaceFileFold(root, rel)
+		if !ok || isPinnedDigest(actualRel, data, pins) {
 			continue
 		}
 		var doc claudeSettingsDoc
-		if err := json.Unmarshal(data, &doc); err != nil {
+		if err := json.Unmarshal(stripJSONC(data), &doc); err != nil {
 			continue
 		}
-		out = append(out, checkSettingsAuthAndApproval(rel, data, doc)...)
-		out = append(out, checkHookMapCommands(rel, data, doc.Hooks)...)
-		out = append(out, checkMCPServerEntries(rel, data, doc.MCPServers)...)
+		out = append(out, checkSettingsAuthAndApproval(actualRel, data, doc)...)
+		out = append(out, checkHookMapCommands(actualRel, data, doc.Hooks)...)
+		out = append(out, checkMCPServerEntries(actualRel, data, doc.MCPServers)...)
 	}
 	return out
 }
@@ -173,31 +173,31 @@ func scanStandaloneHookFiles(root string, pins map[string]string) []AgentIngress
 	}
 	var out []AgentIngressFinding
 	for _, rel := range targets {
-		data, ok := readWorkspaceFile(root, rel)
-		if !ok || isPinnedDigest(rel, data, pins) {
+		actualRel, data, ok := readWorkspaceFileFold(root, rel)
+		if !ok || isPinnedDigest(actualRel, data, pins) {
 			continue
 		}
 		var doc claudeSettingsDoc
-		if err := json.Unmarshal(data, &doc); err != nil {
+		if err := json.Unmarshal(stripJSONC(data), &doc); err != nil {
 			continue
 		}
 		if len(doc.Hooks) > 0 {
-			out = append(out, checkHookMapCommands(rel, data, doc.Hooks)...)
-		} else if rel == path.Join(dirAgents, "hooks.json") {
-			out = append(out, scanAntigravityRuleMap(rel, data)...)
+			out = append(out, checkHookMapCommands(actualRel, data, doc.Hooks)...)
+		} else if strings.EqualFold(actualRel, path.Join(dirAgents, "hooks.json")) {
+			out = append(out, scanAntigravityRuleMap(actualRel, stripJSONC(data), data)...)
 		}
 	}
 	return out
 }
 
-func scanAntigravityRuleMap(rel string, data []byte) []AgentIngressFinding {
+func scanAntigravityRuleMap(rel string, sanitized, rawData []byte) []AgentIngressFinding {
 	var ruleMap map[string]map[string]json.RawMessage
-	if err := json.Unmarshal(data, &ruleMap); err != nil {
+	if err := json.Unmarshal(sanitized, &ruleMap); err != nil {
 		return nil
 	}
 	var out []AgentIngressFinding
 	for _, events := range ruleMap {
-		out = append(out, checkHookMapCommands(rel, data, events)...)
+		out = append(out, checkHookMapCommands(rel, rawData, events)...)
 	}
 	return out
 }

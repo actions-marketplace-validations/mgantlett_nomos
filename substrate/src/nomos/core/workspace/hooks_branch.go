@@ -52,7 +52,7 @@ const PostMergeHookScript = `#!/usr/bin/env bash
         exit 0
     fi
 
-    REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+    REPO_ROOT=$(env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --show-toplevel 2>/dev/null || pwd)
     if [ -n "$REPO_ROOT" ]; then
         NOMOS_BIN=""
         if command -v nomos >/dev/null 2>&1; then
@@ -86,7 +86,7 @@ const PostCheckoutHookScript = `#!/usr/bin/env bash
         exit 0
     fi
 
-    REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+    REPO_ROOT=$(env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --show-toplevel 2>/dev/null || pwd)
     if [[ "${3:-1}" == "1" ]] && [ -n "$REPO_ROOT" ]; then
         NOMOS_BIN=""
         if command -v nomos >/dev/null 2>&1; then

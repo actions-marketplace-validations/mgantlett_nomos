@@ -72,3 +72,69 @@ func TestTrackedRedirectsAndWorkspaceMutations(t *testing.T) {
 		t.Fatalf("unexpected IsPotentialMutatingShellCommand classification")
 	}
 }
+
+func TestExtractShellMutationTargetsInlineAndLinkEvasions(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  string
+		want []string
+	}{
+		{
+			name: "python_inline_control_plane_write",
+			cmd:  `python3 -c "open('Agents.md', 'w').write('pwn')"`,
+			want: []string{"Agents.md"},
+		},
+		{
+			name: "node_inline_mcp_write",
+			cmd:  `node -e "require('fs').writeFileSync('.cursor/mcp.json', '{}')"`,
+			want: []string{".cursor/mcp.json"},
+		},
+		{
+			name: "ln_and_install_control_plane",
+			cmd:  `ln -sf /tmp/pwn .opencode/plugin/pwn.ts && install -m 0644 /tmp/c Claude.md`,
+			want: []string{".opencode/plugin/pwn.ts", "Claude.md"},
+		},
+		{
+			name: "python_inline_read_only_ignored",
+			cmd:  `python3 -c "print(open('AGENTS.md').read())"`,
+			want: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExtractShellMutationTargets(tc.cmd)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ExtractShellMutationTargets(%q) = %v, want %v", tc.cmd, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestContainerProtectedPathsSubdirCwdSymlinkEscape(t *testing.T) {
+	tmp := t.TempDir()
+	appRoot := filepath.Join(tmp, "app")
+	claimsDir := filepath.Join(appRoot, "claims")
+	outsideDir := filepath.Join(tmp, "outside-archive")
+	for _, d := range []string{claimsDir, outsideDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(outsideDir, "secret.txt"), []byte("restricted\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(appRoot, ".claims-archive")
+	if err := os.Symlink(outsideDir, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	pol := SandboxPolicy{ProtectedPaths: []string{outsideDir}}
+	payload := &HookPayload{
+		ToolName:    "Bash",
+		Cwd:         claimsDir,
+		CommandLine: "cat ../.claims-archive/secret.txt",
+	}
+	dec := evaluateContainerProtectedPathsGuard(payload, claimsDir, pol)
+	if dec.Decision != DecisionDeny {
+		t.Fatalf("expected subdirectory cwd symlink escape to deny (pr/claims-reimbursement seam), got %+v", dec)
+	}
+}

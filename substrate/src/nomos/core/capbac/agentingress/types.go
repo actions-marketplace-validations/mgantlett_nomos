@@ -116,11 +116,13 @@ func isExactControlPlaneFile(norm string) bool {
 		path.Join(dirVSCode, "tasks.json"),
 		path.Join(dirVSCode, "launch.json"),
 		path.Join(dirVSCode, "mcp.json"),
+		path.Join(dirVSCode, "extensions.json"),
 		path.Join(dirGemini, "settings.json"),
 		path.Join(dirAgents, "hooks.json"),
 		"opencode.json",
 		path.Join(dirDevContainer, "devcontainer.json"),
 		".envrc",
+		".mise.toml",
 		".gitattributes",
 		".gitmodules",
 	}
@@ -145,7 +147,16 @@ func isPinnedDigest(relSlash string, data []byte, pins map[string]string) bool {
 	if len(pins) == 0 {
 		return false
 	}
-	expected := strings.ToLower(strings.TrimSpace(pins[NormalizeRelSlash(relSlash)]))
+	norm := NormalizeRelSlash(relSlash)
+	expected := strings.ToLower(strings.TrimSpace(pins[norm]))
+	if expected == "" {
+		for k, v := range pins {
+			if strings.EqualFold(NormalizeRelSlash(k), norm) {
+				expected = strings.ToLower(strings.TrimSpace(v))
+				break
+			}
+		}
+	}
 	if expected == "" {
 		return false
 	}
