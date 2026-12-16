@@ -101,3 +101,25 @@ func TestNormalizeCommitSubject_UntwinnedChoreDefaultsToChore(t *testing.T) {
 		t.Fatalf("expected twinned chore with unmapped verb to remain feat(cli):, got %q", got)
 	}
 }
+
+func TestNormalizeCommitSubject_DowngradesTestOnlyAndTimeoutFeats(t *testing.T) {
+	gotTimeout := NormalizeCommitSubject(
+		"SUB-4695",
+		"feat(verify): raise Go toolchain coverage timeout to 240s",
+		nil,
+		[]string{"substrate/src/nomos/modules/verify/toolchain_runner.go"},
+	)
+	if !strings.HasPrefix(gotTimeout, "chore(verify):") {
+		t.Fatalf("expected timeout maintenance feat to downgrade to chore(verify):, got %q", gotTimeout)
+	}
+
+	gotTestOnly := NormalizeCommitSubject(
+		"SUB-4999",
+		"feat(cli): add red-team regression vectors",
+		nil,
+		[]string{"substrate/cli/cleanroom_agent_supply_chain_redteam_test.go"},
+	)
+	if !strings.HasPrefix(gotTestOnly, "test(cli):") {
+		t.Fatalf("expected test-only diff feat to downgrade to test(cli):, got %q", gotTestOnly)
+	}
+}

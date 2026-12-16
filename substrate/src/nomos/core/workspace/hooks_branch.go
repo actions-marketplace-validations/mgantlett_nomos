@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
@@ -278,7 +279,7 @@ func EnsureOriginNotesRefspecs(repoRoot string) {
 
 func hookMatches(path, expected string) bool {
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode()&0111 == 0 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode()&0111 == 0) {
 		return false
 	}
 	data, err := os.ReadFile(path)

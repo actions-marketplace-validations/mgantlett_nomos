@@ -57,9 +57,9 @@ var verbToCommitType = map[string]string{
 	"harden": commitTypeRefactor, "tighten": commitTypeRefactor, "bound": commitTypeRefactor,
 	"calibrate": commitTypeRefactor, "normalize": commitTypeRefactor, "align": commitTypeRefactor,
 	"enforce": commitTypeRefactor, "guard": commitTypeRefactor, "isolate": commitTypeRefactor, "sanitize": commitTypeRefactor,
-	commitTypeTest: commitTypeTest, "tests": commitTypeTest,
+	commitTypeTest: commitTypeTest, "tests": commitTypeTest, "parallelize": commitTypeTest,
 	commitTypeChore: commitTypeChore, "prune": commitTypeChore, "remove": commitTypeChore,
-	"delete": commitTypeChore, "bump": commitTypeChore, "clean": commitTypeChore, "sweep": commitTypeChore,
+	"delete": commitTypeChore, "bump": commitTypeChore, "clean": commitTypeChore, "sweep": commitTypeChore, "stage": commitTypeChore,
 	"doc": commitTypeDocs, commitTypeDocs: commitTypeDocs, "document": commitTypeDocs,
 	"codify": commitTypeDocs, "specify": commitTypeDocs, "spec": commitTypeDocs,
 }
@@ -70,7 +70,7 @@ var verbToCommitType = map[string]string{
 func NormalizeCommitSubject(taskKey, rawSummary string, rec *task.TaskRecord, stagedFiles []string) string {
 	keyOverhead := taskKeyPrefixLen(taskKey)
 	candidate := resolveCandidateSummary(taskKey, rawSummary, rec, stagedFiles)
-	if formatted, ok := normalizeExistingConventionalSubject(candidate, keyOverhead); ok {
+	if formatted, ok := normalizeExistingConventionalSubject(candidate, keyOverhead, stagedFiles); ok {
 		return formatted
 	}
 	commitType := inferCommitType(taskKey, candidate, rec, stagedFiles)
@@ -139,7 +139,7 @@ func resolveCandidateSummary(taskKey, rawSummary string, rec *task.TaskRecord, s
 	return "update task implementation"
 }
 
-func normalizeExistingConventionalSubject(candidate string, keyOverhead int) (string, bool) {
+func normalizeExistingConventionalSubject(candidate string, keyOverhead int, stagedFiles []string) (string, bool) {
 	m := conventionalSubjectRe.FindStringSubmatch(candidate)
 	if m == nil {
 		return "", false
@@ -148,6 +148,9 @@ func normalizeExistingConventionalSubject(candidate string, keyOverhead int) (st
 	if !ok {
 		return "", false
 	}
+	if mapped == commitTypeFeat {
+		mapped = guardNonFeatureCommitType(m[3], stagedFiles)
+	}
 	scopePart := strings.ToLower(m[2])
 	if mapped == commitTypeChore && strings.EqualFold(m[1], "release") && scopePart == "" {
 		scopePart = "(release)"
@@ -155,6 +158,47 @@ func normalizeExistingConventionalSubject(candidate string, keyOverhead int) (st
 	prefix := fmt.Sprintf("%s%s: ", mapped, scopePart)
 	desc := fitSubjectDescription(lowercaseImperativeStart(stripRedundantTaskKeys(m[3])), prefix, keyOverhead)
 	return prefix + desc, true
+}
+
+func guardNonFeatureCommitType(summary string, stagedFiles []string) string {
+	if len(stagedFiles) > 0 && allStagedTestFiles(stagedFiles) {
+		return commitTypeTest
+	}
+	if isTimeoutOrTestHygieneSummary(summary) {
+		return commitTypeChore
+	}
+	return commitTypeFeat
+}
+
+func allStagedTestFiles(stagedFiles []string) bool {
+	for _, f := range stagedFiles {
+		lower := strings.ToLower(strings.TrimSpace(f))
+		if lower == "" {
+			continue
+		}
+		isTest := strings.HasSuffix(lower, "_test.go") ||
+			strings.HasSuffix(lower, ".test.ts") ||
+			strings.HasSuffix(lower, ".test.js") ||
+			strings.HasSuffix(lower, ".spec.ts") ||
+			strings.HasSuffix(lower, ".spec.mjs") ||
+			strings.HasSuffix(lower, ".spec.js")
+		if !isTest {
+			return false
+		}
+	}
+	return true
+}
+
+func isTimeoutOrTestHygieneSummary(summary string) bool {
+	lower := strings.ToLower(strings.TrimSpace(summary))
+	tok := strings.ToLower(firstToken(lower))
+	if tok == "stage" || tok == "parallelize" {
+		return true
+	}
+	if (tok == "raise" || tok == "increase" || tok == "bump" || tok == "adjust" || tok == "extend") && strings.Contains(lower, "timeout") {
+		return true
+	}
+	return false
 }
 
 func lowercaseImperativeStart(s string) string {
@@ -217,7 +261,7 @@ func inferCommitType(taskKey, summary string, rec *task.TaskRecord, stagedFiles 
 	if isUntwinnedChoreTask(rec) {
 		return commitTypeChore
 	}
-	return commitTypeFeat
+	return guardNonFeatureCommitType(summary, stagedFiles)
 }
 
 func isUntwinnedChoreTask(rec *task.TaskRecord) bool {
