@@ -223,6 +223,20 @@ type MCPInvocation struct {
 ```
 
 ```go
+package agentingress
+
+// AgentIngressFinding reports one deterministic Law 7 agent supply-chain finding (#AgentIngressFinding).
+type AgentIngressFinding struct {
+	RuleID  string `json:"rule_id"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Summary string `json:"summary"`
+	Remedy  string `json:"remedy"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+```
+
+```go
 package verify
 
 // CommitSchemaGate enforces the Golden Conventional Commit schema across branch commits (#CommitSchemaGate).
@@ -293,6 +307,8 @@ During `EDIT`, `nomos hook post-tool` invokes `PreviewWorktreeTwinSurfaceWarning
 When a container or hermetic workspace starts with zero tracked baseline unit suites, `EvaluatePostToolHook` monitors net-new verification file creation outside `.tmp/`. On creating `tests/` or root suite files outside `.tmp/`, `nomos hook post-tool` emits a non-blocking deliverable-hygiene advisory recommending `.tmp/tests/` instead.
 
 Under `--container-sandbox` or `NOMOS_CONTAINER_SANDBOX=1`, `SandboxPolicy.DeniedPackages` blocks configured package installs, fetches, or binary executions while allowing unlisted packages. When `--budget-sec` is active, `nomos hook pre-tool` denies single Bash commands (`>= 120s` timeout) exceeding safe remaining wall-clock budget.
+
+`agentingress.EvaluateWorkspace` enforces four Law 7 static ingress rules across `nomos xray` and `nomos verify`. Rule `ASC-UNI-01` rejects Unicode Tags (`U+E0000..U+E007F`), BiDi overrides, zero-width invisibles, and non-emoji GlassWorm Variation Selectors. Rule `ASC-CFG-01` rejects unpinned 8-agent hooks, `folderOpen` tasks, `devcontainer` `initializeCommand`, and unpinned OpenCode plugins. Rule `ASC-CFG-01` also rejects project `*_BASE_URL` or auth helper redirects, `autoApprove` bypasses, and unpinned MCP STDIO servers. Rule `ASC-GIT-01` rejects `.gitmodules` carriage-return or symlink traps and unpinned non-LFS `.gitattributes` `filter=` drivers. Rule `ASC-CI-01` rejects `PromptPwnd` untrusted `github.event.*` interpolations inside AI agent GitHub Actions workflows.
 
 When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-start` emits a pure-Go runtime brief covering workspace entries, resources, toolchains, and budget. Container-scoped `HookSessionTrace` and Read-Spiral pacing (`12/20/22`) persist session state and enforce a two-strike `Stop` gate bypassed below `45s` or `>= 90%` elapsed budget. Container hooks deny unredirected trailing background `&` commands and unfiltered cmdline self-kills (`shellguard.EvaluateSelfKillGuard`) on `PreToolUse`. They also emit `Exit 137` OOM and `Exit 124` timeout hints on `PostToolUse`.
 
