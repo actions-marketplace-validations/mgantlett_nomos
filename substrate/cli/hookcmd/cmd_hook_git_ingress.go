@@ -203,7 +203,11 @@ func scanChangedFileUnicode(repoRoot, relSlash string) []agentingress.AgentIngre
 	if rErr != nil {
 		return nil
 	}
-	return agentingress.ScanStealthUnicode(relSlash, data)
+	out := agentingress.ScanStealthUnicode(relSlash, data)
+	if agentingress.IsInstructionOrRuleRelPath(relSlash) {
+		out = append(out, agentingress.ScanInstructionPayloads(relSlash, data)...)
+	}
+	return out
 }
 
 func quarantineIngressFindings(repoRoot string, findings []agentingress.AgentIngressFinding) []string {

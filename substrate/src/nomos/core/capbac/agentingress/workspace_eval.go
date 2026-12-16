@@ -137,7 +137,11 @@ func scanSingleUnicodeWalkEntry(root, fullPath string, d fs.DirEntry) []AgentIng
 	if readErr != nil {
 		return nil
 	}
-	return ScanStealthUnicode(relSlash, data)
+	findings := ScanStealthUnicode(relSlash, data)
+	if IsInstructionOrRuleRelPath(relSlash) {
+		findings = append(findings, ScanInstructionPayloads(relSlash, data)...)
+	}
+	return findings
 }
 
 func shouldScanUnicodeFile(relSlash string) bool {

@@ -244,8 +244,9 @@ func boundedMagicStringFaults(groups, filesScanned int) int {
 }
 
 func computeHangoverScore(rep *XrayReport) int {
+	ingressPts := boundedAgentIngressPenalty(len(rep.AgentIngressIssues))
 	if rep.FilesScanned == 0 {
-		return 0
+		return ingressPts
 	}
 	faults := rep.CloneGroups*10 +
 		rep.MonolithFiles*8 +
@@ -268,7 +269,7 @@ func computeHangoverScore(rep *XrayReport) int {
 		rep.UnreachedFiles*5
 	driftPts := boundedInstructionDriftPenalty(rep.InstructionDrift)
 	workaroundPts := boundedWorkaroundPenalty(rep.UntrackedWorkarounds)
-	if faults == 0 && driftPts == 0 && workaroundPts == 0 {
+	if faults == 0 && driftPts == 0 && workaroundPts == 0 && ingressPts == 0 {
 		return 0
 	}
 	normalized := 0
@@ -281,7 +282,14 @@ func computeHangoverScore(rep *XrayReport) int {
 			normalized = 1
 		}
 	}
-	return min(100, normalized+driftPts+workaroundPts)
+	return min(100, normalized+driftPts+workaroundPts+ingressPts)
+}
+
+func boundedAgentIngressPenalty(count int) int {
+	if count <= 0 {
+		return 0
+	}
+	return min(45, 26+(count-1)*8)
 }
 
 func boundedInstructionDriftPenalty(drift *XrayInstructionDrift) int {

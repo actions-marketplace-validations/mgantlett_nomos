@@ -19,6 +19,8 @@ const (
 	RuleGitTrap = "ASC-GIT-01"
 	// RuleCITrap identifies PromptPwnd untrusted GitHub event interpolations inside AI agent CI workflows.
 	RuleCITrap = "ASC-CI-01"
+	// RuleInstructionPayload identifies covert HTML-comment prompt injections, untrusted pipe-to-shell loaders, base64 exec stagers, and non-disclosure directives in agent markdown files.
+	RuleInstructionPayload = "ASC-INS-01"
 
 	dirClaude       = ".claude"
 	dirCursor       = ".cursor"
