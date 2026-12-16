@@ -91,6 +91,7 @@ package config
 type BoundaryConfig struct {
 	Enforce              bool     `yaml:"enforce" json:"enforce"`
 	IsolationMode        string   `yaml:"isolation_mode,omitempty" json:"isolation_mode,omitempty"`
+	ShadowMode           bool     `yaml:"shadow_mode,omitempty" json:"shadow_mode,omitempty"`
 	ProhibitedPackages   []string `yaml:"prohibited_packages,omitempty" json:"prohibited_packages,omitempty"`
 	ProhibitedCommands   []string `yaml:"prohibited_commands,omitempty" json:"prohibited_commands,omitempty"`
 	AllowedPlugins       []string `yaml:"allowed_plugins,omitempty" json:"allowed_plugins,omitempty"`
