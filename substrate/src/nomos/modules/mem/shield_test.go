@@ -119,3 +119,46 @@ func TestShieldEvents_30DayWindowDeflectionsAndClassifier(t *testing.T) {
 		t.Fatalf("unexpected classified categories: %+v", sum.CategoryCounts)
 	}
 }
+
+// @verifies TC-SCORE-01
+// @verifies TC-SCORE-02
+func TestShieldEvents_AgentAttributionAndBreakdown(t *testing.T) {
+	homeDir := t.TempDir()
+	dbPath := filepath.Join(homeDir, "mneme.db")
+	t.Setenv("NOMOS_HOME", homeDir)
+	t.Setenv("NOMOS_MNEME_DB_PATH", dbPath)
+	t.Setenv("NOMOS_AGENT_VENDOR", "Claude Code")
+
+	if got := ResolveAmbientAgentVendor(); got != AgentVendorClaude {
+		t.Fatalf("TC-SCORE-02: expected ambient vendor claude, got %q", got)
+	}
+	if got := NormalizeAgentVendor("AGY-IDE"); got != AgentVendorAGY {
+		t.Fatalf("expected AGY-IDE -> agy, got %q", got)
+	}
+	if got := AgentDisplayName(AgentVendorCodex); got != "Codex" {
+		t.Fatalf("expected display name Codex, got %q", got)
+	}
+
+	repoDir := filepath.Join(t.TempDir(), "score-app")
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+	RecordShieldEventForAgent(repoDir, "Claude Code", ShieldCategoryAntiCheat, "AntiShimGate", "feat/a", "stub")
+	RecordShieldEventForAgent(repoDir, "Claude Code", ShieldCategoryVerifiedCommit, "task-sync", "feat/a", "sync")
+	RecordShieldEventForAgent(repoDir, "AGY-IDE", ShieldCategoryVerifiedCommit, "task-sync", "feat/b", "sync")
+	RecordShieldEventForAgent(repoDir, "AGY-IDE", ShieldCategoryMnemeDeflection, "MnemeRecall", "feat/b", "pkg")
+
+	breakdown, err := QueryAgentShieldBreakdown(repoDir)
+	if err != nil {
+		t.Fatalf("QueryAgentShieldBreakdown: %v", err)
+	}
+	if len(breakdown) != 2 {
+		t.Fatalf("TC-SCORE-01: expected 2 agent rows, got %+v", breakdown)
+	}
+	if breakdown[0].Agent != AgentVendorAGY || breakdown[0].VerifiedCommits != 1 || breakdown[0].MnemeDeflections != 1 {
+		t.Fatalf("unexpected agy stats: %+v", breakdown[0])
+	}
+	if breakdown[1].Agent != AgentVendorClaude || breakdown[1].ShimInterceptions != 1 || breakdown[1].ShortcutsBlocked != 1 {
+		t.Fatalf("unexpected claude stats: %+v", breakdown[1])
+	}
+}

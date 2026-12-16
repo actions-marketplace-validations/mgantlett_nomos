@@ -58,7 +58,8 @@ func ClassifyGateShieldCategory(gateName string) string {
 	return ShieldCategoryStructuralRatchet
 }
 
-func resolveShieldRepoID(repoRoot string) string {
+// ResolveShieldRepoID resolves the canonical lower-cased repository identifier for shield and scorecard ledgers (#ShieldSummary).
+func ResolveShieldRepoID(repoRoot string) string {
 	clean := strings.TrimSpace(repoRoot)
 	if clean == "" {
 		return ""
@@ -78,33 +79,12 @@ func resolveShieldRepoID(repoRoot string) string {
 
 // RecordShieldEvent persists a repo-scoped hook block, verification failure, or verified commit counter into mneme.db (#ShieldSummary).
 func RecordShieldEvent(repoRoot, category, gateName, branch, detail string) {
-	repoID := resolveShieldRepoID(repoRoot)
-	cleanCat := strings.TrimSpace(category)
-	if repoID == "" || cleanCat == "" {
-		return
-	}
-	if err := withDefaultStore(func(store *Store) error {
-		return store.RecordShieldEvent(repoID, cleanCat, gateName, branch, detail)
-	}); err != nil {
-		return
-	}
+	RecordShieldEventForAgent(repoRoot, ResolveAmbientAgentVendor(), category, gateName, branch, detail)
 }
 
 // RecordShieldEvent inserts a single shield telemetry row into shield_events (#ShieldSummary).
 func (s *Store) RecordShieldEvent(repoID, category, gateName, branch, detail string) error {
-	cleanRepo := strings.ToLower(strings.TrimSpace(repoID))
-	cleanCat := strings.TrimSpace(category)
-	if cleanRepo == "" || cleanCat == "" {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := s.db.Exec(
-		`INSERT INTO shield_events (repo_id, category, gate_name, branch, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		cleanRepo, cleanCat, strings.TrimSpace(gateName), strings.TrimSpace(branch), truncateShieldDetail(detail), now,
-	)
-	return err
+	return s.RecordShieldEventForAgent(repoID, ResolveAmbientAgentVendor(), category, gateName, branch, detail)
 }
 
 func truncateShieldDetail(detail string) string {
@@ -117,7 +97,7 @@ func truncateShieldDetail(detail string) string {
 
 // QueryShieldSummary returns repo-scoped shield catch counters and active Mneme lesson totals (#ShieldSummary).
 func QueryShieldSummary(repoRoot string) (*ShieldSummary, error) {
-	repoID := resolveShieldRepoID(repoRoot)
+	repoID := ResolveShieldRepoID(repoRoot)
 	if repoID == "" {
 		return &ShieldSummary{}, nil
 	}
@@ -207,7 +187,7 @@ func (s *Store) countActiveDistilledLessonsLocked(repoID string) (int, error) {
 
 // QueryBranchShieldCatches returns shortcuts caught on branch since the last verified_commit event (#ShieldSummary).
 func QueryBranchShieldCatches(repoRoot, branch string) int {
-	repoID := resolveShieldRepoID(repoRoot)
+	repoID := ResolveShieldRepoID(repoRoot)
 	cleanBranch := strings.TrimSpace(branch)
 	if repoID == "" || cleanBranch == "" {
 		return 0

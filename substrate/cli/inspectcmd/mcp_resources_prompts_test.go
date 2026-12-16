@@ -93,4 +93,16 @@ func TestMCPShieldResourceAndStatusSchema(t *testing.T) {
 	if !foundShieldSchema {
 		t.Fatalf("TC-MCP-04: expected shield output schema on nomos_status tool descriptor")
 	}
+
+	scoreResp, scoreHandled := routeResourceOrPromptMethod(MCPRequest{
+		JSONRPC: "2.0", ID: json.RawMessage("3"), Method: "resources/read",
+		Params: json.RawMessage(`{"uri":"nomos://scorecard"}`),
+	})
+	if !scoreHandled || scoreResp.Error != nil {
+		t.Fatalf("TC-SCORE-02: resources/read nomos://scorecard failed: %+v", scoreResp)
+	}
+	scoreJSON, _ := json.Marshal(scoreResp.Result)
+	if !strings.Contains(string(scoreJSON), "nomos://scorecard") || !strings.Contains(string(scoreJSON), "overall_first_pass_pct") {
+		t.Fatalf("TC-SCORE-02: unexpected nomos://scorecard payload: %s", string(scoreJSON))
+	}
 }

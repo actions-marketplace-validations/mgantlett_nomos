@@ -79,6 +79,7 @@ func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
 }
 
 // TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap verifies root action.yml metadata and failure summary capture.
+// @verifies TC-SCORE-04
 func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "action.yml"))
 	if err != nil {
@@ -89,6 +90,8 @@ func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) 
 		"branding:",
 		"icon: 'shield'",
 		"sarif-path:",
+		"post-pr-comment:",
+		"github-token:",
 		"id: fast-binary",
 		"install.sh",
 		"if: steps.fast-binary.outputs.installed != 'true'",
@@ -99,12 +102,26 @@ func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) 
 		"outputs:",
 		"id: verify",
 		"pre-review-catches:",
+		"mutation-kill-pct:",
+		"shield-badge-markdown:",
 		"receipt-sha256:",
+		"<!-- nomos-pr-proof-sticky -->",
 		`cat "${INPUT_RECEIPT_PATH}" >> "$GITHUB_STEP_SUMMARY"`,
 		`exit "${VERIFY_EXIT}"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("action.yml missing %q:\n%s", want, text)
+		}
+	}
+
+	hookRaw, hErr := os.ReadFile(filepath.Join("..", "..", "..", ".pre-commit-hooks.yaml"))
+	if hErr != nil {
+		t.Fatalf("read .pre-commit-hooks.yaml: %v", hErr)
+	}
+	hookText := string(hookRaw)
+	for _, want := range []string{"id: nomos-verify", "id: nomos-xray", "id: nomos-pr-proof", "nomos verify --pr"} {
+		if !strings.Contains(hookText, want) {
+			t.Fatalf(".pre-commit-hooks.yaml missing %q:\n%s", want, hookText)
 		}
 	}
 }

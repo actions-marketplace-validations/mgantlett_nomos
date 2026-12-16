@@ -86,5 +86,5 @@ func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason stri
 	if hasAnySubstring(strings.ToLower(reason), "branch guard", "protected branch", "trunk", "worktree boundary") {
 		cat, gate = mem.ShieldCategoryTrunkGuard, "BranchGuard"
 	}
-	mem.RecordShieldEvent(repoRoot, cat, gate, resolveCurrentGitBranchFast(branchDir), reason)
+	mem.RecordShieldEventForAgent(repoRoot, p.AgentVendor, cat, gate, resolveCurrentGitBranchFast(branchDir), reason)
 }

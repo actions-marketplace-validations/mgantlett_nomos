@@ -25,6 +25,14 @@ inputs:
     description: 'Optional file path to write an OASIS SARIF 2.1.0 report for GitHub Code Scanning'
     required: false
     default: ''
+  post-pr-comment:
+    description: 'Post or update an idempotent sticky PR Proof comment on pull_request events when github-token is provided'
+    required: false
+    default: 'false'
+  github-token:
+    description: 'GitHub token used to upsert the sticky PR Proof comment when post-pr-comment is true'
+    required: false
+    default: ''
 
 outputs:
   verdict:
@@ -42,6 +50,12 @@ outputs:
   pre-review-catches:
     description: 'Pre-review agent shortcuts intercepted and repaired on branch'
     value: ${{ steps.verify.outputs.pre-review-catches }}
+  mutation-kill-pct:
+    description: 'Diff AST micro-mutation kill score percentage'
+    value: ${{ steps.verify.outputs.mutation-kill-pct }}
+  shield-badge-markdown:
+    description: 'Shareable Markdown badge summarizing Nomos verification verdict and pre-review catches'
+    value: ${{ steps.verify.outputs.shield-badge-markdown }}
   receipt-sha256:
     description: 'Canonical SHA-256 digest of the sealed PRProofReceipt'
     value: ${{ steps.verify.outputs.receipt-sha256 }}
@@ -103,6 +117,8 @@ runs:
         INPUT_MUTATE_DIFF: ${{ inputs.mutate-diff }}
         INPUT_RECEIPT_PATH: ${{ inputs.receipt-path }}
         INPUT_SARIF_PATH: ${{ inputs.sarif-path }}
+        INPUT_POST_PR_COMMENT: ${{ inputs.post-pr-comment }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
       run: |
         SAVED_BASELINE=""
         if [ ! -f "nomos.yaml" ]; then
@@ -120,25 +136,82 @@ runs:
           EXTRA_FLAGS+=(--mutate-diff)
         fi
         RECEIPT_JSON="$RUNNER_TEMP/nomos-pr-receipt.json"
+        STICKY_MD="$RUNNER_TEMP/nomos-pr-sticky.md"
         VERIFY_EXIT=0
         nomos verify --pr --json --base-ref "${INPUT_BASE_REF}" --pr-output "${INPUT_RECEIPT_PATH}" "${EXTRA_FLAGS[@]}" > "${RECEIPT_JSON}" || VERIFY_EXIT=$?
-        if [ -f "${RECEIPT_JSON}" ] && [ -n "${GITHUB_OUTPUT:-}" ] && command -v python3 >/dev/null 2>&1; then
-          python3 - "${RECEIPT_JSON}" "${GITHUB_OUTPUT}" <<'PY' || true
-        import json, sys
+        if [ -f "${RECEIPT_JSON}" ] && command -v python3 >/dev/null 2>&1; then
+          python3 - "${RECEIPT_JSON}" "${GITHUB_OUTPUT:-}" "${INPUT_RECEIPT_PATH}" "${STICKY_MD}" <<'PY' || true
+        import json, os, sys, urllib.parse, urllib.request
         with open(sys.argv[1], "r", encoding="utf-8") as fh:
             d = json.load(fh)
+        verdict = "PASS" if d.get("passed") else "FAIL"
+        gp = int(d.get("gates_passed", 0))
+        gt = int(d.get("gates_total", 0))
         delta = (d.get("debt_delta") or {}).get("delta_score", 0)
+        catches = int(d.get("pre_review_catches", 0))
+        mut_pct = (d.get("mutation") or {}).get("kill_score_pct", 0)
+        sha = str(d.get("receipt_sha256", ""))
+        color = "10b981" if verdict == "PASS" else "ef4444"
+        label_val = urllib.parse.quote(f"{verdict} | {gp}/{gt} gates | {catches} caught")
+        badge = f"[![Nomos Shield](https://img.shields.io/badge/Nomos_PR_Proof-{label_val}-{color}?style=flat-square)](https://github.com/mgantlett/nomos)"
         rows = {
-            "verdict": "PASS" if d.get("passed") else "FAIL",
-            "gates-passed": str(d.get("gates_passed", 0)),
-            "gates-total": str(d.get("gates_total", 0)),
+            "verdict": verdict,
+            "gates-passed": str(gp),
+            "gates-total": str(gt),
             "debt-delta": str(delta),
-            "pre-review-catches": str(d.get("pre_review_catches", 0)),
-            "receipt-sha256": str(d.get("receipt_sha256", "")),
+            "pre-review-catches": str(catches),
+            "mutation-kill-pct": str(mut_pct),
+            "shield-badge-markdown": badge,
+            "receipt-sha256": sha,
         }
-        with open(sys.argv[2], "a", encoding="utf-8") as out:
-            for k, v in rows.items():
-                out.write(f"{k}={v}\n")
+        if sys.argv[2]:
+            with open(sys.argv[2], "a", encoding="utf-8") as out:
+                for k, v in rows.items():
+                    out.write(f"{k}={v}\n")
+        receipt_md = ""
+        if os.path.isfile(sys.argv[3]):
+            with open(sys.argv[3], "r", encoding="utf-8") as rfh:
+                receipt_md = rfh.read().strip()
+        marker = "<!-- nomos-pr-proof-sticky -->"
+        footer = (
+            f"\n\n{marker}\n{badge}\n\n"
+            f"**Governance Effectiveness:** Verdict `{verdict}` · Gates `{gp}/{gt}` · "
+            f"Pre-Review Catches `{catches}` · Debt Delta `{delta}` · Receipt `{sha[:12]}`\n"
+        )
+        body = (receipt_md + footer).strip() + "\n"
+        with open(sys.argv[4], "w", encoding="utf-8") as sfh:
+            sfh.write(body)
+        if os.environ.get("INPUT_POST_PR_COMMENT") == "true" and os.environ.get("INPUT_GITHUB_TOKEN") and os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            ev_path = os.environ.get("GITHUB_EVENT_PATH", "")
+            repo = os.environ.get("GITHUB_REPOSITORY", "")
+            api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+            if ev_path and repo and os.path.isfile(ev_path):
+                with open(ev_path, "r", encoding="utf-8") as efh:
+                    ev = json.load(efh)
+                pr_num = (ev.get("pull_request") or {}).get("number")
+                if pr_num:
+                    headers = {
+                        "Authorization": f"Bearer {os.environ['INPUT_GITHUB_TOKEN']}",
+                        "Accept": "application/vnd.github+json",
+                        "Content-Type": "application/json",
+                    }
+                    list_url = f"{api}/repos/{repo}/issues/{pr_num}/comments?per_page=100"
+                    req = urllib.request.Request(list_url, headers=headers)
+                    existing_id = None
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        for c in json.loads(resp.read().decode("utf-8")):
+                            if marker in (c.get("body") or ""):
+                                existing_id = c.get("id")
+                                break
+                    payload = json.dumps({"body": body}).encode("utf-8")
+                    if existing_id:
+                        up_url = f"{api}/repos/{repo}/issues/comments/{existing_id}"
+                        up_req = urllib.request.Request(up_url, data=payload, headers=headers, method="PATCH")
+                    else:
+                        up_url = f"{api}/repos/{repo}/issues/{pr_num}/comments"
+                        up_req = urllib.request.Request(up_url, data=payload, headers=headers, method="POST")
+                    with urllib.request.urlopen(up_req, timeout=15):
+                        pass
         PY
         fi
         if [ -n "${INPUT_SARIF_PATH}" ]; then
@@ -148,6 +221,10 @@ runs:
           cat "${INPUT_RECEIPT_PATH}"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             cat "${INPUT_RECEIPT_PATH}" >> "$GITHUB_STEP_SUMMARY"
+            if [ -f "${STICKY_MD}" ]; then
+              printf '\n' >> "$GITHUB_STEP_SUMMARY"
+              grep -A 3 'nomos-pr-proof-sticky' "${STICKY_MD}" >> "$GITHUB_STEP_SUMMARY" || true
+            fi
           fi
         fi
         exit "${VERIFY_EXIT}"
