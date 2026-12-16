@@ -52,8 +52,8 @@ func enrichBranchGuardStatus(r *StatusReport, repoRoot string, isWorktree bool) 
 		return
 	}
 	r.StealthLocal = fileContainsToken(filepath.Join(repoRoot, constants.DirGit, "info", "exclude"), stealthMarkerToken)
-	r.HooksInstalled = fileContainsToken(filepath.Join(repoRoot, constants.DirGit, "hooks", "pre-commit"), "Nomos")
-	r.WiredAgents = detectStatusWiredAgents(repoRoot)
+	r.HooksInstalled = fileContainsToken(resolveStatusPreCommitHookPath(repoRoot), "Nomos")
+	r.WiredAgents = initcmd.DetectExistingHookAgents(repoRoot)
 	r.CIEnabled = isExistingFile(filepath.Join(repoRoot, ".github", "workflows", "nomos-verify.yml")) ||
 		fileContainsToken(filepath.Join(repoRoot, ".gitlab-ci.yml"), "nomos verify")
 	if manifest, mErr := xray.LoadBaselineManifest(repoRoot); mErr == nil && manifest != nil {
@@ -72,22 +72,11 @@ func isExistingFile(path string) bool {
 	return err == nil
 }
 
-func detectStatusWiredAgents(repoRoot string) []string {
-	checks := []struct{ name, rel string }{
-		{"claude", filepath.Join(".claude", "settings.json")},
-		{"cursor", filepath.Join(".cursor", "hooks.json")},
-		{"opencode", filepath.Join(".opencode", "plugins", "nomos.ts")},
-		{"gemini", filepath.Join(".gemini", "settings.json")},
-		{"agy", filepath.Join(".agents", "hooks.json")},
-		{"vscode", filepath.Join(initcmd.VSCodeHooksDirToken, initcmd.VSCodeHooksSubdirToken, initcmd.VSCodeHooksFileName)},
+func resolveStatusPreCommitHookPath(repoRoot string) string {
+	if hooksDir, err := workspace.ResolveGitHooksDir(repoRoot); err == nil && hooksDir != "" {
+		return filepath.Join(hooksDir, "pre-commit")
 	}
-	var wired []string
-	for _, c := range checks {
-		if isExistingFile(filepath.Join(repoRoot, c.rel)) {
-			wired = append(wired, c.name)
-		}
-	}
-	return wired
+	return filepath.Join(repoRoot, constants.DirGit, "hooks", "pre-commit")
 }
 
 func computeBranchGraduation(r *StatusReport, defaultBranch string) (int, string, []types.ActionAffordance) {

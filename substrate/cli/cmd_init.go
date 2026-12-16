@@ -205,10 +205,13 @@ func scaffoldGovernanceForOptions(absDir string, opts InitOptions, selectedAgent
 }
 
 func scaffoldProtocolAndHooksForOptions(absDir string, opts InitOptions, selectedAgents []string) error {
-	if err := initcmd.ScaffoldAgentsConfigForMode(absDir, !opts.Worktrees); err != nil {
-		return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding AGENTS.md: %v", err)
+	if !(opts.Local && initcmd.IsGitTrackedRelPath(absDir, "AGENTS.md")) {
+		if err := initcmd.ScaffoldAgentsConfigForMode(absDir, !opts.Worktrees); err != nil {
+			return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding AGENTS.md: %v", err)
+		}
 	}
-	if initcmd.ContainsAgent(selectedAgents, initcmd.AgentClaude) || initcmd.FileExists(filepath.Join(absDir, "CLAUDE.md")) {
+	if (initcmd.ContainsAgent(selectedAgents, initcmd.AgentClaude) || initcmd.FileExists(filepath.Join(absDir, "CLAUDE.md"))) &&
+		!(opts.Local && initcmd.IsGitTrackedRelPath(absDir, "CLAUDE.md")) {
 		if err := initcmd.ScaffoldClaudeConfig(absDir); err != nil {
 			return types.NewNomosError(types.ErrCodeSubstrate, "failed scaffolding CLAUDE.md: %v", err)
 		}

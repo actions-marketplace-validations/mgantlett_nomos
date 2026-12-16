@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
@@ -25,19 +27,18 @@ func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
 	ghText := string(ghBytes)
 	for _, want := range []string{
 		"fetch-depth: 0",
-		"nomos verify --sarif",
+		"uses: mgantlett/nomos@v4",
+		"base-ref: origin/main",
+		"mutate-diff: 'true'",
+		"sarif-path: nomos.sarif",
 		"github/codeql-action/upload-sarif@v3",
-		"NOMOS_NO_UPDATE_CHECK: \"1\"",
-		`export NOMOS_INSTALL_DIR="${HOME}/.local/bin"`,
-		"install.sh | bash",
-		`echo "${NOMOS_INSTALL_DIR}" >> "${GITHUB_PATH}"`,
 	} {
 		if !strings.Contains(ghText, want) {
 			t.Fatalf("github workflow missing %q:\n%s", want, ghText)
 		}
 	}
-	if strings.Contains(ghText, "install.sh | sh") {
-		t.Fatalf("github workflow must pipe install.sh to bash, not sh:\n%s", ghText)
+	if strings.Contains(ghText, "install.sh") {
+		t.Fatalf("github workflow must use mgantlett/nomos@v4 instead of curl install.sh:\n%s", ghText)
 	}
 
 	glPath := filepath.Join(dir, ".gitlab-ci.yml")
@@ -75,6 +76,39 @@ func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
 	badge := FormatReadmeBadgeSnippet("demo-app")
 	if !strings.Contains(badge, "actions/workflows/nomos-verify.yml/badge.svg") {
 		t.Fatalf("unexpected badge snippet %q", badge)
+	}
+}
+
+// @verifies TC-CI-01
+func TestScaffoldCIWorkflows_ForgeAutoDetection(t *testing.T) {
+	ghRepo := workspace.InitHermeticGitRepo(t)
+	if out, err := workspace.SafeGitCommand(ghRepo, "remote", "add", "origin", "https://github.com/acme/demo.git").CombinedOutput(); err != nil {
+		t.Fatalf("add github remote: %v\n%s", err, string(out))
+	}
+	ghWritten, err := ScaffoldCIWorkflows(ghRepo, "main")
+	if err != nil {
+		t.Fatalf("ScaffoldCIWorkflows(github): %v", err)
+	}
+	if len(ghWritten) != 1 || ghWritten[0] != githubWorkflowRelPath {
+		t.Fatalf("TC-CI-01: expected GitHub-only workflow, got %v", ghWritten)
+	}
+	if FileExists(filepath.Join(ghRepo, gitlabCIConfigRelPath)) {
+		t.Fatalf("TC-CI-01: unexpected .gitlab-ci.yml created in GitHub-only repo")
+	}
+
+	glRepo := workspace.InitHermeticGitRepo(t)
+	if out, err := workspace.SafeGitCommand(glRepo, "remote", "add", "origin", "https://gitlab.com/acme/demo.git").CombinedOutput(); err != nil {
+		t.Fatalf("add gitlab remote: %v\n%s", err, string(out))
+	}
+	glWritten, err := ScaffoldCIWorkflows(glRepo, "main")
+	if err != nil {
+		t.Fatalf("ScaffoldCIWorkflows(gitlab): %v", err)
+	}
+	if len(glWritten) != 1 || glWritten[0] != gitlabCIConfigRelPath {
+		t.Fatalf("TC-CI-01: expected GitLab-only workflow, got %v", glWritten)
+	}
+	if FileExists(filepath.Join(glRepo, githubWorkflowRelPath)) {
+		t.Fatalf("TC-CI-01: unexpected GitHub Actions workflow created in GitLab-only repo")
 	}
 }
 

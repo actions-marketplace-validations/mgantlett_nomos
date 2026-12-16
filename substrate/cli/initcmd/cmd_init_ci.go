@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -14,25 +15,49 @@ const (
 	gitlabCIConfigRelPath = ".gitlab-ci.yml"
 )
 
-// ScaffoldCIWorkflows generates deterministic zero-phone-home GitHub Actions and GitLab CI workflows (@intent task_lifecycle_cli_spec.md).
+// ScaffoldCIWorkflows generates forge-aware zero-phone-home GitHub Actions and/or GitLab CI workflows (@intent task_lifecycle_cli_spec.md).
 func ScaffoldCIWorkflows(absDir, defaultBranch string) ([]string, error) {
 	branch := strings.TrimSpace(defaultBranch)
 	if branch == "" {
 		branch = "main"
 	}
-	ghPath := filepath.Join(absDir, githubWorkflowRelPath)
-	if err := os.MkdirAll(filepath.Dir(ghPath), 0755); err != nil {
-		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed creating CI workflow directory: %v", err)
+	writeGH, writeGL := detectCIForgeTargets(absDir)
+	var written []string
+	if writeGH {
+		ghPath := filepath.Join(absDir, githubWorkflowRelPath)
+		if err := os.MkdirAll(filepath.Dir(ghPath), 0755); err != nil {
+			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed creating CI workflow directory: %v", err)
+		}
+		if err := os.WriteFile(ghPath, []byte(renderGitHubWorkflowYAML(branch)), 0644); err != nil {
+			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed writing %s: %v", githubWorkflowRelPath, err)
+		}
+		written = append(written, githubWorkflowRelPath)
 	}
-	if err := os.WriteFile(ghPath, []byte(renderGitHubWorkflowYAML(branch)), 0644); err != nil {
-		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed writing %s: %v", githubWorkflowRelPath, err)
+	if writeGL {
+		glPath := filepath.Join(absDir, gitlabCIConfigRelPath)
+		if err := writeOrAppendGitLabCI(glPath); err != nil {
+			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed writing %s: %v", gitlabCIConfigRelPath, err)
+		}
+		written = append(written, gitlabCIConfigRelPath)
 	}
+	return written, nil
+}
 
-	glPath := filepath.Join(absDir, gitlabCIConfigRelPath)
-	if err := writeOrAppendGitLabCI(glPath); err != nil {
-		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed writing %s: %v", gitlabCIConfigRelPath, err)
+func detectCIForgeTargets(absDir string) (writeGitHub, writeGitLab bool) {
+	out, err := workspace.SafeGitCommand(absDir, "remote", "-v").Output()
+	lower := strings.ToLower(string(out))
+	hasGHRemote := err == nil && strings.Contains(lower, "github.com")
+	hasGLRemote := err == nil && strings.Contains(lower, "gitlab")
+	hasExistingGL := FileExists(filepath.Join(absDir, gitlabCIConfigRelPath))
+	hasExistingGH := PathExists(filepath.Join(absDir, ".github"))
+
+	if hasGHRemote && !hasGLRemote {
+		return true, hasExistingGL
 	}
-	return []string{githubWorkflowRelPath, gitlabCIConfigRelPath}, nil
+	if hasGLRemote && !hasGHRemote {
+		return hasExistingGH, true
+	}
+	return true, true
 }
 
 // FormatReadmeBadgeSnippet returns a Markdown badge snippet targeting the generated GitHub Actions workflow.
@@ -64,23 +89,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Install Nomos Open-Core Static Binary
-        env:
-          NOMOS_NO_UPDATE_CHECK: "1"
-        run: |
-          export NOMOS_INSTALL_DIR="${HOME}/.local/bin"
-          curl -fsSL https://raw.githubusercontent.com/mgantlett/nomos/main/install.sh | bash
-          echo "${NOMOS_INSTALL_DIR}" >> "${GITHUB_PATH}"
-      - name: Run Nomos SARIF Probe
-        run: nomos verify --sarif > nomos.sarif || true
+      - name: Run Nomos Zero-Trust PR Proof
+        uses: mgantlett/nomos@v4
+        with:
+          base-ref: origin/%s
+          mutate-diff: 'true'
+          sarif-path: nomos.sarif
       - name: Upload SARIF to GitHub Code Scanning
         if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: nomos.sarif
-      - name: Enforce Nomos Definition of Done
-        run: nomos verify
-`, defaultBranch, defaultBranch)
+`, defaultBranch, defaultBranch, defaultBranch)
 }
 
 func writeOrAppendGitLabCI(glPath string) error {

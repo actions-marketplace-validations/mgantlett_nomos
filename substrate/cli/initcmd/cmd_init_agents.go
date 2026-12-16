@@ -269,7 +269,9 @@ func PrintInitializationSummary(info InitSummaryData) {
 
 func printInitAgentHooksLine(out io.Writer, check string, agents []string) {
 	if len(agents) > 0 {
-		WriteSummaryLine(out, "  %s Agent hooks: %s\n", check, tui.UiMutedStyle.Render(strings.Join(agents, ", ")))
+		WriteSummaryLine(out, "  %s Agent hooks: %s %s\n", check,
+			tui.UiMutedStyle.Render(strings.Join(agents, ", ")),
+			tui.UiMutedStyle.Render("(reload open IDE/agent sessions so newly wired hooks activate)"))
 		return
 	}
 	WriteSummaryLine(out, "  %s Agent hooks: %s\n", check,
@@ -337,7 +339,11 @@ func printGitAndNextGuidance(out io.Writer, check string, info InitSummaryData) 
 			WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render(fmt.Sprintf("Ready on branch %s. Keep coding with your agent; run 'nomos status' anytime to view catches.", info.CurrentBranch)))
 			return
 		}
-		WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
+		if info.Local {
+			WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
+			return
+		}
+		WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Commit Day-0 setup (git add . && git commit -m \"chore: init nomos\") or switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
 		return
 	}
 	if info.CreatedBaselineCommit {

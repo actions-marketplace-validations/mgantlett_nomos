@@ -1,14 +1,7 @@
 // Package workspace provides workspace isolation, git hook management, and hermetic subprocess execution.
 package workspace
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-
-	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
-)
-
+// PreCommitHookScript enforces trunk protection, worktree isolation, DoD verification, and optional .user hook chaining.
 const PreCommitHookScript = `#!/usr/bin/env bash
 export NOMOS_IPC_IN_GIT_HOOK=1
 export NOMOS_IN_GIT_HOOK=1
@@ -31,16 +24,44 @@ export NOMOS_IN_GIT_HOOK=1
     if [[ "$IS_BRANCH_MODE" == "1" ]] && grep -qE '^[[:space:]]*shadow_mode:[[:space:]]*true([[:space:]]*(#.*)?)?$' "$REPO_ROOT/nomos.yaml"; then
         IS_SHADOW_MODE=1
     fi
+    IS_DAY0_BOOTSTRAP=0
 
-    # 1. Direct commits to protected trunk branches are forbidden by Law 3 (unless passive shadow_mode: true)
+    # 1. Direct commits to protected trunk branches are forbidden by Law 3 (unless passive shadow_mode: true or one-time Day-0 governance bootstrap)
     if [[ "$CURRENT_BRANCH" == "intent" || "$CURRENT_BRANCH" == "substrate" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" || "$CURRENT_BRANCH" == "develop" ]]; then
         if [[ "$IS_SHADOW_MODE" == "1" ]]; then
             echo "👁️  Nomos Shadow Audit: observing direct commit on $CURRENT_BRANCH (non-blocking)"
         elif [[ "$IS_BRANCH_MODE" == "1" ]]; then
-            echo -e "\n\e[31m🚨 Commit Blocked: Direct commits to $CURRENT_BRANCH are forbidden by Nomos Branch Guard (Law 3).\e[0m"
-            echo -e "Switch to a feature branch before editing or committing:"
-            echo -e "  • \e[33mgit switch -c feat/<slug>\e[0m (then commit normally with \e[33mgit commit\e[0m)\n"
-            exit 1
+            if ! git cat-file -e HEAD:nomos.yaml 2>/dev/null; then
+                BOOT_FILES=$(git diff --cached --name-only 2>/dev/null)
+                HAS_NOMOS_YAML=0
+                ALL_ALLOWED=1
+                if [ -n "$BOOT_FILES" ]; then
+                    while IFS= read -r bf; do
+                        [ -z "$bf" ] && continue
+                        if [ "$bf" = "nomos.yaml" ]; then
+                            HAS_NOMOS_YAML=1
+                        fi
+                        case "$bf" in
+                            nomos.yaml|nomos.baseline.json|.gitignore|AGENTS.md|CLAUDE.md|.claude/settings.json|.cursor/hooks.json|.opencode/plugins/nomos.ts|.codex/hooks.json|.windsurf/hooks.json|.github/hooks/nomos.json|.github/workflows/nomos-verify.yml|.gitlab-ci.yml|` + "." + `gemini/settings.json|` + "." + `agents/*)
+                                ;;
+                            *)
+                                ALL_ALLOWED=0
+                                ;;
+                        esac
+                    done <<< "$BOOT_FILES"
+                    if [[ "$HAS_NOMOS_YAML" == "1" && "$ALL_ALLOWED" == "1" ]]; then
+                        IS_DAY0_BOOTSTRAP=1
+                    fi
+                fi
+            fi
+            if [[ "$IS_DAY0_BOOTSTRAP" == "1" ]]; then
+                echo "🛡️ Nomos Branch Guard: allowing one-time Day-0 governance bootstrap commit on $CURRENT_BRANCH"
+            else
+                echo -e "\n\e[31m🚨 Commit Blocked: Direct commits to $CURRENT_BRANCH are forbidden by Nomos Branch Guard (Law 3).\e[0m"
+                echo -e "Switch to a feature branch before editing or committing:"
+                echo -e "  • \e[33mgit switch -c feat/<slug>\e[0m (then commit normally with \e[33mgit commit\e[0m)\n"
+                exit 1
+            fi
         else
             echo -e "\n\e[31m🚨 Commit Blocked: Direct commits to $CURRENT_BRANCH are forbidden by Nomos Root Mutability Hook (Law 3).\e[0m"
             echo -e "All mutations execute inside isolated task worktrees (\e[33mworktrees/<repo>-<KEY>\e[0m) and merge via 2PC sync:"
@@ -77,30 +98,38 @@ export NOMOS_IN_GIT_HOOK=1
         fi
     done
 
-    NOMOS_BIN=""
-    if command -v nomos >/dev/null 2>&1; then
-        NOMOS_BIN="nomos"
-    elif [ -n "${GOBIN:-}" ] && [ -x "${GOBIN}/nomos" ]; then
-        NOMOS_BIN="${GOBIN}/nomos"
-    elif [ -x "$HOME/go/bin/nomos" ]; then
-        NOMOS_BIN="$HOME/go/bin/nomos"
-    elif [ -x "$HOME/.local/bin/nomos" ]; then
-        NOMOS_BIN="$HOME/.local/bin/nomos"
-    elif [ -x "$HOME/bin/nomos" ]; then
-        NOMOS_BIN="$HOME/bin/nomos"
+    if [[ "$IS_DAY0_BOOTSTRAP" != "1" ]]; then
+        NOMOS_BIN=""
+        if command -v nomos >/dev/null 2>&1; then
+            NOMOS_BIN="nomos"
+        elif [ -n "${GOBIN:-}" ] && [ -x "${GOBIN}/nomos" ]; then
+            NOMOS_BIN="${GOBIN}/nomos"
+        elif [ -x "$HOME/go/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/go/bin/nomos"
+        elif [ -x "$HOME/.local/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/.local/bin/nomos"
+        elif [ -x "$HOME/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/bin/nomos"
+        fi
+
+        if [ -n "$NOMOS_BIN" ]; then
+            "$NOMOS_BIN" verify || {
+                echo -e "\n\e[31m❌ Commit Blocked by Nomos DoD constraints\e[0m"
+                exit 1
+            }
+        else
+            echo "⚠️ nomos binary not found in PATH or GOBIN. Skipping verification."
+        fi
     fi
 
-    if [ -n "$NOMOS_BIN" ]; then
-        "$NOMOS_BIN" verify || {
-            echo -e "\n\e[31m❌ Commit Blocked by Nomos DoD constraints\e[0m"
-            exit 1
-        }
-    else
-        echo "⚠️ nomos binary not found in PATH or GOBIN. Skipping verification."
+    USER_HOOK="${BASH_SOURCE[0]}.user"
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
     fi
 }
 `
 
+// CommitMsgHookScript enforces Golden Commit formatting and chains any pre-existing commit-msg.user hook.
 const CommitMsgHookScript = `#!/usr/bin/env bash
 {
     echo "🛡️ Nomos Golden Commit Verification Check"
@@ -181,9 +210,15 @@ const CommitMsgHookScript = `#!/usr/bin/env bash
             exit 1
         fi
     fi
+
+    USER_HOOK="${BASH_SOURCE[0]}.user"
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
+    fi
 }
 `
 
+// PrePushHookScript verifies trunk push provenance, auto-syncs release notes, and chains pre-push.user hooks.
 const PrePushHookScript = `#!/usr/bin/env bash
 {
     echo "🛡️ Nomos Pre-Push Verification Check"
@@ -207,8 +242,14 @@ const PrePushHookScript = `#!/usr/bin/env bash
     fi
     saw_trunk_push=0
     saw_notes_ref=0
+    STDIN_LINES=()
 
-    while read -r local_ref local_oid remote_ref remote_oid; do
+    while IFS= read -r _push_line; do
+        STDIN_LINES+=("$_push_line")
+    done
+
+    for _push_line in "${STDIN_LINES[@]}"; do
+        read -r local_ref local_oid remote_ref remote_oid <<< "$_push_line"
         if [[ "$local_ref" == "refs/notes/nomos/releases" || "$remote_ref" == "refs/notes/nomos/releases" ]]; then
             saw_notes_ref=1
         fi
@@ -241,138 +282,15 @@ const PrePushHookScript = `#!/usr/bin/env bash
         fi
     fi
 
+    USER_HOOK="${BASH_SOURCE[0]}.user"
+    if [ -x "$USER_HOOK" ]; then
+        if [ "${#STDIN_LINES[@]}" -gt 0 ]; then
+            printf '%s\n' "${STDIN_LINES[@]}" | "$USER_HOOK" "$@" || exit $?
+        else
+            "$USER_HOOK" "$@" || exit $?
+        fi
+    fi
+
     exit 0
 }
 `
-
-func resolveGitCommonDir(repoRoot string) (string, error) {
-	cmd := SafeGitCommand(repoRoot, "rev-parse", "--git-common-dir")
-	out, err := cmd.Output()
-	if err == nil {
-		p := strings.TrimSpace(string(out))
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(repoRoot, p)
-		}
-		return filepath.Clean(p), nil
-	}
-	return filepath.Join(repoRoot, ".git"), nil
-}
-
-// InstallHooks installs the pre-commit, commit-msg, and pre-push defense hooks into the target repository's .git/hooks directory.
-func InstallHooks(repoRoot string) error {
-	cleanRoot := repoRoot
-	if cleanRoot == "" {
-		discovered, err := FindRepoRoot("")
-		if err != nil {
-			return err
-		}
-		cleanRoot = discovered
-	}
-
-	gitDir, gErr := resolveGitCommonDir(cleanRoot)
-	if gErr != nil {
-		return types.NewNomosError(types.ErrCodeBoundary, "failed resolving git dir: %v", gErr)
-	}
-
-	hooksDir := filepath.Join(gitDir, "hooks")
-	if err := os.MkdirAll(hooksDir, 0755); err != nil {
-		return types.NewNomosError(types.ErrCodeBoundary, "failed creating hooks directory: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(hooksDir, "pre-commit"), []byte(PreCommitHookScript), 0755); err != nil {
-		return types.NewNomosError(types.ErrCodeBoundary, "failed writing pre-commit hook: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(hooksDir, "commit-msg"), []byte(CommitMsgHookScript), 0755); err != nil {
-		return types.NewNomosError(types.ErrCodeBoundary, "failed writing commit-msg hook: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(hooksDir, "pre-push"), []byte(PrePushHookScript), 0755); err != nil {
-		return types.NewNomosError(types.ErrCodeBoundary, "failed writing pre-push hook: %v", err)
-	}
-	if err := writePostCommitHook(hooksDir); err != nil {
-		return err
-	}
-	EnsureGitExcludeBoundaries(cleanRoot)
-	EnsureOriginNotesRefspecs(cleanRoot)
-	return nil
-}
-
-// EnsureHooksInstalled audits .git/hooks and installs canonical hooks if missing or drifting.
-func EnsureHooksInstalled(repoRoot string) (bool, error) {
-	cleanRoot := repoRoot
-	if cleanRoot == "" {
-		discovered, err := FindRepoRoot("")
-		if err != nil {
-			return false, err
-		}
-		cleanRoot = discovered
-	}
-
-	gitDir, gErr := resolveGitCommonDir(cleanRoot)
-	if gErr != nil {
-		return false, types.NewNomosError(types.ErrCodeBoundary, "failed resolving git dir: %v", gErr)
-	}
-
-	hooksDir := filepath.Join(gitDir, "hooks")
-	preCommit := filepath.Join(hooksDir, "pre-commit")
-	commitMsg := filepath.Join(hooksDir, "commit-msg")
-	prePush := filepath.Join(hooksDir, "pre-push")
-	postCommit := filepath.Join(hooksDir, "post-commit")
-
-	if hookMatches(preCommit, PreCommitHookScript) &&
-		hookMatches(commitMsg, CommitMsgHookScript) &&
-		hookMatches(prePush, PrePushHookScript) &&
-		hookMatches(postCommit, PostCommitHookScript) {
-		EnsureGitExcludeBoundaries(cleanRoot)
-		EnsureOriginNotesRefspecs(cleanRoot)
-		return false, nil // all hooks present, executable, and canonical
-	}
-
-	return true, InstallHooks(cleanRoot)
-}
-
-const (
-	nomosNotesPushRefspec  = "refs/notes/nomos/*:refs/notes/nomos/*"
-	nomosNotesFetchRefspec = "+refs/notes/nomos/*:refs/notes/nomos/*"
-)
-
-// EnsureOriginNotesRefspecs idempotently configures additive push and fetch refspecs
-// for refs/notes/nomos/* when an origin remote exists, preserving default HEAD pushes.
-func EnsureOriginNotesRefspecs(repoRoot string) {
-	if strings.TrimSpace(repoRoot) == "" {
-		return
-	}
-	originOut, err := SafeGitCommand(repoRoot, "config", "--get", "remote.origin.url").Output()
-	if err != nil || strings.TrimSpace(string(originOut)) == "" {
-		return
-	}
-	pushOut, pErr := SafeGitCommand(repoRoot, "config", "--get-all", "remote.origin.push").Output()
-	pushLines := strings.TrimSpace(string(pushOut))
-	if pErr != nil || !strings.Contains(pushLines, "refs/notes/nomos/") {
-		if pushLines == "" {
-			if rErr := SafeGitCommand(repoRoot, "config", "--add", "remote.origin.push", "HEAD").Run(); rErr != nil {
-				return
-			}
-		}
-		if rErr := SafeGitCommand(repoRoot, "config", "--add", "remote.origin.push", nomosNotesPushRefspec).Run(); rErr != nil {
-			return
-		}
-	}
-	fetchOut, fErr := SafeGitCommand(repoRoot, "config", "--get-all", "remote.origin.fetch").Output()
-	if fErr == nil && !strings.Contains(string(fetchOut), "refs/notes/nomos/") {
-		if rErr := SafeGitCommand(repoRoot, "config", "--add", "remote.origin.fetch", nomosNotesFetchRefspec).Run(); rErr != nil {
-			return
-		}
-	}
-}
-
-func hookMatches(path, expected string) bool {
-	fi, err := os.Stat(path)
-	if err != nil || fi.Mode()&0111 == 0 {
-		return false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	return string(data) == expected
-}

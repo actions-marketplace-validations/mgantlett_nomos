@@ -28,10 +28,11 @@ func DetectWorkspaceContractDrift(repoRoot string) []string {
 	if hasSchemaPinDrift(configPath) {
 		drifted = append(drifted, constants.FileNomosYAML)
 	}
-	if hasProtocolFileDrift(cleanRoot, filepath.Join(cleanRoot, "AGENTS.md")) {
+	stealth := HasActiveLocalStealthExclude(cleanRoot)
+	if !(stealth && IsGitTrackedRelPath(cleanRoot, "AGENTS.md")) && hasProtocolFileDrift(cleanRoot, filepath.Join(cleanRoot, "AGENTS.md")) {
 		drifted = append(drifted, "AGENTS.md")
 	}
-	if hasClaudeFileDrift(filepath.Join(cleanRoot, "CLAUDE.md")) {
+	if !(stealth && IsGitTrackedRelPath(cleanRoot, "CLAUDE.md")) && hasClaudeFileDrift(filepath.Join(cleanRoot, "CLAUDE.md")) {
 		drifted = append(drifted, "CLAUDE.md")
 	}
 	return append(drifted, DetectAdapterAndStealthDrift(cleanRoot)...)
@@ -123,11 +124,14 @@ func refreshManagedWorkspaceArtifacts(absDir string) ([]string, error) {
 	if updated {
 		refreshed = append(refreshed, constants.FileNomosYAML)
 	}
-	if err := ScaffoldAgentsConfig(absDir); err != nil {
-		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed refreshing AGENTS.md: %v", err)
+	stealth := HasActiveLocalStealthExclude(absDir)
+	if !(stealth && IsGitTrackedRelPath(absDir, "AGENTS.md")) {
+		if err := ScaffoldAgentsConfig(absDir); err != nil {
+			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed refreshing AGENTS.md: %v", err)
+		}
+		refreshed = append(refreshed, "AGENTS.md")
 	}
-	refreshed = append(refreshed, "AGENTS.md")
-	if FileExists(filepath.Join(absDir, "CLAUDE.md")) {
+	if FileExists(filepath.Join(absDir, "CLAUDE.md")) && !(stealth && IsGitTrackedRelPath(absDir, "CLAUDE.md")) {
 		if err := ScaffoldClaudeConfig(absDir); err != nil {
 			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed refreshing CLAUDE.md: %v", err)
 		}
