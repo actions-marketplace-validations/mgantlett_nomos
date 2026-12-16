@@ -100,6 +100,14 @@ func TestScaffoldCIWorkflows_ForgeAutoDetection(t *testing.T) {
 	if out, err := workspace.SafeGitCommand(glRepo, "remote", "add", "origin", "https://gitlab.com/acme/demo.git").CombinedOutput(); err != nil {
 		t.Fatalf("add gitlab remote: %v\n%s", err, string(out))
 	}
+	// Pre-seed .github/hooks/nomos.json (written by VS Code/Copilot hook wiring before ScaffoldCIWorkflows)
+	// to prove .github/hooks never tricks forge detection into writing a stray GitHub Actions workflow.
+	if err := os.MkdirAll(filepath.Join(glRepo, ".github", "hooks"), 0o755); err != nil {
+		t.Fatalf("mkdir .github/hooks: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(glRepo, ".github", "hooks", "nomos.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("write .github/hooks/nomos.json: %v", err)
+	}
 	glWritten, err := ScaffoldCIWorkflows(glRepo, "main")
 	if err != nil {
 		t.Fatalf("ScaffoldCIWorkflows(gitlab): %v", err)

@@ -49,7 +49,7 @@ func detectCIForgeTargets(absDir string) (writeGitHub, writeGitLab bool) {
 	hasGHRemote := err == nil && strings.Contains(lower, "github.com")
 	hasGLRemote := err == nil && strings.Contains(lower, "gitlab")
 	hasExistingGL := FileExists(filepath.Join(absDir, gitlabCIConfigRelPath))
-	hasExistingGH := PathExists(filepath.Join(absDir, ".github"))
+	hasExistingGH := PathExists(filepath.Join(absDir, ".github", "workflows"))
 
 	if hasGHRemote && !hasGLRemote {
 		return true, hasExistingGL
