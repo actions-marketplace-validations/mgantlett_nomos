@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.49.1] - 2026-12-16
+
+> Stage nomos.exe binary for Windows parallel cleanroom tests (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --check --json` (inspect `upgrade_command`, upgrade binary, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx @mgantlett/nomos@4.49.1 xray . --json` or `uvx nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos cli`.
+
+### CLI, Distribution & Hooks (`nomos cli`)
+- **Stage nomos.exe binary for Windows parallel cleanroom tests (`SUB-4678`)**.
+
+---
+
 ## [v4.49.0] - 2026-12-16
 
 > Local Multi-Agent Discipline Scorecard, Shareable Bake-Off Card, and Marketplace Action Packaging; Turnkey Polyglot Schema and Route Boundary Parity Presets (Law 4 Out-of-the-Box); Zero-LLM Dependency Mass and Slopsquatting Supply-Chain Gate; 7-Day Passive Shadow Audit Mode (nomos init --shadow) and Bleed-Rate Digest (Apache 2.0)
