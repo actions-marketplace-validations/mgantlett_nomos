@@ -2,6 +2,7 @@ package prproof
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -47,8 +48,24 @@ func TestClassifyVerifyShieldCategory(t *testing.T) {
 	if got := mem.ClassifyGateShieldCategory("Cognitive Debt Budget"); got != mem.ShieldCategoryStructuralRatchet {
 		t.Fatalf("expected structural ratchet, got %s", got)
 	}
+	homeDir := t.TempDir()
+	t.Setenv("NOMOS_HOME", homeDir)
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(homeDir, "mneme.db"))
+
 	RecordFailedReportShieldEvents("", "", nil)
-	RecordFailedReportShieldEvents(t.TempDir(), "feature/SUB-1", &verify.PipelineReport{
-		GateResults: []*vscope.GateResult{{GateName: "Secret Airlock", Passed: false, Message: "leak"}},
+	repoDir := t.TempDir()
+	RecordFailedReportShieldEvents(repoDir, "feature/SUB-1", &verify.PipelineReport{
+		GateResults: []*vscope.GateResult{
+			{GateName: "Secret Airlock", Passed: false, Message: "leak"},
+			{GateName: "TDD Test Pair Invariant", Passed: false, Message: "missing test"},
+			{GateName: "Go Toolchain Gate", Passed: true, Message: "ok"},
+		},
 	})
+	sum, err := mem.QueryShieldSummary(repoDir)
+	if err != nil {
+		t.Fatalf("QueryShieldSummary: %v", err)
+	}
+	if sum.ShortcutsBlocked != 2 {
+		t.Fatalf("expected 2 batched shield catches, got %+v", sum)
+	}
 }

@@ -50,6 +50,7 @@ type strictGoReleaserCaskHookBlock struct {
 }
 
 func TestGoReleaserHomebrewCaskStrictSchemaAndEnvSafety(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -124,6 +125,7 @@ func assertDeprecatedCaskMutationsFailClosed(t *testing.T, baseYAML string) {
 }
 
 func TestReleaseWorkflowInstallerAndSubstrateCategoryParity(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -180,6 +182,7 @@ func assertContractSubstrings(t *testing.T, relPath, body string, mustHave, forb
 }
 
 func TestPublicDocsAndTemplatesRejectNomosHarnessDrift(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)

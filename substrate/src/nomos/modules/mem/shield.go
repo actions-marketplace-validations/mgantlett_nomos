@@ -3,6 +3,7 @@ package mem
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,4 +229,69 @@ func (s *Store) QueryBranchShieldCatches(repoID, branch string) (int, error) {
 		cleanRepo, cleanBranch, ShieldCategoryVerifiedCommit, ShieldCategoryMnemeDeflection, lastCommitID,
 	).Scan(&catches)
 	return catches, err
+}
+
+// ShieldEventBatchItem holds one shield telemetry row for batch insertion (#ShieldSummary).
+type ShieldEventBatchItem struct {
+	Category string `json:"cat"`
+	GateName string `json:"gate"`
+	Detail   string `json:"detail"`
+}
+
+// RecordShieldEventsBatch persists multiple shield telemetry rows in one SQLite query (#ShieldSummary).
+func RecordShieldEventsBatch(repoRoot, branch string, items []ShieldEventBatchItem) {
+	if len(items) == 0 {
+		return
+	}
+	repoID := ResolveShieldRepoID(repoRoot)
+	if repoID == "" {
+		return
+	}
+	vendor := ResolveAmbientAgentVendor()
+	if err := withDefaultStore(func(store *Store) error {
+		return store.RecordShieldEventsBatch(repoID, vendor, branch, items)
+	}); err != nil {
+		return
+	}
+}
+
+// RecordShieldEventsBatch inserts multiple shield telemetry rows into shield_events via one json_each statement (#ShieldSummary).
+func (s *Store) RecordShieldEventsBatch(
+	repoID string,
+	agentType string,
+	branch string,
+	items []ShieldEventBatchItem,
+) error {
+	cleanRepo := strings.ToLower(strings.TrimSpace(repoID))
+	if s == nil || cleanRepo == "" || len(items) == 0 {
+		return nil
+	}
+	rows := make([]ShieldEventBatchItem, 0, len(items))
+	for _, it := range items {
+		cleanCat := strings.TrimSpace(it.Category)
+		if cleanCat == "" {
+			continue
+		}
+		rows = append(rows, ShieldEventBatchItem{
+			Category: cleanCat,
+			GateName: strings.TrimSpace(it.GateName),
+			Detail:   truncateShieldDetail(it.Detail),
+		})
+	}
+	payload, err := json.Marshal(rows)
+	if len(rows) == 0 || err != nil {
+		return err
+	}
+	const q = `INSERT INTO shield_events (repo_id, category, gate_name, branch, detail, agent_type, created_at) SELECT ?, json_extract(value, '$.cat'), json_extract(value, '$.gate'), ?, json_extract(value, '$.detail'), ?, ? FROM json_each(?)`
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, execErr := s.db.Exec(
+		q,
+		cleanRepo,
+		strings.TrimSpace(branch),
+		NormalizeAgentVendor(agentType),
+		time.Now().UTC().Format(time.RFC3339Nano),
+		string(payload),
+	)
+	return execErr
 }

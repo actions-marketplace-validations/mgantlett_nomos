@@ -62,6 +62,11 @@ func verifyCrossPlaneNoVerifyBlocked(t *testing.T, repoDir string) {
 func seedCleanroomDualPlaneRepo(t *testing.T, repoDir string) {
 	t.Helper()
 	useCompiledNomosInPath(t)
+	seedCleanroomDualPlaneRepoFiles(t, repoDir)
+}
+
+func seedCleanroomDualPlaneRepoFiles(t *testing.T, repoDir string) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Join(repoDir, "substrate", "src"), 0755); err != nil {
 		t.Fatalf("mkdir substrate/src: %v", err)
 	}

@@ -133,9 +133,15 @@ func RecordFailedReportShieldEvents(repoRoot, branch string, report *verify.Pipe
 	if report == nil {
 		return
 	}
+	items := make([]mem.ShieldEventBatchItem, 0, len(report.GateResults))
 	for _, res := range report.GateResults {
 		if !res.Passed {
-			mem.RecordShieldEvent(repoRoot, mem.ClassifyGateShieldCategory(res.GateName), res.GateName, branch, res.Message)
+			items = append(items, mem.ShieldEventBatchItem{
+				Category: mem.ClassifyGateShieldCategory(res.GateName),
+				GateName: res.GateName,
+				Detail:   res.Message,
+			})
 		}
 	}
+	mem.RecordShieldEventsBatch(repoRoot, branch, items)
 }

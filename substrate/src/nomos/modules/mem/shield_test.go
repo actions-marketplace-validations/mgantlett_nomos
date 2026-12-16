@@ -162,3 +162,29 @@ func TestShieldEvents_AgentAttributionAndBreakdown(t *testing.T) {
 		t.Fatalf("unexpected claude stats: %+v", breakdown[1])
 	}
 }
+
+// @verifies TC-SHIELD-01
+func TestShieldEvents_RecordBatchMultiRow(t *testing.T) {
+	homeDir := t.TempDir()
+	dbPath := filepath.Join(homeDir, "mneme.db")
+	t.Setenv("NOMOS_HOME", homeDir)
+	t.Setenv("NOMOS_MNEME_DB_PATH", dbPath)
+	t.Setenv("NOMOS_AGENT_VENDOR", "AGY-IDE")
+
+	repoDir := filepath.Join(t.TempDir(), "batch-app")
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+	RecordShieldEventsBatch(repoDir, "feature/SUB-99", []ShieldEventBatchItem{
+		{Category: ShieldCategoryAntiCheat, GateName: "AntiShimGate", Detail: "stub"},
+		{Category: ShieldCategoryStructuralRatchet, GateName: "ComplexityGate", Detail: "cc > 15"},
+		{Category: "", GateName: "Ignored", Detail: "empty category skipped"},
+	})
+	sum, err := QueryShieldSummary(repoDir)
+	if err != nil {
+		t.Fatalf("QueryShieldSummary: %v", err)
+	}
+	if sum.ShortcutsBlocked != 2 {
+		t.Fatalf("expected 2 batched shield catches, got %+v", sum)
+	}
+}

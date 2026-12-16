@@ -286,6 +286,7 @@ func operationalSurfaceContractCases() []repoContractCase {
 }
 
 func TestOpenCoreLegalAndReleaseContracts(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -314,6 +315,7 @@ func TestOpenCoreLegalAndReleaseContracts(t *testing.T) {
 }
 
 func TestAURPKGBUILD_SHA256AndPackageExecution(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -374,6 +376,7 @@ func TestAURPKGBUILD_SHA256AndPackageExecution(t *testing.T) {
 }
 
 func TestOpenCoreManifestVersionParity(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
