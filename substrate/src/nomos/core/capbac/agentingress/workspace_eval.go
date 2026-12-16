@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -16,18 +17,30 @@ import (
 
 const maxUnicodeScanBytes = 1024 * 1024
 
-var skippedWalkDirs = map[string]bool{
-	".git":         true,
-	"worktrees":    true,
-	".tmp":         true,
-	"node_modules": true,
-	"vendor":       true,
-	"dist":         true,
-	"build":        true,
-	".venv":        true,
-	"__pycache__":  true,
-	"target":       true,
-}
+var (
+	hashedBundleAssetRe = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.(?:js|mjs|cjs)$`)
+	skippedWalkDirs     = map[string]bool{
+		".git":          true,
+		"worktrees":     true,
+		".tmp":          true,
+		"node_modules":  true,
+		"vendor":        true,
+		"dist":          true,
+		"build":         true,
+		"out":           true,
+		"coverage":      true,
+		".svelte-kit":   true,
+		".next":         true,
+		".nuxt":         true,
+		".output":       true,
+		".cache":        true,
+		".turbo":        true,
+		".parcel-cache": true,
+		".venv":         true,
+		"__pycache__":   true,
+		"target":        true,
+	}
+)
 
 // MergePinnedDigests merges explicit nomos.yaml pins with Day-0 baseline pins (explicit pins take precedence) (@intent nomos_hermetic_worktree_spec.md #AgentIngressFinding).
 func MergePinnedDigests(explicitPins, baselinePins map[string]string) map[string]string {
@@ -130,6 +143,10 @@ func scanSingleUnicodeWalkEntry(root, fullPath string, d fs.DirEntry) []AgentIng
 func shouldScanUnicodeFile(relSlash string) bool {
 	if IsAgentControlPlaneRelPath(relSlash) || IsInstructionOrRuleRelPath(relSlash) {
 		return true
+	}
+	lower := strings.ToLower(relSlash)
+	if strings.HasSuffix(lower, ".min.js") || strings.HasSuffix(lower, ".bundle.js") || hashedBundleAssetRe.MatchString(relSlash) {
+		return false
 	}
 	switch strings.ToLower(filepath.Ext(relSlash)) {
 	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".sh", ".json", ".yaml", ".yml", ".toml", ".md", ".mdc":

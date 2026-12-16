@@ -27,7 +27,18 @@ func ScanStealthUnicode(relSlash string, data []byte) []AgentIngressFinding {
 			offset += size
 			continue
 		}
-		if kind, detail := classifyStealthRune(r, prev, offset); kind != "" && !seenKind[kind] {
+		if r == 0x1F3F4 {
+			if skip := matchFlagTagSequence(data[offset+size:]); skip > 0 {
+				prev = r
+				offset += size + skip
+				continue
+			}
+		}
+		nextRune, nextSize := utf8.DecodeRune(data[offset+size:])
+		if nextSize == 0 {
+			nextRune = 0
+		}
+		if kind, detail := classifyStealthRune(r, prev, nextRune, offset); kind != "" && !seenKind[kind] {
 			seenKind[kind] = true
 			findings = append(findings, AgentIngressFinding{
 				RuleID:  RuleStealthUnicode,
@@ -43,7 +54,33 @@ func ScanStealthUnicode(relSlash string, data []byte) []AgentIngressFinding {
 	return findings
 }
 
-func classifyStealthRune(r, prev rune, offset int) (string, string) {
+// matchFlagTagSequence returns the byte length of a valid UTR #51 sub-regional flag tag sequence
+// following U+1F3F4 (1..7 lowercase/digit tag runes terminated by U+E007F), or 0 otherwise.
+func matchFlagTagSequence(tail []byte) int {
+	pos := 0
+	tagCount := 0
+	for pos < len(tail) && tagCount <= 7 {
+		r, sz := utf8.DecodeRune(tail[pos:])
+		if r == 0xE007F {
+			if tagCount >= 1 {
+				return pos + sz
+			}
+			return 0
+		}
+		if !isFlagTagPayloadRune(r) {
+			return 0
+		}
+		tagCount++
+		pos += sz
+	}
+	return 0
+}
+
+func isFlagTagPayloadRune(r rune) bool {
+	return (r >= 0xE0030 && r <= 0xE0039) || (r >= 0xE0061 && r <= 0xE007A)
+}
+
+func classifyStealthRune(r, prev, next rune, offset int) (string, string) {
 	if r >= 0xE0000 && r <= 0xE007F {
 		return "unicode_tag", fmt.Sprintf("hidden Unicode Tag character U+%04X detected (Rules File Backdoor)", r)
 	}
@@ -53,7 +90,7 @@ func classifyStealthRune(r, prev rune, offset int) (string, string) {
 	if isSuspiciousZeroWidthRune(r, prev, offset) {
 		return "zero_width", fmt.Sprintf("invisible zero-width rune U+%04X detected", r)
 	}
-	if isSuspiciousVariationSelector(r, prev) {
+	if isSuspiciousVariationSelector(r, prev, next) {
 		return "variation_selector", fmt.Sprintf("non-emoji Unicode Variation Selector U+%04X detected (GlassWorm steganography)", r)
 	}
 	return "", ""
@@ -80,22 +117,38 @@ func isVariationSelectorRune(r rune) bool {
 	return (r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
 }
 
-func isSuspiciousVariationSelector(r, prev rune) bool {
+func isSuspiciousVariationSelector(r, prev, next rune) bool {
 	if !isVariationSelectorRune(r) {
 		return false
+	}
+	if r != 0xFE0E && r != 0xFE0F {
+		return true
 	}
 	if isVariationSelectorRune(prev) {
 		return true
 	}
+	if isKeycapBaseASCII(prev) && next == 0x20E3 {
+		return false
+	}
 	return !isEmojiBaseRune(prev)
 }
 
+func isKeycapBaseASCII(r rune) bool {
+	return r == '#' || r == '*' || (r >= '0' && r <= '9')
+}
+
+var emojiBaseSingletons = map[rune]bool{
+	0x00A9: true, 0x00AE: true, 0x203C: true, 0x2049: true,
+	0x2122: true, 0x2139: true, 0x24C2: true, 0x2934: true,
+	0x2935: true, 0x3030: true, 0x303D: true, 0x3297: true, 0x3299: true,
+}
+
 func isEmojiBaseRune(r rune) bool {
-	if r < 0x2000 || isBiDiOverrideRune(r) || isVariationSelectorRune(r) {
-		return false
+	if emojiBaseSingletons[r] {
+		return true
 	}
-	if r >= 0xE0000 && r <= 0xE007F {
-		return false
-	}
-	return (r >= 0x2600 && r <= 0x27BF) || (r >= 0x1F000 && r <= 0x1FAFF) || (r >= 0x2300 && r <= 0x23FF)
+	return (r >= 0x2194 && r <= 0x21AA) ||
+		(r >= 0x2300 && r <= 0x27BF) ||
+		(r >= 0x2B05 && r <= 0x2B55) ||
+		(r >= 0x1F000 && r <= 0x1FAFF)
 }

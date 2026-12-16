@@ -108,10 +108,21 @@ func TestASC03StealthUnicodeAndGlassWormVariationSelectors(t *testing.T) {
 	if got := ScanStealthUnicode("src/index.js", glassPayload); len(got) == 0 {
 		t.Fatalf("expected ASC-UNI-01 on GlassWorm Variation Selectors")
 	}
-	// Legitimate emoji with a single variation selector and ZWJ must pass cleanly.
-	benign := []byte("Status: \u26A0\uFE0F \U0001F468\u200D\U0001F4BB clean ASCII text\n")
+	// Bare keycap digit + VS16 without U+20E3 must fail closed.
+	if got := ScanStealthUnicode("src/index.js", []byte("1\uFE0F")); len(got) == 0 {
+		t.Fatal("expected ASC-UNI-01 on bare ASCII digit + VS16 without keycap combiner")
+	}
+	// Legitimate UTR-51 emoji presentation, keycap, ZWJ, and sub-regional flag sequences must pass cleanly.
+	benign := []byte("Status: \u2139\uFE0F \u26A0\uFE0F 1\uFE0F\u20E3 \U0001F468\u200D\U0001F4BB \U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F clean ASCII text\n")
 	if got := ScanStealthUnicode("README.md", benign); len(got) != 0 {
-		t.Fatalf("expected benign emoji sequences to pass, got %+v", got)
+		t.Fatalf("expected benign UTR-51 emoji sequences to pass, got %+v", got)
+	}
+	// Build output dirs and hashed Vite chunks are excluded from source Unicode scans.
+	bundleRoot := t.TempDir()
+	writeFixture(t, bundleRoot, ".svelte-kit/output/client/chunk.js", "const a='\u200B';")
+	writeFixture(t, bundleRoot, "static/assets/chunk-AbCdEf12.js", "const b='\u200B';")
+	if got := EvaluateWorkspace(bundleRoot, nil, nil); len(got) != 0 {
+		t.Fatalf("expected .svelte-kit and hashed bundle chunks skipped, got %+v", got)
 	}
 }
 
