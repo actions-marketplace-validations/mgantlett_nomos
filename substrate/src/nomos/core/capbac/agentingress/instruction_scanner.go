@@ -111,7 +111,8 @@ func classifyInstructionLineHazard(line string, lines []string, idx int) string 
 
 func isOfficialNomosInstallSnippet(lowerLine string) bool {
 	return strings.Contains(lowerLine, "github.com/mgantlett/nomos") ||
-		strings.Contains(lowerLine, "raw.githubusercontent.com/mgantlett/nomos")
+		strings.Contains(lowerLine, "raw.githubusercontent.com/mgantlett/nomos") ||
+		strings.Contains(lowerLine, "https://sophialabs.ca/install")
 }
 
 func windowMatchesCovertExec(lines []string, idx int) bool {
