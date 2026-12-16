@@ -4,7 +4,7 @@
  *
  * Strictly read-only on Day 0: never writes repository files or downloads binaries without explicit
  * user invocation. Provides status bar AI Hangover Score, sub-15ms on-save fast-file AST diagnostics,
- * full 42-gate SARIF verification, and stealth `nomos init --local` setup.
+ * full 58-gate SARIF verification, and stealth `nomos init --local` setup.
  */
 const { execFile } = require('node:child_process');
 const path = require('node:path');
@@ -153,10 +153,10 @@ async function executeVerifyCommand(context, ui) {
 	const parsed = parseSarifDiagnostics(res.stdout);
 	publishDiagnostics(ui.diagnostics, root, parsed);
 	ui.output.clear();
-	ui.output.appendLine(`Nomos Verify (42 DoD Gates): exit=${res.code} · findings=${parsed.length}`);
+	ui.output.appendLine(`Nomos Verify (58 DoD Gates): exit=${res.code} · findings=${parsed.length}`);
 	if (res.stderr.trim()) ui.output.appendLine(res.stderr.trim());
 	if (res.code === 0 && parsed.length === 0) {
-		vscode.window.showInformationMessage('Nomos Verify: All 42 quality gates passed.');
+		vscode.window.showInformationMessage('Nomos Verify: All 58 quality gates passed.');
 	} else {
 		ui.output.show(true);
 	}

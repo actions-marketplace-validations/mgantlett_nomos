@@ -26,6 +26,7 @@ This specification upgrades Law 4 and Law 7 to enforce deterministic **Architect
 - **Executable `TC-*` Binding & Signature Parity (`SUB-2002` & `SUB-2007`):** Binds `TC-*` vectors to 12-language verification suites (`@verifies TC-*`) and matches fenced Go and polyglot contracts against source types.
 - **Trunk Spec SHA-256 Receipt Stamping (`SUB-2003` & `SUB-2007`):** Stamps referenced `@intent` specification SHA-256 digests across configured `intent_source_roots` into `ReleaseNotePayload.SpecDigests`.
 - **Declarative Architecture Boundaries (`SUB-2004`):** Enforces directional package import rules (`governance.quality_gates.architecture_boundaries`) across Go AST and polyglot files in under `5ms`.
+- **Inter-Procedural Physics & Receipts (`SUB-4433` & `SUB-4586`):** Runs six 3rd-order physics probes in `modules/verify/interproc` and verifies offline SHA-256 receipts via `substrate/pkg/receipt`.
 
 ---
 
@@ -325,7 +326,7 @@ type DiffMutationReport struct {
 	Survivors       []DiffMutant `json:"survivors,omitempty"`
 }
 
-// GatePostureSummary captures 42-gate verification posture for PR proof sealing (#GatePostureSummary).
+// GatePostureSummary captures 58-gate verification posture for PR proof sealing (#GatePostureSummary).
 type GatePostureSummary struct {
 	GatesPassed  int  `json:"gates_passed"`
 	GatesTotal   int  `json:"gates_total"`
@@ -366,7 +367,7 @@ type TestDeletionAudit struct {
 	ApprovalRequired  bool     `json:"approval_required"`
 }
 
-// PRProofReceipt seals 42-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
+// PRProofReceipt seals 58-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
 type PRProofReceipt struct {
 	SchemaVersion     string                    `json:"schema_version"`
 	ProjectName       string                    `json:"project_name"`

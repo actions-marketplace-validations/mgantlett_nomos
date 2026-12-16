@@ -1,14 +1,25 @@
 package inspectcmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
+	"sort"
 	"strings"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 )
+
+// staleMinorActionTagRe rejects pinned minor GitHub Actions tags in CAPABILITIES.md.
+var staleMinorActionTagRe = regexp.MustCompile(`mgantlett/nomos@v[0-9]+\.[0-9]+\.[0-9]+`)
+
+// stalePackagingGateCountRe detects drifted 42/52 active gate claims across packaging, skills, and intent specs.
+var stalePackagingGateCountRe = regexp.MustCompile(`\b(?:42|52)(?:/(?:42|52)|\s*-\s*gate|\s+(?:DoD|Polyglot|quality|gate\s+ProbeIDs))\b|` + "`(?:42|52)`\\s+Gate")
 
 var deprecatedDocSurfaceTokens = []string{
 	"tetratelabs/wazero",
@@ -172,7 +183,10 @@ func VerifyDocSurfaceParity(repoRoot string, cat CapabilitiesCatalog) error {
 	if !strings.Contains(capBody, wantSummary) {
 		return fmt.Errorf("CAPABILITIES.md missing canonical summary clause %q", wantSummary)
 	}
-	return checkCapDocDeprecatedAndMissingIDs(capBody, string(llmsRaw), cat)
+	if err := checkCapDocDeprecatedAndMissingIDs(capBody, string(llmsRaw), cat); err != nil {
+		return err
+	}
+	return verifyPage0SchemaAndChannels(repoRoot, capBody)
 }
 
 func checkCapDocDeprecatedAndMissingIDs(capBody, llmsBody string, cat CapabilitiesCatalog) error {
@@ -188,6 +202,191 @@ func checkCapDocDeprecatedAndMissingIDs(capBody, llmsBody string, cat Capabiliti
 		token := strings.TrimPrefix(strings.TrimPrefix(item.ID, "cli-"), "dir-")
 		if !strings.Contains(capBody, token) {
 			return fmt.Errorf("CAPABILITIES.md missing compiled %s capability %q", item.Type, item.ID)
+		}
+	}
+	return nil
+}
+
+// verifyPage0SchemaAndChannels enforces CAPABILITIES.md parity against nomos.schema.json, ThresholdsConfig, and packaging manifests.
+func verifyPage0SchemaAndChannels(repoRoot, capBody string) error {
+	if match := staleMinorActionTagRe.FindString(capBody); match != "" {
+		return fmt.Errorf("CAPABILITIES.md pins stale action version %q; use floating major tag (e.g. @v4)", match)
+	}
+	schemaPath := filepath.Join(repoRoot, "nomos.schema.json")
+	schemaRaw, err := os.ReadFile(schemaPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read nomos.schema.json: %w", err)
+	}
+	if err := verifyPage0ThresholdCount(capBody); err != nil {
+		return err
+	}
+	if err := verifyPage0SchemaProps(schemaRaw, capBody); err != nil {
+		return err
+	}
+	if err := verifyPage0PackagingManifests(repoRoot, capBody); err != nil {
+		return err
+	}
+	return verifyPackagingAndIntentGateCounts(repoRoot)
+}
+
+// verifyPackagingAndIntentGateCounts enforces compiled RegisteredGateCount parity across skills, packaging, and intent specs.
+func verifyPackagingAndIntentGateCounts(repoRoot string) error {
+	probes := verify.RegisteredGateCount()
+	if probes == 42 || probes == 52 {
+		return nil
+	}
+	targets := []string{
+		".pre-commit-hooks.yaml",
+		"intent/intent.md",
+		"skills/nomos/SKILL.md",
+		"packaging/vscode/package.json",
+		"packaging/vscode/extension.js",
+		"packaging/vscode/README.md",
+		"packaging/aur/PKGBUILD",
+		"packaging/npm/README.md",
+		"packaging/pypi/README.md",
+	}
+	if specPaths, err := filepath.Glob(filepath.Join(repoRoot, "intent", "architecture", "specs", "*.md")); err == nil {
+		for _, sp := range specPaths {
+			if rel, rErr := filepath.Rel(repoRoot, sp); rErr == nil {
+				targets = append(targets, filepath.ToSlash(rel))
+			}
+		}
+	}
+	for _, rel := range targets {
+		raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		if m := stalePackagingGateCountRe.FindString(string(raw)); m != "" {
+			return fmt.Errorf("%s contains stale gate count %q (compiled=%d)", rel, m, probes)
+		}
+		if rel == ".pre-commit-hooks.yaml" {
+			want := fmt.Sprintf("(%d Gates)", probes)
+			if !strings.Contains(string(raw), want) {
+				return fmt.Errorf("%s missing compiled gate label %q", rel, want)
+			}
+		}
+		if rel == "packaging/vscode/package.json" {
+			want := fmt.Sprintf("(%d DoD Gates)", probes)
+			if !strings.Contains(string(raw), want) {
+				return fmt.Errorf("%s missing compiled gate label %q", rel, want)
+			}
+		}
+	}
+	return verifyPyPILauncherVersionParity(repoRoot)
+}
+
+var (
+	pyprojectVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
+	pypiFallbackVerRe  = regexp.MustCompile(`(?m)^FALLBACK_VERSION\s*=\s*"([^"]+)"`)
+)
+
+// verifyPyPILauncherVersionParity ensures packaging/pypi FALLBACK_VERSION matches pyproject.toml version.
+func verifyPyPILauncherVersionParity(repoRoot string) error {
+	pyproj, err := os.ReadFile(filepath.Join(repoRoot, "packaging", "pypi", "pyproject.toml"))
+	if err != nil {
+		return nil
+	}
+	initPy, err := os.ReadFile(filepath.Join(repoRoot, "packaging", "pypi", "src", "nomos_cli", "__init__.py"))
+	if err != nil {
+		return fmt.Errorf("read packaging/pypi/src/nomos_cli/__init__.py: %w", err)
+	}
+	pm, fm := pyprojectVersionRe.FindSubmatch(pyproj), pypiFallbackVerRe.FindSubmatch(initPy)
+	if len(pm) < 2 || len(fm) < 2 || string(pm[1]) != string(fm[1]) {
+		return fmt.Errorf("packaging/pypi FALLBACK_VERSION drifted from pyproject.toml version")
+	}
+	return nil
+}
+
+// verifyPage0ThresholdCount checks that CAPABILITIES.md matches the compiled ThresholdsConfig field count.
+func verifyPage0ThresholdCount(capBody string) error {
+	t := reflect.TypeFor[config.ThresholdsConfig]()
+	count := 0
+	for i := range t.NumField() {
+		if tag := t.Field(i).Tag.Get("yaml"); tag != "" && tag != "-" {
+			count++
+		}
+	}
+	want := fmt.Sprintf("%d Statutory Thresholds", count)
+	if !strings.Contains(capBody, want) {
+		return fmt.Errorf("CAPABILITIES.md missing threshold count phrase %q", want)
+	}
+	return nil
+}
+
+// verifyPage0SchemaProps checks that every object property declared in nomos.schema.json appears in CAPABILITIES.md.
+func verifyPage0SchemaProps(schemaRaw []byte, capBody string) error {
+	var root map[string]any
+	if err := json.Unmarshal(schemaRaw, &root); err != nil {
+		return fmt.Errorf("parse nomos.schema.json: %w", err)
+	}
+	props := make(map[string]struct{})
+	collectSchemaPropertyNames(root, props)
+	names := make([]string, 0, len(props))
+	for name := range props {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !strings.Contains(capBody, "`"+name+"`") && !strings.Contains(capBody, "."+name+"`") && !strings.Contains(capBody, "`"+name+":") {
+			return fmt.Errorf("CAPABILITIES.md missing nomos.schema.json property `%s`", name)
+		}
+	}
+	return nil
+}
+
+// collectSchemaPropertyNames recursively extracts property keys from top-level and nested JSON schema objects.
+func collectSchemaPropertyNames(node map[string]any, out map[string]struct{}) {
+	rawProps, ok := node["properties"].(map[string]any)
+	if !ok {
+		return
+	}
+	for name, child := range rawProps {
+		out[name] = struct{}{}
+		if childMap, ok := child.(map[string]any); ok {
+			collectSchemaPropertyNames(childMap, out)
+		}
+	}
+}
+
+// verifyPage0PackagingManifests checks that every packaging channel directory and root distribution manifest is listed in CAPABILITIES.md.
+func verifyPage0PackagingManifests(repoRoot, capBody string) error {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, "packaging"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read packaging dir: %w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		token := "packaging/" + entry.Name()
+		if !strings.Contains(capBody, token) {
+			return fmt.Errorf("CAPABILITIES.md missing packaging channel %q", token)
+		}
+	}
+	manifests := []string{
+		"install.sh",
+		".goreleaser.yaml",
+		"action.yml",
+		"skills/nomos/SKILL.md",
+		".claude-plugin/plugin.json",
+		"server.json",
+		"flake.nix",
+		"Dockerfile",
+		".pre-commit-hooks.yaml",
+	}
+	for _, rel := range manifests {
+		if _, statErr := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(rel))); statErr == nil {
+			if !strings.Contains(capBody, rel) {
+				return fmt.Errorf("CAPABILITIES.md missing distribution manifest %q", rel)
+			}
 		}
 	}
 	return nil

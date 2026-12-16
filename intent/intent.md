@@ -3,7 +3,7 @@ authors:
   - Mark Gantlett
   - Nomos Open-Core Substrate
 classification: public
-date: "2026-10-01"
+date: "2026-12-15"
 plane: intent
 ssot_repository: nomos
 status: active
@@ -49,15 +49,15 @@ Every task executes on either the **Intent Plane (`INT-<N>`)** or the **Substrat
 - **Intent Plane (`INT-<N>`)**: Mutates Layer 0 (`intent/intent.md`), Layer 1 (`nomos.yaml`), and Layer 2 (`intent/architecture/specs/*_spec.md`).
 - **Substrate Plane (`SUB-<N>`)**: Mutates Layer 3 (`substrate/**`), binds `@verifies TC-*` tests, and seals `2PC` Git Notes receipts.
 
-Ambient lifecycle hooks govern all five Tier 1 providers (Claude Code, Gemini CLI, OpenCode, Cursor, Antigravity) across `nomos init` and `nomos hook install`.
+Ambient lifecycle hooks govern all eight Tier 1 providers across `nomos init` and `nomos hook install`. Supported providers include Claude Code, Codex CLI, Gemini CLI, OpenCode, Cursor, Windsurf, VS Code, and Antigravity.
 
 | Law # | Law Name | Core Architectural Invariant | Enforcing Substrate Gate |
 | :---: | :--- | :--- | :--- |
 | **1** | **Dual-Core Inversion** | Go core governs phase state; coding agents operate under indirect control. | `Cell 1.2 (phase_discipline)` |
-| **2** | **Non-Verbal Proof** | Every merge requires `42/42` gate exit `0` and `@verifies TC-*` bindings. | `Cell 2.2 (go_toolchain)` |
-| **3** | **Hermetic Worktree** | Trunk `main` remains read-only; mutations occur inside `worktrees/nomos-<KEY>`. | `Cell 3.2 (hermetic_worktree)` |
+| **2** | **Non-Verbal Proof** | Every merge requires `58/58` gate exit `0` and `@verifies TC-*` bindings. | `Cell 2.2 (go_toolchain)` |
+| **3** | **Hermetic Worktree** | Trunk `main` stays read-only; edits isolate on `feat/*` or `worktrees/nomos-<KEY>`. | `Cell 3.2 (hermetic_worktree)` |
 | **4** | **Single Source of Truth** | Every contract possesses one compiled Go struct and reflected JSON Schema. | `Cell 4.1 (intent_traceability)` |
-| **5** | **Zero-Hardcoded-Path** | Paths resolve dynamically from repository root with zero workstation literals. | `Cell 5.2 (forbidden_literals)` |
+| **5** | **Zero-Hardcoded-Path** | Paths resolve dynamically from repository root with zero workstation literals. | `Cell 5.1 (forbidden_literals)` |
 | **6** | **Canonical Singularity** | Zero CLI aliases, duplicate domain specs, or filesystem symlinks exist. | `Cell 6.2 (zero_alias)` |
 | **7** | **Fail-Closed Pre-Flight** | Cross-plane commits, boundary breaches, and stale obligations reject execution. | `Cell 7.1 (plane_separation)` |
 
@@ -69,14 +69,14 @@ Instead of scattered task notes, `intent/architecture/specs/` maintains **8 Cano
 
 | Domain # | Canonical Layer 2 Specification | Target `substrate/` Package | Primary Compiled Go SSoT Contracts |
 | :---: | :--- | :--- | :--- |
-| **1** | `go_ssot_and_json_schema_spec.md` | `core/config`, `core/types` | `EcosystemConfig`, `QualityGatesConfig`, `ThresholdsConfig`, `JSONSchemaNode`, `NomosError`, `ActionAffordance`, `PhaseState`, `PolyglotWorkspaceManifest` |
-| **2** | `nomos_hermetic_worktree_spec.md` | `core/workspace`, `core/capbac`, `modules/verify` | `Manager`, `WorktreeSession`, `EmbeddedAsset`, `ParityAuditReport`, `CapBACLease`, `CapabilityFlowGraph`, `CredentialReadPolicy`, `MCPInvocation`, `CommitSchemaGate` |
-| **3** | `task_lifecycle_cli_spec.md` | `modules/task`, `core/storage`, `cli/*` | `TaskRecord`, `TaskCardInput`, `TaskBatchNode`, `TaskBatchManifest`, `TaskBatchResult`, `WavefrontCandidate`, `ReleaseNotePayload`, `ReleaseHookTrace`, `RuntimeMaintainReport`, `IssueReport`, `UpdateReport`, `UpdateCheckCache` |
-| **4** | `nomos_intent_traceability_spec.md` | `modules/verify/*`, `core/config` | `ContractsConfig`, `ArchitectureBoundaryRule`, `StaleSpecObligation`, `CanonicalMatrixModel`, `InvariantCellSpec`, `GateSpec`, `PipelineReport`, `ProofReport`, `AntiShimDTO` |
-| **5** | `polyglot_ast_gate_spec.md` | `modules/verify/polyast`, `modules/verify/xray` | `FunctionMetric`, `FileMetric`, `GateEvaluationReport`, `EngineThresholds`, `PolyglotASTEngine`, `XrayScanOptions`, `XrayHotspot`, `XrayTopologyNode`, `XrayTopologyGraph`, `XrayBaselineEnvelope`, `XrayDriftItem`, `XrayInstructionDrift`, `XrayDepLeverageItem`, `XrayDependencyLeverage`, `XrayReport`, `XrayBaselineManifest` |
+| **1** | `go_ssot_and_json_schema_spec.md` | `core/config`, `core/types`, `core/constants`, `core/i18n` | `EcosystemConfig`, `QualityGatesConfig`, `ThresholdsConfig`, `ThresholdOverrideRule`, `CustomGateConfig`, `CoordinationConfig`, `JSONSchemaNode`, `NomosError`, `ActionAffordance`, `PhaseState`, `PolyglotWorkspaceManifest` |
+| **2** | `nomos_hermetic_worktree_spec.md` | `core/workspace`, `core/capbac`, `cli/hookcmd/*` | `Manager`, `WorktreeSession`, `EmbeddedAsset`, `ParityAuditReport`, `CapBACLease`, `CapabilityFlowGraph`, `CredentialReadPolicy`, `MCPInvocation`, `CommitSchemaGate` |
+| **3** | `task_lifecycle_cli_spec.md` | `modules/task`, `modules/task/claims`, `core/storage`, `cli/*`, `cmd/nomos` | `TaskRecord`, `TaskCardInput`, `TaskBatchNode`, `TaskBatchManifest`, `TaskBatchResult`, `WavefrontCandidate`, `HandoffCapsule`, `ReleaseNotePayload`, `ReleaseHookTrace`, `RuntimeMaintainReport`, `IssueReport`, `UpdateReport`, `UpdateCheckCache` |
+| **4** | `nomos_intent_traceability_spec.md` | `modules/verify/*`, `modules/verify/interproc`, `modules/empiricallab`, `pkg/receipt`, `core/config` | `ContractsConfig`, `ArchitectureBoundaryRule`, `BenchmarkRatchetConfig`, `StaleSpecObligation`, `CanonicalMatrixModel`, `InvariantCellSpec`, `GateSpec`, `PipelineReport`, `PRProofReceipt`, `ProofReport`, `AntiShimDTO` |
+| **5** | `polyglot_ast_gate_spec.md` | `modules/verify/polyast`, `modules/verify/polygate`, `modules/verify/astdebt`, `modules/verify/xray` | `FunctionMetric`, `FileMetric`, `GateEvaluationReport`, `EngineThresholds`, `PolyglotASTEngine`, `XrayScanOptions`, `XrayHotspot`, `XrayTopologyNode`, `XrayTopologyGraph`, `XrayBaselineEnvelope`, `XrayDriftItem`, `XrayInstructionDrift`, `XrayDepLeverageItem`, `XrayDependencyLeverage`, `XrayReport`, `XrayBaselineManifest` |
 | **6** | `mneme_memory_spec.md` | `modules/mem` | `Memory`, `MemoryKind`, `MemoryStatus`, `MemoryFilter`, `SearchOptions`, `SearchResult`, `GateTrapEntry`, `PitfallHygieneReport`, `MaintainReport` |
 | **7** | `nomos_controlled_technical_english_spec.md` | `modules/ncte`, `modules/handshake` | `NCTEBounds`, `NCTEPolicy`, `VocabularyEntry`, `NCTEDiagnostic`, `NCTESpecReport`, `IntentSteelmanGate`, `HandshakeEvent`, `BrownfieldTopologyBrief` |
-| **8** | `software_physics_engine_spec.md` | `cli`, `modules/session`, `modules/telemetry` | `FileMass`, `CollisionVector`, `WorktreeHull`, `AgentSession`, `SessionTrajectory`, `SessionDetail`, `SentinelScorecard`, `SessionDatasetRecord`, `CapabilityMetrics` |
+| **8** | `software_physics_engine_spec.md` | `cli`, `modules/mtpo`, `modules/session`, `modules/telemetry` | `FileMass`, `CollisionVector`, `WorktreeHull`, `AgentSession`, `SessionTrajectory`, `SessionDetail`, `SentinelScorecard`, `SessionDatasetRecord`, `CapabilityMetrics` |
 
 ---
 
@@ -131,6 +131,6 @@ func ValidateWorktreeBoundary(repoRoot, currentBranch, targetFile string) error
 1. **Bilateral Task Lineage**: `INT-1941`, `SUB-2134`, `INT-1943`, `SUB-2147`, `INT-1951`, `INT-1952`, `INT-2023`, `SUB-2408`, `INT-2332`, `SUB-3935`, `INT-2362`, and `SUB-3974`.
 2. **IDE Extension Packaging (`packaging/vscode`)**: Publisher `sophialabs` (`sophialabs.nomos-cli`) ships a zero-dependency Apache-2.0 VS Code and Open VSX extension. It enforces read-only Day-0 X-Ray defaults, user-consented SHA-256 binary downloads, on-save fast-file diagnostics, and CI `.vsix` packaging.
 3. **Context7 Documentation Indexing (`context7.json`)**: Root `context7.json` defines curated documentation exclusions and Day-0 agent onboarding rules for Context7 retrieval. It preserves Apache-2.0 open-core boundaries and points zero-install lookups to `https://sophialabs.ca/mcp`.
-2. **Enforcing 7x3 Matrix Coordinates**: `Cell 4.1 (intent_steelman)`, `Cell 4.1 (intent_traceability)`, `Cell 6.1 (zero_filesystem_alias)`, and `Cell 7.1 (plane_separation)`.
-3. **Executable Obligation Suite**: `substrate/cli/intent_manifesto_obligations_test.go` binds `TC-INT-01` through `TC-INT-06` and all 8 canonical domain specifications.
-4. **Verification Command**: Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.
+4. **Enforcing 7x3 Matrix Coordinates**: `Cell 4.1 (intent_steelman)`, `Cell 4.1 (intent_traceability)`, `Cell 6.2 (zero_filesystem_alias)`, and `Cell 7.1 (plane_separation)`.
+5. **Executable Obligation Suite**: `substrate/cli/intent_manifesto_obligations_test.go` binds `TC-INT-01` through `TC-INT-06` and all 8 canonical domain specifications.
+6. **Verification Command**: Execute `nomos verify` across all registered Definition of Done quality gates in the 21 Invariant Cells and assert exit code `0`.

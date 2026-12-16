@@ -19,7 +19,7 @@ type: spec
 
 The Nomos Open-Core protocol enforces **Law 3 (The Hermetic Worktree Law)** across protected trunk branches (`main`, `master`, `intent`, `substrate`). Protected trunks remain physically immutable, and all mutations execute inside isolated task worktrees. Unrestricted trunk mutations introduce untracked state drift, broken CI pipelines, and multi-agent collisions.
 
-This specification formalizes the **Hermetic Worktree and Git Hygiene Subsystem** across `substrate/src/nomos/core/workspace/` and `substrate/src/nomos/core/capbac/`. It codifies worktree lifecycle states, `SafeGitCommand` wrappers, shared `capbac` shell lexers, dynamic root discovery, and 42-gate DoD verification.
+This specification formalizes the **Hermetic Worktree and Git Hygiene Subsystem** across `substrate/src/nomos/core/workspace/` and `substrate/src/nomos/core/capbac/`. It codifies worktree lifecycle states, `SafeGitCommand` wrappers, shared `capbac` shell lexers, dynamic root discovery, and 58-gate DoD verification.
 
 ---
 
@@ -366,7 +366,7 @@ During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` direc
 | `TC-BG-11` | Static heredoc SQL airlock & headless Stop cap | `cat > f.py <<'E'` with `DROP TABLE` and container `stop` | `"Permits static heredoc writes and enforces 6-strike headless refactoring mandate."` | PASS |
 | `TC-BG-12` | Declarative container `DeniedPackages` policy | `SandboxPolicy{DeniedPackages: ["blocked-pkg"]}` install vs unlisted library | `"Denies configured package installs or invocations while allowing unlisted packages."` | PASS |
 | `TC-BG-13` | Remaining-budget Bash timeout guard | `900s` Bash timeout at `40%` or `75%` elapsed vs `60s` verification | `"Denies runaway single-command timeouts exceeding remaining budget while permitting short verification."` | PASS |
-| `TC-BG-14` | `NOMOS_CONTAINER_SANDBOX` env & Turn-0 runtime brief | `NOMOS_CONTAINER_SANDBOX=1` `session-start` on uninitialized container dir vs `nomos.yaml` dir | `"Emits compact workspace, resource, toolchain, and budget brief without nomos.yaml; preserves 42-gate banner with nomos.yaml."` | PASS |
+| `TC-BG-14` | `NOMOS_CONTAINER_SANDBOX` env & Turn-0 runtime brief | `NOMOS_CONTAINER_SANDBOX=1` `session-start` on uninitialized container dir vs `nomos.yaml` dir | `"Emits compact workspace, resource, toolchain, and budget brief without nomos.yaml; preserves 58-gate banner with nomos.yaml."` | PASS |
 | `TC-BG-15` | Container `HookSessionTrace` & 2-strike `Stop` gate | Un-executed source edit or syntax error on `Stop` vs `<45s` remaining budget | `"Blocks up to 2 Stop strikes until post-edit execution passes; auto-allows under deadline safety valve."` | PASS |
 | `TC-BG-16` | Container Read-Spiral pacing, background `&`, & self-SIGKILL guard | `12/20/22` reads, unredirected `python3 server.py &`, and unfiltered `ps ... \| kill` or `pkill -f` | `"Steers read spirals, denies unredirected & spawns, and blocks prompt-argv self-kills while allowing port/PID or ^-anchored kills."` | PASS |
 | `TC-BG-17` | Container OOM and timeout `PostToolUse` diagnostics | `Bash` response exiting with code `137` (`Killed`) or code `124` (`timed out`) | `"Injects 1-line deterministic OOM streaming remedy on 137 and timeout diagnosis on 124."` | PASS |

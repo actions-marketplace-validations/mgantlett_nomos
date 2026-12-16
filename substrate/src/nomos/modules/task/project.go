@@ -15,7 +15,7 @@ const StatusCancelled Status = "CANCELLED"
 
 // ResolveRepoProject determines the canonical repository project identifier from nomos.yaml or directory basename.
 func ResolveRepoProject(repoRoot string) string {
-	cleanRoot := filepath.Clean(strings.TrimSpace(repoRoot))
+	cleanRoot := normalizeParentRelRoot(filepath.Clean(strings.TrimSpace(repoRoot)))
 	if cleanRoot == "" || cleanRoot == "." || cleanRoot == string(filepath.Separator) {
 		return constants.AppName
 	}
@@ -30,6 +30,15 @@ func ResolveRepoProject(repoRoot string) string {
 		return repoBase
 	}
 	return constants.AppName
+}
+
+func normalizeParentRelRoot(cleanRoot string) string {
+	if cleanRoot == ".." || strings.HasPrefix(cleanRoot, ".."+string(filepath.Separator)) {
+		if absRoot, err := filepath.Abs(cleanRoot); err == nil {
+			return absRoot
+		}
+	}
+	return cleanRoot
 }
 
 // MatchesProject evaluates whether a task record's project belongs to targetProject.

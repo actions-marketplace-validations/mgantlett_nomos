@@ -22,6 +22,26 @@ func TestResolveRepoProject_AndProjectMatching(t *testing.T) {
 		t.Fatalf("expected nomos.yaml project custom-proj, got %q", got)
 	}
 
+	subDir := filepath.Join(dir, "strategy")
+	if err := os.MkdirAll(subDir, 0755); err != nil {
+		t.Fatalf("mkdir strategy: %v", err)
+	}
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	t.Cleanup(func() {
+		if chErr := os.Chdir(origWD); chErr != nil {
+			t.Errorf("restore wd: %v", chErr)
+		}
+	})
+	if err := os.Chdir(subDir); err != nil {
+		t.Fatalf("chdir strategy: %v", err)
+	}
+	if got := ResolveRepoProject(".."); got != "custom-proj" {
+		t.Fatalf("expected relative '..' to resolve custom-proj, got %q", got)
+	}
+
 	tasks := []TaskRecord{
 		{Key: "SUB-1", Project: "custom-proj", Status: StatusTodo},
 		{Key: "SUB-2", Project: "other-repo", Status: StatusReady},

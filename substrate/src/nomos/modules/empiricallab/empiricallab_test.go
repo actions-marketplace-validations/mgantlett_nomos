@@ -59,6 +59,48 @@ func TestCheckRunbookDriftAndFailure(t *testing.T) {
 	}
 }
 
+// @verifies TC-LAB-RUNBOOK-01
+func TestVerifyExecutableRunbook_SymlinkAliasRootAndInternalSymlinkEscape(t *testing.T) {
+	parent := t.TempDir()
+	realRoot := filepath.Join(parent, "real-repo")
+	if err := os.MkdirAll(filepath.Join(realRoot, "docs"), 0o755); err != nil {
+		t.Fatalf("mkdir real-repo/docs: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(realRoot, "docs", "ref.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatalf("write ref.txt: %v", err)
+	}
+	md := "# Ops\nRef `docs/ref.txt`.\n"
+	if err := os.WriteFile(filepath.Join(realRoot, "docs", "ops.md"), []byte(md), 0o644); err != nil {
+		t.Fatalf("write ops.md: %v", err)
+	}
+
+	// Simulate macOS /var -> /private/var and Windows 8.3 short-path root aliases.
+	aliasRoot := filepath.Join(parent, "alias-repo")
+	if err := os.Symlink(realRoot, aliasRoot); err != nil {
+		t.Fatalf("symlink alias-repo: %v", err)
+	}
+	rep, err := VerifyExecutableRunbook(context.Background(), realRoot, filepath.Join(aliasRoot, "docs", "ops.md"), nil)
+	if err != nil {
+		t.Fatalf("expected symlink-aliased absolute docPath inside repoRoot to pass, got: %v", err)
+	}
+	if !rep.Passed || rep.DocPath != "docs/ops.md" {
+		t.Fatalf("unexpected runbook report for symlinked alias: %+v", rep)
+	}
+
+	// Verify internal symlink pointing outside repoRoot still fails closed.
+	outsideFile := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outsideFile, []byte("# Outside\n"), 0o644); err != nil {
+		t.Fatalf("write outsideFile: %v", err)
+	}
+	escapeLink := filepath.Join(realRoot, "docs", "escape_link.md")
+	if err := os.Symlink(outsideFile, escapeLink); err != nil {
+		t.Fatalf("symlink escape_link: %v", err)
+	}
+	if _, escErr := VerifyExecutableRunbook(context.Background(), realRoot, escapeLink, nil); escErr == nil || !strings.Contains(escErr.Error(), "docPath escapes repoRoot") {
+		t.Fatalf("expected internal symlink escape to fail closed, got: %v", escErr)
+	}
+}
+
 // @verifies TC-LAB-AUTOTUNE-01
 func TestEvaluateAutotuneRatchetAcceptAndReject(t *testing.T) {
 	base := AutotuneSample{Label: "base", LatencyMs: 400, AllocBytes: 10000, CostUSD: 0.02, VerifyPassed: true}

@@ -80,7 +80,7 @@ Every single-repository governance capability ships locally in the open-source `
 2. **Proof & Receipt Engine (`nomos verify [--pr --json] [--check-receipt <path|->] [--mutate-diff]`):** Evaluates `58` compiled pure-Go deterministic quality & Software Physics gates across **Go, TypeScript/JavaScript, Svelte, Python, Rust, Ruby, C/C++, Java, Kotlin, C#, and PHP** in `~460ms` (`~24ms` single-file radar, `0` LLM tokens). Catches skipped/deleted tests (`t.Skip`, `@pytest.mark.skip`, `#[ignore]`, `xit`, `@Disabled`, `[Fact(Skip=...)]`), hollow stubs (`todo!()`, `pass`, `NotImplementedError`), `>60 LOC` functions (`400 LOC` file ceiling), `O(N^2)` loop amplifications, lock-order/unbounded-I/O breaches, and `architecture_boundaries`. Seals `~1 KB` `SHA-256` PR receipts (`--pr --json`), verifies them offline in `~2ms` (`--check-receipt`), emits OASIS SARIF 2.1.0 (`--sarif`), and probes diff-scoped test mutations (`--mutate-diff`).
 3. **Local Branch & Agent Guard (`nomos init [--local | --strict | --ci]` & `nomos status`):** Starts in safe **Ratchet mode** (`strict_mode: false`, compact `~18`-line `nomos.yaml`, auto-locked `nomos.baseline.json` when Day-0 debt exists) so **zero existing legacy files fail** (`--local` keeps `git status` 100% clean via `.git/info/exclude`). Auto-detects installed agents across repo, `$PATH`, and `$HOME` without dumping unused IDE folders, blocks direct `main` commits and config tampering, enforces a `~4ms` pre-tool security airlock (`~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gcloud`, `.netrc`, `.npmrc`, `.pypirc`, cloud metadata SSRF `169.254.169.254`, unverified "tests pass" claims, 3-strike tool loops), and renders your scorecard on `nomos status`.
 4. **Verified Project Memory & MCP Plug-In (`nomos mem` & `nomos mcp`):** `.git/hooks/post-commit` distills `trap -> fix` lessons into pure-Go SQLite (`mneme.db`, `<50ms` lexical/subword recall) only after verification passes, so broken attempts never poison future sessions. `nomos mcp` exposes a zero-dependency read-only JSON-RPC 2.0 `stdio` MCP server for any IDE or orchestrator.
-5. **Optional Parallel Multi-Agent Worktrees (`nomos init --worktrees` & `nomos task`):** Upgrade on demand when running multiple concurrent agents to enforce disposable `git worktree` sandboxes, live exported-symbol collision radar, and phased spec-before-code sync (see Architecture Blueprint below).
+5. **Optional Parallel Multi-Agent Worktrees (`nomos init --worktrees` & `nomos task`):** Upgrade on demand when running multiple concurrent agents to enforce disposable `git worktree` sandboxes, live exported-symbol collision radar, and phased spec-before-code sync (see [Architecture Blueprint](#architecture-blueprint) below).
    - *Already running your own PM agent, inbox queue, or custom git worktree orchestrator?* Keep Nomos in silent-verifier mode (`nomos init --local` or `nomos init` without `--worktrees`) so Nomos gates commits without colliding with your outer scheduler.
    - *Using Linear, Jira, GitHub Issues, or an MCP task board?* Keep your existing tracker (no `nomos task` required) and attach zero-init `nomos verify --pr` (compact Markdown table) or `nomos verify --pr --json` (`~1 KB` JSON receipt verifiable offline via `nomos verify --check-receipt`) on ticket close instead of verbose SARIF or unverified "tests pass" notes.
 
@@ -286,16 +286,20 @@ Across `108` paired zero-hint brownfield episodes (`54` Stock vs. `54` Nomos `v4
 
 </details>
 
+---
+
+## Architecture Blueprint
+
+<div align="center">
+  <img src="intent/assets/nomos_hero_blueprint.jpg" alt="Nomos Downstream Closed-Loop Repository Governance Architecture Blueprint" width="100%" />
+</div>
+
 > **Complete Capabilities & Subsystem Map (Page 0 SSoT):** Inspect every engine, CLI subcommand/flag, `nomos.yaml` contract, MCP schema, and all `58` gate `ProbeID`s in [`CAPABILITIES.md`](CAPABILITIES.md) or on Developer Docs at [**sophialabs.ca/docs/specs/capabilities**](https://sophialabs.ca/docs/specs/capabilities).
 
 <details>
-<summary><b>Expand Architecture Blueprint, Worktrees (`INT`/`SUB`), Full 16-Command CLI & MCP Surface</b></summary>
+<summary><b>Expand Worktrees (`INT`/`SUB`), Full 16-Command CLI & MCP Surface</b></summary>
 
 <br />
-
-<div align="center">
-  <img src="intent/assets/nomos_hero_blueprint_v1_5.jpg" alt="Nomos v1.5 Downstream Closed-Loop Lifecycle Architecture" width="100%" />
-</div>
 
 When your team scales beyond single-branch workflows (`nomos init --worktrees`):
 - **Hermetic Worktree Isolation:** Direct edits in the root checkout fail closed; `nomos task chore` / `nomos task start` mints `capbac.Lease` capabilities inside disposable `worktrees/<repo>-<task>` sandboxes (`PLAN -> EDIT -> REVIEW -> SYNC -> LEARN`).

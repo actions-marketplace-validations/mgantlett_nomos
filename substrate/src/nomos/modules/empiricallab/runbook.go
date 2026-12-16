@@ -243,7 +243,7 @@ func readConfinedRunbook(repoRoot, docPath string) ([]byte, string, error) {
 	if cleanRoot == "" || cleanDoc == "" {
 		return nil, "", errors.New("repoRoot and docPath are required")
 	}
-	absRoot, err := filepath.Abs(cleanRoot)
+	absRoot, err := canonicalizeConfinementPath(cleanRoot)
 	if err != nil {
 		return nil, "", err
 	}
@@ -251,12 +251,12 @@ func readConfinedRunbook(repoRoot, docPath string) ([]byte, string, error) {
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(absRoot, target)
 	}
-	absDoc, err := filepath.Abs(target)
+	absDoc, err := canonicalizeConfinementPath(target)
 	if err != nil {
 		return nil, "", err
 	}
 	rel, err := filepath.Rel(absRoot, absDoc)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, "", errors.New("docPath escapes repoRoot")
 	}
 	raw, err := os.ReadFile(absDoc)
@@ -264,6 +264,27 @@ func readConfinedRunbook(repoRoot, docPath string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return raw, filepath.ToSlash(rel), nil
+}
+
+// canonicalizeConfinementPath resolves absolute paths, symlinks (e.g. macOS /var -> /private/var),
+// and Windows 8.3 short paths so repo confinement checks compare canonical filesystem roots.
+func canonicalizeConfinementPath(raw string) (string, error) {
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return "", err
+	}
+	resolved, eErr := filepath.EvalSymlinks(abs)
+	if eErr == nil {
+		return resolved, nil
+	}
+	if !os.IsNotExist(eErr) {
+		return "", eErr
+	}
+	parentResolved, pErr := filepath.EvalSymlinks(filepath.Dir(abs))
+	if pErr == nil {
+		return filepath.Join(parentResolved, filepath.Base(abs)), nil
+	}
+	return abs, nil
 }
 
 func executeRunbookBlocks(

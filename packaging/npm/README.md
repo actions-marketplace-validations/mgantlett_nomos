@@ -14,7 +14,7 @@ npx @mgantlett/nomos init --local
 # Launch the local read-only stdio MCP server:
 npx @mgantlett/nomos mcp
 
-# Inspect all 66 compiled capabilities, 8 engines, and 42 gate ProbeIDs (--json):
+# Inspect all 66 compiled capabilities, 8 engines, and 58 gate ProbeIDs (--json):
 npx @mgantlett/nomos capabilities
 ```
 
