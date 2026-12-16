@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.50.0] - 2026-12-16
+
+> Raise Go toolchain coverage timeout to 240s, allow official sophialabs.ca/install snippet, and parallelize 19-vector red-team suite; Ring 3 git-ingress post-merge/post-checkout quarantine hook and Ring 4 SessionStart taint; Ring 2 PreToolUse Control-Plane Self-Escalation Lock across Branch Guard and Worktrees; Use non-piped download fallback in `skills/nomos/SKILL.md` (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --check --json` (inspect `upgrade_command`, upgrade binary, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx @mgantlett/nomos@4.50.0 xray . --json` or `uvx nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos cli`, `nomos verify`, `capbac`, `workspace`, `nomos task`.
+
+### Intent & Specifications
+- **Use non-piped download fallback in `skills/nomos/SKILL.md` (`INT-2735`)**: Replace piped shell installer fallback with download-to-file command preserving https://sophialabs.ca/install.
+
+### CLI, Distribution & Hooks (`nomos cli`)
+- **Auto-write `nomos.baseline.json` on Day-0 init when pre-existing agent configs need SHA-256 pinning (`SUB-4690`)**: Auto-write Day-0 `nomos.baseline.json` when pre-existing agent manifests require SHA-256 pinning.
+
+### Verification & Quality Gates (`nomos verify`, `nomos cli`, `capbac`)
+- **Raise Go toolchain coverage timeout to 240s, allow official sophialabs.ca/install snippet, and parallelize 19-vector red-team suite (`INT-2733`, `SUB-4695`)**.
+- **Add ASC-INS-01 covert instruction payload scanner, xray ingress score weighting, and Windows red-team path fix (`INT-2731`, `SUB-4693`)**: ASC-INS-01 catches visible/HTML-comment covert loaders in agent instruction files, AgentIngressIssues penalizes XrayReport HangoverScore, and Windows CI test compilation passes.
+- **Harden 4-ring supply-chain evasions, D-14 symlink root anchor, and 18-vector cleanroom red-team suite (`SUB-4688`)**.
+- **Implement Ring 1 AgentIngressSafetyGate in xray/verify and Day-0 baseline SHA-256 pinning (`INT-2726`, `SUB-4683`)**: Detect unpinned 8-agent hooks, folderOpen tasks, devcontainer initializeCommand, opencode plugins, BASE_URL/apiKeyHelper redirects, autoApprove bypasses, .gitmodules CR traps, PromptPwnd workflows, and BiDi/Tag/GlassWorm Unicode stealth.
+
+### Configuration & Workspace (`workspace`)
+- **Implement Ring 3 git-ingress post-merge/post-checkout quarantine hook and Ring 4 SessionStart taint (`INT-2728`, `SUB-4685`)**: Install .user-preserving post-merge and post-checkout hooks in nomos init / EnsureHooksInstalled and execute <5ms diff-scoped git-ingress checks.
+
+### Release & Packaging (`nomos task`)
+- **Remove foundry domain literal from core scanner and use non-piped `SKILL.md` fallback (`SUB-4698`)**: Remove foundry domain literal from core instruction scanner.
+- **Implement Ring 2 PreToolUse Control-Plane Self-Escalation Lock across Branch Guard and Worktrees (`INT-2727`, `SUB-4684`)**: Default to ask in Branch Guard mode (`strict_mode`: false) and hard deny in `strict_mode`: true and SUB-* worktrees across native file tools and shell redirects.
+- **Refine UTR-51 emoji sequences and bundled-asset exclusions (`SUB-4687`)**: Refine UTR-51 emoji sequences and bundled-asset exclusions in ASC-UNI-01.
+
+---
+
 ## [v4.49.1] - 2026-12-16
 
 > Stage nomos.exe binary for Windows parallel cleanroom tests (Apache 2.0)
