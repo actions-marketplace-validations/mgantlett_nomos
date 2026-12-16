@@ -197,7 +197,7 @@ func newParallelNomosRunner(t *testing.T) parallelNomosRunner {
 }
 
 func (r parallelNomosRunner) run(dir string, extraEnv map[string]string, args ...string) (string, error) {
-	cmd := exec.Command(filepath.Join(compiledHookTestBinDir, "nomos"), args...)
+	cmd := exec.Command(compiledHookTestExecutablePath(), args...)
 	cmd.Dir = dir
 	env := make([]string, 0, len(r.baseEnv)+len(extraEnv)+3)
 	env = append(env, r.baseEnv...)

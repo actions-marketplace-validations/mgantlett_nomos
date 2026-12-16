@@ -38,11 +38,23 @@ func ensureCompiledHookTestEnv(t *testing.T) []string {
 			return
 		}
 		subRoot := filepath.Dir(initialCliTestDir)
-		buildCmd := exec.Command("go", "build", "-o", filepath.Join(binDir, "nomos"), "./cmd/nomos")
+		outBin := filepath.Join(binDir, "nomos")
+		buildCmd := exec.Command("go", "build", "-o", outBin, "./cmd/nomos")
 		buildCmd.Dir = subRoot
 		if out, bErr := buildCmd.CombinedOutput(); bErr != nil {
 			compiledHookTestErr = fmt.Errorf("%w: %s", bErr, string(out))
 			return
+		}
+		if runtime.GOOS == "windows" {
+			rawBin, rErr := os.ReadFile(outBin)
+			if rErr != nil {
+				compiledHookTestErr = rErr
+				return
+			}
+			if wErr := os.WriteFile(filepath.Join(binDir, "nomos.exe"), rawBin, 0755); wErr != nil {
+				compiledHookTestErr = wErr
+				return
+			}
 		}
 		compiledHookTestBinDir = binDir
 	})
@@ -58,6 +70,13 @@ func ensureCompiledHookTestEnv(t *testing.T) []string {
 	}
 	out = append(out, "GOBIN="+compiledHookTestBinDir)
 	return append(out, "PATH="+compiledHookTestBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func compiledHookTestExecutablePath() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(compiledHookTestBinDir, "nomos.exe")
+	}
+	return filepath.Join(compiledHookTestBinDir, "nomos")
 }
 
 func useCompiledNomosInPath(t *testing.T) {
