@@ -143,6 +143,7 @@ type NomosYAMLRenderOptions struct {
 	ProjectName     string
 	Branch          string
 	IsolationMode   string
+	ShadowMode      bool
 	ForceBrownfield bool
 	ForceStrict     bool
 }
@@ -168,6 +169,7 @@ func RenderScaffoldedNomosYAMLConfigured(dir string, opts NomosYAMLRenderOptions
 	content := strings.ReplaceAll(opts.RawTemplate, "{{.ProjectName}}", opts.ProjectName)
 	content = strings.ReplaceAll(content, "{{.DefaultBranch}}", opts.Branch)
 	content = ApplyIsolationMode(content, opts.IsolationMode)
+	content = ApplyShadowMode(content, opts.ShadowMode)
 
 	isBrownfield, substrateRoots := detectBrownfieldWorkspace(dir)
 	if opts.ForceStrict {
@@ -245,6 +247,37 @@ func ApplyIsolationMode(content, mode string) string {
 		if strings.TrimSpace(line) == "enforce: true" || strings.TrimSpace(line) == "enforce: false" {
 			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 			lines = append(lines[:i+1], append([]string{indent + target}, lines[i+1:]...)...)
+			return strings.Join(lines, "\n")
+		}
+	}
+	return content
+}
+
+// ApplyShadowMode enables or clears governance.boundary.shadow_mode in nomos.yaml content (@intent task_lifecycle_cli_spec.md).
+func ApplyShadowMode(content string, shadow bool) string {
+	lines := strings.Split(content, "\n")
+	if !shadow {
+		out := make([]string, 0, len(lines))
+		for _, line := range lines {
+			if strings.HasPrefix(strings.TrimSpace(line), "shadow_mode:") {
+				continue
+			}
+			out = append(out, line)
+		}
+		return strings.Join(out, "\n")
+	}
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "shadow_mode:") {
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			lines[i] = indent + "shadow_mode: true"
+			return strings.Join(lines, "\n")
+		}
+	}
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "isolation_mode:") || trimmed == "enforce: true" || trimmed == "enforce: false" {
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			lines = append(lines[:i+1], append([]string{indent + "shadow_mode: true"}, lines[i+1:]...)...)
 			return strings.Join(lines, "\n")
 		}
 	}

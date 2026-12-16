@@ -43,6 +43,7 @@ func enrichBranchGuardStatus(r *StatusReport, repoRoot string, isWorktree bool) 
 	}
 	mode := cfg.Governance.Boundary.EffectiveIsolationMode()
 	r.IsolationMode = mode
+	r.ShadowMode = cfg.Governance.Boundary.ShadowMode
 	r.StrictMode = cfg.Governance.QualityGates.StrictMode
 	if sum, sErr := mem.QueryShieldSummary(repoRoot); sErr == nil && sum != nil {
 		r.Shield = sum
@@ -90,6 +91,12 @@ func detectStatusWiredAgents(repoRoot string) []string {
 }
 
 func computeBranchGraduation(r *StatusReport, defaultBranch string) (int, string, []types.ActionAffordance) {
+	if r.ShadowMode {
+		return rungStealthTrial, "Shadow Audit", []types.ActionAffordance{
+			{Command: "nomos init", Summary: "Promote from 7-day passive shadow audit to fail-closed Branch Guard enforcement"},
+			{Command: "nomos xray .", Summary: "Inspect current repository structural hotspots and AI Hangover Score"},
+		}
+	}
 	clean := strings.TrimSpace(r.ActiveBranch)
 	onTrunk := clean == "" || clean == "HEAD" || workspace.IsProtectedBranch(clean) ||
 		(defaultBranch != "" && strings.EqualFold(clean, strings.TrimSpace(defaultBranch)))
@@ -155,7 +162,9 @@ func renderZeroInitStatusReport(out io.Writer, r *StatusReport) {
 func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Branch Guard Status"))
 	posture := "Ratchet"
-	if r.StrictMode {
+	if r.ShadowMode {
+		posture = "Passive Shadow Audit"
+	} else if r.StrictMode {
 		posture = "Strict"
 	}
 	govLabel := fmt.Sprintf("Branch Guard (%s)", posture)
@@ -182,6 +191,9 @@ func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	}
 	fmt.Fprintln(out, tui.KvLine("Defense Hooks", 16, fmt.Sprintf("%s · %s %s", hookBadge, tui.UiMutedStyle.Render("Agents:"), tui.UiValueStyle.Render(agents))))
 	fmt.Fprintln(out, tui.KvLine("Shield Score", 16, formatShieldScoreLine(r.Shield)))
+	if r.ShadowMode {
+		fmt.Fprintln(out, tui.KvLine("7-Day Bleed Rate", 16, formatShadowBleedDigest(r.Shield)))
+	}
 	if r.HasBaseline {
 		fmt.Fprintln(out, tui.KvLine("Day-0 Baseline", 16, fmt.Sprintf("%d/100 %s %s", r.BaselineScore,
 			tui.RenderXrayGradeBadge(r.BaselineGrade), tui.UiMutedStyle.Render("(Day-0 anchor - 0 grandfathered files fail)"))))
@@ -190,10 +202,7 @@ func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	tui.RenderNextActions(out, r.NextActions)
 }
 
-func formatShieldScoreLine(sum *mem.ShieldSummary) string {
-	if sum == nil {
-		return tui.UiMutedStyle.Render("0 shortcuts blocked · 0 verified commits · 0 lessons")
-	}
+func formatShieldCategoryParts(sum *mem.ShieldSummary) []string {
 	order := []struct{ key, label string }{
 		{mem.ShieldCategoryAntiCheat, "anti-cheat"},
 		{mem.ShieldCategorySecurityAirlock, "security"},
@@ -207,6 +216,14 @@ func formatShieldScoreLine(sum *mem.ShieldSummary) string {
 			parts = append(parts, fmt.Sprintf("%d %s", n, item.label))
 		}
 	}
+	return parts
+}
+
+func formatShieldScoreLine(sum *mem.ShieldSummary) string {
+	if sum == nil {
+		return tui.UiMutedStyle.Render("0 shortcuts blocked · 0 verified commits · 0 lessons")
+	}
+	parts := formatShieldCategoryParts(sum)
 	blocked := fmt.Sprintf("%s shortcut(s) blocked", tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", sum.ShortcutsBlocked)))
 	if sum.BlockedLast30Days > 0 && sum.BlockedLast30Days != sum.ShortcutsBlocked {
 		parts = append(parts, fmt.Sprintf("%d in 30d", sum.BlockedLast30Days))
@@ -220,6 +237,21 @@ func formatShieldScoreLine(sum *mem.ShieldSummary) string {
 		line += fmt.Sprintf(" · %s deflection(s)", tui.UiSuccessStyle.Render(fmt.Sprintf("%d", sum.MnemeDeflections)))
 	}
 	return line
+}
+
+func formatShadowBleedDigest(sum *mem.ShieldSummary) string {
+	if sum == nil || sum.BlockedLast7Days == 0 {
+		return tui.UiMutedStyle.Render("0 unblocked issues observed in 7d (passive shadow audit active)")
+	}
+	parts := formatShieldCategoryParts(sum)
+	detail := ""
+	if len(parts) > 0 {
+		detail = " (" + strings.Join(parts, ", ") + ")"
+	}
+	return fmt.Sprintf("%s%s -> %s",
+		tui.UiWarnStyle.Render(fmt.Sprintf("%d unblocked shortcut(s) leaked in 7d", sum.BlockedLast7Days)),
+		tui.UiMutedStyle.Render(detail),
+		tui.UiCommandStyle.Render("run 'nomos init' to enforce"))
 }
 
 func formatGraduationLadder(currentRung int) string {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd"
+	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
@@ -191,5 +192,50 @@ func TestResolveBranchGuardContext_FastPathAndGitfileWorktree(t *testing.T) {
 	}
 	if got := hookcmd.ResolveTaskShieldBranch("feat/custom", "SUB-4651"); got != "feat/custom" {
 		t.Fatalf("expected feat/custom, got %q", got)
+	}
+}
+
+// @verifies TC-SHADOW-02
+func TestShadowMode_NonBlockingCounterfactualHooksAndFailClosedTamperGuard(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("NOMOS_HOME", home)
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(home, constants.FileMnemeDB))
+
+	repoDir := workspace.InitHermeticGitRepo(t)
+	cfg := "project: shadow-demo\ndefault_branch: main\ngovernance:\n  boundary:\n    enforce: true\n    isolation_mode: \"branch\"\n    shadow_mode: true\n"
+	if err := os.WriteFile(filepath.Join(repoDir, constants.FileNomosYAML), []byte(cfg), 0644); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+
+	// Direct trunk code mutation is allowed in shadow mode while recording a counterfactual trunk_guard event.
+	codeFile := filepath.Join(repoDir, "app.go")
+	dec := hookcmd.EvaluatePreToolHook(&shellguard.HookPayload{
+		ToolName:   "edit_file",
+		TargetFile: codeFile,
+		Cwd:        repoDir,
+	}, "")
+	if dec.Decision != "allow" {
+		t.Fatalf("TC-SHADOW-02: expected shadow trunk edit allow, got %+v", dec)
+	}
+
+	// Governance tamper guard on nomos.yaml remains fail-closed even in shadow mode.
+	tamperDec := hookcmd.EvaluatePreToolHook(&shellguard.HookPayload{
+		ToolName:   "edit_file",
+		TargetFile: filepath.Join(repoDir, constants.FileNomosYAML),
+		Cwd:        repoDir,
+	}, "")
+	if tamperDec.Decision != "deny" {
+		t.Fatalf("TC-SHADOW-02: expected nomos.yaml tamper edit to remain denied in shadow mode, got %+v", tamperDec)
+	}
+
+	// Git hook verify failure under shadow_mode returns true (non-blocking) and logs trunk commit catch.
+	t.Setenv("NOMOS_IN_GIT_HOOK", "1")
+	if !hookcmd.HandleShadowHookVerifyFailure(repoDir, "main", 2) {
+		t.Fatalf("TC-SHADOW-02: expected HandleShadowHookVerifyFailure to suppress Git hook block under shadow_mode")
+	}
+
+	sum, err := mem.QueryShieldSummary(repoDir)
+	if err != nil || sum == nil || sum.BlockedLast7Days < 2 || sum.CategoryCounts[mem.ShieldCategoryTrunkGuard] < 2 {
+		t.Fatalf("TC-SHADOW-02: expected counterfactual trunk_guard events recorded, got sum=%+v err=%v", sum, err)
 	}
 }

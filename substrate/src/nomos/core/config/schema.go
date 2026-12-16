@@ -45,6 +45,7 @@ var configFieldDescriptions = map[string]string{
 	"boundary":                     "Package import and CLI command boundary protections.",
 	"enforce":                      "Enforce declared boundary constraints during verification.",
 	"isolation_mode":               "Workspace mutation isolation policy: worktree (hermetic task worktrees under worktrees/, default when omitted) or branch (Branch Guard blocking edits/commits on default_branch while allowing normal feature-branch commits).",
+	"shadow_mode":                  "Enable non-blocking 7-day passive shadow audit mode that records counterfactual shield_events without blocking edits or commits.",
 	"prohibited_packages":          "Import path substrings disallowed inside this repository.",
 	"prohibited_commands":          "CLI subcommands disallowed inside this repository.",
 	"allowed_plugins":              "Explicit allowlist of permitted external nomos-plugin-<name> subcommands.",

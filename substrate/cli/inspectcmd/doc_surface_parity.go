@@ -149,7 +149,7 @@ nomos init --worktrees    # Optional scale-up: isolated git worktrees & formal I
   - `+"`nomos xray [path] [--json] [--markdown] [--sarif]`"+` - Zero-init read-only structural complexity, clone, monolith, stub, CWE sink, and SARIF 2.1.0 health scan.
   - `+"`nomos verify [--pr --json] [--check-receipt <path|-> --expect-commit <sha>] [--fixes --json] [--sarif] [--impact]`"+` - Evaluates all %[1]d deterministic gates, seals or verifies offline SHA-256 PR receipts, emits SARIF 2.1.0, and maps 1-hop AST blast radius.
 - **2. Branch & Agent Guard (`+"`init`"+`, `+"`status`"+`):**
-  - `+"`nomos init [--local] [--ci] [--worktrees]`"+` - Scaffolds Branch Guard (`+"`nomos.yaml`"+`), brownfield `+"`nomos.baseline.json`"+`, stealth `+"`.git/info/exclude`"+` trials, CI workflows, and agent hooks.
+  - `+"`nomos init [--local] [--shadow] [--ci] [--worktrees]`"+` - Scaffolds Branch Guard (`+"`nomos.yaml`"+`), passive 7-day shadow audits (`+"`--shadow`"+`), brownfield `+"`nomos.baseline.json`"+`, stealth `+"`.git/info/exclude`"+` trials, CI workflows, and agent hooks.
   - `+"`nomos status [--json] [--badge] [--badge-svg]`"+` - Displays Zero-Init, Branch Guard, or worktree posture, Prevented-Entropy Shield Scorecard (7d/30d catches, Mneme deflections, verified commits), shareable Shield badges, and next actions.
 - **3. Memory & MCP Plug-In (`+"`mem`"+`, `+"`mcp`"+`):**
   - `+"`nomos mem recall \"<query>\" [-A]`"+` - Searches local or cross-repository verified SQLite lessons.

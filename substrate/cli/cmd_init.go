@@ -32,6 +32,7 @@ var initTemplates embed.FS
 type InitOptions struct {
 	Worktrees  bool
 	Local      bool
+	Shadow     bool
 	Strict     bool
 	Baseline   bool
 	CI         bool
@@ -68,6 +69,7 @@ func NewInitCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Baseline, "baseline", false, i18n.T("init.flag.baseline"))
 	cmd.Flags().BoolVar(&opts.Worktrees, "worktrees", false, i18n.T("init.flag.worktrees"))
 	cmd.Flags().BoolVar(&opts.Local, "local", false, i18n.T("init.flag.local"))
+	cmd.Flags().BoolVar(&opts.Shadow, "shadow", false, "Enable non-blocking 7-day passive shadow audit mode (records counterfactual catches without blocking)")
 	cmd.Flags().BoolVar(&opts.Strict, "strict", false, i18n.T("init.flag.strict"))
 	cmd.Flags().BoolVar(&opts.CI, "ci", false, i18n.T("init.flag.ci"))
 	cmd.Flags().StringVar(&opts.Agents, "agents", "", i18n.T("init.flag.agents"))
@@ -119,6 +121,7 @@ func executeInitWithOptions(dir string, opts InitOptions) error {
 		IsProtectedBranch:     hookcmd.IsProtectedTrunkForConfig(curBranch, nil),
 		Worktrees:             opts.Worktrees,
 		Local:                 opts.Local,
+		Shadow:                opts.Shadow,
 		Strict:                opts.Strict,
 		SelectedAgents:        selectedAgents,
 		IsGitRepo:             isGitRepo,
@@ -147,6 +150,10 @@ func validateInitPreconditions(dir string, opts InitOptions) (string, error) {
 	if opts.CI && opts.Local {
 		return "", types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine --ci and --local on nomos init").
 			WithRemedy("omit --local to commit CI workflow files, or omit --ci for a stealth local trial")
+	}
+	if opts.Shadow && (opts.Strict || opts.Worktrees) {
+		return "", types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine --shadow with --strict or --worktrees on nomos init").
+			WithRemedy("run 'nomos init --shadow' for passive observation, then promote via 'nomos init' or 'nomos init --strict'")
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -246,6 +253,7 @@ func scaffoldNomosConfigForOptions(dir string, opts InitOptions, forceBrownfield
 		ProjectName:     filepath.Base(dir),
 		Branch:          taskcmd.DetectDefaultBranch(dir),
 		IsolationMode:   isolationMode,
+		ShadowMode:      opts.Shadow,
 		ForceBrownfield: forceBrownfield,
 		ForceStrict:     opts.Strict,
 	})
@@ -258,6 +266,7 @@ func upgradeExistingNomosYAML(configPath, existing string, opts InitOptions) (bo
 	if opts.Worktrees {
 		updated = initcmd.ApplyIsolationMode(updated, config.IsolationModeWorktree)
 	}
+	updated = initcmd.ApplyShadowMode(updated, opts.Shadow)
 	if opts.Strict {
 		if strictUpdated := initcmd.ApplyStrictMode(updated, true); strictUpdated != updated {
 			promotedStrict = true

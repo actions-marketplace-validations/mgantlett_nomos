@@ -29,6 +29,7 @@ type StatusReport struct {
 	ActiveBranch     string                     `json:"active_branch"`
 	IsWorktree       bool                       `json:"is_worktree"`
 	IsolationMode    string                     `json:"isolation_mode,omitempty"`
+	ShadowMode       bool                       `json:"shadow_mode,omitempty"`
 	StrictMode       bool                       `json:"strict_mode,omitempty"`
 	StealthLocal     bool                       `json:"stealth_local,omitempty"`
 	HooksInstalled   bool                       `json:"hooks_installed,omitempty"`

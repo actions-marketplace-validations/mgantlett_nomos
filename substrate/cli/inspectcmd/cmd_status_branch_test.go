@@ -208,3 +208,37 @@ func TestStatusCmd_ShieldBadgeMarkdownSVGAndFlagValidation(t *testing.T) {
 		t.Fatalf("TC-STATUS-BG-04: expected error when combining --json and --badge")
 	}
 }
+
+// @verifies TC-SHADOW-03
+func TestShadowModeStatus_Renders7DayBleedRateDigestAndGraduationAction(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(t.TempDir(), constants.FileMnemeDB))
+
+	repo := workspace.InitHermeticGitRepo(t)
+	cfg := "project: shadow-status-demo\ndefault_branch: main\ngovernance:\n  boundary:\n    enforce: true\n    isolation_mode: \"branch\"\n    shadow_mode: true\n"
+	if err := os.WriteFile(filepath.Join(repo, constants.FileNomosYAML), []byte(cfg), 0644); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+	mem.RecordShieldEvent(repo, mem.ShieldCategoryAntiCheat, "AntiShimGate", "main", "stub")
+	mem.RecordShieldEvent(repo, mem.ShieldCategoryTrunkGuard, "ShadowBranchGuard", "main", "trunk edit")
+	t.Chdir(repo)
+
+	cmd := NewStatusCmd()
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetErr(&buf)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("TC-SHADOW-03: nomos status failed: %v", err)
+	}
+	outStr := buf.String()
+	for _, want := range []string{"Passive Shadow Audit", "7-Day Bleed Rate", "2 unblocked shortcut(s) leaked in 7d", "run 'nomos init' to enforce"} {
+		if !strings.Contains(outStr, want) {
+			t.Fatalf("TC-SHADOW-03: expected %q in shadow status output, got:\n%s", want, outStr)
+		}
+	}
+
+	r := CollectStatusReport()
+	if !r.ShadowMode || r.GraduationName != "Shadow Audit" || len(r.NextActions) == 0 || r.NextActions[0].Command != "nomos init" {
+		t.Fatalf("TC-SHADOW-03: unexpected shadow StatusReport: %+v", r)
+	}
+}

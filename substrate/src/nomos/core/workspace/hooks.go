@@ -27,20 +27,27 @@ export NOMOS_IN_GIT_HOOK=1
     if [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/nomos.yaml" ] && grep -qE '^[[:space:]]*isolation_mode:[[:space:]]*["'\'']?branch["'\'']?([[:space:]]*(#.*)?)?$' "$REPO_ROOT/nomos.yaml"; then
         IS_BRANCH_MODE=1
     fi
+    IS_SHADOW_MODE=0
+    if [[ "$IS_BRANCH_MODE" == "1" ]] && grep -qE '^[[:space:]]*shadow_mode:[[:space:]]*true([[:space:]]*(#.*)?)?$' "$REPO_ROOT/nomos.yaml"; then
+        IS_SHADOW_MODE=1
+    fi
 
-    # 1. Direct commits to protected trunk branches are forbidden by Law 3
+    # 1. Direct commits to protected trunk branches are forbidden by Law 3 (unless passive shadow_mode: true)
     if [[ "$CURRENT_BRANCH" == "intent" || "$CURRENT_BRANCH" == "substrate" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" || "$CURRENT_BRANCH" == "develop" ]]; then
-        if [[ "$IS_BRANCH_MODE" == "1" ]]; then
+        if [[ "$IS_SHADOW_MODE" == "1" ]]; then
+            echo "👁️  Nomos Shadow Audit: observing direct commit on $CURRENT_BRANCH (non-blocking)"
+        elif [[ "$IS_BRANCH_MODE" == "1" ]]; then
             echo -e "\n\e[31m🚨 Commit Blocked: Direct commits to $CURRENT_BRANCH are forbidden by Nomos Branch Guard (Law 3).\e[0m"
             echo -e "Switch to a feature branch before editing or committing:"
             echo -e "  • \e[33mgit switch -c feat/<slug>\e[0m (then commit normally with \e[33mgit commit\e[0m)\n"
+            exit 1
         else
             echo -e "\n\e[31m🚨 Commit Blocked: Direct commits to $CURRENT_BRANCH are forbidden by Nomos Root Mutability Hook (Law 3).\e[0m"
             echo -e "All mutations execute inside isolated task worktrees (\e[33mworktrees/<repo>-<KEY>\e[0m) and merge via 2PC sync:"
             echo -e "  • Ask your coding agent: \e[36m\"Ship my current changes via a Nomos chore\"\e[0m"
             echo -e "  • Or manually: \e[33mgit stash && nomos task chore \"Quick fix\"\e[0m (apply in worktree, then \e[33mnomos task sync <KEY> -F .tmp/walkthrough.md\e[0m)\n"
+            exit 1
         fi
-        exit 1
     fi
 
     if [[ "$IS_BRANCH_MODE" != "1" ]]; then

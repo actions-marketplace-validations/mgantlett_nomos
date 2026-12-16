@@ -154,6 +154,10 @@
               "items": {
                 "type": "string"
               }
+            },
+            "shadow_mode": {
+              "description": "Enable non-blocking 7-day passive shadow audit mode that records counterfactual shield_events without blocking edits or commits.",
+              "type": "boolean"
             }
           },
           "additionalProperties": false
