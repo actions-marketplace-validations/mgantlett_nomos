@@ -292,6 +292,8 @@ Session Sentinel (`CHARTER-4-BOUNDARY`) evaluates candidate workspace roots stru
 
 `BoundaryConfig.IsolationMode` selects either `worktree` (default when omitted) or `branch` (`Branch Guard` mode). Under `branch` mode, `nomos hook pre-tool` rejects edits and redirects on `default_branch` or protected trunks with a `git switch -c feat/<slug>` remedy. It also rejects edits targeting `nomos.yaml`, `nomos.baseline.json`, `.git/hooks/*`, or `.git/info/exclude`, while allowing in-place edits on feature branches.
 
+On feature branches, `nomos hook pre-tool` enforces `ASC-LOCK-01` via `BoundaryConfig.EffectiveControlPlaneLock(strictMode)` across file tools and shell writes targeting `agentingress.IsAgentControlPlaneRelPath`. It returns `ask` by default (`strict_mode: false`), `deny` under `strict_mode: true` or `control_plane_lock: "deny"`, and `allow` under `"off"`.
+
 `nomos hook stop` evaluates branch-scoped traces keyed by repository root and branch, blocking turn exit until `nomos verify` passes. Git `pre-commit` blocks protected trunks and runs diff-scoped `nomos verify` on regular `git commit` invocations. `commit-msg` and `CommitSchemaGate` allow standard non-empty subjects without `[INT|SUB-N]` or `Task:` trailers, retaining anti-shim checks. `post-commit` invokes `nomos hook post-commit` to distill verified `trap -> fix` pitfalls into `mneme.db`. Git `pre-push` synchronizes `refs/notes/nomos/releases` to the target remote before trunk pushes complete.
 
 `ParseGoSurfaceFingerprintForPath` extracts exported Go symbols, `const` thresholds, SQL DDL/DML digests, struct `json` tags, `@intent` bindings, and rule literals into `NormativeSurfaceDelta.GovernanceRules`. `ParseWebSurfaceFingerprintForPath` extracts TypeScript/JavaScript module exports and `.svelte` component boundaries into `NormativeSurfaceDelta.GovernanceRules` while canceling intra-directory splits. `InspectWorktreeNormativeSurface` cancels balanced intra-package moves so file splits pass untwinned while net-new rules require `Twin: INT-<N>`. `ValidateWorktreeIntentTwin` records a sticky `.tmp/twin_required_<KEY>.json` latch on untwinned surface rejections, blocking subsequent export-hiding evasion without `Twin: INT-<N>`.
@@ -391,6 +393,9 @@ During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` direc
 | `TC-WT-007` | Ghost worktree detection & empty pruning | Empty vs non-empty `worktrees/*` directory lacking `.git` link during `nomos handshake` | `"Auto-prunes empty/hidden-only ghost dirs cleanly and warns without deleting non-empty dirs."` | PASS |
 | `TC-WT-008` | Hostile-repo `SafeGitCommand` callback and pointer defense | Repo-local `fsmonitor`, `[include]` filter, `RUNNER_TEMP` credential include, `GIT_*` env, or `.git` symlink | `"Neutralizes repo-local and RUNNER_TEMP drivers while rejecting other escaping includes and .git pointers."` | PASS |
 | `TC-WT-009` | `PreToolUse` `.git` config and hook tamper defense | Agent mutates `.git/config` or runs `git -c core.hooksPath=/dev/null commit` | `"Denies .git mutations and shell hook or driver overrides."` | PASS |
+| `TC-ASC-05` | Branch Guard `ASC-LOCK-01` ask vs strict deny | Agent edits `.vscode/settings.json` on `feat/x` across lock modes | `"Returns ask by default, deny under strict, allow under off."` | PASS |
+| `TC-ASC-06` | `ASC-LOCK-01` file and shell control-plane lock | Agent writes `.cursor/mcp.json`, `.windsurf`, or `.opencode` via tool or bash | `"Blocks native writes and shell redirects across control-plane paths."` | PASS |
+| `TC-ASC-07` | Worktree `ASC-LOCK-01` `SUB-*` vs `INT-*` fence | `EvaluateTaskWritePolicy` evaluates `SUB-*` (`docs` or unscoped) vs `INT-*` | `"Denies SUB-* control-plane edits; allows INT-* and narrow scopes."` | PASS |
 
 ---
 
