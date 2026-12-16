@@ -159,10 +159,23 @@ func hasLocalStealthExcludeDrift(absDir string) bool {
 	return found && strings.TrimSpace(block) != strings.TrimSpace(formatStealthExcludeBlock(isWorktreeIsolationRepo(absDir)))
 }
 
+// IsGitTrackedRelPath reports whether relPath is already tracked in the repository's Git index.
+func IsGitTrackedRelPath(repoRoot, relPath string) bool {
+	if strings.TrimSpace(repoRoot) == "" || strings.TrimSpace(relPath) == "" {
+		return false
+	}
+	return workspace.SafeGitCommand(repoRoot, "ls-files", "--error-unmatch", "--", relPath).Run() == nil
+}
+
+// HasActiveLocalStealthExclude reports whether repoRoot carries an active --local stealth exclude block.
+func HasActiveLocalStealthExclude(repoRoot string) bool {
+	_, content, ok := readExistingStealthExclude(repoRoot)
+	return ok && strings.Contains(content, LocalStealthStartMarker)
+}
+
 // RefreshLocalStealthIfPresent updates .git/info/exclude when a managed stealth block is already active.
 func RefreshLocalStealthIfPresent(absDir string) error {
-	_, content, ok := readExistingStealthExclude(absDir)
-	if !ok || !strings.Contains(content, LocalStealthStartMarker) {
+	if !HasActiveLocalStealthExclude(absDir) {
 		return nil
 	}
 	return SyncLocalStealthExcludes(absDir, isWorktreeIsolationRepo(absDir))

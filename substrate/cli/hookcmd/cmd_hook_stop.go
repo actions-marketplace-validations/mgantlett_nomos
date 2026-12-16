@@ -180,6 +180,10 @@ func isNearContainerBudgetDeadline(p *shellguard.HookPayload, hermeticDir string
 
 func recordAndReturnStopBlock(wsRoot, branchLabel string, containerSandbox bool, dec shellguard.HookDecision) shellguard.HookDecision {
 	if !containerSandbox && dec.Decision == hookDecisionBlock {
+		if repoRoot, cfg, _, isBranch := ResolveBranchGuardContext(wsRoot); isBranch && cfg != nil && cfg.Governance.Boundary.ShadowMode {
+			mem.RecordShieldEvent(repoRoot, mem.ShieldCategoryStopGuard, "ShadowStopGuard", branchLabel, dec.Reason)
+			return shellguard.AllowDecision()
+		}
 		mem.RecordShieldEvent(wsRoot, mem.ShieldCategoryStopGuard, "StopGuard", branchLabel, dec.Reason)
 	}
 	return dec

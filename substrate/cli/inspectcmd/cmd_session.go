@@ -10,7 +10,9 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/cli/tui"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/session"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/session/scorecard"
 	"github.com/spf13/cobra"
 )
 
@@ -58,6 +60,7 @@ can distinguish active mission contexts across AGY-IDE, AGY-CLI, Claude Code, an
 		newSessionVisualCmd(),
 		newSessionShowCmd(),
 		newSessionExportCmd(),
+		newSessionScorecardCmd(),
 	)
 	return sessionCmd
 }
@@ -327,4 +330,49 @@ func renderSessionDeliberationSection(dm *session.DeliberationMetrics) {
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", dm.MutationCallCount)),
 		tui.UiMutedStyle.Render("|"),
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%.1f", dm.DeliberationToMutationRatio)))))
+}
+
+func newSessionScorecardCmd() *cobra.Command {
+	var brainDir, repoRoot string
+	var jsonOutput, svgOutput bool
+
+	cmd := &cobra.Command{
+		Use:     "scorecard",
+		Short:   "Render a local multi-agent discipline scorecard and shareable bake-off card",
+		Long:    "Aggregate repo-local hook ledger sessions and shield_events across claude, agy, cursor, opencode, gemini, and codex into first-pass verify yield, cycles-to-green, and shim interception scorecards.",
+		Example: "  nomos session scorecard\n  nomos session scorecard --json\n  nomos session scorecard --svg > bakeoff.svg",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if jsonOutput && svgOutput {
+				return types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine --json and --svg on nomos session scorecard").
+					WithRemedy("specify at most one format flag (--json or --svg)")
+			}
+			targetRoot := resolveScorecardTargetRoot(repoRoot)
+			sc, err := scorecard.BuildRepoScorecard(brainDir, targetRoot)
+			if err != nil {
+				return types.NewNomosError(types.ErrCodeSubstrate, "failed building multi-agent scorecard: %v", err)
+			}
+			if jsonOutput {
+				return writeIndentedJSON(cmd.OutOrStdout(), sc)
+			}
+			if svgOutput {
+				_, wErr := fmt.Fprintln(cmd.OutOrStdout(), scorecard.FormatSVG(sc))
+				return wErr
+			}
+			_, wErr := fmt.Fprint(cmd.OutOrStdout(), scorecard.FormatTerminal(sc))
+			return wErr
+		},
+	}
+	bindSessionFlags(cmd, &brainDir, &repoRoot, &jsonOutput)
+	cmd.Flags().BoolVar(&svgOutput, "svg", false, "Emit a standalone shareable SVG multi-agent bake-off card")
+	return cmd
+}
+
+func resolveScorecardTargetRoot(repoRoot string) string {
+	if trimmed := strings.TrimSpace(repoRoot); trimmed != "" {
+		return trimmed
+	}
+	if resolved, err := workspace.FindRepoRoot(""); err == nil && resolved != "" {
+		return resolved
+	}
+	return "."
 }

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/interproc"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
@@ -30,9 +31,9 @@ func evaluateInterprocGate(ctx *vscope.VerifyContext, g interprocGateSpec) (*vsc
 	if skip || len(corpus) == 0 {
 		return g.id.Pass("no target files in scope for " + g.id.ProbeID), nil
 	}
-	findings := filterScopedInterprocFindings(g.scan(corpus), scopeFiles)
+	findings := g.scan(corpus)
 	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
-		findings = filterNetNewInterprocFindings(ctx, root, corpus, findings, g.scan)
+		findings = g.filterNetNew(ctx, root, corpus, scopeFiles, findings)
 	}
 	violations := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -41,36 +42,52 @@ func evaluateInterprocGate(ctx *vscope.VerifyContext, g interprocGateSpec) (*vsc
 	return vscope.NewGateOutcome(g.id, violations, g.passMsg, g.failLabel, g.remedy), nil
 }
 
-func filterScopedInterprocFindings(all []interproc.Finding, scope map[string]bool) []interproc.Finding {
-	if len(scope) == 0 {
-		return all
-	}
-	var out []interproc.Finding
-	for _, f := range all {
-		if scope[filepath.ToSlash(filepath.Clean(f.File))] {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func filterNetNewInterprocFindings(
+func buildBaselinePhysicsCorpus(
 	ctx *vscope.VerifyContext,
 	root string,
 	corpus map[string][]byte,
-	cur []interproc.Finding,
-	scan func(map[string][]byte) []interproc.Finding,
-) []interproc.Finding {
+	scopeFiles map[string]bool,
+) (map[string][]byte, bool) {
+	probeDone := false
+	hasBaseline := false
 	baseCorpus := make(map[string][]byte, len(corpus))
 	for rel, raw := range corpus {
-		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, filepath.Join(root, filepath.FromSlash(rel))); ok {
-			baseCorpus[rel] = baseBytes
-		} else {
+		cleanRel := filepath.ToSlash(filepath.Clean(rel))
+		if len(scopeFiles) > 0 && !scopeFiles[cleanRel] {
 			baseCorpus[rel] = raw
+			continue
+		}
+		absPath := filepath.Join(root, filepath.FromSlash(cleanRel))
+		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, absPath); ok {
+			baseCorpus[rel] = baseBytes
+			hasBaseline = true
+			continue
+		}
+		if !probeDone {
+			probeDone = true
+			_, gitErr := workspace.RunSafeGit(root, "rev-parse", "--verify", "HEAD")
+			hasBaseline = gitErr == nil
+		}
+		if !hasBaseline {
+			return nil, false
 		}
 	}
+	return baseCorpus, true
+}
+
+func (g interprocGateSpec) filterNetNew(
+	ctx *vscope.VerifyContext,
+	root string,
+	corpus map[string][]byte,
+	scopeFiles map[string]bool,
+	cur []interproc.Finding,
+) []interproc.Finding {
+	baseCorpus, ok := buildBaselinePhysicsCorpus(ctx, root, corpus, scopeFiles)
+	if !ok {
+		return cur
+	}
 	baseCounts := make(map[string]int)
-	for _, bf := range scan(baseCorpus) {
+	for _, bf := range g.scan(baseCorpus) {
 		baseCounts[bf.File+"|"+bf.Kind+"|"+bf.Symbol]++
 	}
 	var netNew []interproc.Finding

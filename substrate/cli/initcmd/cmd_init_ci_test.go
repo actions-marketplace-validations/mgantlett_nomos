@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
@@ -25,19 +27,18 @@ func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
 	ghText := string(ghBytes)
 	for _, want := range []string{
 		"fetch-depth: 0",
-		"nomos verify --sarif",
+		"uses: mgantlett/nomos@v4",
+		"base-ref: origin/main",
+		"mutate-diff: 'true'",
+		"sarif-path: nomos.sarif",
 		"github/codeql-action/upload-sarif@v3",
-		"NOMOS_NO_UPDATE_CHECK: \"1\"",
-		`export NOMOS_INSTALL_DIR="${HOME}/.local/bin"`,
-		"install.sh | bash",
-		`echo "${NOMOS_INSTALL_DIR}" >> "${GITHUB_PATH}"`,
 	} {
 		if !strings.Contains(ghText, want) {
 			t.Fatalf("github workflow missing %q:\n%s", want, ghText)
 		}
 	}
-	if strings.Contains(ghText, "install.sh | sh") {
-		t.Fatalf("github workflow must pipe install.sh to bash, not sh:\n%s", ghText)
+	if strings.Contains(ghText, "install.sh") {
+		t.Fatalf("github workflow must use mgantlett/nomos@v4 instead of curl install.sh:\n%s", ghText)
 	}
 
 	glPath := filepath.Join(dir, ".gitlab-ci.yml")
@@ -78,7 +79,49 @@ func TestScaffoldCIWorkflows_GitHubGitLabAndIdempotency(t *testing.T) {
 	}
 }
 
+// @verifies TC-CI-01
+func TestScaffoldCIWorkflows_ForgeAutoDetection(t *testing.T) {
+	ghRepo := workspace.InitHermeticGitRepo(t)
+	if out, err := workspace.SafeGitCommand(ghRepo, "remote", "add", "origin", "https://github.com/acme/demo.git").CombinedOutput(); err != nil {
+		t.Fatalf("add github remote: %v\n%s", err, string(out))
+	}
+	ghWritten, err := ScaffoldCIWorkflows(ghRepo, "main")
+	if err != nil {
+		t.Fatalf("ScaffoldCIWorkflows(github): %v", err)
+	}
+	if len(ghWritten) != 1 || ghWritten[0] != githubWorkflowRelPath {
+		t.Fatalf("TC-CI-01: expected GitHub-only workflow, got %v", ghWritten)
+	}
+	if FileExists(filepath.Join(ghRepo, gitlabCIConfigRelPath)) {
+		t.Fatalf("TC-CI-01: unexpected .gitlab-ci.yml created in GitHub-only repo")
+	}
+
+	glRepo := workspace.InitHermeticGitRepo(t)
+	if out, err := workspace.SafeGitCommand(glRepo, "remote", "add", "origin", "https://gitlab.com/acme/demo.git").CombinedOutput(); err != nil {
+		t.Fatalf("add gitlab remote: %v\n%s", err, string(out))
+	}
+	// Pre-seed .github/hooks/nomos.json (written by VS Code/Copilot hook wiring before ScaffoldCIWorkflows)
+	// to prove .github/hooks never tricks forge detection into writing a stray GitHub Actions workflow.
+	if err := os.MkdirAll(filepath.Join(glRepo, ".github", "hooks"), 0o755); err != nil {
+		t.Fatalf("mkdir .github/hooks: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(glRepo, ".github", "hooks", "nomos.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("write .github/hooks/nomos.json: %v", err)
+	}
+	glWritten, err := ScaffoldCIWorkflows(glRepo, "main")
+	if err != nil {
+		t.Fatalf("ScaffoldCIWorkflows(gitlab): %v", err)
+	}
+	if len(glWritten) != 1 || glWritten[0] != gitlabCIConfigRelPath {
+		t.Fatalf("TC-CI-01: expected GitLab-only workflow, got %v", glWritten)
+	}
+	if FileExists(filepath.Join(glRepo, githubWorkflowRelPath)) {
+		t.Fatalf("TC-CI-01: unexpected GitHub Actions workflow created in GitLab-only repo")
+	}
+}
+
 // TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap verifies root action.yml metadata and failure summary capture.
+// @verifies TC-SCORE-04
 func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "action.yml"))
 	if err != nil {
@@ -89,6 +132,8 @@ func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) 
 		"branding:",
 		"icon: 'shield'",
 		"sarif-path:",
+		"post-pr-comment:",
+		"github-token:",
 		"id: fast-binary",
 		"install.sh",
 		"if: steps.fast-binary.outputs.installed != 'true'",
@@ -96,11 +141,29 @@ func TestRootActionYAML_MarketplaceBrandingAndStepSummaryExitTrap(t *testing.T) 
 		"nomos.baseline.json",
 		"VERIFY_EXIT=0",
 		"|| VERIFY_EXIT=$?",
+		"outputs:",
+		"id: verify",
+		"pre-review-catches:",
+		"mutation-kill-pct:",
+		"shield-badge-markdown:",
+		"receipt-sha256:",
+		"<!-- nomos-pr-proof-sticky -->",
 		`cat "${INPUT_RECEIPT_PATH}" >> "$GITHUB_STEP_SUMMARY"`,
 		`exit "${VERIFY_EXIT}"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("action.yml missing %q:\n%s", want, text)
+		}
+	}
+
+	hookRaw, hErr := os.ReadFile(filepath.Join("..", "..", "..", ".pre-commit-hooks.yaml"))
+	if hErr != nil {
+		t.Fatalf("read .pre-commit-hooks.yaml: %v", hErr)
+	}
+	hookText := string(hookRaw)
+	for _, want := range []string{"id: nomos-verify", "id: nomos-xray", "id: nomos-pr-proof", "nomos verify --pr"} {
+		if !strings.Contains(hookText, want) {
+			t.Fatalf(".pre-commit-hooks.yaml missing %q:\n%s", want, hookText)
 		}
 	}
 }

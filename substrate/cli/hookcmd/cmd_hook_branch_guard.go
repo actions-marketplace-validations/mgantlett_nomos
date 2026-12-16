@@ -205,6 +205,11 @@ func evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch string, c
 		return shellguard.AllowDecision()
 	}
 	label := shellguard.FirstNonEmpty(branch, "main")
+	if cfg != nil && cfg.Governance.Boundary.ShadowMode {
+		mem.RecordShieldEvent(repoRoot, mem.ShieldCategoryTrunkGuard, "ShadowBranchGuard", label,
+			fmt.Sprintf("shadow: unblocked direct trunk edit on %s (%s)", label, filepath.Base(resolved)))
+		return shellguard.AllowDecision()
+	}
 	return shellguard.DenyDecision(fmt.Sprintf(
 		"Branch Guard: Direct mutation of '%s' on protected branch '%s' is prohibited. Create or switch to a feature branch via 'git switch -c feat/<slug>' (or 'fix/<slug>'), then edit files normally.",
 		rawTarget, label,
@@ -291,6 +296,10 @@ func RunPostCommitDistillationWithWriter(targetDir string, out io.Writer) {
 			// non-blocking post-commit Mneme capture
 		}
 	}
+	if cfg != nil && cfg.Governance.Boundary.ShadowMode && branchCatches > 0 {
+		ClearBranchSessionTrace(repoRoot, branch)
+		return
+	}
 	mem.RecordShieldEvent(repoRoot, mem.ShieldCategoryVerifiedCommit, "post-commit", branch, commitMsg)
 	ClearBranchSessionTrace(repoRoot, branch)
 	emitPostCommitShieldReceipt(out, branch, branchCatches, distilledPitfalls, isFirstCommit)
@@ -332,23 +341,4 @@ func emitPostCommitShieldReceipt(out io.Writer, branch string, branchCatches, di
 	if _, err := fmt.Fprintf(out, "🛡️  Nomos: verified commit on %s · %s (run 'nomos status' for Shield Scorecard)\n", branch, strings.Join(parts, " · ")); err != nil {
 		return
 	}
-}
-
-func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason string) {
-	if p == nil || hermeticDir != "" {
-		return
-	}
-	baseCwd := shellguard.ResolveWorkspaceDir(p, "")
-	repoRoot := findRepoRootFast(baseCwd)
-	if repoRoot == "" && p.TargetFile != "" {
-		repoRoot = findRepoRootFast(filepath.Dir(shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)))
-	}
-	if repoRoot == "" {
-		return
-	}
-	cat, gate := mem.ShieldCategorySecurityAirlock, "PreToolGuard"
-	if hasAnySubstring(strings.ToLower(reason), "branch guard", "protected branch", "trunk") {
-		cat, gate = mem.ShieldCategoryTrunkGuard, "BranchGuard"
-	}
-	mem.RecordShieldEvent(repoRoot, cat, gate, resolveCurrentGitBranchFast(repoRoot), reason)
 }

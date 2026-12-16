@@ -297,9 +297,10 @@ func normalizeVerifyTargetScope(targetDir string, baseline bool) (string, string
 }
 
 func handleFailedVerificationReport(repoRoot, targetDir, activeTask string, allFiles, baseline bool, report *verify.PipelineReport) error {
+	branchName := ""
 	if !allFiles && !baseline {
 		hookcmd.MarkWorktreeVerificationFailed(targetDir)
-		trapKey, branchName := activeTask, ""
+		trapKey := activeTask
 		if _, cfg, branch, isBranch := hookcmd.ResolveBranchGuardContext(targetDir); isBranch && !hookcmd.IsProtectedTrunkForConfig(branch, cfg) {
 			branchName = branch
 			if trapKey == "" {
@@ -307,13 +308,17 @@ func handleFailedVerificationReport(repoRoot, targetDir, activeTask string, allF
 			}
 		}
 		taskcmd.RecordFailedReportTraps(repoRoot, targetDir, trapKey, report)
-		prproof.RecordFailedReportShieldEvents(repoRoot, branchName, report)
+		prproof.RecordFailedReportShieldEvents(repoRoot, hookcmd.ResolveTaskShieldBranch(branchName, activeTask), report)
+	}
+	if hookcmd.HandleShadowHookVerifyFailure(repoRoot, branchName, report.GatesTotal-report.GatesPassed) {
+		if allFiles || baseline {
+			prproof.RecordFailedReportShieldEvents(repoRoot, branchName, report)
+		}
+		return nil
 	}
 	for _, res := range report.GateResults {
 		if !res.Passed && res.GateName == "Plane Separation Invariant" {
-			nErr := types.NewNomosError(types.ErrCodeCrossPlaneMutation, "%s", res.Message)
-			nErr.Remedy = res.Remedy
-			return nErr
+			return types.NewNomosError(types.ErrCodeCrossPlaneMutation, "%s", res.Message).WithRemedy(res.Remedy)
 		}
 	}
 	return types.NewNomosError(types.ErrCodeInvariant, "verification failed: %d/%d gates passed", report.GatesPassed, report.GatesTotal)
@@ -347,12 +352,9 @@ func runImpactMap(out io.Writer, targetDir string, jsonOutput bool) error {
 func newVerifyProofCmd() *cobra.Command {
 	var jsonOutput bool
 	cmd := &cobra.Command{
-		Use:   "proof [path]",
-		Short: "Evaluate the Three Gate Integrity Invariant Vectors across local or external codebases",
-		Long: `Execute deterministic gate integrity and invariant attestation across local or external repositories:
-1. Mutation Testing Sensitivity (MS = 100%): Injects failure mutants directly into codebase ASTs to prove non-vacuity.
-2. Metamorphic Reference Invariance (FPR = 0%): Evaluates clean codebase constructs to prove zero false alarms.
-3. AST Structural Anti-Vacuity Audit: Audits all gate Evaluate implementations to eliminate constant-return shims.`,
+		Use:     "proof [path]",
+		Short:   "Evaluate the Three Gate Integrity Invariant Vectors across local or external codebases",
+		Long:    "Execute deterministic gate integrity and invariant attestation (Mutation Sensitivity MS=100%, Metamorphic Reference Invariance FPR=0%, and AST Anti-Vacuity Audit).",
 		Example: tui.HelpVerifyProofExample,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

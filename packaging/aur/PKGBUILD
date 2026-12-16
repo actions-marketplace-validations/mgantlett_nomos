@@ -1,6 +1,6 @@
 # Maintainer: Mark Gantlett <mark@sophialabs.ca>
 pkgname=nomos-bin
-pkgver=4.48.0
+pkgver=4.49.1
 pkgrel=1
 pkgdesc="Deterministic engineering substrate and 58-gate deterministic verification layer between coding agents and Git"
 arch=('x86_64' 'aarch64')
@@ -10,9 +10,9 @@ provides=('nomos')
 conflicts=('nomos')
 options=('!strip' '!debug')
 source_x86_64=("nomos-${pkgver}-x86_64.tar.gz::https://github.com/mgantlett/nomos/releases/download/v${pkgver}/nomos_Linux_x86_64.tar.gz")
-sha256sums_x86_64=('b57e60f494b628ff0e907de1a5ea7335291a2fa77e3b123d84ace5eceeb1667e')
+sha256sums_x86_64=('8836f930a57db60cdd15f725a4d3d13418862870f94d3dc7c031633eef2cbba6')
 source_aarch64=("nomos-${pkgver}-aarch64.tar.gz::https://github.com/mgantlett/nomos/releases/download/v${pkgver}/nomos_Linux_arm64.tar.gz")
-sha256sums_aarch64=('a40605814d8ffb846a86aa4fa0d57e288670e88ec89909e449aac801362b721a')
+sha256sums_aarch64=('94ece2cb108ef3678ad03558c54ee6c3d22eb9a2ad937dc37266bd6f60c29131')
 
 package() {
   install -Dm755 "${srcdir}/nomos" "${pkgdir}/usr/bin/nomos"

@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import List, Optional
 
-FALLBACK_VERSION = "4.48.0"
+FALLBACK_VERSION = "4.49.1"
 USER_AGENT = "mgantlett-nomos-pypi-launcher"
 GITHUB_RELEASE_BASE_URL = "https://github.com/mgantlett/nomos/releases/download"
 DL_BASE_URL = "https://sophialabs.ca/dl"

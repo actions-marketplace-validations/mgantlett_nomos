@@ -229,3 +229,28 @@ func TestSynthesizeDynamicHandshake_ActiveWorktrees(t *testing.T) {
 		t.Fatalf("expected sorted ActiveWorktrees [INT-102, SUB-205], got: %v", ev.ActiveWorktrees)
 	}
 }
+
+// @verifies TC-JIT-06
+func TestSynthesizeDynamicHandshake_ShieldSummary(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("NOMOS_HOME", home)
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(home, "mneme.db"))
+
+	repoDir := filepath.Join(t.TempDir(), "shield-handshake-repo")
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "nomos.yaml"), []byte("project: shield-handshake-repo\ndefault_branch: main\n"), 0644); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+	mem.RecordShieldEvent(repoDir, mem.ShieldCategoryAntiCheat, "AntiShimGate", "feat/x", "stub")
+	mem.RecordShieldEvent(repoDir, mem.ShieldCategoryMnemeDeflection, "MnemeRecall", "feat/x", "pkg/core")
+
+	ev, err := handshake.SynthesizeDynamicHandshake(repoDir)
+	if err != nil {
+		t.Fatalf("SynthesizeDynamicHandshake: %v", err)
+	}
+	if ev.Shield == nil || ev.Shield.ShortcutsBlocked != 1 || ev.Shield.MnemeDeflections != 1 {
+		t.Fatalf("TC-JIT-06: expected ShieldSummary on HandshakeEvent, got: %+v", ev.Shield)
+	}
+}

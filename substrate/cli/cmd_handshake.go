@@ -101,6 +101,7 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	}
 	fmt.Println(tui.KvLine("DoD Quality Gates", 17, fmt.Sprintf("%s deterministic gates active",
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", event.GateCount)))))
+	renderHandshakeShieldPosture(event)
 	fmt.Println(tui.KvLine("Ready Wavefront", 17, formatHandshakeWavefront(event.ReadyWavefront)))
 	renderHandshakePeerClaims(hookRoot, event.ActiveTask)
 	if len(event.Directives) > 0 {
@@ -113,6 +114,24 @@ func renderHandshakeBanner(event *handshake.HandshakeEvent, installed bool, hook
 	renderHandshakeUpdateAndDriftAdvisories(hookRoot)
 	renderHandshakeMnemeTelemetry(event)
 	tui.RenderNextActions(os.Stdout, event.NextActions)
+}
+
+func renderHandshakeShieldPosture(event *handshake.HandshakeEvent) {
+	if event == nil || event.Shield == nil {
+		return
+	}
+	s := event.Shield
+	if s.ShortcutsBlocked == 0 && s.VerifiedCommits == 0 && s.DistilledLessons == 0 && s.MnemeDeflections == 0 {
+		return
+	}
+	val := fmt.Sprintf("%s shortcut(s) blocked · %s verified commit(s) · %s lesson(s)",
+		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", s.ShortcutsBlocked)),
+		tui.UiSuccessStyle.Render(fmt.Sprintf("%d", s.VerifiedCommits)),
+		tui.UiSubstrateStyle.Render(fmt.Sprintf("%d", s.DistilledLessons)))
+	if s.MnemeDeflections > 0 {
+		val += fmt.Sprintf(" · %s deflection(s)", tui.UiSuccessStyle.Render(fmt.Sprintf("%d", s.MnemeDeflections)))
+	}
+	fmt.Println(tui.KvLine("Shield Posture", 17, val))
 }
 
 func renderHandshakePhaseAndLease(event *handshake.HandshakeEvent) {

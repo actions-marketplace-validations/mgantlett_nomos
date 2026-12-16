@@ -29,6 +29,7 @@ type StatusReport struct {
 	ActiveBranch     string                     `json:"active_branch"`
 	IsWorktree       bool                       `json:"is_worktree"`
 	IsolationMode    string                     `json:"isolation_mode,omitempty"`
+	ShadowMode       bool                       `json:"shadow_mode,omitempty"`
 	StrictMode       bool                       `json:"strict_mode,omitempty"`
 	StealthLocal     bool                       `json:"stealth_local,omitempty"`
 	HooksInstalled   bool                       `json:"hooks_installed,omitempty"`
@@ -59,7 +60,7 @@ type statusPhaseSnapshot struct {
 
 // NewStatusCmd constructs the top-level 'nomos status' command.
 func NewStatusCmd() *cobra.Command {
-	var jsonOutput, allProjects bool
+	var jsonOutput, allProjects, badgeOutput, badgeSVGOutput bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show active repository governance posture, branch state, and next steps",
@@ -67,7 +68,18 @@ func NewStatusCmd() *cobra.Command {
 Branch Guard, or isolated worktrees), active Git branch, and recommended next actions.`,
 		Example: tui.HelpStatusExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateStatusOutputFlags(jsonOutput, badgeOutput, badgeSVGOutput); err != nil {
+				return err
+			}
 			report := collectStatusReportWithScope(allProjects)
+			if badgeOutput {
+				_, wErr := fmt.Fprintln(cmd.OutOrStdout(), FormatShieldBadgeMarkdown(report.Shield))
+				return wErr
+			}
+			if badgeSVGOutput {
+				_, wErr := fmt.Fprintln(cmd.OutOrStdout(), FormatShieldBadgeSVG(report.Shield))
+				return wErr
+			}
 			if jsonOutput {
 				return writeIndentedJSON(cmd.OutOrStdout(), report)
 			}
@@ -76,6 +88,8 @@ Branch Guard, or isolated worktrees), active Git branch, and recommended next ac
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOutput, tui.FlagNameJSON, false, "Emit status as structured JSON")
+	cmd.Flags().BoolVar(&badgeOutput, "badge", false, "Emit a shareable Shields.io Markdown Shield effectiveness badge snippet")
+	cmd.Flags().BoolVar(&badgeSVGOutput, "badge-svg", false, "Emit a standalone deterministic SVG Shield effectiveness badge")
 	cmd.Flags().BoolVarP(&allProjects, tui.FlagNameAllProjects, "A", false, "Aggregate Living Ledger metrics across all workstation repositories")
 	return cmd
 }
@@ -244,6 +258,9 @@ func renderStatusReport(out io.Writer, r *StatusReport) {
 		formatLedgerCount(r.ActiveTasks, "substrate"), sep,
 		formatLedgerCount(r.PendingTasks, "value"), sep,
 		formatLedgerCount(r.WavefrontCount, "success"))))
+	if r.Shield != nil {
+		fmt.Fprintln(out, tui.KvLine("Shield Score", 15, formatShieldScoreLine(r.Shield)))
+	}
 	syncStatus := fmt.Sprintf("%s %s", tui.UiSuccessStyle.Render("✓"), tui.UiValueStyle.Render("Synced with origin"))
 	if r.RemoteAheadCount > 0 {
 		syncStatus = fmt.Sprintf("%s  %s",

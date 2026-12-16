@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS shield_events (
 	gate_name TEXT NOT NULL DEFAULT '',
 	branch TEXT NOT NULL DEFAULT '',
 	detail TEXT NOT NULL DEFAULT '',
+	agent_type TEXT NOT NULL DEFAULT '',
 	created_at DATETIME NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_shield_events_repo_created ON shield_events(repo_id, created_at);
@@ -155,6 +156,12 @@ func NewStore(dbPath string) (*Store, error) {
 			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed initializing mem schema: %v (close failed: %v)", err, cErr)
 		}
 		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed initializing mem schema: %v", err)
+	}
+	if err := ensureShieldAgentTypeColumn(db); err != nil {
+		if cErr := db.Close(); cErr != nil {
+			return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed migrating shield_events schema: %v (close failed: %v)", err, cErr)
+		}
+		return nil, types.NewNomosError(types.ErrCodeSubstrate, "failed migrating shield_events schema: %v", err)
 	}
 
 	return &Store{db: db}, nil

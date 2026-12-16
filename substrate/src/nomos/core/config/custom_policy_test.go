@@ -82,6 +82,31 @@ func TestValidateCustomPoliciesRejectsInvalidRules(t *testing.T) {
 			t.Fatalf("expected prefixed plugin name to fail validation")
 		}
 	})
+
+	t.Run("polyglot_presets_validation", func(t *testing.T) {
+		cfg := DefaultNomosConfig()
+		cfg.Governance.QualityGates.Contracts = &ContractsBoundaryConfig{
+			Presets: []PolyglotPresetRule{
+				{Name: "api", Preset: PolyglotPresetOpenAPI, Sources: []string{"api/openapi.yaml"}, Consumers: []string{"web/src"}},
+				{Preset: PolyglotPresetSQLModel},
+				{Preset: PolyglotPresetProtobuf},
+				{Preset: PolyglotPresetBackendStruct, StrictFields: true},
+			},
+		}
+		if err := ValidateConfig(cfg); err != nil {
+			t.Fatalf("expected valid polyglot presets, got %v", err)
+		}
+		cfg.Governance.QualityGates.Contracts.Presets = []PolyglotPresetRule{{Preset: "graphql-magic"}}
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatalf("expected unknown preset kind to fail validation")
+		}
+		cfg.Governance.QualityGates.Contracts.Presets = []PolyglotPresetRule{
+			{Preset: PolyglotPresetOpenAPI, Sources: []string{"../escape.yaml"}},
+		}
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatalf("expected parent traversal source path to fail validation")
+		}
+	})
 }
 
 func TestResolveEffectiveThresholdsForPathAndImmutablePaths(t *testing.T) {

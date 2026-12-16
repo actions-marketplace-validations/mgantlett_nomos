@@ -37,7 +37,7 @@
   "init.flag.local": "Register all Nomos files in .git/info/exclude for a zero-footprint local stealth trial",
   "init.flag.strict": "Enforce strict_mode: true without automatic brownfield baseline relaxation",
   "init.flag.ci": "Generate offline GitHub Actions and GitLab CI workflows running nomos verify",
-  "init.flag.agents": "Comma-separated agent targets (claude, cursor, opencode, gemini, agy, or all)",
+  "init.flag.agents": "Comma-separated agent targets (claude, cursor, opencode, gemini, agy, vscode, codex, windsurf, or all)",
   "xray.short": "Scan repository health, structural hotspots, and AI debt (0 writes)",
   "xray.flag.diff": "Restrict X-Ray scan to files added or modified since the given Git ref plus untracked files",
   "xray.flag.functions": "Emit compact per-function complexity table (cognitive, cyclomatic, nesting, npath, exits, wrappers)",

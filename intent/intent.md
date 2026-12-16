@@ -87,21 +87,33 @@ The following Go contract in `substrate/src/nomos/core/config/config.go` and `su
 ```go
 package config
 
+// DependencyPolicyConfig configures offline manifest diff budgets, pinning rules, slopsquatting defense, and license allowlists (#DependencyPolicyConfig).
+type DependencyPolicyConfig struct {
+	MaxNewDependencies *int     `yaml:"max_new_dependencies,omitempty" json:"max_new_dependencies,omitempty"`
+	MaxLockfileChurn   int      `yaml:"max_lockfile_churn,omitempty" json:"max_lockfile_churn,omitempty"`
+	RequirePinned      bool     `yaml:"require_pinned,omitempty" json:"require_pinned,omitempty"`
+	GuardSlopsquatting *bool    `yaml:"guard_slopsquatting,omitempty" json:"guard_slopsquatting,omitempty"`
+	TrustedPackages    []string `yaml:"trusted_packages,omitempty" json:"trusted_packages,omitempty"`
+	AllowedLicenses    []string `yaml:"allowed_licenses,omitempty" json:"allowed_licenses,omitempty"`
+}
+
 // BoundaryConfig declares architectural package and CLI command boundary protections (#BoundaryConfig).
 type BoundaryConfig struct {
-	Enforce              bool     `yaml:"enforce" json:"enforce"`
-	IsolationMode        string   `yaml:"isolation_mode,omitempty" json:"isolation_mode,omitempty"`
-	ProhibitedPackages   []string `yaml:"prohibited_packages,omitempty" json:"prohibited_packages,omitempty"`
-	ProhibitedCommands   []string `yaml:"prohibited_commands,omitempty" json:"prohibited_commands,omitempty"`
-	AllowedPlugins       []string `yaml:"allowed_plugins,omitempty" json:"allowed_plugins,omitempty"`
-	LockDependencies     bool     `yaml:"lock_dependencies,omitempty" json:"lock_dependencies,omitempty"`
-	AllowedMCPServers    []string `yaml:"allowed_mcp_servers,omitempty" json:"allowed_mcp_servers,omitempty"`
-	BlockedMCPServers    []string `yaml:"blocked_mcp_servers,omitempty" json:"blocked_mcp_servers,omitempty"`
-	EgressMode           string   `yaml:"egress_mode,omitempty" json:"egress_mode,omitempty"`
-	AllowedEgressDomains []string `yaml:"allowed_egress_domains,omitempty" json:"allowed_egress_domains,omitempty"`
-	BlockedEgressDomains []string `yaml:"blocked_egress_domains,omitempty" json:"blocked_egress_domains,omitempty"`
-	CredentialReadMode   string   `yaml:"credential_read_mode,omitempty" json:"credential_read_mode,omitempty"`
-	BlockedReadPaths     []string `yaml:"blocked_read_paths,omitempty" json:"blocked_read_paths,omitempty"`
+	Enforce              bool                    `yaml:"enforce" json:"enforce"`
+	IsolationMode        string                  `yaml:"isolation_mode,omitempty" json:"isolation_mode,omitempty"`
+	ShadowMode           bool                    `yaml:"shadow_mode,omitempty" json:"shadow_mode,omitempty"`
+	ProhibitedPackages   []string                `yaml:"prohibited_packages,omitempty" json:"prohibited_packages,omitempty"`
+	ProhibitedCommands   []string                `yaml:"prohibited_commands,omitempty" json:"prohibited_commands,omitempty"`
+	AllowedPlugins       []string                `yaml:"allowed_plugins,omitempty" json:"allowed_plugins,omitempty"`
+	LockDependencies     bool                    `yaml:"lock_dependencies,omitempty" json:"lock_dependencies,omitempty"`
+	DependencyPolicy     *DependencyPolicyConfig `yaml:"dependency_policy,omitempty" json:"dependency_policy,omitempty"`
+	AllowedMCPServers    []string                `yaml:"allowed_mcp_servers,omitempty" json:"allowed_mcp_servers,omitempty"`
+	BlockedMCPServers    []string                `yaml:"blocked_mcp_servers,omitempty" json:"blocked_mcp_servers,omitempty"`
+	EgressMode           string                  `yaml:"egress_mode,omitempty" json:"egress_mode,omitempty"`
+	AllowedEgressDomains []string                `yaml:"allowed_egress_domains,omitempty" json:"allowed_egress_domains,omitempty"`
+	BlockedEgressDomains []string                `yaml:"blocked_egress_domains,omitempty" json:"blocked_egress_domains,omitempty"`
+	CredentialReadMode   string                  `yaml:"credential_read_mode,omitempty" json:"credential_read_mode,omitempty"`
+	BlockedReadPaths     []string                `yaml:"blocked_read_paths,omitempty" json:"blocked_read_paths,omitempty"`
 }
 
 // ValidateTaskKey enforces canonical 2-plane task key singularity (INT-<N> or SUB-<N>).

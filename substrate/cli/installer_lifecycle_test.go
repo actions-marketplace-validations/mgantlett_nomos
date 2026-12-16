@@ -138,6 +138,7 @@ func runPOSIXScript(t *testing.T, scriptPath, homeDir string, extraEnv ...string
 // TestInstallerAndUninstallerPOSIXRoundTrip verifies fail-closed checksum rejection, SHA-256 verified
 // installation, state-preserving default uninstall, and NOMOS_PURGE_DATA=1 full teardown under POSIX sh.
 func TestInstallerAndUninstallerPOSIXRoundTrip(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("POSIX installer round-trip applies to Linux and Darwin")
 	}

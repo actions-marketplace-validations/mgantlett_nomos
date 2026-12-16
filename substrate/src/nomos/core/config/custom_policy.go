@@ -155,6 +155,9 @@ func ValidateCustomPolicies(cfg *EcosystemConfig) error {
 	if err := validateCustomGates(cfg.Governance.QualityGates.CustomGates); err != nil {
 		return err
 	}
+	if err := validatePolyglotPresets(cfg.Governance.QualityGates.GetContractsBoundary().Presets); err != nil {
+		return err
+	}
 	return validateAllowedPlugins(cfg.Governance.Boundary.AllowedPlugins)
 }
 
@@ -253,6 +256,42 @@ func validateAllowedPlugins(allowed []string) error {
 		}
 		if strings.HasPrefix(name, "nomos-plugin-") {
 			return fmt.Errorf("allowed_plugins[%d] should use short plugin name without nomos-plugin- prefix: %q", i, raw)
+		}
+	}
+	return nil
+}
+
+func validatePolyglotPresets(presets []PolyglotPresetRule) error {
+	for i, rule := range presets {
+		if !IsValidPolyglotPreset(rule.Preset) {
+			return fmt.Errorf("contracts.presets[%d].preset must be one of %s, %s, %s, or %s, got %q",
+				i, PolyglotPresetOpenAPI, PolyglotPresetSQLModel, PolyglotPresetProtobuf, PolyglotPresetBackendStruct, rule.Preset)
+		}
+		if err := validateRelativePresetPaths(i, "sources", rule.Sources); err != nil {
+			return err
+		}
+		if err := validateRelativePresetPaths(i, "consumers", rule.Consumers); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isEscapingRelativePath(raw, clean string) bool {
+	if filepath.IsAbs(raw) || strings.HasPrefix(clean, "/") {
+		return true
+	}
+	return clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../")
+}
+
+func validateRelativePresetPaths(idx int, field string, paths []string) error {
+	for j, raw := range paths {
+		clean := filepath.ToSlash(strings.TrimSpace(raw))
+		if clean == "" {
+			return fmt.Errorf("contracts.presets[%d].%s[%d] cannot be empty", idx, field, j)
+		}
+		if isEscapingRelativePath(raw, clean) {
+			return fmt.Errorf("contracts.presets[%d].%s[%d] must stay workspace-relative without traversal: %q", idx, field, j, raw)
 		}
 	}
 	return nil

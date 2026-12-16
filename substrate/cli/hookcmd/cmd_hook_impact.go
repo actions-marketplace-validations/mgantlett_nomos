@@ -293,6 +293,10 @@ func RenderCompactHandshakeBanner(event *handshake.HandshakeEvent) {
 	taskLabel := shellguard.FirstNonEmpty(event.ActiveTask, "trunk")
 	fmt.Printf("[Nomos Compact Handshake] repo=%s phase=%s task=%s gates=%d\n",
 		event.Repository, event.Phase, taskLabel, event.GateCount)
+	if event.Shield != nil && (event.Shield.ShortcutsBlocked > 0 || event.Shield.MnemeDeflections > 0) {
+		fmt.Printf("- Shield: %d blocked (%d in 30d), %d verified, %d deflections\n",
+			event.Shield.ShortcutsBlocked, event.Shield.BlockedLast30Days, event.Shield.VerifiedCommits, event.Shield.MnemeDeflections)
+	}
 	if event.BrownfieldTopology != nil {
 		for _, item := range handshake.BuildBrownfieldTopologyPairs(event.BrownfieldTopology) {
 			fmt.Printf("- %s: %s\n", item.Label, item.Value)

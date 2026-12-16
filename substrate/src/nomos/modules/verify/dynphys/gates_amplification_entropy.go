@@ -33,9 +33,9 @@ func (g *LoopAmplificationGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gat
 	if skip || len(corpus) == 0 {
 		return spec.Pass("no target files in scope for loop amplification scan"), nil
 	}
-	findings := filterScopedLoopFindings(polyast.ScanCorpusLoopAmplifications(corpus), scopeFiles)
+	findings := polyast.ScanCorpusLoopAmplifications(corpus)
 	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
-		findings = filterNetNewLoopFindings(ctx, root, corpus, findings)
+		findings = filterNetNewLoopFindings(ctx, root, corpus, scopeFiles, findings)
 	}
 	violations := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -124,19 +124,6 @@ func loadPhysicsCorpusAndScope(ctx *vscope.VerifyContext, root string) (map[stri
 	return corpus, scopeFiles, false, nil
 }
 
-func filterScopedLoopFindings(all []polyast.LoopAmplificationFinding, scope map[string]bool) []polyast.LoopAmplificationFinding {
-	if len(scope) == 0 {
-		return all
-	}
-	var out []polyast.LoopAmplificationFinding
-	for _, f := range all {
-		if scope[filepath.ToSlash(filepath.Clean(f.File))] {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 func filterScopedStateFindings(all []polyast.StateEntropyFinding, scope map[string]bool) []polyast.StateEntropyFinding {
 	if len(scope) == 0 {
 		return all
@@ -150,14 +137,16 @@ func filterScopedStateFindings(all []polyast.StateEntropyFinding, scope map[stri
 	return out
 }
 
-func filterNetNewLoopFindings(ctx *vscope.VerifyContext, root string, corpus map[string][]byte, cur []polyast.LoopAmplificationFinding) []polyast.LoopAmplificationFinding {
-	baseCorpus := make(map[string][]byte, len(corpus))
-	for rel, raw := range corpus {
-		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, filepath.Join(root, filepath.FromSlash(rel))); ok {
-			baseCorpus[rel] = baseBytes
-		} else {
-			baseCorpus[rel] = raw
-		}
+func filterNetNewLoopFindings(
+	ctx *vscope.VerifyContext,
+	root string,
+	corpus map[string][]byte,
+	scopeFiles map[string]bool,
+	cur []polyast.LoopAmplificationFinding,
+) []polyast.LoopAmplificationFinding {
+	baseCorpus, ok := buildBaselinePhysicsCorpus(ctx, root, corpus, scopeFiles)
+	if !ok {
+		return cur
 	}
 	baseKeys := make(map[string]bool)
 	for _, bf := range polyast.ScanCorpusLoopAmplifications(baseCorpus) {

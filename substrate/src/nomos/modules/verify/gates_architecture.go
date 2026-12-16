@@ -41,7 +41,8 @@ func (g *BoundaryGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	violations := scanBoundaryLeaks(root, cfg.Governance.Boundary.ProhibitedPackages)
 	violations = append(violations, scanProhibitedCommands(root, cfg.Governance.Boundary.ProhibitedCommands)...)
 	violations = append(violations, impact.ScanLockedDependencyMutations(ctx, root, cfg.Governance.Boundary.LockDependencies)...)
-	return vscope.NewGateOutcome(spec, violations, "zero prohibited packages or commands detected", "boundary policy violation(s)", "revert prohibited package, command, or locked dependency manifest mutations"), nil
+	violations = append(violations, impact.ScanDependencyPolicyViolations(ctx, root, cfg.Governance.Boundary.DependencyPolicy)...)
+	return vscope.NewGateOutcome(spec, violations, "zero prohibited packages, commands, or dependency supply-chain violations detected", "boundary policy violation(s)", "revert prohibited package, command, locked manifest, or dependency_policy supply-chain violations"), nil
 }
 
 func scanBoundaryLeaks(root string, prohibited []string) []string {

@@ -13,3 +13,11 @@
   language: system
   pass_filenames: false
   stages: [manual, pre-push]
+
+- id: nomos-pr-proof
+  name: Nomos PR Proof & Effectiveness Receipt (58 Gates)
+  description: Seal a deterministic PR Proof Markdown receipt with pre-review shortcut catches and debt delta before push.
+  entry: bash -c 'command -v nomos >/dev/null 2>&1 && exec nomos verify --pr || exec npx --yes @mgantlett/nomos verify --pr'
+  language: system
+  pass_filenames: false
+  stages: [pre-push, manual]

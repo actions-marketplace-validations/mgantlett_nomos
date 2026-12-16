@@ -35,9 +35,9 @@ func (g *FlowCausalityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateRes
 	if skip || len(corpus) == 0 {
 		return spec.Pass("no target files in scope for flow causality scan"), nil
 	}
-	findings := filterScopedFlowFindings(physast.ScanCorpusFlowCausality(corpus), scopeFiles)
+	findings := physast.ScanCorpusFlowCausality(corpus)
 	if shouldRatchetNetNewPhysics(ctx, scopeFiles) && len(findings) > 0 {
-		findings = filterNetNewFlowFindings(ctx, root, corpus, findings)
+		findings = filterNetNewFlowFindings(ctx, root, corpus, scopeFiles, findings)
 	}
 	violations := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -98,19 +98,6 @@ func resolveBulkheadRules(ctx *vscope.VerifyContext) []config.ArchitectureBounda
 	return nil
 }
 
-func filterScopedFlowFindings(all []physast.FlowCausalityFinding, scope map[string]bool) []physast.FlowCausalityFinding {
-	if len(scope) == 0 {
-		return all
-	}
-	var out []physast.FlowCausalityFinding
-	for _, f := range all {
-		if scope[filepath.ToSlash(filepath.Clean(f.File))] {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 func filterScopedErrorFindings(all []physast.ErrorConservationFinding, scope map[string]bool) []physast.ErrorConservationFinding {
 	if len(scope) == 0 {
 		return all
@@ -124,14 +111,16 @@ func filterScopedErrorFindings(all []physast.ErrorConservationFinding, scope map
 	return out
 }
 
-func filterNetNewFlowFindings(ctx *vscope.VerifyContext, root string, corpus map[string][]byte, cur []physast.FlowCausalityFinding) []physast.FlowCausalityFinding {
-	baseCorpus := make(map[string][]byte, len(corpus))
-	for rel, raw := range corpus {
-		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, filepath.Join(root, filepath.FromSlash(rel))); ok {
-			baseCorpus[rel] = baseBytes
-		} else {
-			baseCorpus[rel] = raw
-		}
+func filterNetNewFlowFindings(
+	ctx *vscope.VerifyContext,
+	root string,
+	corpus map[string][]byte,
+	scopeFiles map[string]bool,
+	cur []physast.FlowCausalityFinding,
+) []physast.FlowCausalityFinding {
+	baseCorpus, ok := buildBaselinePhysicsCorpus(ctx, root, corpus, scopeFiles)
+	if !ok {
+		return cur
 	}
 	baseKeys := make(map[string]bool)
 	for _, bf := range physast.ScanCorpusFlowCausality(baseCorpus) {

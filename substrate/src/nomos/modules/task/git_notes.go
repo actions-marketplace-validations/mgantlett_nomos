@@ -39,6 +39,8 @@ type ReleaseNotePayload struct {
 	CapBACTokenID       string            `json:"capbac_token_id"`
 	SessionID           string            `json:"session_id,omitempty"`
 	HookTrace           *ReleaseHookTrace `json:"hook_trace,omitempty"`
+	PreTrunkCatches     int               `json:"pre_trunk_catches,omitempty"`
+	MnemeDeflections    int               `json:"mneme_deflections,omitempty"`
 	SpecDigests         map[string]string `json:"spec_digests,omitempty"`
 	WalkthroughContent  string            `json:"walkthrough_content"`
 	SHA256Receipt       string            `json:"sha256_receipt"`

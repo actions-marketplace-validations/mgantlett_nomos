@@ -23,23 +23,62 @@ const (
 	EgressModeOffline = "offline"
 	// EgressModeAllowlist restricts outbound agent HTTP/HTTPS egress to AllowedEgressDomains.
 	EgressModeAllowlist = "allowlist"
+
+	// PolyglotPresetOpenAPI verifies OpenAPI/Swagger routes and component schemas against TS, Go, and Python consumers.
+	PolyglotPresetOpenAPI = "openapi-consumer"
+	// PolyglotPresetSQLModel verifies SQL DDL table columns against Go, Python, and TypeScript models and queries.
+	PolyglotPresetSQLModel = "sql-model"
+	// PolyglotPresetProtobuf verifies Protobuf messages and RPCs against TypeScript, Go, and Python consumers.
+	PolyglotPresetProtobuf = "protobuf-consumer"
+	// PolyglotPresetBackendStruct verifies backend Go and Python DTO structs against TypeScript, Go, and Python consumers.
+	PolyglotPresetBackendStruct = "backend-struct-consumer"
 )
+
+// IsValidPolyglotPreset reports whether preset matches one of the canonical Law 4 polyglot boundary presets (#PolyglotPresetRule).
+func IsValidPolyglotPreset(preset string) bool {
+	switch strings.ToLower(strings.TrimSpace(preset)) {
+	case PolyglotPresetOpenAPI, PolyglotPresetSQLModel, PolyglotPresetProtobuf, PolyglotPresetBackendStruct:
+		return true
+	default:
+		return false
+	}
+}
+
+// DependencyPolicyConfig configures offline manifest diff budgets, pinning rules, slopsquatting defense, and license allowlists (#DependencyPolicyConfig).
+type DependencyPolicyConfig struct {
+	MaxNewDependencies *int     `yaml:"max_new_dependencies,omitempty" json:"max_new_dependencies,omitempty"`
+	MaxLockfileChurn   int      `yaml:"max_lockfile_churn,omitempty" json:"max_lockfile_churn,omitempty"`
+	RequirePinned      bool     `yaml:"require_pinned,omitempty" json:"require_pinned,omitempty"`
+	GuardSlopsquatting *bool    `yaml:"guard_slopsquatting,omitempty" json:"guard_slopsquatting,omitempty"`
+	TrustedPackages    []string `yaml:"trusted_packages,omitempty" json:"trusted_packages,omitempty"`
+	AllowedLicenses    []string `yaml:"allowed_licenses,omitempty" json:"allowed_licenses,omitempty"`
+}
+
+// IsSlopsquattingGuardEnabled reports whether offline typosquatting and placeholder package defense is active (#DependencyPolicyConfig).
+func (d *DependencyPolicyConfig) IsSlopsquattingGuardEnabled() bool {
+	if d == nil {
+		return false
+	}
+	return d.GuardSlopsquatting == nil || *d.GuardSlopsquatting
+}
 
 // BoundaryConfig declares architectural package and CLI command boundary protections.
 type BoundaryConfig struct {
-	Enforce              bool     `yaml:"enforce" json:"enforce"`
-	IsolationMode        string   `yaml:"isolation_mode,omitempty" json:"isolation_mode,omitempty"`
-	ProhibitedPackages   []string `yaml:"prohibited_packages,omitempty" json:"prohibited_packages,omitempty"`
-	ProhibitedCommands   []string `yaml:"prohibited_commands,omitempty" json:"prohibited_commands,omitempty"`
-	AllowedPlugins       []string `yaml:"allowed_plugins,omitempty" json:"allowed_plugins,omitempty"`
-	LockDependencies     bool     `yaml:"lock_dependencies,omitempty" json:"lock_dependencies,omitempty"`
-	AllowedMCPServers    []string `yaml:"allowed_mcp_servers,omitempty" json:"allowed_mcp_servers,omitempty"`
-	BlockedMCPServers    []string `yaml:"blocked_mcp_servers,omitempty" json:"blocked_mcp_servers,omitempty"`
-	EgressMode           string   `yaml:"egress_mode,omitempty" json:"egress_mode,omitempty"`
-	AllowedEgressDomains []string `yaml:"allowed_egress_domains,omitempty" json:"allowed_egress_domains,omitempty"`
-	BlockedEgressDomains []string `yaml:"blocked_egress_domains,omitempty" json:"blocked_egress_domains,omitempty"`
-	CredentialReadMode   string   `yaml:"credential_read_mode,omitempty" json:"credential_read_mode,omitempty"`
-	BlockedReadPaths     []string `yaml:"blocked_read_paths,omitempty" json:"blocked_read_paths,omitempty"`
+	Enforce              bool                    `yaml:"enforce" json:"enforce"`
+	IsolationMode        string                  `yaml:"isolation_mode,omitempty" json:"isolation_mode,omitempty"`
+	ShadowMode           bool                    `yaml:"shadow_mode,omitempty" json:"shadow_mode,omitempty"`
+	ProhibitedPackages   []string                `yaml:"prohibited_packages,omitempty" json:"prohibited_packages,omitempty"`
+	ProhibitedCommands   []string                `yaml:"prohibited_commands,omitempty" json:"prohibited_commands,omitempty"`
+	AllowedPlugins       []string                `yaml:"allowed_plugins,omitempty" json:"allowed_plugins,omitempty"`
+	LockDependencies     bool                    `yaml:"lock_dependencies,omitempty" json:"lock_dependencies,omitempty"`
+	DependencyPolicy     *DependencyPolicyConfig `yaml:"dependency_policy,omitempty" json:"dependency_policy,omitempty"`
+	AllowedMCPServers    []string                `yaml:"allowed_mcp_servers,omitempty" json:"allowed_mcp_servers,omitempty"`
+	BlockedMCPServers    []string                `yaml:"blocked_mcp_servers,omitempty" json:"blocked_mcp_servers,omitempty"`
+	EgressMode           string                  `yaml:"egress_mode,omitempty" json:"egress_mode,omitempty"`
+	AllowedEgressDomains []string                `yaml:"allowed_egress_domains,omitempty" json:"allowed_egress_domains,omitempty"`
+	BlockedEgressDomains []string                `yaml:"blocked_egress_domains,omitempty" json:"blocked_egress_domains,omitempty"`
+	CredentialReadMode   string                  `yaml:"credential_read_mode,omitempty" json:"credential_read_mode,omitempty"`
+	BlockedReadPaths     []string                `yaml:"blocked_read_paths,omitempty" json:"blocked_read_paths,omitempty"`
 }
 
 // EffectiveEgressMode returns normalized egress_mode, defaulting to "standard" (@intent: #BoundaryConfig).
@@ -95,12 +134,23 @@ type InfraConfig struct {
 	FailOnOrphanEnv    bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
 }
 
-// ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries.
+// PolyglotPresetRule configures a zero-LLM cross-language Law 4 boundary parity preset (#PolyglotPresetRule).
+type PolyglotPresetRule struct {
+	Name         string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Preset       string   `yaml:"preset" json:"preset"`
+	Sources      []string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Consumers    []string `yaml:"consumers,omitempty" json:"consumers,omitempty"`
+	RoutePrefix  string   `yaml:"route_prefix,omitempty" json:"route_prefix,omitempty"`
+	StrictFields bool     `yaml:"strict_fields,omitempty" json:"strict_fields,omitempty"`
+}
+
+// ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries (#ContractsBoundaryConfig).
 type ContractsBoundaryConfig struct {
-	Contracts   ContractsConfig `yaml:"contracts" json:"contracts"`
-	Membrane    *MembraneConfig `yaml:"membrane,omitempty" json:"membrane,omitempty"`
-	Infra       InfraConfig     `yaml:"infra" json:"infra"`
-	AutoPromote bool            `yaml:"auto_promote,omitempty" json:"auto_promote,omitempty"`
+	Contracts   ContractsConfig      `yaml:"contracts" json:"contracts"`
+	Membrane    *MembraneConfig      `yaml:"membrane,omitempty" json:"membrane,omitempty"`
+	Infra       InfraConfig          `yaml:"infra" json:"infra"`
+	Presets     []PolyglotPresetRule `yaml:"presets,omitempty" json:"presets,omitempty"`
+	AutoPromote bool                 `yaml:"auto_promote,omitempty" json:"auto_promote,omitempty"`
 }
 
 // ThresholdsConfig captures numerical AST and test hygiene quality bounds.

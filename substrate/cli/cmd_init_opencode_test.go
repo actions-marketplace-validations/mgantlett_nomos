@@ -39,6 +39,9 @@ func TestScaffoldOpenCodePlugin_PreservesUserPluginsAndIdempotentMerge(t *testin
 	if violations := astdebt.CheckPolyglotUncheckedErrors(astdebt.ExtTS, ".opencode/plugins/nomos.ts", firstNomosBytes); len(violations) > 0 {
 		t.Fatalf("scaffolded .opencode/plugins/nomos.ts failed UncheckedErrorGate: %v", violations)
 	}
+	if packing := astdebt.ScanHorizontalPacking(".opencode/plugins/nomos.ts", firstNomosBytes); len(packing) > 0 {
+		t.Fatalf("scaffolded .opencode/plugins/nomos.ts failed horizontal_packing gate: %v", packing)
+	}
 	if lineCount := strings.Count(string(firstNomosBytes), "\n"); lineCount > 395 {
 		t.Fatalf("scaffolded .opencode/plugins/nomos.ts exceeds 395-LOC safety ceiling: %d LOC", lineCount)
 	}

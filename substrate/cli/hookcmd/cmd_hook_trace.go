@@ -36,6 +36,7 @@ type HookSessionTrace struct {
 	ObservedDigests      map[string]string `json:"observed_digests,omitempty"`
 	PendingShellRadar    []string          `json:"pending_shell_radar,omitempty"`
 	StopBlockStrikes     int               `json:"stop_block_strikes,omitempty"`
+	DeflectionRecorded   bool              `json:"deflection_recorded,omitempty"`
 }
 
 var standaloneVerifyCmdRe = regexp.MustCompile(`(?i)^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S+/)?nomos\s+(?:verify|task\s+review|task\s+sync)(?:\s|$)`)
@@ -148,6 +149,7 @@ func MarkWorktreeVerificationPassed(worktreeDir string) {
 	if tr == nil {
 		return
 	}
+	recordMnemePitfallDeflection(wsRoot, tr)
 	resetWorktreeChurnCounters(tr)
 	clearBehavioralIfTested(wsRoot, tr)
 	refreshTraceObservedDigests(wsRoot, tr)

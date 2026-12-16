@@ -261,6 +261,10 @@ func appendPRProofCoreFields(sb *strings.Builder, receipt *prproof.PRProofReceip
 		deltaStyle.Render(fmt.Sprintf("%s%d", sign, receipt.DebtDelta.DeltaScore)),
 		RenderXrayGradeBadge(receipt.DebtDelta.HeadGrade))
 	sb.WriteString(KvLine("X-Ray Debt Delta", 18, debtVal) + "\n")
+	if receipt.PreReviewCatches > 0 {
+		catchVal := UiSuccessStyle.Render(fmt.Sprintf("%d shortcut(s) intercepted before review", receipt.PreReviewCatches))
+		sb.WriteString(KvLine("Pre-Review Catches", 18, catchVal) + "\n")
+	}
 }
 
 func appendPRProofMutationAndSeal(sb *strings.Builder, receipt *prproof.PRProofReceipt) {

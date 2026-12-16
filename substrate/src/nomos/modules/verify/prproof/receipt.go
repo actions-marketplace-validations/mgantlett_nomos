@@ -14,6 +14,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
 )
 
@@ -46,6 +47,7 @@ func BuildPRProofReceipt(targetDir string, posture GatePostureSummary, opts PRPr
 
 	intentBrief := BuildArchitecturalIntentBrief(absTarget, baseRef, posture.PipelinePass && debtDelta.DeltaScore <= 0)
 	deletionAudit := buildTestDeletionAudit(absTarget, baseRef)
+	preReviewCatches := resolvePRPreReviewCatches(absTarget, baseRef)
 	receipt := &PRProofReceipt{
 		SchemaVersion:     PRProofSchemaVersion,
 		ProjectName:       projectName,
@@ -58,10 +60,64 @@ func BuildPRProofReceipt(targetDir string, posture GatePostureSummary, opts PRPr
 		IntentBrief:       intentBrief,
 		TestDeletionAudit: deletionAudit,
 		MutationReport:    mutRep,
+		PreReviewCatches:  preReviewCatches,
 		Passed:            posture.PipelinePass && mutPassed && planeSummary != "cross-plane" && (deletionAudit == nil || !deletionAudit.ApprovalRequired),
 	}
 	receipt.ReceiptSHA256 = computeReceiptSHA256(receipt)
 	return receipt, nil
+}
+
+func resolvePRPreReviewCatches(absTarget, baseRef string) int {
+	if out, err := workspace.RunSafeGit(absTarget, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+		branch := strings.TrimSpace(string(out))
+		if branch != "" && branch != "HEAD" {
+			repoRoot := absTarget
+			if found, fErr := workspace.FindRepoRoot(absTarget); fErr == nil && strings.TrimSpace(found) != "" {
+				repoRoot = found
+			}
+			if local := mem.QueryBranchShieldCatches(repoRoot, branch); local > 0 {
+				return local
+			}
+		}
+	}
+	return queryGitNotesPreReviewCatches(absTarget, baseRef)
+}
+
+func queryGitNotesPreReviewCatches(absTarget, baseRef string) int {
+	revRange := "HEAD"
+	if clean := strings.TrimSpace(baseRef); clean != "" && clean != "HEAD" {
+		revRange = clean + "..HEAD"
+	}
+	out, err := workspace.RunSafeGit(absTarget, "rev-list", "--max-count=32", revRange)
+	if err != nil {
+		return 0
+	}
+	total := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		sha := strings.TrimSpace(line)
+		if sha == "" {
+			continue
+		}
+		noteRaw, nErr := workspace.RunSafeGit(absTarget, "notes", "--ref", "refs/notes/nomos/releases", "show", sha)
+		if nErr != nil || len(noteRaw) == 0 {
+			continue
+		}
+		var payload struct {
+			PreTrunkCatches int `json:"pre_trunk_catches"`
+			HookTrace       *struct {
+				DeniedInterceptions int `json:"denied_interceptions"`
+			} `json:"hook_trace"`
+		}
+		if json.Unmarshal(noteRaw, &payload) != nil {
+			continue
+		}
+		if payload.PreTrunkCatches > 0 {
+			total += payload.PreTrunkCatches
+		} else if payload.HookTrace != nil && payload.HookTrace.DeniedInterceptions > 0 {
+			total += payload.HookTrace.DeniedInterceptions
+		}
+	}
+	return total
 }
 
 func resolveProjectGovernance(absTarget string) (string, []string, []string) {
@@ -236,6 +292,10 @@ func FormatPRProofMarkdown(receipt *PRProofReceipt) string {
 		fmt.Fprintf(&b, "| **Diff Micro-Mutation** | `%.1f%%` killed (`%d/%d` mutants, `%d` survived) |\n",
 			receipt.MutationReport.KillScorePct, receipt.MutationReport.MutantsKilled,
 			receipt.MutationReport.MutantsTotal, receipt.MutationReport.MutantsSurvived)
+	}
+	if receipt.PreReviewCatches > 0 {
+		fmt.Fprintf(&b, "| **Pre-Review Catches** | `%d` agent shortcut(s) intercepted and repaired prior to review |\n",
+			receipt.PreReviewCatches)
 	}
 	b.WriteString(formatTestDeletionTableRow(receipt.TestDeletionAudit))
 	fmt.Fprintf(&b, "| **Receipt SHA-256** | `%s` |\n", receipt.ReceiptSHA256)

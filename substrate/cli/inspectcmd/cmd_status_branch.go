@@ -2,7 +2,9 @@ package inspectcmd
 
 import (
 	"fmt"
+	"html"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,20 +43,21 @@ func enrichBranchGuardStatus(r *StatusReport, repoRoot string, isWorktree bool) 
 	}
 	mode := cfg.Governance.Boundary.EffectiveIsolationMode()
 	r.IsolationMode = mode
+	r.ShadowMode = cfg.Governance.Boundary.ShadowMode
 	r.StrictMode = cfg.Governance.QualityGates.StrictMode
+	if sum, sErr := mem.QueryShieldSummary(repoRoot); sErr == nil && sum != nil {
+		r.Shield = sum
+	}
 	if mode != config.IsolationModeBranch || isWorktree {
 		return
 	}
 	r.StealthLocal = fileContainsToken(filepath.Join(repoRoot, constants.DirGit, "info", "exclude"), stealthMarkerToken)
-	r.HooksInstalled = fileContainsToken(filepath.Join(repoRoot, constants.DirGit, "hooks", "pre-commit"), "Nomos")
-	r.WiredAgents = detectStatusWiredAgents(repoRoot)
+	r.HooksInstalled = fileContainsToken(resolveStatusPreCommitHookPath(repoRoot), "Nomos")
+	r.WiredAgents = initcmd.DetectExistingHookAgents(repoRoot)
 	r.CIEnabled = isExistingFile(filepath.Join(repoRoot, ".github", "workflows", "nomos-verify.yml")) ||
 		fileContainsToken(filepath.Join(repoRoot, ".gitlab-ci.yml"), "nomos verify")
 	if manifest, mErr := xray.LoadBaselineManifest(repoRoot); mErr == nil && manifest != nil {
 		r.HasBaseline, r.BaselineScore, r.BaselineGrade = true, manifest.HangoverScore, manifest.Grade
-	}
-	if sum, sErr := mem.QueryShieldSummary(repoRoot); sErr == nil && sum != nil {
-		r.Shield = sum
 	}
 	r.GraduationRung, r.GraduationName, r.NextActions = computeBranchGraduation(r, cfg.DefaultBranch)
 }
@@ -69,25 +72,20 @@ func isExistingFile(path string) bool {
 	return err == nil
 }
 
-func detectStatusWiredAgents(repoRoot string) []string {
-	checks := []struct{ name, rel string }{
-		{"claude", filepath.Join(".claude", "settings.json")},
-		{"cursor", filepath.Join(".cursor", "hooks.json")},
-		{"opencode", filepath.Join(".opencode", "plugins", "nomos.ts")},
-		{"gemini", filepath.Join(".gemini", "settings.json")},
-		{"agy", filepath.Join(".agents", "hooks.json")},
-		{"vscode", filepath.Join(initcmd.VSCodeHooksDirToken, initcmd.VSCodeHooksSubdirToken, initcmd.VSCodeHooksFileName)},
+func resolveStatusPreCommitHookPath(repoRoot string) string {
+	if hooksDir, err := workspace.ResolveGitHooksDir(repoRoot); err == nil && hooksDir != "" {
+		return filepath.Join(hooksDir, "pre-commit")
 	}
-	var wired []string
-	for _, c := range checks {
-		if isExistingFile(filepath.Join(repoRoot, c.rel)) {
-			wired = append(wired, c.name)
-		}
-	}
-	return wired
+	return filepath.Join(repoRoot, constants.DirGit, "hooks", "pre-commit")
 }
 
 func computeBranchGraduation(r *StatusReport, defaultBranch string) (int, string, []types.ActionAffordance) {
+	if r.ShadowMode {
+		return rungStealthTrial, "Shadow Audit", []types.ActionAffordance{
+			{Command: "nomos init", Summary: "Promote from 7-day passive shadow audit to fail-closed Branch Guard enforcement"},
+			{Command: "nomos xray .", Summary: "Inspect current repository structural hotspots and AI Hangover Score"},
+		}
+	}
 	clean := strings.TrimSpace(r.ActiveBranch)
 	onTrunk := clean == "" || clean == "HEAD" || workspace.IsProtectedBranch(clean) ||
 		(defaultBranch != "" && strings.EqualFold(clean, strings.TrimSpace(defaultBranch)))
@@ -153,7 +151,9 @@ func renderZeroInitStatusReport(out io.Writer, r *StatusReport) {
 func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	fmt.Fprintln(out, tui.RenderBrandTitle("Nomos Branch Guard Status"))
 	posture := "Ratchet"
-	if r.StrictMode {
+	if r.ShadowMode {
+		posture = "Passive Shadow Audit"
+	} else if r.StrictMode {
 		posture = "Strict"
 	}
 	govLabel := fmt.Sprintf("Branch Guard (%s)", posture)
@@ -180,6 +180,9 @@ func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	}
 	fmt.Fprintln(out, tui.KvLine("Defense Hooks", 16, fmt.Sprintf("%s · %s %s", hookBadge, tui.UiMutedStyle.Render("Agents:"), tui.UiValueStyle.Render(agents))))
 	fmt.Fprintln(out, tui.KvLine("Shield Score", 16, formatShieldScoreLine(r.Shield)))
+	if r.ShadowMode {
+		fmt.Fprintln(out, tui.KvLine("7-Day Bleed Rate", 16, formatShadowBleedDigest(r.Shield)))
+	}
 	if r.HasBaseline {
 		fmt.Fprintln(out, tui.KvLine("Day-0 Baseline", 16, fmt.Sprintf("%d/100 %s %s", r.BaselineScore,
 			tui.RenderXrayGradeBadge(r.BaselineGrade), tui.UiMutedStyle.Render("(Day-0 anchor - 0 grandfathered files fail)"))))
@@ -188,10 +191,7 @@ func renderBranchGuardStatusReport(out io.Writer, r *StatusReport) {
 	tui.RenderNextActions(out, r.NextActions)
 }
 
-func formatShieldScoreLine(sum *mem.ShieldSummary) string {
-	if sum == nil {
-		return tui.UiMutedStyle.Render("0 shortcuts blocked · 0 verified commits · 0 lessons")
-	}
+func formatShieldCategoryParts(sum *mem.ShieldSummary) []string {
 	order := []struct{ key, label string }{
 		{mem.ShieldCategoryAntiCheat, "anti-cheat"},
 		{mem.ShieldCategorySecurityAirlock, "security"},
@@ -205,12 +205,42 @@ func formatShieldScoreLine(sum *mem.ShieldSummary) string {
 			parts = append(parts, fmt.Sprintf("%d %s", n, item.label))
 		}
 	}
+	return parts
+}
+
+func formatShieldScoreLine(sum *mem.ShieldSummary) string {
+	if sum == nil {
+		return tui.UiMutedStyle.Render("0 shortcuts blocked · 0 verified commits · 0 lessons")
+	}
+	parts := formatShieldCategoryParts(sum)
 	blocked := fmt.Sprintf("%s shortcut(s) blocked", tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", sum.ShortcutsBlocked)))
+	if sum.BlockedLast30Days > 0 && sum.BlockedLast30Days != sum.ShortcutsBlocked {
+		parts = append(parts, fmt.Sprintf("%d in 30d", sum.BlockedLast30Days))
+	}
 	if len(parts) > 0 {
 		blocked += " " + tui.UiMutedStyle.Render("("+strings.Join(parts, ", ")+")")
 	}
-	return fmt.Sprintf("%s · %s verified commit(s) · %s lesson(s)",
+	line := fmt.Sprintf("%s · %s verified commit(s) · %s lesson(s)",
 		blocked, tui.UiSuccessStyle.Render(fmt.Sprintf("%d", sum.VerifiedCommits)), tui.UiSubstrateStyle.Render(fmt.Sprintf("%d", sum.DistilledLessons)))
+	if sum.MnemeDeflections > 0 {
+		line += fmt.Sprintf(" · %s deflection(s)", tui.UiSuccessStyle.Render(fmt.Sprintf("%d", sum.MnemeDeflections)))
+	}
+	return line
+}
+
+func formatShadowBleedDigest(sum *mem.ShieldSummary) string {
+	if sum == nil || sum.BlockedLast7Days == 0 {
+		return tui.UiMutedStyle.Render("0 unblocked issues observed in 7d (passive shadow audit active)")
+	}
+	parts := formatShieldCategoryParts(sum)
+	detail := ""
+	if len(parts) > 0 {
+		detail = " (" + strings.Join(parts, ", ") + ")"
+	}
+	return fmt.Sprintf("%s%s -> %s",
+		tui.UiWarnStyle.Render(fmt.Sprintf("%d unblocked shortcut(s) leaked in 7d", sum.BlockedLast7Days)),
+		tui.UiMutedStyle.Render(detail),
+		tui.UiCommandStyle.Render("run 'nomos init' to enforce"))
 }
 
 func formatGraduationLadder(currentRung int) string {
@@ -235,4 +265,51 @@ func formatGraduationLadder(currentRung int) string {
 		}
 	}
 	return strings.Join(parts, tui.UiMutedStyle.Render(" -> "))
+}
+
+func validateStatusOutputFlags(jsonOutput, badgeOutput, badgeSVGOutput bool) error {
+	count := 0
+	for _, set := range []bool{jsonOutput, badgeOutput, badgeSVGOutput} {
+		if set {
+			count++
+		}
+	}
+	if count > 1 {
+		return types.NewNomosError(types.ErrCodeValidationFailed, "cannot combine --json, --badge, and --badge-svg on nomos status").
+			WithRemedy("specify at most one output format (--json, --badge, or --badge-svg)")
+	}
+	return nil
+}
+
+func formatShieldBadgeValue(sum *mem.ShieldSummary) (string, string) {
+	if sum == nil || sum.ShortcutsBlocked == 0 {
+		return "active · 0 shortcuts", "#0ea5e9"
+	}
+	return fmt.Sprintf("%d shortcuts blocked", sum.ShortcutsBlocked), "#10b981"
+}
+
+// FormatShieldBadgeMarkdown returns a shareable Shields.io Markdown Shield effectiveness badge (#ShieldSummary).
+func FormatShieldBadgeMarkdown(sum *mem.ShieldSummary) string {
+	value, hexColor := formatShieldBadgeValue(sum)
+	encoded := url.PathEscape(strings.ReplaceAll(value, "-", "--"))
+	color := strings.TrimPrefix(hexColor, "#")
+	return fmt.Sprintf("[![Nomos Shield](https://img.shields.io/badge/Nomos_Shield-%s-%s?style=flat-square)](https://github.com/mgantlett/nomos)", encoded, color)
+}
+
+// FormatShieldBadgeSVG renders a deterministic standalone flat-square SVG Shield effectiveness badge (#ShieldSummary).
+func FormatShieldBadgeSVG(sum *mem.ShieldSummary) string {
+	label := "Nomos Shield"
+	value, color := formatShieldBadgeValue(sum)
+	leftW := 94
+	rightW := len(value)*7 + 16
+	totalW := leftW + rightW
+	leftCenter := leftW * 5
+	rightCenter := (leftW + rightW/2) * 10
+	escVal := html.EscapeString(value)
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="20" role="img" aria-label="%s: %s">`+
+		`<title>%s: %s</title>`+
+		`<g shape-rendering="crispEdges"><rect width="%d" height="20" fill="#1e293b"/><rect x="%d" width="%d" height="20" fill="%s"/></g>`+
+		`<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">`+
+		`<text x="%d" y="140" transform="scale(.1)">%s</text><text x="%d" y="140" transform="scale(.1)">%s</text></g></svg>`,
+		totalW, label, escVal, label, escVal, leftW, leftW, rightW, color, leftCenter, label, rightCenter, escVal)
 }

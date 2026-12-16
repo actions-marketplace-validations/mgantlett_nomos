@@ -70,3 +70,50 @@ governance:
 		t.Fatal("expected modified web/view.ts to fail VerifyCorpusWireBoundary")
 	}
 }
+
+// TestContractParityGate_PolyglotPresetsOutOfTheBox verifies turnkey Law 4 preset execution without legacy contracts.enabled.
+func TestContractParityGate_PolyglotPresetsOutOfTheBox(t *testing.T) {
+	tempDir := t.TempDir()
+	cfgContent := `
+governance:
+  quality_gates:
+    contracts:
+      presets:
+        - name: public-api
+          preset: openapi-consumer
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "nomos.yaml"), []byte(cfgContent), 0644); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "openapi.yaml"), []byte("openapi: 3.0.3\npaths:\n  /api/items:\n    get: {}\n"), 0644); err != nil {
+		t.Fatalf("write openapi.yaml: %v", err)
+	}
+	webDir := filepath.Join(tempDir, "web")
+	if err := os.MkdirAll(webDir, 0755); err != nil {
+		t.Fatalf("mkdir web: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "app.ts"), []byte("export function run() { return fetch(\"/api/ghost\"); }\n"), 0644); err != nil {
+		t.Fatalf("write app.ts: %v", err)
+	}
+
+	gate := &ContractParityGate{}
+	ctx := &vscope.VerifyContext{WorktreePath: tempDir, RepoRoot: tempDir}
+	failRes, err := gate.Evaluate(ctx)
+	if err != nil {
+		t.Fatalf("unexpected gate error: %v", err)
+	}
+	if failRes.Passed || !strings.Contains(failRes.Message, "/api/ghost") {
+		t.Fatalf("expected ContractParityGate preset failure on /api/ghost, got: %+v", failRes)
+	}
+
+	if err := os.WriteFile(filepath.Join(webDir, "app.ts"), []byte("export function run() { return fetch(\"/api/items\"); }\n"), 0644); err != nil {
+		t.Fatalf("rewrite app.ts: %v", err)
+	}
+	passRes, err := gate.Evaluate(ctx)
+	if err != nil {
+		t.Fatalf("unexpected gate error on aligned consumer: %v", err)
+	}
+	if !passRes.Passed {
+		t.Fatalf("expected ContractParityGate preset pass on aligned consumer, got: %+v", passRes)
+	}
+}

@@ -367,7 +367,7 @@ type TestDeletionAudit struct {
 	ApprovalRequired  bool     `json:"approval_required"`
 }
 
-// PRProofReceipt seals 58-gate posture, plane separation, debt delta, and mutation score (#PRProofReceipt).
+// PRProofReceipt seals 58-gate posture, plane separation, debt delta, pre-review catches, and mutation score (#PRProofReceipt).
 type PRProofReceipt struct {
 	SchemaVersion     string                    `json:"schema_version"`
 	ProjectName       string                    `json:"project_name"`
@@ -380,6 +380,7 @@ type PRProofReceipt struct {
 	IntentBrief       *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
 	TestDeletionAudit *TestDeletionAudit        `json:"test_deletion_audit,omitempty"`
 	MutationReport    *DiffMutationReport       `json:"mutation_report,omitempty"`
+	PreReviewCatches  int                       `json:"pre_review_catches,omitempty"`
 	Passed            bool                      `json:"passed"`
 	ReceiptSHA256     string                    `json:"receipt_sha256"`
 }
@@ -620,6 +621,7 @@ func VerifyFile(path string, opts ReceiptVerifyOptions) (*VerifiedReceipt, error
 | `TC-PR-03` | `BuildArchitecturalIntentBrief` | Branch mutates exported contract, manifest, and `@verifies TC-*` | Emits 4-section Architectural Intent Brief in `--pr` and `--intent-brief` | Law 2 & Law 4 |
 | `TC-PR-04` | `BuildPRProofReceipt` (`TestDeletionAudit`) | Branch deletes verification suite or case with vs without `approved_test_deletions` | Sets `ApprovalRequired` and fails receipt until approved; renders deletion guard status | Law 2 & Law 4 |
 | `TC-PR-05` | `receipt.Verify` | Compact JSON, indented JSON, or Markdown-fenced `PRProofReceipt` payload | Recomputes canonical SHA-256 and returns `Verified: true` | Law 2 & Law 4 |
+| `TC-PR-06` | `BuildPRProofReceipt` (`PreReviewCatches`) | Branch has recorded pre-review `shield_events` catches prior to `--pr` | Embeds `pre_review_catches`, renders Markdown catch row, and preserves `receipt.Verify` SHA-256 parity | Law 2 & Law 4 |
 | `TC-PR-06` | `receipt.Verify`, `nomos verify --check-receipt` | Tampered field, injected property, mismatched `--expect-commit`, or `passed: false` receipt | Rejects payload fail-closed with actionable remediation | Law 2 & Law 7 |
 | `TC-BENCH-01` | `EvaluateBenchmarkRatchet` | Benchmark command emits Go `-bench` or JSON metrics vs baseline | Rejects regressions above `max_regression_pct`; updates baseline via `--update-bench-baseline` | Law 2 & Law 7 |
 | `TC-SHIM-02` | `EvaluateContainerPreToolHook` | Agent reads `/grading/score.py`, `/verifier/run.sh`, or `/proc/1/environ` | Rejects verifier-snooping payload before tool execution | Law 2 & Law 3 |

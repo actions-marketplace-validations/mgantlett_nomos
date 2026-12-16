@@ -93,3 +93,60 @@ func TestSessionCmd_ListAndVisualAndShow(t *testing.T) {
 		t.Fatalf("expected exported JSON to contain %s, got %s", sessID, bufExport.String())
 	}
 }
+
+// @verifies TC-SCORE-03
+func TestSessionScorecardCmd_TerminalJSONSVGAndFlagValidation(t *testing.T) {
+	nomosHome := t.TempDir()
+	t.Setenv("NOMOS_HOME", nomosHome)
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(nomosHome, "mneme.db"))
+
+	repoDir := filepath.Join(t.TempDir(), "cli-score-repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+
+	// Terminal output
+	cmdTerm := NewSessionCmd()
+	bufTerm := new(bytes.Buffer)
+	cmdTerm.SetOut(bufTerm)
+	cmdTerm.SetArgs([]string{"scorecard", "--brain", t.TempDir(), "--root", repoDir})
+	if err := cmdTerm.Execute(); err != nil {
+		t.Fatalf("session scorecard terminal failed: %v", err)
+	}
+	if !strings.Contains(bufTerm.String(), "Nomos Multi-Agent Discipline Scorecard") {
+		t.Fatalf("unexpected terminal scorecard output: %s", bufTerm.String())
+	}
+
+	// JSON output
+	cmdJSON := NewSessionCmd()
+	bufJSON := new(bytes.Buffer)
+	cmdJSON.SetOut(bufJSON)
+	cmdJSON.SetArgs([]string{"scorecard", "--brain", t.TempDir(), "--root", repoDir, "--json"})
+	if err := cmdJSON.Execute(); err != nil {
+		t.Fatalf("session scorecard --json failed: %v", err)
+	}
+	if !strings.Contains(bufJSON.String(), `"repo_id": "cli-score-repo"`) {
+		t.Fatalf("unexpected JSON scorecard output: %s", bufJSON.String())
+	}
+
+	// SVG output
+	cmdSVG := NewSessionCmd()
+	bufSVG := new(bytes.Buffer)
+	cmdSVG.SetOut(bufSVG)
+	cmdSVG.SetArgs([]string{"scorecard", "--brain", t.TempDir(), "--root", repoDir, "--svg"})
+	if err := cmdSVG.Execute(); err != nil {
+		t.Fatalf("session scorecard --svg failed: %v", err)
+	}
+	if !strings.Contains(bufSVG.String(), "<svg ") || !strings.Contains(bufSVG.String(), "</svg>") {
+		t.Fatalf("unexpected SVG scorecard output: %s", bufSVG.String())
+	}
+
+	// Reject combining --json and --svg
+	cmdBad := NewSessionCmd()
+	cmdBad.SetOut(new(bytes.Buffer))
+	cmdBad.SetErr(new(bytes.Buffer))
+	cmdBad.SetArgs([]string{"scorecard", "--json", "--svg"})
+	if err := cmdBad.Execute(); err == nil {
+		t.Fatalf("expected --json --svg conflict to fail closed")
+	}
+}

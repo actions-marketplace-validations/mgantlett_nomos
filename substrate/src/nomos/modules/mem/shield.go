@@ -3,6 +3,7 @@ package mem
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,22 +24,43 @@ const (
 	ShieldCategoryStructuralRatchet = "structural_ratchet"
 	// ShieldCategoryStopGuard marks blocked premature agent turns with unverified edits.
 	ShieldCategoryStopGuard = "stop_guard"
-	// ShieldCategoryVerifiedCommit marks a completed verified commit checkpoint.
+	// ShieldCategoryVerifiedCommit marks a completed verified commit or worktree sync checkpoint.
 	ShieldCategoryVerifiedCommit = "verified_commit"
+	// ShieldCategoryMnemeDeflection marks a clean first-pass verification after recalled Mneme pitfalls.
+	ShieldCategoryMnemeDeflection = "mneme_deflection"
 )
 
-// ShieldSummary aggregates repo-scoped Branch Guard and verification catches for checkpoint visibility (#ShieldSummary).
+// ShieldSummary aggregates repo-scoped Branch Guard, worktree, and verification catches for checkpoint visibility (#ShieldSummary).
 type ShieldSummary struct {
-	RepoID           string         `json:"repo_id"`
-	ShortcutsBlocked int            `json:"shortcuts_blocked"`
-	BlockedLast7Days int            `json:"blocked_last_7_days"`
-	CategoryCounts   map[string]int `json:"category_counts,omitempty"`
-	VerifiedCommits  int            `json:"verified_commits"`
-	DistilledLessons int            `json:"distilled_lessons"`
-	LastEventAt      string         `json:"last_event_at,omitempty"`
+	RepoID            string         `json:"repo_id"`
+	ShortcutsBlocked  int            `json:"shortcuts_blocked"`
+	BlockedLast7Days  int            `json:"blocked_last_7_days"`
+	BlockedLast30Days int            `json:"blocked_last_30_days"`
+	MnemeDeflections  int            `json:"mneme_deflections"`
+	CategoryCounts    map[string]int `json:"category_counts,omitempty"`
+	VerifiedCommits   int            `json:"verified_commits"`
+	DistilledLessons  int            `json:"distilled_lessons"`
+	LastEventAt       string         `json:"last_event_at,omitempty"`
 }
 
-func resolveShieldRepoID(repoRoot string) string {
+// ClassifyGateShieldCategory maps a failing verification gate name to its canonical shield_events category (#ShieldSummary).
+func ClassifyGateShieldCategory(gateName string) string {
+	lower := strings.ToLower(strings.TrimSpace(gateName))
+	for _, token := range []string{"shim", "test", "tdd", "mutation"} {
+		if strings.Contains(lower, token) {
+			return ShieldCategoryAntiCheat
+		}
+	}
+	for _, token := range []string{"security", "secret", "forbidden", "boundary", "dependency"} {
+		if strings.Contains(lower, token) {
+			return ShieldCategorySecurityAirlock
+		}
+	}
+	return ShieldCategoryStructuralRatchet
+}
+
+// ResolveShieldRepoID resolves the canonical lower-cased repository identifier for shield and scorecard ledgers (#ShieldSummary).
+func ResolveShieldRepoID(repoRoot string) string {
 	clean := strings.TrimSpace(repoRoot)
 	if clean == "" {
 		return ""
@@ -58,33 +80,12 @@ func resolveShieldRepoID(repoRoot string) string {
 
 // RecordShieldEvent persists a repo-scoped hook block, verification failure, or verified commit counter into mneme.db (#ShieldSummary).
 func RecordShieldEvent(repoRoot, category, gateName, branch, detail string) {
-	repoID := resolveShieldRepoID(repoRoot)
-	cleanCat := strings.TrimSpace(category)
-	if repoID == "" || cleanCat == "" {
-		return
-	}
-	if err := withDefaultStore(func(store *Store) error {
-		return store.RecordShieldEvent(repoID, cleanCat, gateName, branch, detail)
-	}); err != nil {
-		return
-	}
+	RecordShieldEventForAgent(repoRoot, ResolveAmbientAgentVendor(), category, gateName, branch, detail)
 }
 
 // RecordShieldEvent inserts a single shield telemetry row into shield_events (#ShieldSummary).
 func (s *Store) RecordShieldEvent(repoID, category, gateName, branch, detail string) error {
-	cleanRepo := strings.ToLower(strings.TrimSpace(repoID))
-	cleanCat := strings.TrimSpace(category)
-	if cleanRepo == "" || cleanCat == "" {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := s.db.Exec(
-		`INSERT INTO shield_events (repo_id, category, gate_name, branch, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		cleanRepo, cleanCat, strings.TrimSpace(gateName), strings.TrimSpace(branch), truncateShieldDetail(detail), now,
-	)
-	return err
+	return s.RecordShieldEventForAgent(repoID, ResolveAmbientAgentVendor(), category, gateName, branch, detail)
 }
 
 func truncateShieldDetail(detail string) string {
@@ -97,7 +98,7 @@ func truncateShieldDetail(detail string) string {
 
 // QueryShieldSummary returns repo-scoped shield catch counters and active Mneme lesson totals (#ShieldSummary).
 func QueryShieldSummary(repoRoot string) (*ShieldSummary, error) {
-	repoID := resolveShieldRepoID(repoRoot)
+	repoID := ResolveShieldRepoID(repoRoot)
 	if repoID == "" {
 		return &ShieldSummary{}, nil
 	}
@@ -120,8 +121,10 @@ func (s *Store) QueryShieldSummary(repoID string) (*ShieldSummary, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cutoff7d := time.Now().UTC().AddDate(0, 0, -7).Format(time.RFC3339Nano)
-	if err := s.aggregateShieldEventRows(cleanRepo, cutoff7d, sum); err != nil {
+	now := time.Now().UTC()
+	cutoff7d := now.AddDate(0, 0, -7).Format(time.RFC3339Nano)
+	cutoff30d := now.AddDate(0, 0, -30).Format(time.RFC3339Nano)
+	if err := s.aggregateShieldEventRows(cleanRepo, cutoff7d, cutoff30d, sum); err != nil {
 		return nil, err
 	}
 	if count, err := s.countActiveDistilledLessonsLocked(cleanRepo); err == nil {
@@ -130,7 +133,7 @@ func (s *Store) QueryShieldSummary(repoID string) (*ShieldSummary, error) {
 	return sum, nil
 }
 
-func (s *Store) aggregateShieldEventRows(repoID, cutoff7d string, sum *ShieldSummary) error {
+func (s *Store) aggregateShieldEventRows(repoID, cutoff7d, cutoff30d string, sum *ShieldSummary) error {
 	rows, err := s.db.Query(
 		`SELECT category, created_at FROM shield_events WHERE repo_id = ? ORDER BY id ASC`,
 		repoID,
@@ -155,10 +158,17 @@ func (s *Store) aggregateShieldEventRows(repoID, cutoff7d string, sum *ShieldSum
 			sum.VerifiedCommits++
 			continue
 		}
+		if cat == ShieldCategoryMnemeDeflection {
+			sum.MnemeDeflections++
+			continue
+		}
 		sum.ShortcutsBlocked++
 		cats[cat]++
 		if createdAt >= cutoff7d {
 			sum.BlockedLast7Days++
+		}
+		if createdAt >= cutoff30d {
+			sum.BlockedLast30Days++
 		}
 	}
 	if len(cats) > 0 {
@@ -178,7 +188,7 @@ func (s *Store) countActiveDistilledLessonsLocked(repoID string) (int, error) {
 
 // QueryBranchShieldCatches returns shortcuts caught on branch since the last verified_commit event (#ShieldSummary).
 func QueryBranchShieldCatches(repoRoot, branch string) int {
-	repoID := resolveShieldRepoID(repoRoot)
+	repoID := ResolveShieldRepoID(repoRoot)
 	cleanBranch := strings.TrimSpace(branch)
 	if repoID == "" || cleanBranch == "" {
 		return 0
@@ -215,8 +225,73 @@ func (s *Store) QueryBranchShieldCatches(repoID, branch string) (int, error) {
 
 	var catches int
 	err = s.db.QueryRow(
-		`SELECT COUNT(*) FROM shield_events WHERE repo_id = ? AND branch = ? AND category != ? AND id > ?`,
-		cleanRepo, cleanBranch, ShieldCategoryVerifiedCommit, lastCommitID,
+		`SELECT COUNT(*) FROM shield_events WHERE repo_id = ? AND branch = ? AND category NOT IN (?, ?) AND id > ?`,
+		cleanRepo, cleanBranch, ShieldCategoryVerifiedCommit, ShieldCategoryMnemeDeflection, lastCommitID,
 	).Scan(&catches)
 	return catches, err
+}
+
+// ShieldEventBatchItem holds one shield telemetry row for batch insertion (#ShieldSummary).
+type ShieldEventBatchItem struct {
+	Category string `json:"cat"`
+	GateName string `json:"gate"`
+	Detail   string `json:"detail"`
+}
+
+// RecordShieldEventsBatch persists multiple shield telemetry rows in one SQLite query (#ShieldSummary).
+func RecordShieldEventsBatch(repoRoot, branch string, items []ShieldEventBatchItem) {
+	if len(items) == 0 {
+		return
+	}
+	repoID := ResolveShieldRepoID(repoRoot)
+	if repoID == "" {
+		return
+	}
+	vendor := ResolveAmbientAgentVendor()
+	if err := withDefaultStore(func(store *Store) error {
+		return store.RecordShieldEventsBatch(repoID, vendor, branch, items)
+	}); err != nil {
+		return
+	}
+}
+
+// RecordShieldEventsBatch inserts multiple shield telemetry rows into shield_events via one json_each statement (#ShieldSummary).
+func (s *Store) RecordShieldEventsBatch(
+	repoID string,
+	agentType string,
+	branch string,
+	items []ShieldEventBatchItem,
+) error {
+	cleanRepo := strings.ToLower(strings.TrimSpace(repoID))
+	if s == nil || cleanRepo == "" || len(items) == 0 {
+		return nil
+	}
+	rows := make([]ShieldEventBatchItem, 0, len(items))
+	for _, it := range items {
+		cleanCat := strings.TrimSpace(it.Category)
+		if cleanCat == "" {
+			continue
+		}
+		rows = append(rows, ShieldEventBatchItem{
+			Category: cleanCat,
+			GateName: strings.TrimSpace(it.GateName),
+			Detail:   truncateShieldDetail(it.Detail),
+		})
+	}
+	payload, err := json.Marshal(rows)
+	if len(rows) == 0 || err != nil {
+		return err
+	}
+	const q = `INSERT INTO shield_events (repo_id, category, gate_name, branch, detail, agent_type, created_at) SELECT ?, json_extract(value, '$.cat'), json_extract(value, '$.gate'), ?, json_extract(value, '$.detail'), ?, ? FROM json_each(?)`
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, execErr := s.db.Exec(
+		q,
+		cleanRepo,
+		strings.TrimSpace(branch),
+		NormalizeAgentVendor(agentType),
+		time.Now().UTC().Format(time.RFC3339Nano),
+		string(payload),
+	)
+	return execErr
 }

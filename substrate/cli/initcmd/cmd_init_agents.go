@@ -30,6 +30,7 @@ type InitSummaryData struct {
 	IsProtectedBranch     bool
 	Worktrees             bool
 	Local                 bool
+	Shadow                bool
 	Strict                bool
 	SelectedAgents        []string
 	IsGitRepo             bool
@@ -249,7 +250,7 @@ func PrintInitializationSummary(info InitSummaryData) {
 		out = os.Stdout
 	}
 	check := tui.UiSuccessStyle.Render("✓")
-	modeLabel := resolveInitModeLabel(info.Worktrees, info.Local, info.Strict)
+	modeLabel := resolveInitModeLabel(info.Worktrees, info.Local, info.Strict, info.Shadow)
 
 	WriteSummaryLine(out, "%s %s\n", tui.RenderBrandTitle("Initialized Nomos workspace in"), tui.UiBoldValueStyle.Render(info.AbsDir))
 	WriteSummaryLine(out, "  %s Governance mode: %s\n", check, tui.UiBoldValueStyle.Render(modeLabel))
@@ -268,7 +269,9 @@ func PrintInitializationSummary(info InitSummaryData) {
 
 func printInitAgentHooksLine(out io.Writer, check string, agents []string) {
 	if len(agents) > 0 {
-		WriteSummaryLine(out, "  %s Agent hooks: %s\n", check, tui.UiMutedStyle.Render(strings.Join(agents, ", ")))
+		WriteSummaryLine(out, "  %s Agent hooks: %s %s\n", check,
+			tui.UiMutedStyle.Render(strings.Join(agents, ", ")),
+			tui.UiMutedStyle.Render("(reload open IDE/agent sessions so newly wired hooks activate)"))
 		return
 	}
 	WriteSummaryLine(out, "  %s Agent hooks: %s\n", check,
@@ -297,7 +300,7 @@ func printInitRatchetAndBoundaryLines(out io.Writer, check string, info InitSumm
 	}
 }
 
-func resolveInitModeLabel(worktrees, local, strict bool) string {
+func resolveInitModeLabel(worktrees, local, strict, shadow bool) string {
 	if worktrees && local {
 		return "Hermetic Worktrees (Local Stealth)"
 	}
@@ -305,7 +308,9 @@ func resolveInitModeLabel(worktrees, local, strict bool) string {
 		return "Hermetic Worktrees"
 	}
 	posture := "Ratchet"
-	if strict {
+	if shadow {
+		posture = "Passive Shadow Audit"
+	} else if strict {
 		posture = "Strict"
 	}
 	if local {
@@ -326,11 +331,19 @@ func printGitAndNextGuidance(out io.Writer, check string, info InitSummaryData) 
 		WriteSummaryLine(out, "  %s Living Ledger & Mneme storage connected\n", check)
 	}
 	if !info.Worktrees {
+		if info.Shadow {
+			WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Passive 7-day shadow audit active (0 blocks). Keep coding normally; run 'nomos status' for your 7-day bleed-rate digest or 'nomos init' to enforce."))
+			return
+		}
 		if info.CurrentBranch != "" && info.CurrentBranch != info.DefaultBranch && !info.IsProtectedBranch {
 			WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render(fmt.Sprintf("Ready on branch %s. Keep coding with your agent; run 'nomos status' anytime to view catches.", info.CurrentBranch)))
 			return
 		}
-		WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
+		if info.Local {
+			WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
+			return
+		}
+		WriteSummaryLine(out, "\n  %s\n", tui.UiSuccessStyle.Render("Ready on normal branches. Commit Day-0 setup (git add . && git commit -m \"chore: init nomos\") or switch to a feature branch: git switch -c feat/<topic> (run 'nomos status' anytime to view catches)."))
 		return
 	}
 	if info.CreatedBaselineCommit {

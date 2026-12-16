@@ -157,6 +157,7 @@ func decodeStrictGoReleaserV2(raw []byte) (*strictGoReleaserV2Config, error) {
 }
 
 func TestGoReleaserV2StrictSchemaAndEnvSafety(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -214,6 +215,7 @@ func runRenderReleaseNotes(t *testing.T, repoRoot string, tag string) (string, e
 }
 
 func TestReleaseWorkflowPatchNotesRollup(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -262,6 +264,7 @@ func assertOrderedSubstrings(t *testing.T, doc string, tokens ...string) {
 }
 
 func TestReleaseNotesHybridLedgerAndFailClosed(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -324,6 +327,7 @@ func TestReleaseNotesHybridLedgerAndFailClosed(t *testing.T) {
 // TestReleaseNotesSubpackageScopeRouting verifies CLI/hook subpackages (e.g. hookcmd) and verify subpackages
 // (e.g. xray) classify into their canonical sections rather than falling through to Release & Packaging.
 func TestReleaseNotesSubpackageScopeRouting(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -369,6 +373,7 @@ func TestReleaseNotesSubpackageScopeRouting(t *testing.T) {
 
 // @verifies TC-REL-016
 func TestPolyglotDistributionManifestContracts(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)

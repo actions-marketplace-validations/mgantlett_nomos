@@ -6,6 +6,65 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.49.1] - 2026-12-16
+
+> Stage nomos.exe binary for Windows parallel cleanroom tests (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --check --json` (inspect `upgrade_command`, upgrade binary, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx @mgantlett/nomos@4.49.1 xray . --json` or `uvx nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos cli`.
+
+### CLI, Distribution & Hooks (`nomos cli`)
+- **Stage nomos.exe binary for Windows parallel cleanroom tests (`SUB-4678`)**.
+
+---
+
+## [v4.49.0] - 2026-12-16
+
+> Local Multi-Agent Discipline Scorecard, Shareable Bake-Off Card, and Marketplace Action Packaging; Turnkey Polyglot Schema and Route Boundary Parity Presets (Law 4 Out-of-the-Box); Zero-LLM Dependency Mass and Slopsquatting Supply-Chain Gate; 7-Day Passive Shadow Audit Mode (nomos init --shadow) and Bleed-Rate Digest (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --check --json` (inspect `upgrade_command`, upgrade binary, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx @mgantlett/nomos@4.49.0 xray . --json` or `uvx nomos-cli xray . --json`.
+- **Active Surfaces**: `intent/architecture/specs/`, `nomos cli`, `nomos handshake`, `.github/workflows/ci.yaml`, `nomos verify`.
+
+### Intent & Specifications (`README.md`, `intent/architecture/specs/`)
+- **Canonicalize versionless blueprint SSoT and surface Architecture Blueprint in README (`INT-2703`)**: Replace versioned `nomos_hero_blueprint_v1_5`.jpg with canonical v1.6 versionless intent/assets/nomos_hero_blueprint.jpg, pull the embedded blueprint diagram out of the collapsed details block under an Architecture Blueprint heading, and link line 83 directly to #architecture-blueprint.
+- **Align remaining 42-gate prose in worktree, lifecycle, and polyglot specs to 58 gates (`INT-2694`)**: Aligned remaining 42-gate prose across `nomos_hermetic_worktree_spec.md`, `task_lifecycle_cli_spec.md`, and `polyglot_ast_gate_spec.md` to 58 gates.
+
+### CLI, Distribution & Hooks (`nomos cli`, `nomos handshake`, `.github/workflows/ci.yaml`)
+- **Harden Day-0 onboarding hooks, stealth tracking, trunk bootstrap, and forge-aware CI (`INT-2720`, `SUB-4665`)**: Harden Day-0 onboarding: honor repo-local core.hooksPath and chain pre-existing .user hooks, preserve Git-tracked `AGENTS.md` and `CLAUDE.md` cleanly in --local stealth mode, allow one-time Day-0 Branch Guard governance bootstrap commits on trunk, auto-detect GitHub vs GitLab remotes in nomos init --ci using mgantlett/nomos@v4, and surface 8-agent hook wiring plus open-IDE reload guidance.
+- **Surface Governance Effectiveness across Handshake, Task Sync Git Notes, MCP, GitHub Action Outputs, Shield Badges, and Docs (`INT-2715`, `SUB-4658`)**: Surface Governance Effectiveness across Handshake, Task Sync Git Notes, MCP, GitHub Action outputs, Shield badges, and docs. Populated HandshakeEvent.Shield and rendered Shield Posture in nomos handshake and compact SessionStart banner; sealed PreTrunkCatches and MnemeDeflections into ReleaseNotePayload Git Notes on nomos task sync with pre-trunk save banner and stateless CI Git Note fallback in BuildPRProofReceipt; exposed nomos://shield MCP resource and `nomos_status` shield schema; added --badge and --badge-svg to nomos status; exported verdict, gates-passed, gates-total, debt-delta, pre-review-catches, and receipt-sha256 in `action.yml`; synced RenderCanonicalLLMsTxt, llms.txt, and `README.md`.
+- **Fix relative FindRepoRoot resolution and auto-promote unblocked BLOCKED tasks on sync (`SUB-4633`)**: Fix relative FindRepoRoot resolution, ResolveRepoProject parent-dir handling, auto-promote unblocked BLOCKED tasks on task sync, and warn on non-terminal twins during task abort.
+- **Add v4.48 cleanroom downstream E2E suites and packaging parity guards (`SUB-4628`)**: Close downstream E2E coverage gaps for v4.48 receipt checks, fast flags, extensibility, IFC, i18n, HotScopeReflex, git-ref coordination, batch DAG, session export, and packaging parity.
+- **Align Layer 0 Law 3 Branch Guard, bijective package table, and interproc spec mapping (`INT-2696`, `SUB-4625`)**: Add TestLayer0CharterMapsAllCompiledPackages so newly created substrate packages fail closed until mapped in `intent/intent.md` and refresh INT-2696 SpecDigests.
+
+### Verification & Quality Gates (`nomos verify`)
+- **Enforce callee-to-caller net-new blast radius across inter-procedural physics gates (`SUB-4674`)**.
+- **Turnkey Polyglot Schema and Route Boundary Parity Presets (Law 4 Out-of-the-Box) (`INT-2711`, `SUB-4654`)**: Support declarative polyglot boundary presets in `nomos.yaml` and `nomos.schema.json`.
+
+### Configuration & Workspace (`nomos.yaml`, `nomos verify`)
+- **Zero-LLM Dependency Mass and Slopsquatting Supply-Chain Gate (`INT-2710`, `SUB-4653`)**: Implement Zero-LLM Dependency Mass and Slopsquatting Supply-Chain Gate (governance.boundary.dependency_policy). Added DependencyPolicyConfig SSoT with `nomos.schema.json` and `CAPABILITIES.md` parity; wired offline polyglot manifest diff parsers (go.mod, `package.json`, pyproject.toml, requirements*.txt, Cargo.toml), net-new dependency budgets, version-pinning checks, lockfile churn ceilings, Damerau-Levenshtein slopsquatting and placeholder radar with `trusted_packages` exemptions, offline SPDX license allowlists, and worktree config downgrade tamper protection with `TC-DEP-01..04` tests.
+
+### Task, Memory & Session (`nomos mem`, `nomos cli`, `session`)
+- **Batch failed gate shield telemetry inserts via `json_each` SQL (`INT-2719`, `SUB-4663`)**: Batch failed gate shield telemetry inserts in one `json_each` SQL statement outside the gate result loop.
+- **Local Multi-Agent Discipline Scorecard, Shareable Bake-Off Card, and Marketplace Action Packaging (`INT-2712`, `SUB-4655`)**: Emit deterministic per-agent first-pass yield and shim interception scorecards in terminal, JSON, and SVG formats.
+- **Governance Effectiveness and Prevented-Entropy Ledger across Status and PR Proofs (`INT-2708`, `SUB-4651`)**: Surface Governance Effectiveness and Prevented-Entropy Ledger across worktrees and PR proofs. Extended ShieldSummary in `substrate/src/nomos/modules/mem/shield.go` with BlockedLast30Days, MnemeDeflections, ShieldCategoryMnemeDeflection, and ClassifyGateShieldCategory; wired worktree hook denies, Mneme first-pass pitfall deflections, verify branch attribution, and task-sync verified release recording across hookcmd, `cmd_verify.go`, and `root.go`; populated and rendered Shield Score in worktree nomos status (inspectcmd); added PreReviewCatches to PRProofReceipt, FormatPRProofMarkdown, and RenderPRProofTerminal with offline receipt.Verify SHA-256 parity.
+
+### Release & Packaging (`nomos init`, `nomos hook`, `README.md`)
+- **Format scaffolded `.opencode/plugins/nomos.ts` template to satisfy `horizontal_packing` gate (`INT-2724`, `SUB-4672`)**: Format scaffolded `.opencode/plugins/nomos.ts` to pass `horizontal_packing` gate.
+- **Check .github/workflows in CI forge detection so Copilot hooks do not trigger GitHub Actions on GitLab repos (`SUB-4671`)**: Check .github/workflows in CI forge auto-detection.
+- **Align 8-agent --agents i18n help and `CAPABILITIES.md` Day-0 init docs (`SUB-4667`)**: Align 8-agent --agents i18n catalog descriptions and update `CAPABILITIES.md` for Day-0 onboarding hooks, stealth tracked-file safety, forge-aware CI, and status badge flags.
+- **7-Day Passive Shadow Audit Mode (nomos init --shadow) and Bleed-Rate Digest (`INT-2709`, `SUB-4652`)**: Implement 7-Day Passive Shadow Audit Mode (nomos init --shadow) and 7-Day Bleed-Rate Digest. Added BoundaryConfig.ShadowMode and `nomos.schema.json` / `CAPABILITIES.md` / llms.txt parity; wired --shadow scaffolding, validation, and 1-command promotion via plain nomos init; added non-blocking counterfactual `shield_events` recording across PreToolUse Branch Guard, Stop hook, and Git pre-commit hooks while preserving fail-closed tamper and credential airlocks; added ShadowMode and 7-Day Bleed Rate digest in nomos status with `TC-SHADOW-01..03` unit tests.
+- **Parse Copilot CLI `tool_result` and file_text/new_str hook payloads (`SUB-4645`)**: Parse Copilot CLI `tool_result`.text_result_for_llm, `file_text`, and `new_str` payloads.
+- **Canonicalize symlinks and Windows 8.3 paths in runbook confinement (`SUB-4637`)**: Resolve macOS /var -> /private/var symlink and Windows 8.3 short-path mismatches against git top-level roots in readConfinedRunbook while blocking internal symlink escapes.
+- **Align VS Code, AUR, npm, PyPI, and `SKILL.md` (`INT-2692`, `SUB-4623`)**: Update 42-gate labels across VS Code extension, AUR PKGBUILD, npm/PyPI READMEs, and `SKILL.md` to 58 gates and enforce packaging/charter gate-count parity in VerifyDocSurfaceParity.
+- **Align Page 0 `CAPABILITIES.md` with v4.48.0 and enforce live CLI/schema/channel parity (`SUB-4621`)**: Aligned Page 0 `CAPABILITIES.md` with v4.48.0 (5-block 10/6 CLI split, 18 task subcommands, verify/xray flags, 8 hook harnesses, full `nomos.schema.json` keys, 13 distribution channels) and added live Cobra/schema/channel parity tests.
+- **Align 58-gate count across root manifests (`SUB-4613`)**: Align stale 42-gate counts to 58 across root `action.yml`, CITATION.cff, `context7.json`, and flake.nix.
+
+---
+
 ## [v4.48.0] - 2026-12-15
 
 > Organize 5-block root help with visible mcp, Zero-Init status card, task hint, and llms.txt parity; Add zero-dep substrate/pkg/receipt verifier and verify --check-receipt; Add diff-ratcheted horizontal-packing readability sensor to `cognitive_debt` and FastFileRadar; Reframe README (en/pl/pt-BR) around 5 composable building blocks and downstream plug-in contracts (Apache 2.0)

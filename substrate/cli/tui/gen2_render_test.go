@@ -76,18 +76,19 @@ func TestRenderXrayAndPRProofLipgloss(t *testing.T) {
 		},
 	}
 	proofOut := RenderPRProofTerminal(&prproof.PRProofReceipt{
-		ProjectName:    "demo-svc",
-		BaseRef:        "HEAD~1",
-		HeadCommit:     "abc12345",
-		GatesPassed:    42,
-		GatesTotal:     42,
-		PlaneSummary:   "substrate",
-		DebtDelta:      prproof.PRDebtDelta{BaseScore: 24, HeadScore: 22, DeltaScore: -2, HeadGrade: "B"},
-		MutationReport: mutRep,
-		Passed:         false,
-		ReceiptSHA256:  strings.Repeat("a", 64),
+		ProjectName:      "demo-svc",
+		BaseRef:          "HEAD~1",
+		HeadCommit:       "abc12345",
+		GatesPassed:      42,
+		GatesTotal:       42,
+		PlaneSummary:     "substrate",
+		DebtDelta:        prproof.PRDebtDelta{BaseScore: 24, HeadScore: 22, DeltaScore: -2, HeadGrade: "B"},
+		MutationReport:   mutRep,
+		PreReviewCatches: 3,
+		Passed:           false,
+		ReceiptSHA256:    strings.Repeat("a", 64),
 	})
-	for _, want := range []string{"PR Proof Receipt", "42/42", "87.5%", "MUT-01", "engine.go:42"} {
+	for _, want := range []string{"PR Proof Receipt", "42/42", "87.5%", "MUT-01", "engine.go:42", "Pre-Review Catches", "3 shortcut(s) intercepted before review"} {
 		if !strings.Contains(proofOut, want) {
 			t.Fatalf("expected %q in RenderPRProofTerminal output:\n%s", want, proofOut)
 		}

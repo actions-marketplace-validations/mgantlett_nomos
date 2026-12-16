@@ -73,6 +73,7 @@ func stampCleanroomReceipt(t *testing.T, repo, key, sha, twinKey string, touched
 }
 
 func TestCleanroomPolyglotObligationLifecycleStress(t *testing.T) {
+	t.Parallel()
 	repo := seedPolyglotObligationRepo(t)
 	specPath := filepath.Join(repo, "specs", "order_spec.md")
 	specV1 := "# Order Spec v1\n\n```typescript\nexport interface OrderDTO {\n  orderId: string;\n  currency: string;\n}\n```\n\n```python\nclass OrderSummary:\n    order_id: str\n    subtotal_cents: int\n```\n\n| Vector | Obligation |\n| :--- | :--- |\n| `TC-ORD-01` | Domain DTO validation |\n| `TC-ORD-02` | Summary calculation |\n"

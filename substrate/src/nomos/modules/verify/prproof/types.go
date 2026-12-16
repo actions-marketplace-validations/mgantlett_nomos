@@ -91,6 +91,7 @@ type PRProofReceipt struct {
 	IntentBrief       *ArchitecturalIntentBrief `json:"intent_brief,omitempty"`
 	TestDeletionAudit *TestDeletionAudit        `json:"test_deletion_audit,omitempty"`
 	MutationReport    *DiffMutationReport       `json:"mutation_report,omitempty"`
+	PreReviewCatches  int                       `json:"pre_review_catches,omitempty"`
 	Passed            bool                      `json:"passed"`
 	ReceiptSHA256     string                    `json:"receipt_sha256"`
 }
