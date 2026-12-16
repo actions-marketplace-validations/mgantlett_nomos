@@ -4,16 +4,47 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-interface OpenCodeHookInput { tool: string; sessionID?: string; callID?: string; }
+interface OpenCodeHookInput {
+  tool: string;
+  sessionID?: string;
+  callID?: string;
+}
 interface OpenCodeBeforeOutput { args?: Record<string, unknown>; }
-interface OpenCodeAfterOutput { title?: string; output?: string; metadata?: Record<string, unknown>; }
-interface OpenCodePluginContext { directory?: string; worktree?: string; }
+interface OpenCodeAfterOutput {
+  title?: string;
+  output?: string;
+  metadata?: Record<string, unknown>;
+}
+interface OpenCodePluginContext {
+  directory?: string;
+  worktree?: string;
+}
 interface OpenCodeEventEnvelope { event?: { type?: string; properties?: Record<string, unknown> }; }
-interface OpenCodeV2TextPart { type?: string; text?: string; }
-interface OpenCodeV2ToolResult { output?: unknown; content?: string | Array<OpenCodeV2TextPart>; metadata?: Record<string, unknown>; }
-interface OpenCodeV2BeforeEvent { tool: string; sessionID?: string; input?: Record<string, unknown>; }
-interface OpenCodeV2AfterEvent { tool: string; sessionID?: string; input?: Record<string, unknown>; status?: string; result?: OpenCodeV2ToolResult; }
-interface OpenCodeV2SessionContextEvent { sessionID?: string; system?: Array<{ type: string; text: string }>; }
+interface OpenCodeV2TextPart {
+  type?: string;
+  text?: string;
+}
+interface OpenCodeV2ToolResult {
+  output?: unknown;
+  content?: string | Array<OpenCodeV2TextPart>;
+  metadata?: Record<string, unknown>;
+}
+interface OpenCodeV2BeforeEvent {
+  tool: string;
+  sessionID?: string;
+  input?: Record<string, unknown>;
+}
+interface OpenCodeV2AfterEvent {
+  tool: string;
+  sessionID?: string;
+  input?: Record<string, unknown>;
+  status?: string;
+  result?: OpenCodeV2ToolResult;
+}
+interface OpenCodeV2SessionContextEvent {
+  sessionID?: string;
+  system?: Array<OpenCodeV2TextPart>;
+}
 interface OpenCodeV2IdleEvent { sessionID?: string; }
 
 interface OpenCodeV2Context {
@@ -55,7 +86,11 @@ function resolveFallbackNomosBinary(): string {
 /** Invokes a compiled Nomos hook subcommand synchronously with bounded latency. */
 function runNomosHook(subcmd: string, payload: Record<string, unknown>): Record<string, unknown> | null {
   const bin = cachedNomosBin || "nomos";
-  const opts = { input: JSON.stringify(payload), encoding: "utf8" as const, timeout: 5000 };
+  const opts = {
+    input: JSON.stringify(payload),
+    encoding: "utf8" as const,
+    timeout: 5000,
+  };
   let res = spawnSync(bin, ["hook", subcmd], opts);
   if (res.error && !cachedNomosBin) {
     const fallback = resolveFallbackNomosBinary();
