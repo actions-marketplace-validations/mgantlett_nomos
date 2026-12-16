@@ -60,6 +60,7 @@ Reads JSON hook payloads from stdin with zero external jq/bash/python dependenci
 		newHookStopCmd(&hermeticDir, &containerSandbox, &budgetSec),
 		newHookPostCommitCmd(),
 		newHookPrePushCmd(),
+		newHookGitIngressCmd(),
 	)
 	if installSubCmd != nil {
 		cmd.AddCommand(installSubCmd)
@@ -242,11 +243,16 @@ func resolveSessionStartBanner(targetDir, hermeticDir string, effContainer bool,
 	if rErr := capbac.ResetWorkspaceFlowState(hookRoot); rErr != nil && errOut != nil {
 		// non-fatal in read-only containers
 	}
+	ingressAlert := EvaluateSessionStartIngressPreflight(hookRoot)
 	ev, sErr := handshake.SynthesizeDynamicHandshake(targetDir)
 	if sErr != nil || ev == nil {
-		return ""
+		return ingressAlert
 	}
-	return formatHandshakeBanner(ev, hookRoot, hermeticDir == "" && !effContainer, effContainer, rootVersion)
+	banner := formatHandshakeBanner(ev, hookRoot, hermeticDir == "" && !effContainer, effContainer, rootVersion)
+	if ingressAlert != "" {
+		return ingressAlert + "\n\n" + banner
+	}
+	return banner
 }
 
 // FormatPlainHandshakeBanner renders a plain-text SessionStart handshake banner without update checks.

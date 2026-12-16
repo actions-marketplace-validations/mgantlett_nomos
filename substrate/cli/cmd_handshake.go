@@ -62,6 +62,10 @@ Just-In-Time (JIT) Phase Invariant Envelopes under indirect control.`,
 			}
 
 			renderHandshakeBanner(event, installed, hookRoot)
+			if alert := hookcmd.EvaluateSessionStartIngressPreflight(hookRoot); alert != "" {
+				fmt.Println()
+				fmt.Println(alert)
+			}
 			return nil
 		},
 	}
