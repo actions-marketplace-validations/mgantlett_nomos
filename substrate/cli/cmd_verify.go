@@ -307,7 +307,7 @@ func handleFailedVerificationReport(repoRoot, targetDir, activeTask string, allF
 			}
 		}
 		taskcmd.RecordFailedReportTraps(repoRoot, targetDir, trapKey, report)
-		prproof.RecordFailedReportShieldEvents(repoRoot, branchName, report)
+		prproof.RecordFailedReportShieldEvents(repoRoot, hookcmd.ResolveTaskShieldBranch(branchName, activeTask), report)
 	}
 	for _, res := range report.GateResults {
 		if !res.Passed && res.GateName == "Plane Separation Invariant" {

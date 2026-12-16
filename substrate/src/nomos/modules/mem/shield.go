@@ -23,19 +23,39 @@ const (
 	ShieldCategoryStructuralRatchet = "structural_ratchet"
 	// ShieldCategoryStopGuard marks blocked premature agent turns with unverified edits.
 	ShieldCategoryStopGuard = "stop_guard"
-	// ShieldCategoryVerifiedCommit marks a completed verified commit checkpoint.
+	// ShieldCategoryVerifiedCommit marks a completed verified commit or worktree sync checkpoint.
 	ShieldCategoryVerifiedCommit = "verified_commit"
+	// ShieldCategoryMnemeDeflection marks a clean first-pass verification after recalled Mneme pitfalls.
+	ShieldCategoryMnemeDeflection = "mneme_deflection"
 )
 
-// ShieldSummary aggregates repo-scoped Branch Guard and verification catches for checkpoint visibility (#ShieldSummary).
+// ShieldSummary aggregates repo-scoped Branch Guard, worktree, and verification catches for checkpoint visibility (#ShieldSummary).
 type ShieldSummary struct {
-	RepoID           string         `json:"repo_id"`
-	ShortcutsBlocked int            `json:"shortcuts_blocked"`
-	BlockedLast7Days int            `json:"blocked_last_7_days"`
-	CategoryCounts   map[string]int `json:"category_counts,omitempty"`
-	VerifiedCommits  int            `json:"verified_commits"`
-	DistilledLessons int            `json:"distilled_lessons"`
-	LastEventAt      string         `json:"last_event_at,omitempty"`
+	RepoID            string         `json:"repo_id"`
+	ShortcutsBlocked  int            `json:"shortcuts_blocked"`
+	BlockedLast7Days  int            `json:"blocked_last_7_days"`
+	BlockedLast30Days int            `json:"blocked_last_30_days"`
+	MnemeDeflections  int            `json:"mneme_deflections"`
+	CategoryCounts    map[string]int `json:"category_counts,omitempty"`
+	VerifiedCommits   int            `json:"verified_commits"`
+	DistilledLessons  int            `json:"distilled_lessons"`
+	LastEventAt       string         `json:"last_event_at,omitempty"`
+}
+
+// ClassifyGateShieldCategory maps a failing verification gate name to its canonical shield_events category (#ShieldSummary).
+func ClassifyGateShieldCategory(gateName string) string {
+	lower := strings.ToLower(strings.TrimSpace(gateName))
+	for _, token := range []string{"shim", "test", "tdd", "mutation"} {
+		if strings.Contains(lower, token) {
+			return ShieldCategoryAntiCheat
+		}
+	}
+	for _, token := range []string{"security", "secret", "forbidden", "boundary", "dependency"} {
+		if strings.Contains(lower, token) {
+			return ShieldCategorySecurityAirlock
+		}
+	}
+	return ShieldCategoryStructuralRatchet
 }
 
 func resolveShieldRepoID(repoRoot string) string {
@@ -120,8 +140,10 @@ func (s *Store) QueryShieldSummary(repoID string) (*ShieldSummary, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cutoff7d := time.Now().UTC().AddDate(0, 0, -7).Format(time.RFC3339Nano)
-	if err := s.aggregateShieldEventRows(cleanRepo, cutoff7d, sum); err != nil {
+	now := time.Now().UTC()
+	cutoff7d := now.AddDate(0, 0, -7).Format(time.RFC3339Nano)
+	cutoff30d := now.AddDate(0, 0, -30).Format(time.RFC3339Nano)
+	if err := s.aggregateShieldEventRows(cleanRepo, cutoff7d, cutoff30d, sum); err != nil {
 		return nil, err
 	}
 	if count, err := s.countActiveDistilledLessonsLocked(cleanRepo); err == nil {
@@ -130,7 +152,7 @@ func (s *Store) QueryShieldSummary(repoID string) (*ShieldSummary, error) {
 	return sum, nil
 }
 
-func (s *Store) aggregateShieldEventRows(repoID, cutoff7d string, sum *ShieldSummary) error {
+func (s *Store) aggregateShieldEventRows(repoID, cutoff7d, cutoff30d string, sum *ShieldSummary) error {
 	rows, err := s.db.Query(
 		`SELECT category, created_at FROM shield_events WHERE repo_id = ? ORDER BY id ASC`,
 		repoID,
@@ -155,10 +177,17 @@ func (s *Store) aggregateShieldEventRows(repoID, cutoff7d string, sum *ShieldSum
 			sum.VerifiedCommits++
 			continue
 		}
+		if cat == ShieldCategoryMnemeDeflection {
+			sum.MnemeDeflections++
+			continue
+		}
 		sum.ShortcutsBlocked++
 		cats[cat]++
 		if createdAt >= cutoff7d {
 			sum.BlockedLast7Days++
+		}
+		if createdAt >= cutoff30d {
+			sum.BlockedLast30Days++
 		}
 	}
 	if len(cats) > 0 {
@@ -215,8 +244,8 @@ func (s *Store) QueryBranchShieldCatches(repoID, branch string) (int, error) {
 
 	var catches int
 	err = s.db.QueryRow(
-		`SELECT COUNT(*) FROM shield_events WHERE repo_id = ? AND branch = ? AND category != ? AND id > ?`,
-		cleanRepo, cleanBranch, ShieldCategoryVerifiedCommit, lastCommitID,
+		`SELECT COUNT(*) FROM shield_events WHERE repo_id = ? AND branch = ? AND category NOT IN (?, ?) AND id > ?`,
+		cleanRepo, cleanBranch, ShieldCategoryVerifiedCommit, ShieldCategoryMnemeDeflection, lastCommitID,
 	).Scan(&catches)
 	return catches, err
 }

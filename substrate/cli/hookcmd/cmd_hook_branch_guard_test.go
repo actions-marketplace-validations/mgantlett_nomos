@@ -186,4 +186,10 @@ func TestResolveBranchGuardContext_FastPathAndGitfileWorktree(t *testing.T) {
 	if !wtIsBranch || wtBranch != "feat/fast-head" {
 		t.Fatalf("expected gitfile branch feat/fast-head, got branch=%q isBranch=%v", wtBranch, wtIsBranch)
 	}
+	if got := hookcmd.ResolveTaskShieldBranch("", "SUB-4651"); got != "feature/SUB-4651" {
+		t.Fatalf("expected feature/SUB-4651, got %q", got)
+	}
+	if got := hookcmd.ResolveTaskShieldBranch("feat/custom", "SUB-4651"); got != "feat/custom" {
+		t.Fatalf("expected feat/custom, got %q", got)
+	}
 }

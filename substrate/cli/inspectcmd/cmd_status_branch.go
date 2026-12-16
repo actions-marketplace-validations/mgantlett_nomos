@@ -42,6 +42,9 @@ func enrichBranchGuardStatus(r *StatusReport, repoRoot string, isWorktree bool) 
 	mode := cfg.Governance.Boundary.EffectiveIsolationMode()
 	r.IsolationMode = mode
 	r.StrictMode = cfg.Governance.QualityGates.StrictMode
+	if sum, sErr := mem.QueryShieldSummary(repoRoot); sErr == nil && sum != nil {
+		r.Shield = sum
+	}
 	if mode != config.IsolationModeBranch || isWorktree {
 		return
 	}
@@ -52,9 +55,6 @@ func enrichBranchGuardStatus(r *StatusReport, repoRoot string, isWorktree bool) 
 		fileContainsToken(filepath.Join(repoRoot, ".gitlab-ci.yml"), "nomos verify")
 	if manifest, mErr := xray.LoadBaselineManifest(repoRoot); mErr == nil && manifest != nil {
 		r.HasBaseline, r.BaselineScore, r.BaselineGrade = true, manifest.HangoverScore, manifest.Grade
-	}
-	if sum, sErr := mem.QueryShieldSummary(repoRoot); sErr == nil && sum != nil {
-		r.Shield = sum
 	}
 	r.GraduationRung, r.GraduationName, r.NextActions = computeBranchGraduation(r, cfg.DefaultBranch)
 }
@@ -206,11 +206,18 @@ func formatShieldScoreLine(sum *mem.ShieldSummary) string {
 		}
 	}
 	blocked := fmt.Sprintf("%s shortcut(s) blocked", tui.UiBoldValueStyle.Render(fmt.Sprintf("%d", sum.ShortcutsBlocked)))
+	if sum.BlockedLast30Days > 0 && sum.BlockedLast30Days != sum.ShortcutsBlocked {
+		parts = append(parts, fmt.Sprintf("%d in 30d", sum.BlockedLast30Days))
+	}
 	if len(parts) > 0 {
 		blocked += " " + tui.UiMutedStyle.Render("("+strings.Join(parts, ", ")+")")
 	}
-	return fmt.Sprintf("%s · %s verified commit(s) · %s lesson(s)",
+	line := fmt.Sprintf("%s · %s verified commit(s) · %s lesson(s)",
 		blocked, tui.UiSuccessStyle.Render(fmt.Sprintf("%d", sum.VerifiedCommits)), tui.UiSubstrateStyle.Render(fmt.Sprintf("%d", sum.DistilledLessons)))
+	if sum.MnemeDeflections > 0 {
+		line += fmt.Sprintf(" · %s deflection(s)", tui.UiSuccessStyle.Render(fmt.Sprintf("%d", sum.MnemeDeflections)))
+	}
+	return line
 }
 
 func formatGraduationLadder(currentRung int) string {

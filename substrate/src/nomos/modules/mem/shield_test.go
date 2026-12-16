@@ -81,3 +81,41 @@ func TestShieldEvents_RecordSummaryAndBranchWatermark(t *testing.T) {
 		t.Fatalf("TC-SHIELD-01: repoB isolation failed: %+v", sumB)
 	}
 }
+
+// @verifies TC-SHIELD-02
+// @verifies TC-SHIELD-03
+// @verifies TC-SHIELD-04
+func TestShieldEvents_30DayWindowDeflectionsAndClassifier(t *testing.T) {
+	homeDir := t.TempDir()
+	dbPath := filepath.Join(homeDir, "mneme.db")
+	t.Setenv("NOMOS_HOME", homeDir)
+	t.Setenv("NOMOS_MNEME_DB_PATH", dbPath)
+
+	repoDir := filepath.Join(t.TempDir(), "gamma-app")
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+
+	RecordShieldEvent(repoDir, ClassifyGateShieldCategory("Anti-Shim Gate"), "Anti-Shim Gate", "feature/SUB-9", "stub")
+	RecordShieldEvent(repoDir, ClassifyGateShieldCategory("Security Airlock"), "Security Airlock", "feature/SUB-9", "secret")
+	RecordShieldEvent(repoDir, ClassifyGateShieldCategory("Cognitive Complexity"), "Cognitive Complexity", "feature/SUB-9", "debt")
+	RecordShieldEvent(repoDir, ShieldCategoryMnemeDeflection, "MnemeRecall", "feature/SUB-9", "pkg/core")
+
+	if got := QueryBranchShieldCatches(repoDir, "feature/SUB-9"); got != 3 {
+		t.Fatalf("TC-SHIELD-03: expected 3 branch catches excluding mneme_deflection, got %d", got)
+	}
+
+	sum, err := QueryShieldSummary(repoDir)
+	if err != nil {
+		t.Fatalf("QueryShieldSummary: %v", err)
+	}
+	if sum.ShortcutsBlocked != 3 || sum.BlockedLast7Days != 3 || sum.BlockedLast30Days != 3 {
+		t.Fatalf("TC-SHIELD-02: expected 3 lifetime/7d/30d catches, got %+v", sum)
+	}
+	if sum.MnemeDeflections != 1 {
+		t.Fatalf("TC-SHIELD-04: expected 1 Mneme deflection, got %+v", sum)
+	}
+	if sum.CategoryCounts[ShieldCategoryAntiCheat] != 1 || sum.CategoryCounts[ShieldCategorySecurityAirlock] != 1 || sum.CategoryCounts[ShieldCategoryStructuralRatchet] != 1 {
+		t.Fatalf("unexpected classified categories: %+v", sum.CategoryCounts)
+	}
+}

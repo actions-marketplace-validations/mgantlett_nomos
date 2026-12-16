@@ -38,13 +38,13 @@ func TestWriteJSONOrTextAndSarif(t *testing.T) {
 }
 
 func TestClassifyVerifyShieldCategory(t *testing.T) {
-	if got := classifyVerifyShieldCategory("TDD Test Pair Invariant"); got != mem.ShieldCategoryAntiCheat {
+	if got := mem.ClassifyGateShieldCategory("TDD Test Pair Invariant"); got != mem.ShieldCategoryAntiCheat {
 		t.Fatalf("expected anti-cheat, got %s", got)
 	}
-	if got := classifyVerifyShieldCategory("Secret Airlock Invariant"); got != mem.ShieldCategorySecurityAirlock {
+	if got := mem.ClassifyGateShieldCategory("Secret Airlock Invariant"); got != mem.ShieldCategorySecurityAirlock {
 		t.Fatalf("expected security airlock, got %s", got)
 	}
-	if got := classifyVerifyShieldCategory("Cognitive Debt Budget"); got != mem.ShieldCategoryStructuralRatchet {
+	if got := mem.ClassifyGateShieldCategory("Cognitive Debt Budget"); got != mem.ShieldCategoryStructuralRatchet {
 		t.Fatalf("expected structural ratchet, got %s", got)
 	}
 	RecordFailedReportShieldEvents("", "", nil)

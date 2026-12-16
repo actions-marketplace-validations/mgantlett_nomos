@@ -14,6 +14,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/xray"
 )
 
@@ -46,6 +47,7 @@ func BuildPRProofReceipt(targetDir string, posture GatePostureSummary, opts PRPr
 
 	intentBrief := BuildArchitecturalIntentBrief(absTarget, baseRef, posture.PipelinePass && debtDelta.DeltaScore <= 0)
 	deletionAudit := buildTestDeletionAudit(absTarget, baseRef)
+	preReviewCatches := resolvePRPreReviewCatches(absTarget)
 	receipt := &PRProofReceipt{
 		SchemaVersion:     PRProofSchemaVersion,
 		ProjectName:       projectName,
@@ -58,10 +60,27 @@ func BuildPRProofReceipt(targetDir string, posture GatePostureSummary, opts PRPr
 		IntentBrief:       intentBrief,
 		TestDeletionAudit: deletionAudit,
 		MutationReport:    mutRep,
+		PreReviewCatches:  preReviewCatches,
 		Passed:            posture.PipelinePass && mutPassed && planeSummary != "cross-plane" && (deletionAudit == nil || !deletionAudit.ApprovalRequired),
 	}
 	receipt.ReceiptSHA256 = computeReceiptSHA256(receipt)
 	return receipt, nil
+}
+
+func resolvePRPreReviewCatches(absTarget string) int {
+	out, err := workspace.RunSafeGit(absTarget, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return 0
+	}
+	branch := strings.TrimSpace(string(out))
+	if branch == "" || branch == "HEAD" {
+		return 0
+	}
+	repoRoot := absTarget
+	if found, fErr := workspace.FindRepoRoot(absTarget); fErr == nil && strings.TrimSpace(found) != "" {
+		repoRoot = found
+	}
+	return mem.QueryBranchShieldCatches(repoRoot, branch)
 }
 
 func resolveProjectGovernance(absTarget string) (string, []string, []string) {
@@ -236,6 +255,10 @@ func FormatPRProofMarkdown(receipt *PRProofReceipt) string {
 		fmt.Fprintf(&b, "| **Diff Micro-Mutation** | `%.1f%%` killed (`%d/%d` mutants, `%d` survived) |\n",
 			receipt.MutationReport.KillScorePct, receipt.MutationReport.MutantsKilled,
 			receipt.MutationReport.MutantsTotal, receipt.MutationReport.MutantsSurvived)
+	}
+	if receipt.PreReviewCatches > 0 {
+		fmt.Fprintf(&b, "| **Pre-Review Catches** | `%d` agent shortcut(s) intercepted and repaired prior to review |\n",
+			receipt.PreReviewCatches)
 	}
 	b.WriteString(formatTestDeletionTableRow(receipt.TestDeletionAudit))
 	fmt.Fprintf(&b, "| **Receipt SHA-256** | `%s` |\n", receipt.ReceiptSHA256)

@@ -342,6 +342,7 @@ func distillAndMaintainOnSyncContent(repoRoot, wtPath, key, wtContent string, to
 	if patterns, pErr := mem.DistillVerifiedPattern(repoRoot, key, wtContent, touchedFiles); pErr == nil && patterns > 0 {
 		fmt.Printf("🧠 Nomos Learn: distilled %d verified structural pattern(s) into local Mneme\n", patterns)
 	}
+	mem.RecordShieldEvent(repoRoot, mem.ShieldCategoryVerifiedCommit, "task-sync", hookcmd.ResolveTaskShieldBranch("", key), key)
 	runAutomaticSubstrateMaintenance(repoRoot, true)
 }
 

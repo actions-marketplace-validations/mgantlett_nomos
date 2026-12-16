@@ -334,11 +334,42 @@ func emitPostCommitShieldReceipt(out io.Writer, branch string, branchCatches, di
 	}
 }
 
-func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason string) {
-	if p == nil || hermeticDir != "" {
+// ResolveTaskShieldBranch returns branch when set, or falls back to feature/<taskKey> for worktree shield attribution.
+// @intent mneme_memory_spec.md #ShieldSummary
+func ResolveTaskShieldBranch(branch, taskKey string) string {
+	if clean := strings.TrimSpace(branch); clean != "" {
+		return clean
+	}
+	if cleanKey := strings.TrimSpace(taskKey); cleanKey != "" {
+		return "feature/" + cleanKey
+	}
+	return ""
+}
+
+func recordMnemePitfallDeflection(wsRoot string, tr *HookSessionTrace) {
+	if tr == nil || tr.DeflectionRecorded || len(tr.RecalledPitfallDirs) == 0 {
 		return
 	}
-	baseCwd := shellguard.ResolveWorkspaceDir(p, "")
+	repoRoot := findRepoRootFast(wsRoot)
+	if repoRoot == "" {
+		return
+	}
+	branch := resolveCurrentGitBranchFast(wsRoot)
+	if branch == "" || branch == "HEAD" {
+		return
+	}
+	if mem.QueryBranchShieldCatches(repoRoot, branch) > 0 {
+		return
+	}
+	mem.RecordShieldEvent(repoRoot, mem.ShieldCategoryMnemeDeflection, "MnemeRecall", branch, strings.Join(tr.RecalledPitfallDirs, ","))
+	tr.DeflectionRecorded = true
+}
+
+func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason string) {
+	if p == nil {
+		return
+	}
+	baseCwd := shellguard.ResolveWorkspaceDir(p, hermeticDir)
 	repoRoot := findRepoRootFast(baseCwd)
 	if repoRoot == "" && p.TargetFile != "" {
 		repoRoot = findRepoRootFast(filepath.Dir(shellguard.NormalizeCanonicalPath(p.TargetFile, baseCwd)))
@@ -346,9 +377,13 @@ func recordPreToolShieldDeny(p *shellguard.HookPayload, hermeticDir, reason stri
 	if repoRoot == "" {
 		return
 	}
+	branchDir := repoRoot
+	if strings.TrimSpace(hermeticDir) != "" {
+		branchDir = hermeticDir
+	}
 	cat, gate := mem.ShieldCategorySecurityAirlock, "PreToolGuard"
-	if hasAnySubstring(strings.ToLower(reason), "branch guard", "protected branch", "trunk") {
+	if hasAnySubstring(strings.ToLower(reason), "branch guard", "protected branch", "trunk", "worktree boundary") {
 		cat, gate = mem.ShieldCategoryTrunkGuard, "BranchGuard"
 	}
-	mem.RecordShieldEvent(repoRoot, cat, gate, resolveCurrentGitBranchFast(repoRoot), reason)
+	mem.RecordShieldEvent(repoRoot, cat, gate, resolveCurrentGitBranchFast(branchDir), reason)
 }

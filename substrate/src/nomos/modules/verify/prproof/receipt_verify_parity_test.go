@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/pkg/receipt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/mem"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/prproof"
 )
 
@@ -67,5 +70,43 @@ func TestBuildPRProofReceipt_MatchesPkgReceiptVerifyParity(t *testing.T) {
 		if verified.ReceiptSHA256 != built.ReceiptSHA256 || !verified.Verified {
 			t.Fatalf("%s SHA mismatch: got %+v want %s", name, verified, built.ReceiptSHA256)
 		}
+	}
+}
+
+// @verifies TC-PR-06
+func TestBuildPRProofReceipt_PreReviewCatchesAndVerifyParity(t *testing.T) {
+	t.Setenv("NOMOS_HOME", t.TempDir())
+	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(t.TempDir(), constants.FileMnemeDB))
+
+	repoDir := workspace.InitHermeticGitRepo(t)
+	if out, err := workspace.SafeGitCommand(repoDir, "checkout", "-b", "feature/SUB-77").CombinedOutput(); err != nil {
+		t.Fatalf("checkout feature branch: %v (%s)", err, string(out))
+	}
+	mem.RecordShieldEvent(repoDir, mem.ShieldCategoryAntiCheat, "AntiShimGate", "feature/SUB-77", "blocked stub")
+	mem.RecordShieldEvent(repoDir, mem.ShieldCategoryStructuralRatchet, "ComplexityGate", "feature/SUB-77", "complexity")
+
+	built, err := prproof.BuildPRProofReceipt(repoDir, prproof.GatePostureSummary{
+		GatesPassed: 58, GatesTotal: 58, PipelinePass: true,
+	}, prproof.PRProofOptions{BaseRef: "HEAD"})
+	if err != nil {
+		t.Fatalf("BuildPRProofReceipt failed: %v", err)
+	}
+	if built.PreReviewCatches != 2 {
+		t.Fatalf("TC-PR-06: expected PreReviewCatches=2, got %d", built.PreReviewCatches)
+	}
+	md := prproof.FormatPRProofMarkdown(built)
+	if !strings.Contains(md, "Pre-Review Catches") || !strings.Contains(md, "`2` agent shortcut(s) intercepted and repaired prior to review") {
+		t.Fatalf("TC-PR-06: expected Pre-Review Catches row in Markdown, got:\n%s", md)
+	}
+	raw, err := json.Marshal(built)
+	if err != nil {
+		t.Fatalf("marshal receipt: %v", err)
+	}
+	verified, vErr := receipt.Verify(raw, receipt.ReceiptVerifyOptions{
+		ExpectCommit:  built.HeadCommit,
+		ExpectProject: built.ProjectName,
+	})
+	if vErr != nil || !verified.Verified || verified.ReceiptSHA256 != built.ReceiptSHA256 {
+		t.Fatalf("TC-PR-06: receipt.Verify parity failed: err=%v verified=%+v", vErr, verified)
 	}
 }

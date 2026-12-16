@@ -135,22 +135,7 @@ func RecordFailedReportShieldEvents(repoRoot, branch string, report *verify.Pipe
 	}
 	for _, res := range report.GateResults {
 		if !res.Passed {
-			mem.RecordShieldEvent(repoRoot, classifyVerifyShieldCategory(res.GateName), res.GateName, branch, res.Message)
+			mem.RecordShieldEvent(repoRoot, mem.ClassifyGateShieldCategory(res.GateName), res.GateName, branch, res.Message)
 		}
 	}
-}
-
-func classifyVerifyShieldCategory(gateName string) string {
-	lower := strings.ToLower(gateName)
-	for _, k := range []string{"shim", "test", "tdd", "mutation"} {
-		if strings.Contains(lower, k) {
-			return mem.ShieldCategoryAntiCheat
-		}
-	}
-	for _, k := range []string{"security", "secret", "forbidden", "boundary", "dependency"} {
-		if strings.Contains(lower, k) {
-			return mem.ShieldCategorySecurityAirlock
-		}
-	}
-	return mem.ShieldCategoryStructuralRatchet
 }

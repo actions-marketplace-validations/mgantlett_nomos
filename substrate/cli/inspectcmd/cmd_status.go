@@ -244,6 +244,9 @@ func renderStatusReport(out io.Writer, r *StatusReport) {
 		formatLedgerCount(r.ActiveTasks, "substrate"), sep,
 		formatLedgerCount(r.PendingTasks, "value"), sep,
 		formatLedgerCount(r.WavefrontCount, "success"))))
+	if r.Shield != nil {
+		fmt.Fprintln(out, tui.KvLine("Shield Score", 15, formatShieldScoreLine(r.Shield)))
+	}
 	syncStatus := fmt.Sprintf("%s %s", tui.UiSuccessStyle.Render("✓"), tui.UiValueStyle.Render("Synced with origin"))
 	if r.RemoteAheadCount > 0 {
 		syncStatus = fmt.Sprintf("%s  %s",
