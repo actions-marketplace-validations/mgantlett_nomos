@@ -271,6 +271,8 @@ type ReleaseNotePayload struct {
 	CapBACTokenID       string            `json:"capbac_token_id"`
 	SessionID           string            `json:"session_id,omitempty"`
 	HookTrace           *ReleaseHookTrace `json:"hook_trace,omitempty"`
+	PreTrunkCatches     int               `json:"pre_trunk_catches,omitempty"`
+	MnemeDeflections    int               `json:"mneme_deflections,omitempty"`
 	SpecDigests         map[string]string `json:"spec_digests,omitempty"`
 	WalkthroughContent  string            `json:"walkthrough_content"`
 	SHA256Receipt       string            `json:"sha256_receipt"`
@@ -355,7 +357,7 @@ type UpdateCheckCache struct {
 ## 4. CLI Command Taxonomy & Invocation Semantics
 
 ### 4.1 `nomos status`
-* **Syntax**: `nomos status [-A|--all-projects] [--json]`
+* **Syntax**: `nomos status [-A|--all-projects] [--json] [--badge] [--badge-svg]`
 * **Semantics**: Emits a mode-aware Lipgloss dashboard or JSON payload scoped to the active `project` (or all projects with `-A, --all-projects`). Under `worktree` isolation, reports phase, task card, worktree, token budget, DB status, task counts, and DAG wavefront candidates. Under `branch` isolation, renders the Branch Guard card with mode, active branch, hook health, and the Shield Scorecard. The Branch Guard card also displays a 4-rung Graduation Ladder (`Stealth` -> `Branch Guard` -> `CI` -> `Strict/Worktrees`). Readiness nudges suggest `--ci` after `>= 3` verified commits and `--strict` when `HangoverScore == 0` or Grade A.
 
 ### 4.2 `nomos task create` & `nomos task batch`
@@ -507,6 +509,7 @@ type UpdateCheckCache struct {
 | `TC-SYNC-025` | Law 1 & Law 2 (Inline 1-Turn Sync) | `nomos task sync SUB-99 -m "<summary>"` vs `-m` + `-F` | Merges and seals receipt in 1 call; rejects `-m` with `-F` |
 | `TC-SYNC-026` | Law 4 & Law 6 (Configured Go Build Tags) | `nomos.yaml` sets `go_build_tags` before `RecompileSubstrateBinary` and `post-sync.sh` | Compiles with `-tags`; exports `NOMOS_RECOMPILED_TARGETS` and `NOMOS_RECOMPILED_BUILD_TAGS` |
 | `TC-SYNC-027` | Law 2 & Law 7 (Atomic Coupled Pair Sync) | `nomos task sync --pair INT-99 SUB-99 -m "<summary>"` | Enforces per-branch plane purity, verifies union tree, lands two plane-pure commits atomically |
+| `TC-SYNC-028` | Law 2 & Law 4 (Portable Shield Release Provenance) | `nomos task sync` after worktree catches + `nomos verify --pr` | Seals `pre_trunk_catches` in Git Notes; CI PR proof reconstructs catches offline |
 | `TC-SCH-01` | Law 4 (Intent Schema Type) | `TaskRecord{Key: "INT-101", Plane: "intent", SchemaType: "intent"}` | Validates intent plane schema binding cleanly |
 | `TC-SCH-02` | Law 4 (Substrate Schema Type) | `TaskRecord{Key: "SUB-101", Plane: "substrate", SchemaType: "substrate"}` | Validates substrate plane schema binding cleanly |
 | `TC-SCH-03` | Law 7 (Plane-Key Mismatch) | `TaskRecord{Key: "INT-101", Plane: "substrate"}` | Rejects cross-plane key/plane mismatch (`ERR_VALIDATION_FAILED`) |
@@ -548,12 +551,14 @@ type UpdateCheckCache struct {
 | `TC-STATUS-BG-01` | Law 4 & Law 6 (Branch-Guard Status & Shield Scorecard) | `nomos status [--json]` under `isolation_mode: "branch"` | Renders Shield Scorecard, hooks, and 4-rung graduation ladder cleanly |
 | `TC-STATUS-BG-02` | Law 1 & Law 2 (Post-Commit Shield Receipt Quietness) | `nomos hook post-commit` across first, catch, and clean commits | Prints receipt on first, catch, or distill commit; silent otherwise |
 | `TC-STATUS-BG-03` | Law 4 & Law 6 (Zero-Init Status & Task Remedy) | `nomos status` and `nomos task` without `nomos.yaml` | Renders Zero-Init card without ledger fields; prints `--worktrees` Remedy on task help |
+| `TC-STATUS-BG-04` | Law 4 & Law 6 (Shield Effectiveness Badges) | `nomos status --badge` and `nomos status --badge-svg` | Emits deterministic Shield Markdown or SVG badge; rejects combined output flags |
 | `TC-HELP-01` | Law 6 (Two-Tier Root Help) | `nomos --help` vs `nomos --help-agent` | Default help shows 5 groups with `mcp`; `--help-agent` reveals internal RPCs |
 | `TC-CI-01` | Law 5 & Law 6 (Offline CI & Action) | `nomos init --ci`, `--ci --local`, and root `action.yml` | Writes CI configs, rejects `--ci --local`, and bootstraps static binary + baseline PR proofs |
 | `TC-SARIF-01` | Law 2 & Law 4 (OASIS SARIF 2.1.0 Output) | `nomos xray --sarif` and `nomos verify --sarif` | Emits valid SARIF 2.1.0 JSON with driver rules and locations |
 | `TC-MCP-01` | Law 1 & Law 6 (Read-Only MCP Server) | `nomos mcp` JSON-RPC 2.0 stdio | Serves `initialize`, `tools/list`, read tools; rejects mutating calls |
 | `TC-MCP-02` | Law 4 & Law 6 (MCP Discovery & `prompts/*`) | `nomos mcp` `2026-07-28` `server/discover`, `resources/*`, and `prompts/*` | Negotiates `2026-07-28`, `server/discover`, `-32022` `_meta` checks, resources, `prompts/*`, and capabilities |
 | `TC-MCP-03` | Law 1 & Law 4 (MCP Skill & Fullscreen MCP App) | `nomos mcp` `resources/read` on `nomos://skill` and `ui://nomos/xray` | Serves Markdown skill, `text/html;profile=mcp-app` X-Ray app, and `_meta.ui.resourceUri` read-only |
+| `TC-MCP-04` | Law 4 & Law 6 (MCP Shield Resource & Schema) | `nomos mcp` `resources/read` on `nomos://shield` and `tools/list` | Returns repo `ShieldSummary` JSON and declares `shield` in `nomos_status` schema |
 | `TC-XRAY-03` | Law 2 & Law 3 (Read-Only CLI X-Ray) | `nomos xray --json` and `nomos xray --markdown` on uninitialized directory | Emits structured `XrayReport` and Markdown card with zero filesystem or ledger writes |
 | `TC-BG-07` | Law 1 & Law 2 (Post-Commit Mneme Distill) | `nomos hook post-commit` after `nomos verify` trap fix on `feat/auth` | Distills `BRANCH-*` trap-to-fix pitfall into `mneme.db` and clears branch trace |
 | `TC-REL-001` | Law 4 (SPDX Apache-2.0 License) | `LICENSE` audit in `legal_release_contract_test.go` | Verifies verbatim SPDX Apache-2.0 text and appendix |
