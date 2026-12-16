@@ -41,6 +41,14 @@ func assertClaudeAndVSCodeRoundTrips(t *testing.T) {
 	if err := EncodePostToolAdvisory(&b, vscode, "warn"); err != nil || !strings.Contains(b.String(), `"hookEventName":"PostToolUse"`) {
 		t.Fatalf("unexpected vscode post-tool out: %s (%v)", b.String(), err)
 	}
+	copilot := ParseHookPayload([]byte(`{"hook_event_name":"PostToolUse","session_id":"c1","tool_name":"Write","tool_input":{"path":"app.py","file_text":"print(1)"},"tool_result":{"result_type":"success","text_result_for_llm":"Verification Failed"}}`))
+	if !copilot.IsClaudeEvent || copilot.TargetFile != "app.py" || copilot.WrittenContent != "print(1)" || copilot.ToolResponseText != "Verification Failed" {
+		t.Fatalf("unexpected copilot cli payload: %+v", copilot)
+	}
+	copilotEdit := ParseHookPayload([]byte(`{"hook_event_name":"PreToolUse","session_id":"c1","tool_name":"Edit","tool_input":{"path":"app.py","old_str":"1","new_str":"2"}}`))
+	if copilotEdit.TargetFile != "app.py" || copilotEdit.WrittenContent != "2" {
+		t.Fatalf("unexpected copilot cli edit payload: %+v", copilotEdit)
+	}
 }
 
 func assertGeminiCursorAntigravityRoundTrips(t *testing.T) {

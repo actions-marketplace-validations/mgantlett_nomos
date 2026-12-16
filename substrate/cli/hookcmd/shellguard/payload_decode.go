@@ -87,7 +87,7 @@ func populateToolTargetFields(p *HookPayload, m map[string]any, containers []map
 	p.TargetFiles = collectAllTargetFiles(containers, patchBody, p.TargetFile)
 	p.TargetURL = lookupInMaps(containers, "url", "URL", "uri")
 	p.WrittenContent = FirstNonEmpty(
-		lookupInMaps(containers, "Content", "Replacement", "content", "new_string", "patchText"),
+		lookupInMaps(containers, "Content", "Replacement", "content", "new_string", "new_str", "file_text", "patchText"),
 		patchBody,
 		extractEditsSliceContent(m),
 	)
@@ -269,7 +269,7 @@ func collectAllTargetFiles(containers []map[string]any, patch, primary string) [
 }
 
 func extractToolResponseText(m map[string]any) string {
-	for _, key := range []string{"tool_response", "toolResponse", "toolResult"} {
+	for _, key := range []string{"tool_response", "toolResponse", "toolResult", "tool_result"} {
 		raw, ok := m[key]
 		if !ok || raw == nil {
 			continue
@@ -288,7 +288,7 @@ func extractToolResponseText(m map[string]any) string {
 
 func joinResponseSubfields(sub map[string]any) string {
 	var parts []string
-	for _, k := range []string{"stderr", "error", "output", "stdout", "llmContent", "returnDisplay"} {
+	for _, k := range []string{"stderr", "error", "output", "stdout", "llmContent", "returnDisplay", "text_result_for_llm"} {
 		if v := strField(sub, k); v != "" {
 			parts = append(parts, v)
 		}
