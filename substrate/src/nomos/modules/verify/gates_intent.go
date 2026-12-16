@@ -226,6 +226,9 @@ func checkWorktreeGovernanceDowngrade(ctx *vscope.VerifyContext, wtCfg *config.E
 	if customIssue := customgate.CheckWorktreeCustomPolicyDowngrade(trunkCfg, wtCfg); customIssue != "" {
 		return customIssue
 	}
+	if depIssue := impact.CheckDependencyPolicyDowngrade(trunkCfg, wtCfg); depIssue != "" {
+		return depIssue
+	}
 	return impact.CheckArchitectureBoundariesDowngrade(trunkCfg, wtCfg)
 }
 

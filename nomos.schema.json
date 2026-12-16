@@ -113,6 +113,45 @@
               ],
               "default": "host_deny"
             },
+            "dependency_policy": {
+              "description": "Offline zero-LLM manifest diff budgets, version-pinning hygiene, slopsquatting defense, and SPDX license allowlists.",
+              "type": "object",
+              "properties": {
+                "allowed_licenses": {
+                  "description": "Explicit SPDX license identifier allowlist enforced offline against workspace and vendored dependency manifests.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "guard_slopsquatting": {
+                  "description": "Reject net-new dependencies with edit-distance-1 typosquatting against canonical ecosystem packages, Unicode homoglyphs, or placeholder domains (default: true when dependency_policy is set).",
+                  "type": "boolean"
+                },
+                "max_lockfile_churn": {
+                  "description": "Maximum added or modified lockfile lines permitted in a single diff across Go, Node, Python, and Rust lockfiles.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "max_new_dependencies": {
+                  "description": "Maximum net-new direct dependencies permitted in a single diff (0 blocks new additions while permitting existing version updates).",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "require_pinned": {
+                  "description": "Reject wildcard (*, latest, main, HEAD), bare unpinned specifiers, and unhashed mutable VCS/HTTP/local dependency URLs.",
+                  "type": "boolean"
+                },
+                "trusted_packages": {
+                  "description": "Explicit allowlist of legitimate package names exempted from edit-distance slopsquatting heuristics.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "egress_mode": {
               "description": "Outbound agent HTTP/HTTPS egress policy on PreToolUse: standard (default), offline, or allowlist.",
               "type": "string",
