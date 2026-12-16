@@ -187,12 +187,23 @@ type CustomGateConfig struct {
 	Remedy         string   `yaml:"remedy,omitempty" json:"remedy,omitempty"`
 }
 
+// PolyglotPresetRule configures a zero-LLM cross-language Law 4 boundary parity preset (#PolyglotPresetRule).
+type PolyglotPresetRule struct {
+	Name         string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Preset       string   `yaml:"preset" json:"preset"`
+	Sources      []string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Consumers    []string `yaml:"consumers,omitempty" json:"consumers,omitempty"`
+	RoutePrefix  string   `yaml:"route_prefix,omitempty" json:"route_prefix,omitempty"`
+	StrictFields bool     `yaml:"strict_fields,omitempty" json:"strict_fields,omitempty"`
+}
+
 // ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries (#ContractsBoundaryConfig).
 type ContractsBoundaryConfig struct {
-	Contracts   ContractsConfig `yaml:"contracts" json:"contracts"`
-	Membrane    *MembraneConfig `yaml:"membrane,omitempty" json:"membrane,omitempty"`
-	Infra       InfraConfig     `yaml:"infra" json:"infra"`
-	AutoPromote bool            `yaml:"auto_promote,omitempty" json:"auto_promote,omitempty"`
+	Contracts   ContractsConfig      `yaml:"contracts" json:"contracts"`
+	Membrane    *MembraneConfig      `yaml:"membrane,omitempty" json:"membrane,omitempty"`
+	Infra       InfraConfig          `yaml:"infra" json:"infra"`
+	Presets     []PolyglotPresetRule `yaml:"presets,omitempty" json:"presets,omitempty"`
+	AutoPromote bool                 `yaml:"auto_promote,omitempty" json:"auto_promote,omitempty"`
 }
 
 // MembraneConfig defines frontend-to-backend DTO boundary verification (#MembraneConfig).
@@ -333,6 +344,7 @@ Nomos enforces an asymmetric governance contract between human architects on tru
 3. **Tamper-Locked Custom Verification Gates (`governance.quality_gates.custom_gates`):** Declarative rules specify unique slug `id` (`^[a-z0-9][a-z0-9_-]*$`), optional `name`, required `command`, `scope_paths`, and `protected_paths`. Rules also accept `severity` (`"error"` or `"warn"`), `timeout_seconds` (`1..600`, default `60`), and optional `remedy`. Empty `custom_gates` keeps the canonical `58`-gate baseline unchanged. Configured gates run with `NOMOS_PLUGIN_PROTOCOL=1` and `NOMOS_REPO_ROOT` and parse optional JSON stdout (`passed`, `message`, `remedy`). Each gate emits `ProbeID: "custom:" + id`, write-locks `protected_paths` on `SUB-*` tasks via `PlaneSeparationGate`, and rejects worktree mutation in `ThresholdIntegrityGate`.
 4. **Plugin Allowlist and Subprocess Plugin Protocol v1 (`governance.boundary.allowed_plugins`):** Optional allowlist restricts `nomos-plugin-<name>` discovery to permitted names absent from `prohibited_commands`. `DiscoverPlugins` preserves Law 6 non-shadowing, symlink rejection, and world-writable rejection. Plugin invocations inject `NOMOS_PLUGIN_PROTOCOL=1`, `NOMOS_REPO_ROOT`, and `NOMOS_CONFIG_PATH` dynamically under Law 5. Plugins communicate outcomes via exit codes `0` (success), `1` (breach), and `2` (usage or config error). Worktree mutations widening or clearing `allowed_plugins` reject verification.
 5. **Offline Dependency Mass and Slopsquatting Gate (`governance.boundary.dependency_policy`):** Evaluates modified manifests (`go.mod`, `package.json`, `pyproject.toml`, `requirements*.txt`, `Cargo.toml`) and lockfiles offline with zero network calls. Enforces `max_new_dependencies` budgets, `max_lockfile_churn` ceilings, `require_pinned` specifier hygiene, `guard_slopsquatting` edit-distance and placeholder checks (exempting `trusted_packages`), and `allowed_licenses` SPDX allowlists. Worktree mutations removing or relaxing `dependency_policy` against trunk `main` reject verification.
+6. **Turnkey Polyglot Boundary Parity Presets (`governance.quality_gates.contracts.presets`):** Declarative `PolyglotPresetRule` entries verify same-repo OpenAPI (`openapi-consumer`) and SQL DDL (`sql-model`) boundaries. Entries also verify Protobuf (`protobuf-consumer`) and backend DTO structs (`backend-struct-consumer`) against TypeScript, Go, and Python consumers with zero LLM tokens. Each rule accepts optional `name`, `sources`, `consumers`, `route_prefix`, and `strict_fields`, with turnkey path discovery when omitted. `ContractParityGate` evaluates configured presets even when legacy `contracts.contracts.enabled` is false. Worktree mutations removing presets, changing preset kinds, relaxing `strict_fields`, or dropping `sources`/`consumers` against trunk `main` reject verification in `ConfigImmutabilityGate`.
 
 ---
 
@@ -371,13 +383,17 @@ Nomos enforces an asymmetric governance contract between human architects on tru
 | `TC-DEP-02` | `ScanDependencyPolicyViolations` | Unpinned wildcard/URL specifiers or lockfile churn exceeds ceiling | **FAIL** citing unpinned specifier or excessive lockfile churn |
 | `TC-DEP-03` | `ScanDependencyPolicyViolations` | Edit-distance-1 typosquat, homoglyph, or placeholder package vs `trusted_packages` | **FAIL** suggesting canonical package; **PASS** when allowlisted |
 | `TC-DEP-04` | `ScanDependencyPolicyViolations` & `ConfigImmutabilityGate` | Disallowed SPDX license or worktree relaxes `dependency_policy` | **FAIL** on disallowed license or worktree config downgrade |
+| `TC-PRESET-01` | `EvaluatePolyglotBoundaryPresets` | OpenAPI route, method, or schema drifts from TS, Go, Python consumers | **FAIL** citing undeclared route, HTTP method, or schema field |
+| `TC-PRESET-02` | `EvaluatePolyglotBoundaryPresets` | SQL DDL columns drift from Go, Python, TS models or queries | **FAIL** citing phantom table column absent from SQL DDL |
+| `TC-PRESET-03` | `EvaluatePolyglotBoundaryPresets` | Protobuf message fields or service RPCs drift from polyglot consumers | **FAIL** citing undeclared RPC or phantom Protobuf field |
+| `TC-PRESET-04` | `EvaluatePolyglotBoundaryPresets` & `ConfigImmutabilityGate` | Backend struct wire tags drift from consumers or worktree relaxes presets | **FAIL** on wire drift or worktree preset downgrade |
 
 ---
 
 ## 7. Cross-Plane Traceability & DoD Verification
 
-- **Intent Lineage**: `INT-897`, `INT-2615`, `INT-2710`.
-- **Substrate SSoT**: `SUB-1672`, `SUB-4487`, `SUB-4653` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/custom_policy.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/customgate/`, `substrate/src/nomos/modules/verify/impact/dependency_policy.go`, `substrate/cli/tui/plugin.go`, `nomos.schema.json`).
+- **Intent Lineage**: `INT-897`, `INT-2615`, `INT-2710`, `INT-2711`.
+- **Substrate SSoT**: `SUB-1672`, `SUB-4487`, `SUB-4653`, `SUB-4654` (`substrate/src/nomos/core/config/config.go`, `substrate/src/nomos/core/config/custom_policy.go`, `substrate/src/nomos/core/config/schema.go`, `substrate/src/nomos/modules/verify/customgate/`, `substrate/src/nomos/modules/verify/impact/dependency_policy.go`, `substrate/src/nomos/modules/verify/polygate/presets/`, `substrate/cli/tui/plugin.go`, `nomos.schema.json`).
 - **Declarative Inspection Surface**: `substrate/cli/inspectcmd/` consolidates read-only MCP tool schemas, resource descriptors, and `nomos capabilities` lookups onto declarative registry tables.
 - **Canonical 7x3 Matrix Coordinates**: `Cell 4.1 (broken_wire)`, `Cell 4.1 (intent_traceability)`, `Cell 4.1 (intent_steelman)`, `Cell 4.2 (contract_parity)`, `Cell 4.3 (intent_parity)`.
 - **Deterministic Verification**: `nomos verify` enforces byte-for-byte `nomos.schema.json` parity, strict YAML frontmatter validation, and bidirectional Go AST traceability with exit code `0`.

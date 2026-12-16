@@ -615,6 +615,10 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | `TC-TS-34` | `css` | Unreferenced `orphan-widget.css` or `> 1200`-LOC `giant.css` vs `@import` partial and `app.css` | `FindUnimportedPolyglotModules` and `EvaluatePackageFanOutViolations` scan tracked `.css` files | Orphan basename and `LOC > MaxStylesheetFileLOC` (`1200`) flagged; `@import` partial passes | `FAIL` | `Cell 1.1 (max_file_loc)` and `Cell 6.3 (canonical_singularity)` enforce stylesheet ceiling and reachability |
 | `TC-TS-35` | `polyglot` | Packed struct, 4-param sig, 3-key literal, `a(); b()`, or 2-prop CSS | `ScanHorizontalPacking` and baseline diff filter scan non-test lines | Net-new packed lines fail; getters and `@keyframes` pass | `FAIL` | `Cell 1.1 (cognitive_debt)` blocks horizontal newline-golfing |
 | `TC-XRAY-11` | `go` | Package repeating literal `>10` times with clean functions | `ScanRepository` attributes cluster to top file `XrayHotspot.Reasons` | `MagicStringGroups == 1` and `Hotspots` names literal | `PASS` | X-Ray surfaces concrete hotspots on non-zero cluster debt |
+| `TC-PRESET-01` | `polyglot` | OpenAPI spec vs TS, Go, Python routes and schema fields | `EvaluatePolyglotBoundaryPresets` parses OpenAPI and consumer AST | Undeclared routes, methods, and phantom fields fail | `FAIL` | `Cell 4.2 (contract_parity)` enforces OpenAPI consumer parity |
+| `TC-PRESET-02` | `polyglot` | SQL DDL tables vs Go, Python, TS models and queries | `EvaluatePolyglotBoundaryPresets` extracts DDL columns and references | Phantom columns absent from SQL DDL fail | `FAIL` | `Cell 4.2 (contract_parity)` enforces SQL column parity |
+| `TC-PRESET-03` | `polyglot` | Protobuf messages and RPCs vs TS, Go, Python consumers | `EvaluatePolyglotBoundaryPresets` parses `.proto` messages and services | Undeclared RPCs and phantom message fields fail | `FAIL` | `Cell 4.2 (contract_parity)` enforces Protobuf consumer parity |
+| `TC-PRESET-04` | `polyglot` | Go and Python backend DTO structs vs polyglot consumers | `EvaluatePolyglotBoundaryPresets` compares backend tags against consumers | Phantom wire fields or missing required keys fail | `FAIL` | `Cell 4.2 (contract_parity)` enforces backend DTO parity |
 
 ---
 
@@ -636,5 +640,6 @@ func EvaluateUnreachedFilesGate(rootDir string, baselineUnreached int) ([]string
 | Stability gradient, Dark Matter, & temporal compatibility (`StabilityGradientFinding`, `DarkMatterPair`, `TemporalCompatFinding`) | `substrate/src/nomos/modules/verify/physast/stability_gradient.go`, `dark_matter.go`, `temporal_compat.go`, `dynphys/gates_stability_temporal.go` | `Cell 1.1 (stability_gradient)`, `Cell 4.2 (temporal_compat)` |
 | Stylesheet reachability & 1,200-LOC ceiling (`FindUnimportedPolyglotModules`, `EvaluatePackageFanOutViolations`) | `substrate/src/nomos/modules/verify/polygate/gates_polyglot_arch.go`, `brownfield_ratchet_clones_slop.go` | `Cell 1.1 (max_file_loc)`, `Cell 6.3 (canonical_singularity)` |
 | Horizontal-packing readability sensor (`ScanHorizontalPacking`, `EvaluateNetNewHorizontalPackingFile`) | `substrate/src/nomos/modules/verify/astdebt/horizontal_packing.go`, `sensorsummary/fast_radar_cwe_clones.go` | `Cell 1.1 (cognitive_debt)` |
+| Turnkey polyglot boundary parity presets (`PolyglotPresetRule`, `EvaluatePolyglotBoundaryPresets`) | `substrate/src/nomos/modules/verify/polygate/presets/evaluator.go`, `core/config/config.go` | `Cell 4.2 (contract_parity)` |
 
 Run `nomos verify` to execute all registered DoD quality gates and confirm exit code `0`.
