@@ -23,7 +23,26 @@ const (
 	EgressModeOffline = "offline"
 	// EgressModeAllowlist restricts outbound agent HTTP/HTTPS egress to AllowedEgressDomains.
 	EgressModeAllowlist = "allowlist"
+
+	// PolyglotPresetOpenAPI verifies OpenAPI/Swagger routes and component schemas against TS, Go, and Python consumers.
+	PolyglotPresetOpenAPI = "openapi-consumer"
+	// PolyglotPresetSQLModel verifies SQL DDL table columns against Go, Python, and TypeScript models and queries.
+	PolyglotPresetSQLModel = "sql-model"
+	// PolyglotPresetProtobuf verifies Protobuf messages and RPCs against TypeScript, Go, and Python consumers.
+	PolyglotPresetProtobuf = "protobuf-consumer"
+	// PolyglotPresetBackendStruct verifies backend Go and Python DTO structs against TypeScript, Go, and Python consumers.
+	PolyglotPresetBackendStruct = "backend-struct-consumer"
 )
+
+// IsValidPolyglotPreset reports whether preset matches one of the canonical Law 4 polyglot boundary presets (#PolyglotPresetRule).
+func IsValidPolyglotPreset(preset string) bool {
+	switch strings.ToLower(strings.TrimSpace(preset)) {
+	case PolyglotPresetOpenAPI, PolyglotPresetSQLModel, PolyglotPresetProtobuf, PolyglotPresetBackendStruct:
+		return true
+	default:
+		return false
+	}
+}
 
 // DependencyPolicyConfig configures offline manifest diff budgets, pinning rules, slopsquatting defense, and license allowlists (#DependencyPolicyConfig).
 type DependencyPolicyConfig struct {
@@ -115,12 +134,23 @@ type InfraConfig struct {
 	FailOnOrphanEnv    bool     `yaml:"fail_on_orphan_env" json:"fail_on_orphan_env"`
 }
 
-// ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries.
+// PolyglotPresetRule configures a zero-LLM cross-language Law 4 boundary parity preset (#PolyglotPresetRule).
+type PolyglotPresetRule struct {
+	Name         string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Preset       string   `yaml:"preset" json:"preset"`
+	Sources      []string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Consumers    []string `yaml:"consumers,omitempty" json:"consumers,omitempty"`
+	RoutePrefix  string   `yaml:"route_prefix,omitempty" json:"route_prefix,omitempty"`
+	StrictFields bool     `yaml:"strict_fields,omitempty" json:"strict_fields,omitempty"`
+}
+
+// ContractsBoundaryConfig defines cross-plane contract and infrastructure verification boundaries (#ContractsBoundaryConfig).
 type ContractsBoundaryConfig struct {
-	Contracts   ContractsConfig `yaml:"contracts" json:"contracts"`
-	Membrane    *MembraneConfig `yaml:"membrane,omitempty" json:"membrane,omitempty"`
-	Infra       InfraConfig     `yaml:"infra" json:"infra"`
-	AutoPromote bool            `yaml:"auto_promote,omitempty" json:"auto_promote,omitempty"`
+	Contracts   ContractsConfig      `yaml:"contracts" json:"contracts"`
+	Membrane    *MembraneConfig      `yaml:"membrane,omitempty" json:"membrane,omitempty"`
+	Infra       InfraConfig          `yaml:"infra" json:"infra"`
+	Presets     []PolyglotPresetRule `yaml:"presets,omitempty" json:"presets,omitempty"`
+	AutoPromote bool                 `yaml:"auto_promote,omitempty" json:"auto_promote,omitempty"`
 }
 
 // ThresholdsConfig captures numerical AST and test hygiene quality bounds.

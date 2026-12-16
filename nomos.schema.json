@@ -241,7 +241,7 @@
                     "type": "string"
                   },
                   "name": {
-                    "description": "Optional human-readable identifier for an architecture boundary rule.",
+                    "description": "Optional human-readable identifier for a boundary, override, custom gate, or polyglot preset rule.",
                     "type": "string"
                   }
                 },
@@ -275,7 +275,7 @@
               "additionalProperties": false
             },
             "contracts": {
-              "description": "Contract schema parity, UI membrane, and ingress boundaries.",
+              "description": "Contract schema parity, UI membrane, ingress, and turnkey polyglot preset boundaries.",
               "type": "object",
               "properties": {
                 "auto_promote": {
@@ -388,6 +388,52 @@
                     }
                   },
                   "additionalProperties": false
+                },
+                "presets": {
+                  "description": "Turnkey zero-LLM cross-language Law 4 boundary parity presets (OpenAPI, SQL DDL, Protobuf, and backend struct consumers).",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "consumers": {
+                        "description": "Optional workspace-relative TypeScript, Go, or Python consumer paths verified against declared sources.",
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "name": {
+                        "description": "Optional human-readable identifier for a boundary, override, custom gate, or polyglot preset rule.",
+                        "type": "string"
+                      },
+                      "preset": {
+                        "description": "Canonical polyglot parity preset kind: openapi-consumer, sql-model, protobuf-consumer, or backend-struct-consumer.",
+                        "type": "string",
+                        "enum": [
+                          "openapi-consumer",
+                          "sql-model",
+                          "protobuf-consumer",
+                          "backend-struct-consumer"
+                        ]
+                      },
+                      "route_prefix": {
+                        "description": "Optional HTTP route prefix filter (for example /api/v1) scoping OpenAPI route drift detection.",
+                        "type": "string"
+                      },
+                      "sources": {
+                        "description": "Optional workspace-relative source schema, DDL, proto, or backend DTO file/directory paths (auto-discovered when omitted).",
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "strict_fields": {
+                        "description": "Require matching consumer DTO interfaces to declare every required non-omitempty source field.",
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
                 }
               },
               "additionalProperties": false
@@ -421,7 +467,7 @@
                     "type": "string"
                   },
                   "name": {
-                    "description": "Optional human-readable identifier for an architecture boundary rule.",
+                    "description": "Optional human-readable identifier for a boundary, override, custom gate, or polyglot preset rule.",
                     "type": "string"
                   },
                   "protected_paths": {
@@ -646,7 +692,7 @@
                     "maximum": 100
                   },
                   "name": {
-                    "description": "Optional human-readable identifier for an architecture boundary rule.",
+                    "description": "Optional human-readable identifier for a boundary, override, custom gate, or polyglot preset rule.",
                     "type": "string"
                   },
                   "paths": {

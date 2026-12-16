@@ -7,6 +7,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/astdebt"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/intentlint"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate/presets"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"go/ast"
@@ -49,8 +50,21 @@ func (g *ContractParityGate) Name() string { return "Contract Schema Integrity I
 func (g *ContractParityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	spec := vscope.GateIdentity{Name: g.Name()}
 	root := resolveBoundaryRoot(ctx)
-	contracts := vscope.ResolveVerifyConfig(ctx).Governance.QualityGates.GetContractsBoundary().Contracts
+	cfg := vscope.ResolveVerifyConfig(ctx)
+	cb := cfg.Governance.QualityGates.GetContractsBoundary()
+	if len(cb.Presets) > 0 {
+		if presetIssues := presets.EvaluatePolyglotBoundaryPresets(root, cb.Presets, cfg.Governance.QualityGates.Exclude); len(presetIssues) > 0 {
+			return spec.Fail(
+				fmt.Sprintf("polyglot contract preset drift detected: %s", strings.Join(presetIssues, "; ")),
+				"align consumer routes, SQL columns, Protobuf RPCs, and DTO fields with declared contract sources (Law 4)",
+			), nil
+		}
+	}
+	contracts := cb.Contracts
 	if !contracts.Enabled {
+		if len(cb.Presets) > 0 {
+			return spec.Pass(fmt.Sprintf("polyglot contract presets verified: %d preset boundary rule(s) in parity", len(cb.Presets))), nil
+		}
 		return spec.Pass("contract boundary verification disabled in configuration (skip)"), nil
 	}
 	schemaFiles := resolveContractSchemaFiles(root, contracts.SchemaFiles)

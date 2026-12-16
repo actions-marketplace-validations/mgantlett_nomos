@@ -14,6 +14,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/customgate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
+	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate/presets"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 )
 
@@ -228,6 +229,9 @@ func checkWorktreeGovernanceDowngrade(ctx *vscope.VerifyContext, wtCfg *config.E
 	}
 	if depIssue := impact.CheckDependencyPolicyDowngrade(trunkCfg, wtCfg); depIssue != "" {
 		return depIssue
+	}
+	if presetIssue := presets.CheckPolyglotPresetsDowngrade(trunkCfg, wtCfg); presetIssue != "" {
+		return presetIssue
 	}
 	return impact.CheckArchitectureBoundariesDowngrade(trunkCfg, wtCfg)
 }

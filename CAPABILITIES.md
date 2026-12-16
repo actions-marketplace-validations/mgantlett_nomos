@@ -269,6 +269,7 @@ Every `nomos verify` run evaluates **58 deterministic sensor probes** organized 
   1. **`contracts.contracts`:** `enabled`, `spec_roots`, `schema_files`, `backend_roots`, `strict_types` (bijective polyglot spec-to-AST struct parity), `verify_obligations` (`@verifies TC-*` across 12 languages), and `fail_on_stale_obligations` (SHA-256 `SpecDigests` taint check).
   2. **`contracts.membrane`:** `enabled`, `backend_dto_roots`, `frontend_roots`, `fail_on_contract_drift`, and `banish_defensive_masks` (`ui_anti_mask`).
   3. **`contracts.infra`:** `enabled`, `env_declarations` (`.env.example`), `fail_on_orphan_env`, `ingress_configs`, and `port_scan`.
+  4. **`contracts.presets`:** Turnkey zero-LLM Law 4 boundary parity rules (`presets`) supporting `preset` (`"openapi-consumer"`, `"sql-model"`, `"protobuf-consumer"`, `"backend-struct-consumer"`), optional `name`, `sources`, `consumers`, `route_prefix`, and `strict_fields`, with worktree tamper lock in `ConfigImmutabilityGate`.
 
 ---
 
