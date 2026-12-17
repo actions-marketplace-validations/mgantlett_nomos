@@ -47,6 +47,8 @@ func HandleShadowHookVerifyFailure(repoRoot, branch string, failCount int) bool 
 	return true
 }
 
+const gitHeadRef = "HEAD"
+
 func recordMnemePitfallDeflection(wsRoot string, tr *HookSessionTrace) {
 	if tr == nil || tr.DeflectionRecorded || len(tr.RecalledPitfallDirs) == 0 {
 		return
@@ -56,7 +58,7 @@ func recordMnemePitfallDeflection(wsRoot string, tr *HookSessionTrace) {
 		return
 	}
 	branch := resolveCurrentGitBranchFast(wsRoot)
-	if branch == "" || branch == "HEAD" {
+	if branch == "" || branch == gitHeadRef {
 		return
 	}
 	if mem.QueryBranchShieldCatches(repoRoot, branch) > 0 {

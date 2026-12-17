@@ -122,20 +122,20 @@ func resolveGitDirFast(repoRoot string) string {
 
 func resolveCurrentGitBranchFast(repoRoot string) string {
 	if gitDir := resolveGitDirFast(repoRoot); gitDir != "" {
-		if headRaw, err := os.ReadFile(filepath.Join(gitDir, "HEAD")); err == nil {
+		if headRaw, err := os.ReadFile(filepath.Join(gitDir, gitHeadRef)); err == nil {
 			line := strings.TrimSpace(string(headRaw))
 			if ref, ok := strings.CutPrefix(line, "ref: "); ok {
 				if br, brOK := strings.CutPrefix(strings.TrimSpace(ref), "refs/heads/"); brOK {
 					return br
 				}
-				return "HEAD"
+				return gitHeadRef
 			}
 			if line != "" {
-				return "HEAD"
+				return gitHeadRef
 			}
 		}
 	}
-	out, err := workspace.SafeGitCommand(repoRoot, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	out, err := workspace.SafeGitCommand(repoRoot, "rev-parse", "--abbrev-ref", gitHeadRef).Output()
 	if err != nil {
 		return ""
 	}
@@ -146,7 +146,7 @@ func resolveCurrentGitBranchFast(repoRoot string) string {
 // @intent nomos_hermetic_worktree_spec.md
 func IsProtectedTrunkForConfig(branch string, cfg *config.EcosystemConfig) bool {
 	trimmed := strings.TrimSpace(branch)
-	if trimmed == "" || trimmed == "HEAD" || workspace.IsProtectedBranch(trimmed) {
+	if trimmed == "" || trimmed == gitHeadRef || workspace.IsProtectedBranch(trimmed) {
 		return true
 	}
 	return cfg != nil && strings.TrimSpace(cfg.DefaultBranch) != "" && strings.EqualFold(trimmed, strings.TrimSpace(cfg.DefaultBranch))
@@ -341,7 +341,7 @@ func readHeadCommitMetadata(repoRoot string) (string, []string) {
 		shortSHA = strings.ToUpper(strings.TrimSpace(string(shortOut)))
 	}
 	var touched []string
-	if filesOut, fErr := workspace.SafeGitCommand(repoRoot, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").Output(); fErr == nil {
+	if filesOut, fErr := workspace.SafeGitCommand(repoRoot, "diff-tree", "--no-commit-id", "--name-only", "-r", gitHeadRef).Output(); fErr == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(filesOut)), "\n") {
 			if clean := strings.TrimSpace(line); clean != "" {
 				touched = append(touched, clean)

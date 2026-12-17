@@ -114,7 +114,7 @@ func evaluateGoFunc(fn *ast.FuncDecl, fset *token.FileSet, filePath string) Func
 }
 
 var (
-	tsFuncRegex       = regexp.MustCompile(`(?m)(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|static|readonly|override|async|get|set)\s+)*(?:function\s*\*?\s*(\w+)?|(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[a-zA-Z0-9_$]+)\s*(?::[^=]+)?=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*:\s*[^={]+=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={]+\s*)?\{)`)
+	tsFuncRegex       = regexp.MustCompile(`(?m)^\s*(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|static|readonly|override|async|get|set)\s+)*(?:function\s*\*?\s*(\w+)?|(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[a-zA-Z0-9_$]+)\s*(?::[^=]+)?=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*:\s*[^={]+=>|(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={]+\s*)?\{)`)
 	tsMemberFuncRegex = regexp.MustCompile(`(?m)^\s*(?:(?:[A-Za-z_$][A-Za-z0-9_$]*\.)+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*(?:[A-Za-z_$][A-Za-z0-9_$]*)?\s*\([^)]*\)\s*\{|(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>\s*\{)|([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*(?:async\s*)?function\s*\*?\s*(?:[A-Za-z_$][A-Za-z0-9_$]*)?\s*\([^)]*\)\s*\{)`)
 	svelteScript      = regexp.MustCompile(`(?s)<script(?:\s+lang=["'](ts|js)["'])?\s*>(.*?)</script>`)
 )
@@ -132,11 +132,15 @@ func scanTypeScript(filePath string, content []byte, lineOffset int) ([]Function
 	}
 	metrics := make([]FunctionMetric, 0, len(spans))
 	for _, sp := range spans {
-		masked := maskNestedLines(cleanLines, sp.startIdx, sp.endIdx, spans)
-		origBody := lines[sp.startIdx : sp.endIdx+1]
+		masked := maskBodyLines(cleanLines, sp, spans)
 		header := strings.Join(cleanLines[sp.startIdx:sp.headerEnd+1], " ")
 		loc := effectiveFuncLOC(sp, spans)
 		deep := computePolyglotDeepMetrics(langTypeScript, sp.name, header, masked, loc)
+		emptyBlock := false
+		if !sp.isExprBody {
+			origBody := extractOrigBodySlice(lines, sp.startIdx, sp.endIdx, true)
+			emptyBlock = isTSEmptyBody(origBody)
+		}
 		metrics = append(metrics, FunctionMetric{
 			File:           filePath,
 			Line:           sp.startIdx + 1 + lineOffset,
@@ -149,7 +153,7 @@ func scanTypeScript(filePath string, content []byte, lineOffset int) ([]Function
 			TrivialWrapper: deep.TrivialWrapper,
 			LOC:            loc,
 			Documented:     checkTSDoc(lines, sp.startIdx),
-			EmptyBlock:     isTSEmptyBody(origBody),
+			EmptyBlock:     emptyBlock,
 		})
 	}
 	return metrics, nil
@@ -170,12 +174,23 @@ func collectTSFuncSpans(cleanLines []string) ([]funcSpan, error) {
 		if name == "" {
 			continue
 		}
-		_, endLine, bErr := extractTSBody(cleanLines, i)
+		bounds, bErr := locateTSFuncBody(cleanLines, i)
 		if bErr != nil {
 			return nil, bErr
 		}
-		skipUntilHeader = headerEnd
-		spans = append(spans, funcSpan{name: name, startIdx: i, headerEnd: headerEnd, endIdx: endLine - 1})
+		if !bounds.found {
+			continue
+		}
+		skipUntilHeader = max(headerEnd, bounds.bodyLine)
+		spans = append(spans, funcSpan{
+			name:       name,
+			startIdx:   i,
+			headerEnd:  headerEnd,
+			endIdx:     bounds.endIdx,
+			bodyLine:   bounds.bodyLine,
+			bodyCol:    bounds.bodyCol,
+			isExprBody: bounds.isExprBody,
+		})
 	}
 	return spans, nil
 }
@@ -207,33 +222,6 @@ func resolveTSFuncName(match []string) string {
 		}
 	}
 	return ""
-}
-
-func extractTSBody(cleanLines []string, startIdx int) ([]string, int, error) {
-	depth := 0
-	started := false
-	var body []string
-	endIdx := startIdx
-
-	for i := startIdx; i < len(cleanLines); i++ {
-		body = append(body, cleanLines[i])
-		endIdx = i
-		for _, ch := range cleanLines[i] {
-			if ch == '{' {
-				depth++
-				started = true
-			} else if ch == '}' {
-				depth--
-			}
-		}
-		if started && depth <= 0 {
-			break
-		}
-	}
-	if started && depth > 0 {
-		return nil, 0, fmt.Errorf("unclosed block in typescript/javascript (syntax error)")
-	}
-	return body, endIdx + 1, nil
 }
 
 func checkTSDoc(lines []string, startIdx int) bool {

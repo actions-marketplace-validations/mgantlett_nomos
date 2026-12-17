@@ -45,8 +45,8 @@ func scanBraceLanguage(filePath string, content []byte, spec braceScanSpec) ([]F
 }
 
 func buildBraceFuncMetric(spec braceScanSpec, filePath string, origLines, cleanLines []string, spans []funcSpan, sp funcSpan) FunctionMetric {
-	masked := maskNestedLines(cleanLines, sp.startIdx, sp.endIdx, spans)
-	origBody := origLines[sp.startIdx : sp.endIdx+1]
+	masked := maskBodyLines(cleanLines, sp, spans)
+	origBody := extractOrigBodySlice(origLines, sp.startIdx, sp.endIdx, false)
 	cleanBody := cleanLines[sp.startIdx : sp.endIdx+1]
 	header := strings.Join(cleanLines[sp.startIdx:sp.headerEnd+1], " ")
 	empty := isBraceEmpty(origBody, spec.shimMarkers...)
@@ -92,9 +92,19 @@ func collectBraceFuncSpans(cleanLines []string, funcRegex *regexp.Regexp) []func
 		if len(m) < 2 || tsControlKeywords[m[1]] {
 			continue
 		}
-		_, endIdx := extractBraceBody(cleanLines, i)
-		skipUntilHeader = headerEnd
-		spans = append(spans, funcSpan{name: m[1], startIdx: i, headerEnd: headerEnd, endIdx: endIdx})
+		bounds := locateBraceFuncBody(cleanLines, i)
+		if !bounds.found {
+			continue
+		}
+		skipUntilHeader = max(headerEnd, bounds.bodyLine)
+		spans = append(spans, funcSpan{
+			name:      m[1],
+			startIdx:  i,
+			headerEnd: headerEnd,
+			endIdx:    bounds.endIdx,
+			bodyLine:  bounds.bodyLine,
+			bodyCol:   bounds.bodyCol,
+		})
 	}
 	return spans
 }

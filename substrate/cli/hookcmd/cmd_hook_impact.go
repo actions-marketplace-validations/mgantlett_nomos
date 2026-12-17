@@ -108,7 +108,7 @@ func resolveFeatureBranchTraceScope(p *shellguard.HookPayload, hermeticDir strin
 		return "", ""
 	}
 	branch := resolveCurrentGitBranchFast(wt)
-	if branch == "" || branch == "main" || branch == "master" || branch == "HEAD" {
+	if branch == "" || branch == "main" || branch == "master" || branch == gitHeadRef {
 		return "", ""
 	}
 	return wt, wt + "@" + branch

@@ -45,7 +45,7 @@ or relocates unpinned auto-exec manifests into .tmp/nomos-quarantine/ under git_
 	cmd.Flags().StringVar(&targetDir, "dir", "", "Target repository root (defaults to current directory)")
 	cmd.Flags().StringVar(&eventName, "event", "post-merge", "Git hook event (post-merge or post-checkout)")
 	cmd.Flags().StringVar(&prevRef, "prev", "", "Previous Git revision OID or ref")
-	cmd.Flags().StringVar(&nextRef, "next", "HEAD", "Target Git revision OID or ref")
+	cmd.Flags().StringVar(&nextRef, "next", gitHeadRef, "Target Git revision OID or ref")
 	return cmd
 }
 
@@ -65,7 +65,7 @@ func EvaluateGitIngress(
 	}
 	effNext := strings.TrimSpace(nextRef)
 	if effNext == "" {
-		effNext = "HEAD"
+		effNext = gitHeadRef
 	}
 	findings := evaluateDiffScopedIngress(repoRoot, effPrev, effNext, explicitPins, baselinePins)
 	if len(findings) == 0 {
