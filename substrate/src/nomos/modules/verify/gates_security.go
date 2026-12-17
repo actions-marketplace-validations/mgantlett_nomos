@@ -2,6 +2,8 @@ package verify
 
 import (
 	"fmt"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/impact"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polygate"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/sensorsummary"
@@ -282,17 +284,21 @@ func (g *ConfigImmutabilityGate) Name() string {
 	return "Intent Config Immutability Invariant (Law 4 & 7)"
 }
 
-// Evaluate verifies nomos.yaml is not mutated under active SUB-* tasks.
+// Evaluate verifies agent supply-chain ingress hygiene and asserts nomos.yaml is not mutated under active SUB-* tasks.
 func (g *ConfigImmutabilityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, error) {
 	spec := vscope.GateIdentity{Name: g.Name(), ProbeID: "config_immutability", Law: 7, Ring: RingSyntactic}
-	if ctx == nil || !strings.HasPrefix(ctx.TaskID, "SUB-") {
-		return spec.Pass("task is not a substrate task; config mutation is permitted"), nil
+	targetRoot := vscope.ResolveTargetRootOrDot(ctx)
+	cfg := vscope.ResolveVerifyConfig(ctx)
+	if ingressFail := evaluateAgentIngressGate(spec, ctx, targetRoot, cfg); ingressFail != nil {
+		return ingressFail, nil
 	}
-	out, err := workspace.SafeGitCommand(vscope.ResolveTargetRootOrDot(ctx), "status", "--porcelain").CombinedOutput()
+	if ctx == nil || !strings.HasPrefix(ctx.TaskID, "SUB-") {
+		return spec.Pass("agent ingress verified and task is not a substrate task; config mutation is permitted"), nil
+	}
+	out, err := workspace.SafeGitCommand(targetRoot, "status", "--porcelain").CombinedOutput()
 	if err != nil {
 		return nil, err
 	}
-	cfg := vscope.ResolveVerifyConfig(ctx)
 	var intentRoots, substrateRoots []string
 	if cfg != nil {
 		intentRoots = cfg.Governance.QualityGates.IntentSourceRoots
@@ -308,7 +314,40 @@ func (g *ConfigImmutabilityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Ga
 			return spec.Fail(fmt.Sprintf("substrate task %s illegally mutated %s", ctx.TaskID, p), "revert configuration changes or spawn an INT-* task to mutate configuration"), nil
 		}
 	}
-	return spec.Pass("nomos.yaml remains immutable under active substrate task"), nil
+	return spec.Pass("agent ingress verified and nomos.yaml remains immutable under active substrate task"), nil
+}
+
+func evaluateAgentIngressGate(
+	spec vscope.GateIdentity,
+	ctx *vscope.VerifyContext,
+	targetRoot string,
+	cfg *config.EcosystemConfig,
+) *vscope.GateResult {
+	var explicitPins, baselinePins map[string]string
+	strictMode := false
+	if cfg != nil {
+		explicitPins = cfg.Governance.Boundary.PinnedAgentConfigs
+		strictMode = cfg.Governance.QualityGates.StrictMode
+	}
+	if !strictMode {
+		pinRoot := targetRoot
+		if ctx != nil && strings.TrimSpace(ctx.RepoRoot) != "" {
+			pinRoot = ctx.RepoRoot
+		}
+		baselinePins = agentingress.LoadBaselinePins(pinRoot)
+	}
+	findings := agentingress.EvaluateWorkspace(targetRoot, explicitPins, baselinePins)
+	if len(findings) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(findings))
+	for _, f := range findings {
+		lines = append(lines, agentingress.FormatFindingLine(f))
+	}
+	return spec.Fail(
+		fmt.Sprintf("detected %d agent supply-chain ingress violation(s): %s", len(findings), strings.Join(lines, "; ")),
+		findings[0].Remedy,
+	)
 }
 
 func isConfigFile(base string) bool {

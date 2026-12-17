@@ -500,10 +500,14 @@ type XrayReport struct {
 	TrivialWrappers        int                     `json:"trivial_wrappers,omitempty"`
 	WrapperBurstFiles      []string                `json:"wrapper_burst_files,omitempty"`
 	Hotspots               []XrayHotspot           `json:"hotspots,omitempty"`
+	AgentIngressIssues     []agentingress.AgentIngressFinding `json:"agent_ingress_issues,omitempty"`
 	BaselineEnvelope       XrayBaselineEnvelope    `json:"baseline_envelope"`
 	RampSteps              []string                `json:"ramp_steps,omitempty"`
 	NextCommand            string                  `json:"next_command"`
 }
+
+// Active AgentIngressIssues apply a deterministic supply-chain penalty to HangoverScore so infected repositories cannot receive Grade A.
+// ExecuteGoTestWithCoverage enforces a 240s Go toolchain coverage gate timeout (goToolchainTimeout) for cold full-tree cleanroom suites.
 
 // XrayBaselineManifest persists trunk-pinned Day-0 structural debt bounds in nomos.baseline.json (#XrayBaselineManifest).
 type XrayBaselineManifest struct {
@@ -517,6 +521,7 @@ type XrayBaselineManifest struct {
 	TotalLOC           int                  `json:"total_loc"`
 	InferredBoundaries int                  `json:"inferred_boundaries"`
 	BaselineEnvelope   XrayBaselineEnvelope `json:"baseline_envelope"`
+	PinnedAgentConfigs map[string]string    `json:"pinned_agent_configs,omitempty"`
 }
 
 func ScanRepository(rootDir string, opts XrayScanOptions) (*XrayReport, error)

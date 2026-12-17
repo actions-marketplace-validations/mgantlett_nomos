@@ -119,3 +119,36 @@ func TestContractSurfaceEnableOverrides_OmittedVsExplicit(t *testing.T) {
 		t.Fatalf("expected explicit enabled:true to stay active, got infra=%+v membrane=%+v", ecb.Infra, ecb.Membrane)
 	}
 }
+
+func TestBoundaryAgentIngressModeValidation(t *testing.T) {
+	var b BoundaryConfig
+	if got := b.EffectiveControlPlaneLock(false); got != ControlPlaneLockAsk {
+		t.Fatalf("expected non-strict default ask, got %q", got)
+	}
+	if got := b.EffectiveControlPlaneLock(true); got != ControlPlaneLockDeny {
+		t.Fatalf("expected strict default deny, got %q", got)
+	}
+	if got := b.EffectiveGitIngressMode(); got != GitIngressModeWarn {
+		t.Fatalf("expected default git_ingress_mode warn, got %q", got)
+	}
+	validPin := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := ValidatePinnedAgentConfigs(map[string]string{".vscode/tasks.json": validPin}); err != nil {
+		t.Fatalf("expected valid pin map to pass: %v", err)
+	}
+	if err := ValidatePinnedAgentConfigs(map[string]string{"../escape.json": validPin}); err == nil {
+		t.Fatal("expected traversal pin key to fail")
+	}
+	if err := ValidatePinnedAgentConfigs(map[string]string{".vscode/tasks.json": "not-sha256"}); err == nil {
+		t.Fatal("expected non-hex pin digest to fail")
+	}
+	cfg := DefaultNomosConfig()
+	cfg.Governance.Boundary.ControlPlaneLock = "invalid"
+	if err := ValidateConfig(cfg); err == nil {
+		t.Fatal("expected invalid control_plane_lock to fail ValidateConfig")
+	}
+	cfg.Governance.Boundary.ControlPlaneLock = ControlPlaneLockDeny
+	cfg.Governance.Boundary.GitIngressMode = "invalid"
+	if err := ValidateConfig(cfg); err == nil {
+		t.Fatal("expected invalid git_ingress_mode to fail ValidateConfig")
+	}
+}

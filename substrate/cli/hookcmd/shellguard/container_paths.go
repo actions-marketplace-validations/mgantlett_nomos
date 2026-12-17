@@ -163,10 +163,11 @@ func collectWorkspaceEscapingSymlinks(baseCwd string, roots []string) []workspac
 	if baseCwd == "" {
 		return nil
 	}
-	cleanBase := strings.TrimRight(ResolveRealPathDeep(baseCwd, baseCwd), "/")
+	scanRoot := resolveWorkspaceSymlinkScanRoot(baseCwd)
+	cleanBase := strings.TrimRight(ResolveRealPathDeep(scanRoot, scanRoot), "/")
 	var out []workspaceEscapeLink
 	visited := 0
-	if wErr := filepath.WalkDir(baseCwd, func(path string, d fs.DirEntry, err error) error {
+	if wErr := filepath.WalkDir(scanRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -174,13 +175,13 @@ func collectWorkspaceEscapingSymlinks(baseCwd string, roots []string) []workspac
 		if visited > 600 {
 			return fs.SkipAll
 		}
-		if d.IsDir() && path != baseCwd && isSkippedWorkspaceWalkDir(d.Name()) {
+		if d.IsDir() && path != scanRoot && isSkippedWorkspaceWalkDir(d.Name()) {
 			return filepath.SkipDir
 		}
 		if d.Type()&os.ModeSymlink == 0 {
 			return nil
 		}
-		target := ResolveRealPathDeep(path, baseCwd)
+		target := ResolveRealPathDeep(path, scanRoot)
 		if isEscapingProtectedOrStateSymlink(target, cleanBase, roots) {
 			out = append(out, workspaceEscapeLink{
 				LinkPath:   filepath.ToSlash(filepath.Clean(path)),
@@ -193,6 +194,41 @@ func collectWorkspaceEscapingSymlinks(baseCwd string, roots []string) []workspac
 		return out
 	}
 	return out
+}
+
+func resolveWorkspaceSymlinkScanRoot(baseCwd string) string {
+	clean := filepath.Clean(baseCwd)
+	tmpClean := filepath.ToSlash(filepath.Clean(os.TempDir()))
+	cur := clean
+	for hops := 0; hops < 6; hops++ {
+		slash := filepath.ToSlash(cur)
+		if slash == "" || slash == "." || slash == "/" || slash == tmpClean || isUnsafeAscendRoot(slash) {
+			break
+		}
+		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
+			return cur
+		}
+		if _, err := os.Stat(filepath.Join(cur, "nomos.yaml")); err == nil {
+			return cur
+		}
+		if base := strings.ToLower(filepath.Base(cur)); cur != clean && (base == "app" || base == "workspace") {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return clean
+}
+
+func isUnsafeAscendRoot(slash string) bool {
+	switch slash {
+	case "/tmp", "/var", "/var/tmp", "/home", "/root", "/Users", "/opt", "/etc":
+		return true
+	}
+	return false
 }
 
 func isSkippedWorkspaceWalkDir(name string) bool {

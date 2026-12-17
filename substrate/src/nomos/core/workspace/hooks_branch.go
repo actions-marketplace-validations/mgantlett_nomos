@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
@@ -34,6 +35,74 @@ const PostCommitHookScript = `#!/usr/bin/env bash
 
         if [ -n "$NOMOS_BIN" ]; then
             "$NOMOS_BIN" hook post-commit --dir "$REPO_ROOT" 2>/dev/null || true
+        fi
+    fi
+
+    USER_HOOK="${BASH_SOURCE[0]}.user"
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
+    fi
+    exit 0
+}
+`
+
+// PostMergeHookScript invokes nomos hook git-ingress on incoming merges and chains post-merge.user hooks.
+const PostMergeHookScript = `#!/usr/bin/env bash
+{
+    if [[ "${NOMOS_INIT_IN_PROGRESS:-0}" == "1" ]]; then
+        exit 0
+    fi
+
+    REPO_ROOT=$(env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --show-toplevel 2>/dev/null || pwd)
+    if [ -n "$REPO_ROOT" ]; then
+        NOMOS_BIN=""
+        if command -v nomos >/dev/null 2>&1; then
+            NOMOS_BIN="nomos"
+        elif [ -n "${GOBIN:-}" ] && [ -x "${GOBIN}/nomos" ]; then
+            NOMOS_BIN="${GOBIN}/nomos"
+        elif [ -x "$HOME/go/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/go/bin/nomos"
+        elif [ -x "$HOME/.local/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/.local/bin/nomos"
+        elif [ -x "$HOME/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/bin/nomos"
+        fi
+        if [ -n "$NOMOS_BIN" ]; then
+            "$NOMOS_BIN" hook git-ingress --event post-merge --dir "$REPO_ROOT" || true
+        fi
+    fi
+
+    USER_HOOK="${BASH_SOURCE[0]}.user"
+    if [ -x "$USER_HOOK" ]; then
+        "$USER_HOOK" "$@" || exit $?
+    fi
+    exit 0
+}
+`
+
+// PostCheckoutHookScript invokes nomos hook git-ingress on branch checkouts and chains post-checkout.user hooks.
+const PostCheckoutHookScript = `#!/usr/bin/env bash
+{
+    if [[ "${NOMOS_INIT_IN_PROGRESS:-0}" == "1" ]]; then
+        exit 0
+    fi
+
+    REPO_ROOT=$(env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --show-toplevel 2>/dev/null || pwd)
+    if [[ "${3:-1}" == "1" ]] && [ -n "$REPO_ROOT" ]; then
+        NOMOS_BIN=""
+        if command -v nomos >/dev/null 2>&1; then
+            NOMOS_BIN="nomos"
+        elif [ -n "${GOBIN:-}" ] && [ -x "${GOBIN}/nomos" ]; then
+            NOMOS_BIN="${GOBIN}/nomos"
+        elif [ -x "$HOME/go/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/go/bin/nomos"
+        elif [ -x "$HOME/.local/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/.local/bin/nomos"
+        elif [ -x "$HOME/bin/nomos" ]; then
+            NOMOS_BIN="$HOME/bin/nomos"
+        fi
+        if [ -n "$NOMOS_BIN" ]; then
+            "$NOMOS_BIN" hook git-ingress --event post-checkout --prev "${1:-}" --next "${2:-}" --dir "$REPO_ROOT" || true
         fi
     fi
 
@@ -105,7 +174,8 @@ func normalizeConfiguredHooksPath(repoRoot, raw string) string {
 func isNomosManagedHookContent(content string) bool {
 	return strings.Contains(content, "NOMOS_IN_GIT_HOOK") ||
 		strings.Contains(content, "Nomos ") ||
-		strings.Contains(content, "hook post-commit")
+		strings.Contains(content, "hook post-commit") ||
+		strings.Contains(content, "hook git-ingress")
 }
 
 func writeManagedHookFile(hooksDir, name, script string) error {
@@ -141,6 +211,8 @@ func InstallHooks(repoRoot string) error {
 		{"commit-msg", CommitMsgHookScript},
 		{"pre-push", PrePushHookScript},
 		{"post-commit", PostCommitHookScript},
+		{"post-merge", PostMergeHookScript},
+		{"post-checkout", PostCheckoutHookScript},
 	}
 	for _, h := range hooks {
 		if wErr := writeManagedHookFile(hooksDir, h.name, h.script); wErr != nil {
@@ -165,7 +237,9 @@ func EnsureHooksInstalled(repoRoot string) (bool, error) {
 	if hookMatches(filepath.Join(hooksDir, "pre-commit"), PreCommitHookScript) &&
 		hookMatches(filepath.Join(hooksDir, "commit-msg"), CommitMsgHookScript) &&
 		hookMatches(filepath.Join(hooksDir, "pre-push"), PrePushHookScript) &&
-		hookMatches(filepath.Join(hooksDir, "post-commit"), PostCommitHookScript) {
+		hookMatches(filepath.Join(hooksDir, "post-commit"), PostCommitHookScript) &&
+		hookMatches(filepath.Join(hooksDir, "post-merge"), PostMergeHookScript) &&
+		hookMatches(filepath.Join(hooksDir, "post-checkout"), PostCheckoutHookScript) {
 		EnsureGitExcludeBoundaries(cleanRoot)
 		EnsureOriginNotesRefspecs(cleanRoot)
 		return false, nil
@@ -205,7 +279,7 @@ func EnsureOriginNotesRefspecs(repoRoot string) {
 
 func hookMatches(path, expected string) bool {
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode()&0111 == 0 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode()&0111 == 0) {
 		return false
 	}
 	data, err := os.ReadFile(path)

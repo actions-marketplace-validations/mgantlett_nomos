@@ -114,6 +114,9 @@ type BoundaryConfig struct {
 	BlockedEgressDomains []string                `yaml:"blocked_egress_domains,omitempty" json:"blocked_egress_domains,omitempty"`
 	CredentialReadMode   string                  `yaml:"credential_read_mode,omitempty" json:"credential_read_mode,omitempty"`
 	BlockedReadPaths     []string                `yaml:"blocked_read_paths,omitempty" json:"blocked_read_paths,omitempty"`
+	ControlPlaneLock     string                  `yaml:"control_plane_lock,omitempty" json:"control_plane_lock,omitempty"`
+	GitIngressMode       string                  `yaml:"git_ingress_mode,omitempty" json:"git_ingress_mode,omitempty"`
+	PinnedAgentConfigs   map[string]string       `yaml:"pinned_agent_configs,omitempty" json:"pinned_agent_configs,omitempty"`
 }
 
 // ValidateTaskKey enforces canonical 2-plane task key singularity (INT-<N> or SUB-<N>).

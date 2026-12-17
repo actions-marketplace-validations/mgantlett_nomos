@@ -41,6 +41,7 @@ func FormatTerminal(rep *XrayReport) string {
 	sb.WriteString(fmt.Sprintf("  Topology Spine    : %d step(s) · %d reachable · %d unreached dust file(s)\n",
 		rep.SpineDepth, rep.ReachableFiles, rep.UnreachedFiles))
 	appendTerminalInstructionDrift(&sb, rep.InstructionDrift)
+	appendTerminalAgentIngress(&sb, rep)
 	appendTerminalNeverCoverage(&sb, rep.NeverCoverage)
 	appendTerminalHotspots(&sb, rep.Hotspots)
 	sb.WriteString(strings.Repeat("─", 76) + "\n")
@@ -107,6 +108,18 @@ func appendTerminalInstructionDrift(sb *strings.Builder, drift *XrayInstructionD
 	for i := 0; i < limit; i++ {
 		it := drift.Items[i]
 		sb.WriteString(fmt.Sprintf("    drift %s:%d [%s] -> %s (%s)\n", it.File, it.Line, it.Kind, it.Target, it.Detail))
+	}
+}
+
+func appendTerminalAgentIngress(sb *strings.Builder, rep *XrayReport) {
+	if rep == nil || len(rep.AgentIngressIssues) == 0 {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  Agent Ingress     : %d Law 7 supply-chain alert(s) detected\n", len(rep.AgentIngressIssues)))
+	limit := min(len(rep.AgentIngressIssues), 3)
+	for i := 0; i < limit; i++ {
+		f := rep.AgentIngressIssues[i]
+		sb.WriteString(fmt.Sprintf("    ingress %s:%d [%s] -> %s\n", f.File, max(1, f.Line), f.RuleID, f.Summary))
 	}
 }
 

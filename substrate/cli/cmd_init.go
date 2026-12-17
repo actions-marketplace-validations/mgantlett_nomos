@@ -13,6 +13,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/cli/initcmd"
 	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/i18n"
@@ -181,7 +182,8 @@ func resolveInitBaseline(absDir string, opts InitOptions) (*xray.XrayReport, boo
 		}
 		return nil, false, nil
 	}
-	return rep, opts.Baseline || (rep != nil && rep.HangoverScore > 0), nil
+	hasPinCandidates := len(agentingress.CollectBaselinePinCandidates(absDir)) > 0
+	return rep, opts.Baseline || (rep != nil && (rep.HangoverScore > 0 || hasPinCandidates)), nil
 }
 
 func scaffoldGovernanceForOptions(absDir string, opts InitOptions, selectedAgents []string, shouldBaseline bool, preInitXray *xray.XrayReport) (bool, error) {

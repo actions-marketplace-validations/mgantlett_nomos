@@ -26,7 +26,7 @@ const (
 	EnvToolchainGateKV       = "NOMOS_IN_TOOLCHAIN_GATE=1"
 	EnvPyNoBytecodeKV        = "PYTHONDONTWRITEBYTECODE=1"
 	envForceFullGoTest       = "NOMOS_FORCE_FULL_GO_TEST"
-	goToolchainTimeout       = 120 * time.Second
+	goToolchainTimeout       = 240 * time.Second
 	polyglotToolchainTimeout = 60 * time.Second
 	maxToolchainErrOutput    = 1600
 )

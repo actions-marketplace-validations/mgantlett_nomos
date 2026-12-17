@@ -103,6 +103,15 @@
                 "type": "string"
               }
             },
+            "control_plane_lock": {
+              "description": "PreToolUse agent control-plane write policy: ask (default in Branch Guard), deny (default in strict_mode and SUB-* worktrees), or off.",
+              "type": "string",
+              "enum": [
+                "ask",
+                "deny",
+                "off"
+              ]
+            },
             "credential_read_mode": {
               "description": "PreToolUse credential file read policy: host_deny (default), strict, or taint_only.",
               "type": "string",
@@ -167,6 +176,16 @@
               "type": "boolean",
               "default": true
             },
+            "git_ingress_mode": {
+              "description": "Git post-merge and post-checkout ingress scan posture: warn (default), quarantine (auto-neutralize unpinned auto-exec manifests), or off.",
+              "type": "string",
+              "enum": [
+                "warn",
+                "quarantine",
+                "off"
+              ],
+              "default": "warn"
+            },
             "isolation_mode": {
               "description": "Workspace mutation isolation policy: worktree (hermetic task worktrees under worktrees/, default when omitted) or branch (Branch Guard blocking edits/commits on default_branch while allowing normal feature-branch commits).",
               "type": "string",
@@ -179,6 +198,16 @@
             "lock_dependencies": {
               "description": "Reject unapproved dependency graph mutations in worktrees.",
               "type": "boolean"
+            },
+            "pinned_agent_configs": {
+              "description": "Explicit map of workspace-relative agent or workspace control-plane manifest paths to attested lowercase 64-char SHA-256 digests.",
+              "type": "object",
+              "patternProperties": {
+                "^[A-Za-z0-9_./-]+$": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
             },
             "prohibited_commands": {
               "description": "CLI subcommands disallowed inside this repository.",

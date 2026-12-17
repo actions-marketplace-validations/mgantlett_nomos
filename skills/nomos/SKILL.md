@@ -21,8 +21,8 @@ brew install --cask mgantlett/tap/nomos
 claude mcp add --transport http nomos https://sophialabs.ca/mcp
 # GOTOOLCHAIN=auto CGO_ENABLED=0 go install github.com/mgantlett/nomos/substrate/cmd/nomos@latest
 
-# Optional human-terminal fallback when shell pipes are permitted:
-# curl -fsSL https://sophialabs.ca/install | bash
+# Optional human-terminal fallback (download installer script first, zero blind shell pipe):
+# curl -fsSL https://sophialabs.ca/install -o /tmp/nomos-install.sh && bash /tmp/nomos-install.sh
 ```
 
 ## 2. Run Read-Only Day-0 Audit (`0` Repository Writes)

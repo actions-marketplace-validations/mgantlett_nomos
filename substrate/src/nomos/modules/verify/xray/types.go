@@ -5,6 +5,8 @@
 // @intent task_lifecycle_cli_spec.md
 package xray
 
+import "github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
+
 // DefaultTopHotspots defines the default number of ranked hotspot files emitted in XrayReport.
 const DefaultTopHotspots = 10
 
@@ -221,10 +223,11 @@ type XrayReport struct {
 	ComplexitySummary      []ComplexityMetricRow   `json:"complexity_summary,omitempty"`
 	TrivialWrappers        int                     `json:"trivial_wrappers,omitempty"`
 	WrapperBurstFiles      []string                `json:"wrapper_burst_files,omitempty"`
-	Hotspots               []XrayHotspot           `json:"hotspots,omitempty"`
-	BaselineEnvelope       XrayBaselineEnvelope    `json:"baseline_envelope"`
-	RampSteps              []string                `json:"ramp_steps,omitempty"`
-	NextCommand            string                  `json:"next_command"`
+	Hotspots               []XrayHotspot                      `json:"hotspots,omitempty"`
+	AgentIngressIssues     []agentingress.AgentIngressFinding `json:"agent_ingress_issues,omitempty"`
+	BaselineEnvelope       XrayBaselineEnvelope               `json:"baseline_envelope"`
+	RampSteps              []string                           `json:"ramp_steps,omitempty"`
+	NextCommand            string                             `json:"next_command"`
 }
 
 // XrayBaselineManifest persists trunk-pinned Day-0 structural debt bounds in nomos.baseline.json (#XrayBaselineManifest).
@@ -239,4 +242,5 @@ type XrayBaselineManifest struct {
 	TotalLOC           int                  `json:"total_loc"`
 	InferredBoundaries int                  `json:"inferred_boundaries"`
 	BaselineEnvelope   XrayBaselineEnvelope `json:"baseline_envelope"`
+	PinnedAgentConfigs map[string]string    `json:"pinned_agent_configs,omitempty"`
 }

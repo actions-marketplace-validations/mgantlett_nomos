@@ -9,6 +9,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -22,12 +23,10 @@ func evaluateTrunkShellRedirectGuard(cmdLine, baseCwd, hermeticDir string) shell
 	if hermeticDir != "" {
 		return shellguard.AllowDecision()
 	}
-	for _, redir := range shellguard.ExtractTrackedShellRedirects(cmdLine, baseCwd) {
-		if dec := checkRedirectTargetAgainstTrunk(redir.Target, redir.Cwd); dec.Decision == hookDecisionDeny {
-			return dec
-		}
-	}
-	return shellguard.AllowDecision()
+	redirs := shellguard.ExtractTrackedShellRedirects(cmdLine, baseCwd)
+	return foldHookDecisions(len(redirs), func(i int) shellguard.HookDecision {
+		return checkRedirectTargetAgainstTrunk(redirs[i].Target, redirs[i].Cwd)
+	})
 }
 
 func checkRedirectTargetAgainstTrunk(rawTarget, cwd string) shellguard.HookDecision {
@@ -201,8 +200,11 @@ func evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch string, c
 	if isProtectedGovernanceTarget(resolved, repoRoot) {
 		return shellguard.DenyDecision(fmt.Sprintf("Governance Tamper Guard: Direct agent mutation of '%s' (resolved: '%s') is prohibited in Branch Guard mode.", rawTarget, resolved))
 	}
-	if !strings.HasPrefix(resolved, repoRoot+"/") || !IsProtectedTrunkForConfig(branch, cfg) {
+	if !strings.HasPrefix(resolved, repoRoot+"/") {
 		return shellguard.AllowDecision()
+	}
+	if !IsProtectedTrunkForConfig(branch, cfg) {
+		return evaluateBranchGuardControlPlaneLock(rawTarget, strings.TrimPrefix(resolved, repoRoot+"/"), branch, cfg)
 	}
 	label := shellguard.FirstNonEmpty(branch, "main")
 	if cfg != nil && cfg.Governance.Boundary.ShadowMode {
@@ -214,6 +216,34 @@ func evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch string, c
 		"Branch Guard: Direct mutation of '%s' on protected branch '%s' is prohibited. Create or switch to a feature branch via 'git switch -c feat/<slug>' (or 'fix/<slug>'), then edit files normally.",
 		rawTarget, label,
 	))
+}
+
+func evaluateBranchGuardControlPlaneLock(
+	rawTarget, relSlash, branch string,
+	cfg *config.EcosystemConfig,
+) shellguard.HookDecision {
+	if !agentingress.IsAgentControlPlaneRelPath(relSlash) {
+		return shellguard.AllowDecision()
+	}
+	strictMode := cfg != nil && cfg.Governance.QualityGates.StrictMode
+	mode := config.ControlPlaneLockAsk
+	if cfg != nil {
+		mode = cfg.Governance.Boundary.EffectiveControlPlaneLock(strictMode)
+	}
+	switch mode {
+	case config.ControlPlaneLockOff:
+		return shellguard.AllowDecision()
+	case config.ControlPlaneLockDeny:
+		return shellguard.DenyDecision(fmt.Sprintf(
+			"❌ [NOMOS INTERCEPT] Control-Plane Self-Escalation Lock (ASC-LOCK-01, Law 7): Agent mutation of '%s' is prohibited under control_plane_lock=deny or strict_mode=true.",
+			rawTarget,
+		))
+	default:
+		return shellguard.AskDecision(fmt.Sprintf(
+			"Operator Approval Required (ASC-LOCK-01, Law 7): Agent wants to modify control-plane manifest '%s' on branch '%s'.",
+			relSlash, branch,
+		))
+	}
 }
 
 func resolveBranchGuardScopeFromPayload(p *shellguard.HookPayload, hermeticDir string) (string, string, string) {

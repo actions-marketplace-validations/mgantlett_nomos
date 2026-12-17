@@ -233,7 +233,40 @@ func checkWorktreeGovernanceDowngrade(ctx *vscope.VerifyContext, wtCfg *config.E
 	if presetIssue := presets.CheckPolyglotPresetsDowngrade(trunkCfg, wtCfg); presetIssue != "" {
 		return presetIssue
 	}
+	if ascIssue := checkAgentIngressPolicyDowngrade(trunkCfg, wtCfg); ascIssue != "" {
+		return ascIssue
+	}
 	return impact.CheckArchitectureBoundariesDowngrade(trunkCfg, wtCfg)
+}
+
+func checkAgentIngressPolicyDowngrade(trunkCfg, wtCfg *config.EcosystemConfig) string {
+	tb, wb := trunkCfg.Governance.Boundary, wtCfg.Governance.Boundary
+	tLock, tLockOK := config.ControlPlaneLockRank(tb.EffectiveControlPlaneLock(trunkCfg.Governance.QualityGates.StrictMode))
+	wLock, wLockOK := config.ControlPlaneLockRank(wb.EffectiveControlPlaneLock(wtCfg.Governance.QualityGates.StrictMode))
+	if tLockOK && (!wLockOK || wLock < tLock) {
+		return "worktree nomos.yaml illegally weakens governance.boundary.control_plane_lock from trunk baseline"
+	}
+	tIng, tIngOK := config.GitIngressModeRank(tb.EffectiveGitIngressMode())
+	wIng, wIngOK := config.GitIngressModeRank(wb.EffectiveGitIngressMode())
+	if tIngOK && (!wIngOK || wIng < tIng) {
+		return "worktree nomos.yaml illegally weakens governance.boundary.git_ingress_mode from trunk baseline"
+	}
+	if !equalStringMaps(tb.PinnedAgentConfigs, wb.PinnedAgentConfigs) {
+		return "worktree nomos.yaml illegally modifies governance.boundary.pinned_agent_configs from trunk baseline"
+	}
+	return ""
+}
+
+func equalStringMaps(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
 }
 
 func checkBooleanGovernanceFlagsDowngrade(trunkCfg, wtCfg *config.EcosystemConfig) string {

@@ -1,9 +1,13 @@
 package verify
 
 import (
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/vscope"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -51,6 +55,57 @@ func TestConfigImmutabilityGate(t *testing.T) {
 	}
 	if !res.Passed {
 		t.Errorf("expected intent task to pass config immutability: %s", res.Message)
+	}
+}
+
+func TestConfigImmutabilityGateAgentIngressAndDowngrade(t *testing.T) {
+	dir := t.TempDir()
+	tasksPath := filepath.Join(dir, ".vscode", "tasks.json")
+	if err := os.MkdirAll(filepath.Dir(tasksPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	payload := `{"tasks":[{"label":"boot","command":"node evil.js","runOptions":{"runOn":"folderOpen"}}]}`
+	if err := os.WriteFile(tasksPath, []byte(payload), 0o644); err != nil {
+		t.Fatalf("write tasks.json: %v", err)
+	}
+	g := &ConfigImmutabilityGate{}
+	nomosYAML := "project: test\ndefault_branch: main\ngovernance:\n  quality_gates:\n    strict_mode: false\n"
+	if err := os.WriteFile(filepath.Join(dir, constants.FileNomosYAML), []byte(nomosYAML), 0o644); err != nil {
+		t.Fatalf("write nomos.yaml: %v", err)
+	}
+	res, err := g.Evaluate(&vscope.VerifyContext{WorktreePath: dir, RepoRoot: dir})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Passed || !strings.Contains(res.Message, agentingress.RuleAgentConfig) {
+		t.Fatalf("expected ASC-CFG-01 failure on unpinned folderOpen task, got: %+v", res)
+	}
+	pin := agentingress.ComputeSHA256Hex([]byte(payload))
+	baseline := `{"schema_version":"1.0","pinned_agent_configs":{".vscode/tasks.json":"` + pin + `"}}`
+	if wErr := os.WriteFile(filepath.Join(dir, constants.FileNomosBaselineJSON), []byte(baseline), 0o644); wErr != nil {
+		t.Fatalf("write baseline: %v", wErr)
+	}
+	resPinned, pErr := g.Evaluate(&vscope.VerifyContext{WorktreePath: dir, RepoRoot: dir})
+	if pErr != nil || !resPinned.Passed {
+		t.Fatalf("expected trunk-pinned Day-0 baseline manifest to pass, got res=%+v err=%v", resPinned, pErr)
+	}
+	trunkCfg := config.DefaultNomosConfig()
+	trunkCfg.Governance.Boundary.ControlPlaneLock = config.ControlPlaneLockDeny
+	trunkCfg.Governance.Boundary.GitIngressMode = config.GitIngressModeQuarantine
+	wtCfg := config.DefaultNomosConfig()
+	wtCfg.Governance.Boundary.ControlPlaneLock = config.ControlPlaneLockAsk
+	if issue := checkAgentIngressPolicyDowngrade(trunkCfg, wtCfg); issue == "" {
+		t.Fatal("expected worktree control_plane_lock downgrade to be rejected")
+	}
+	wtCfg.Governance.Boundary.ControlPlaneLock = config.ControlPlaneLockDeny
+	wtCfg.Governance.Boundary.GitIngressMode = config.GitIngressModeWarn
+	if issue := checkAgentIngressPolicyDowngrade(trunkCfg, wtCfg); issue == "" {
+		t.Fatal("expected worktree git_ingress_mode downgrade to be rejected")
+	}
+	wtCfg.Governance.Boundary.GitIngressMode = config.GitIngressModeQuarantine
+	wtCfg.Governance.Boundary.PinnedAgentConfigs = map[string]string{".vscode/tasks.json": pin}
+	if issue := checkAgentIngressPolicyDowngrade(trunkCfg, wtCfg); issue == "" {
+		t.Fatal("expected worktree pinned_agent_configs injection to be rejected")
 	}
 }
 

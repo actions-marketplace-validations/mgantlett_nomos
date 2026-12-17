@@ -223,6 +223,20 @@ type MCPInvocation struct {
 ```
 
 ```go
+package agentingress
+
+// AgentIngressFinding reports one deterministic Law 7 agent supply-chain finding (#AgentIngressFinding).
+type AgentIngressFinding struct {
+	RuleID  string `json:"rule_id"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Summary string `json:"summary"`
+	Remedy  string `json:"remedy"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+```
+
+```go
 package verify
 
 // CommitSchemaGate enforces the Golden Conventional Commit schema across branch commits (#CommitSchemaGate).
@@ -278,6 +292,8 @@ Session Sentinel (`CHARTER-4-BOUNDARY`) evaluates candidate workspace roots stru
 
 `BoundaryConfig.IsolationMode` selects either `worktree` (default when omitted) or `branch` (`Branch Guard` mode). Under `branch` mode, `nomos hook pre-tool` rejects edits and redirects on `default_branch` or protected trunks with a `git switch -c feat/<slug>` remedy. It also rejects edits targeting `nomos.yaml`, `nomos.baseline.json`, `.git/hooks/*`, or `.git/info/exclude`, while allowing in-place edits on feature branches.
 
+On feature branches, `nomos hook pre-tool` enforces `ASC-LOCK-01` via `BoundaryConfig.EffectiveControlPlaneLock(strictMode)` across file tools and shell writes targeting `agentingress.IsAgentControlPlaneRelPath`. It returns `ask` by default (`strict_mode: false`), `deny` under `strict_mode: true` or `control_plane_lock: "deny"`, and `allow` under `"off"`.
+
 `nomos hook stop` evaluates branch-scoped traces keyed by repository root and branch, blocking turn exit until `nomos verify` passes. Git `pre-commit` blocks protected trunks and runs diff-scoped `nomos verify` on regular `git commit` invocations. `commit-msg` and `CommitSchemaGate` allow standard non-empty subjects without `[INT|SUB-N]` or `Task:` trailers, retaining anti-shim checks. `post-commit` invokes `nomos hook post-commit` to distill verified `trap -> fix` pitfalls into `mneme.db`. Git `pre-push` synchronizes `refs/notes/nomos/releases` to the target remote before trunk pushes complete.
 
 `ParseGoSurfaceFingerprintForPath` extracts exported Go symbols, `const` thresholds, SQL DDL/DML digests, struct `json` tags, `@intent` bindings, and rule literals into `NormativeSurfaceDelta.GovernanceRules`. `ParseWebSurfaceFingerprintForPath` extracts TypeScript/JavaScript module exports and `.svelte` component boundaries into `NormativeSurfaceDelta.GovernanceRules` while canceling intra-directory splits. `InspectWorktreeNormativeSurface` cancels balanced intra-package moves so file splits pass untwinned while net-new rules require `Twin: INT-<N>`. `ValidateWorktreeIntentTwin` records a sticky `.tmp/twin_required_<KEY>.json` latch on untwinned surface rejections, blocking subsequent export-hiding evasion without `Twin: INT-<N>`.
@@ -293,6 +309,12 @@ During `EDIT`, `nomos hook post-tool` invokes `PreviewWorktreeTwinSurfaceWarning
 When a container or hermetic workspace starts with zero tracked baseline unit suites, `EvaluatePostToolHook` monitors net-new verification file creation outside `.tmp/`. On creating `tests/` or root suite files outside `.tmp/`, `nomos hook post-tool` emits a non-blocking deliverable-hygiene advisory recommending `.tmp/tests/` instead.
 
 Under `--container-sandbox` or `NOMOS_CONTAINER_SANDBOX=1`, `SandboxPolicy.DeniedPackages` blocks configured package installs, fetches, or binary executions while allowing unlisted packages. When `--budget-sec` is active, `nomos hook pre-tool` denies single Bash commands (`>= 120s` timeout) exceeding safe remaining wall-clock budget.
+
+`agentingress.EvaluateWorkspace` enforces five Law 7 static ingress rules across `nomos xray` and `nomos verify`. Rule `ASC-UNI-01` rejects Unicode Tags (`U+E0000..U+E007F`), BiDi overrides, zero-width invisibles, and non-emoji GlassWorm Variation Selectors. Rule `ASC-CFG-01` rejects unpinned 8-agent hooks, `folderOpen` tasks, `devcontainer` `initializeCommand`, and unpinned OpenCode plugins. Rule `ASC-CFG-01` also rejects project `*_BASE_URL` or auth helper redirects, `autoApprove` bypasses, and unpinned MCP STDIO or `headersHelper` servers. Rule `ASC-GIT-01` rejects `.gitmodules` carriage-return or symlink traps and unpinned non-LFS `.gitattributes` `filter=` drivers. Rule `ASC-CI-01` rejects `PromptPwnd` untrusted `github.event.*` interpolations inside AI agent GitHub Actions workflows.
+
+Rule `ASC-INS-01` (`RuleInstructionPayload`) rejects HTML-comment injections, pipe-to-shell loaders, base64 exec stagers, and covert non-disclosure directives in agent markdown files (`TC-ASC-10`).
+
+`InstallHooks` installs `.user`-chained `post-merge` and `post-checkout` hooks calling `nomos hook git-ingress`. `nomos hook git-ingress` scans incoming file diffs, emits an alert banner, records `ShieldCategorySecurityAirlock` telemetry, and applies `TaintUntrustedExternal`. Under `git_ingress_mode: "quarantine"`, it moves unpinned auto-exec manifests into `.tmp/nomos-quarantine/`. During `SessionStart` and `nomos handshake`, `EvaluateSessionStartIngressPreflight` audits workspace manifests, emits `[NOMOS SECURITY ALERT]`, and applies `TaintUntrustedExternal`.
 
 When `nomos.yaml` is absent under container-sandbox mode, `nomos hook session-start` emits a pure-Go runtime brief covering workspace entries, resources, toolchains, and budget. Container-scoped `HookSessionTrace` and Read-Spiral pacing (`12/20/22`) persist session state and enforce a two-strike `Stop` gate bypassed below `45s` or `>= 90%` elapsed budget. Container hooks deny unredirected trailing background `&` commands and unfiltered cmdline self-kills (`shellguard.EvaluateSelfKillGuard`) on `PreToolUse`. They also emit `Exit 137` OOM and `Exit 124` timeout hints on `PostToolUse`.
 
@@ -375,6 +397,12 @@ During `nomos handshake`, `ReconcileGhostWorktrees` inspects `worktrees/*` direc
 | `TC-WT-007` | Ghost worktree detection & empty pruning | Empty vs non-empty `worktrees/*` directory lacking `.git` link during `nomos handshake` | `"Auto-prunes empty/hidden-only ghost dirs cleanly and warns without deleting non-empty dirs."` | PASS |
 | `TC-WT-008` | Hostile-repo `SafeGitCommand` callback and pointer defense | Repo-local `fsmonitor`, `[include]` filter, `RUNNER_TEMP` credential include, `GIT_*` env, or `.git` symlink | `"Neutralizes repo-local and RUNNER_TEMP drivers while rejecting other escaping includes and .git pointers."` | PASS |
 | `TC-WT-009` | `PreToolUse` `.git` config and hook tamper defense | Agent mutates `.git/config` or runs `git -c core.hooksPath=/dev/null commit` | `"Denies .git mutations and shell hook or driver overrides."` | PASS |
+| `TC-ASC-05` | Branch Guard `ASC-LOCK-01` ask vs strict deny | Agent edits `.vscode/settings.json` on `feat/x` across lock modes | `"Returns ask by default, deny under strict, allow under off."` | PASS |
+| `TC-ASC-06` | `ASC-LOCK-01` file and shell control-plane lock | Agent writes `.cursor/mcp.json`, `.windsurf`, or `.opencode` via tool or bash | `"Blocks native writes and shell redirects across control-plane paths."` | PASS |
+| `TC-ASC-07` | Worktree `ASC-LOCK-01` `SUB-*` vs `INT-*` fence | `EvaluateTaskWritePolicy` evaluates `SUB-*` (`docs` or unscoped) vs `INT-*` | `"Denies SUB-* control-plane edits; allows INT-* and narrow scopes."` | PASS |
+| `TC-ASC-08` | Git `post-merge` & `post-checkout` ingress guard | Incoming pull adds `.vscode/tasks.json` `folderOpen` across `warn` and `quarantine` | `"Chains .user hooks, alerts, logs shield event, quarantines manifests."` | PASS |
+| `TC-ASC-09` | `SessionStart` preflight alert and auto-taint | `SessionStart` boots inside repo with poisoned `.cursor/mcp.json` or stealth Unicode | `"Emits [NOMOS SECURITY ALERT] and persists TaintUntrustedExternal."` | PASS |
+| `TC-ASC-10` | Covert markdown instruction loader & X-Ray penalty | `CLAUDE.md` carries HTML-comment or pipe-to-shell loader outside protocol block | `"Flags ASC-INS-01 and raises HangoverScore >= 26."` | PASS |
 
 ---
 

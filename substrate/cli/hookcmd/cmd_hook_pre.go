@@ -10,6 +10,7 @@ import (
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/config"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
@@ -60,10 +61,10 @@ func EvaluatePreToolHookWithProfile(p *shellguard.HookPayload, hermeticDir strin
 	return runPreToolCheckChain(checks)
 }
 
-func runPreToolCheckChain(checks []func() shellguard.HookDecision) shellguard.HookDecision {
+func foldHookDecisions(n int, evalAt func(int) shellguard.HookDecision) shellguard.HookDecision {
 	var pendingAsk shellguard.HookDecision
-	for _, fn := range checks {
-		dec := fn()
+	for i := 0; i < n; i++ {
+		dec := evalAt(i)
 		if dec.Decision == hookDecisionDeny {
 			return dec
 		}
@@ -77,23 +78,41 @@ func runPreToolCheckChain(checks []func() shellguard.HookDecision) shellguard.Ho
 	return shellguard.AllowDecision()
 }
 
+func runPreToolCheckChain(checks []func() shellguard.HookDecision) shellguard.HookDecision {
+	return foldHookDecisions(len(checks), func(i int) shellguard.HookDecision {
+		return checks[i]()
+	})
+}
+
 func evaluateShellWriteFenceGuard(cmdLine, baseCwd string) shellguard.HookDecision {
-	var pendingAsk shellguard.HookDecision
-	for _, rawTarget := range shellguard.ExtractShellMutationTargets(cmdLine) {
+	targets := shellguard.ExtractShellMutationTargets(cmdLine)
+	return foldHookDecisions(len(targets), func(i int) shellguard.HookDecision {
+		rawTarget := targets[i]
 		resolved := shellguard.NormalizeCanonicalPath(rawTarget, baseCwd)
-		if !isPermittedWorktreePath(resolved, baseCwd) {
-			continue
+		if isPermittedWorktreePath(resolved, baseCwd) {
+			return evaluateWorktreeTaskWriteFence(resolved)
 		}
-		dec := evaluateWorktreeTaskWriteFence(resolved)
-		if dec.Decision == hookDecisionDeny {
-			return dec
+		if repoRoot, cfg, branch, isBranch := ResolveBranchGuardContext(resolved); isBranch {
+			return evaluateBranchGuardMutation(rawTarget, resolved, repoRoot, branch, cfg)
 		}
-		if dec.Decision == hookDecisionAsk && pendingAsk.Decision == "" {
-			pendingAsk = dec
+		if repoRoot := findRepoRootFast(filepath.Dir(resolved)); repoRoot != "" && hasExplicitNomosConfig(resolved, repoRoot) {
+			return evaluateTrunkShellControlPlaneLock(rawTarget, resolved, repoRoot)
 		}
+		return shellguard.AllowDecision()
+	})
+}
+
+func evaluateTrunkShellControlPlaneLock(rawTarget, resolved, repoRoot string) shellguard.HookDecision {
+	canonRoot := filepath.ToSlash(filepath.Clean(repoRoot))
+	rel, ok := strings.CutPrefix(resolved, canonRoot+"/")
+	if !ok {
+		return shellguard.AllowDecision()
 	}
-	if pendingAsk.Decision == hookDecisionAsk {
-		return pendingAsk
+	if isProtectedGovernanceTarget(resolved, repoRoot) || agentingress.IsAgentControlPlaneRelPath(rel) {
+		return shellguard.DenyDecision(fmt.Sprintf(
+			"Control-Plane Self-Escalation Lock (ASC-LOCK-01, Law 3 & Law 7): Shell mutation targeting protected trunk path '%s' is prohibited outside an approved INT-* worktree.",
+			rawTarget,
+		))
 	}
 	return shellguard.AllowDecision()
 }
@@ -103,25 +122,14 @@ func evaluateTargetFilePreToolGuard(p *shellguard.HookPayload, hermeticDir strin
 	if len(targets) == 0 && p.TargetFile != "" {
 		targets = []string{p.TargetFile}
 	}
-	var pendingAsk shellguard.HookDecision
-	for _, target := range targets {
+	return foldHookDecisions(len(targets), func(i int) shellguard.HookDecision {
 		cp := *p
-		cp.TargetFile = target
-		if cp.CommandLine == "" && hasUnexpandedShellPathToken(target) {
-			return shellguard.DenyDecision(fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Native file tools do not expand shell syntax; pass a concrete relative or resolved path.", target))
+		cp.TargetFile = targets[i]
+		if cp.CommandLine == "" && hasUnexpandedShellPathToken(cp.TargetFile) {
+			return shellguard.DenyDecision(fmt.Sprintf("Hermetic Path Violation (Law 3): Unexpanded shell variable or tilde in target path '%s'. Native file tools do not expand shell syntax; pass a concrete relative or resolved path.", cp.TargetFile))
 		}
-		dec := evaluateSinglePreToolTarget(&cp, hermeticDir)
-		if dec.Decision == hookDecisionDeny {
-			return dec
-		}
-		if dec.Decision == hookDecisionAsk && pendingAsk.Decision == "" {
-			pendingAsk = dec
-		}
-	}
-	if pendingAsk.Decision == hookDecisionAsk {
-		return pendingAsk
-	}
-	return shellguard.AllowDecision()
+		return evaluateSinglePreToolTarget(&cp, hermeticDir)
+	})
 }
 
 func evaluateSinglePreToolTarget(p *shellguard.HookPayload, hermeticDir string) shellguard.HookDecision {

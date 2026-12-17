@@ -156,6 +156,9 @@ func validateGovernanceModes(cfg *EcosystemConfig) error {
 	if !IsValidIsolationMode(cfg.Governance.Boundary.IsolationMode) {
 		return fmt.Errorf("isolation_mode must be worktree or branch, got %q", cfg.Governance.Boundary.IsolationMode)
 	}
+	if err := validateBoundaryIngressModes(cfg.Governance.Boundary); err != nil {
+		return err
+	}
 	if !i18n.IsValidLocale(cfg.Locale) {
 		return fmt.Errorf("locale must be en, pl, or pt-br, got %q", cfg.Locale)
 	}
@@ -163,4 +166,14 @@ func validateGovernanceModes(cfg *EcosystemConfig) error {
 		return err
 	}
 	return ValidateCoordinationConfig(cfg.Coordination)
+}
+
+func validateBoundaryIngressModes(b BoundaryConfig) error {
+	if _, ok := ControlPlaneLockRank(b.ControlPlaneLock); !ok {
+		return fmt.Errorf("control_plane_lock must be ask, deny, or off, got %q", b.ControlPlaneLock)
+	}
+	if _, ok := GitIngressModeRank(b.GitIngressMode); !ok {
+		return fmt.Errorf("git_ingress_mode must be warn, quarantine, or off, got %q", b.GitIngressMode)
+	}
+	return ValidatePinnedAgentConfigs(b.PinnedAgentConfigs)
 }

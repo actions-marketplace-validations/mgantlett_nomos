@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
@@ -32,6 +33,7 @@ func BuildBaselineManifest(targetDir string, rep *XrayReport) *XrayBaselineManif
 		TotalLOC:           rep.TotalLOC,
 		InferredBoundaries: rep.InferredBoundaries,
 		BaselineEnvelope:   rep.BaselineEnvelope,
+		PinnedAgentConfigs: agentingress.CollectBaselinePinCandidates(targetDir),
 	}
 }
 

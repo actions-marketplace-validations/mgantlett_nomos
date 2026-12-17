@@ -3,9 +3,21 @@
 package shellguard
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/capbac/agentingress"
+)
+
+var (
+	inlineQuotedLiteralRe = regexp.MustCompile(`['"]([^'"\n\r]{2,200})['"]`)
+	inlineWriteVerbHints  = []string{
+		"write(", "writetext", "write_text", "write_bytes", "writefile",
+		"appendfile", "shutil.", "os.replace", "os.rename", "copyfile", "symlink",
+		"unlink", "fs.cp", "fs.rm", "file.write", "io.write", "chmod",
+		",'w'", ", 'w'", ",\"w\"", ", \"w\"", ",'a'", ", 'a'", ",\"a\"", ", \"a\"",
+	}
 )
 
 var mutatingShellHints = []string{
@@ -149,15 +161,86 @@ func extractCommandMutationTargets(exe string, args []string) []string {
 		return collectPositionalArgs(args, nil)
 	case "truncate":
 		return collectPositionalArgs(args, map[string]bool{"-s": true, "--size": true, "-r": true, "--reference": true})
-	case "cp", "mv":
+	case "cp", "mv", "ln":
 		return extractCopyMoveTarget(args)
+	case "install":
+		return extractInstallTarget(args)
 	case "sed":
 		return extractSedInPlaceTargets(args)
 	case "perl":
-		return extractPerlInPlaceTargets(args)
+		return append(extractPerlInPlaceTargets(args), extractInlineInterpreterWriteTargets(exe, args)...)
+	case "python", "python3", "node", "bun", "ruby":
+		return extractInlineInterpreterWriteTargets(exe, args)
 	default:
 		return nil
 	}
+}
+
+func extractInstallTarget(args []string) []string {
+	pos := collectPositionalArgs(args, map[string]bool{
+		"-m": true, "-o": true, "-g": true, "-S": true, "-t": true, "--target-directory": true,
+	})
+	if len(pos) < 2 {
+		return nil
+	}
+	return []string{pos[len(pos)-1]}
+}
+
+func extractInlineInterpreterWriteTargets(exe string, args []string) []string {
+	body := extractInlineScriptBody(exe, args)
+	if body == "" || !inlineScriptMutatesFiles(body) {
+		return nil
+	}
+	return extractQuotedControlPlaneTargets(body)
+}
+
+func extractInlineScriptBody(exe string, args []string) string {
+	for i := 0; i < len(args); i++ {
+		flag := args[i]
+		if (exe == "python" || exe == "python3") && flag == "-c" && i+1 < len(args) {
+			return args[i+1]
+		}
+		if (flag == "-e" || flag == "-E" || flag == "--eval") && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func inlineScriptMutatesFiles(body string) bool {
+	lower := strings.ToLower(body)
+	for _, hint := range inlineWriteVerbHints {
+		if strings.Contains(lower, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+func extractQuotedControlPlaneTargets(body string) []string {
+	matches := inlineQuotedLiteralRe.FindAllStringSubmatch(body, -1)
+	var out []string
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		cand := strings.TrimSpace(m[1])
+		if isInlineProtectedTarget(cand) {
+			out = append(out, cand)
+		}
+	}
+	return out
+}
+
+func isInlineProtectedTarget(cand string) bool {
+	norm := strings.ToLower(agentingress.NormalizeRelSlash(cand))
+	if norm == "" || strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
+		return false
+	}
+	if agentingress.IsAgentControlPlaneRelPath(norm) {
+		return true
+	}
+	return norm == "nomos.yaml" || norm == "nomos.baseline.json" || strings.HasPrefix(norm, ".git/")
 }
 
 func collectPositionalArgs(args []string, valueFlags map[string]bool) []string {
