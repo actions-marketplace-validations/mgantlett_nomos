@@ -7,7 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ---
 
 ## [v4.50.1] - 2026-12-17
-
 > Copilot trustedFolders, tracked `settings.json` handshake guard, OpenCode cwd, and ShellGuard git plumbing; Gofmt, vertical spacing, wrapper-burst, and anti-boilerplate docstrings with greybeard refactoring pass; Polyast delimiter body walker for semicolon-free JS/TS and hoist hookcmd HEAD constant; Calibrate wild-OSS AST gates for Go comma-ok assertions, verification-fixture ASC-UNI-01, OnceLock loop amplification, typing/example stubs, and benign magic strings (Apache 2.0)
 
 ### Agent Upgrade & New Surfaces
@@ -23,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Polish Ruby single-line method AST, Java SuppressWarnings magic strings, and Windows JAVA_HOME detection (`SUB-4724`)**: Recognize single-line parenthesized Ruby methods, ignore Java SuppressWarnings magic strings, and check Windows java.exe in JAVA_HOME.
 
 ### Release & Packaging (`nomos verify`)
+- **Skip ~/.copilot creation when Copilot CLI is absent and set USERPROFILE in CLI tests (`SUB-4727`)**: Skip ~/.copilot creation when Copilot CLI is absent and isolate USERPROFILE in CLI tests.
 - **Harden Copilot trustedFolders, tracked `settings.json` handshake guard, OpenCode cwd, and ShellGuard git plumbing (`INT-2747`, `SUB-4713`)**: Register Copilot trustedFolders, guard tracked `settings.json` on handshake, reject root cwd fallback, and block git plumbing ref forging.
 - **Retry concurrent auto-key collisions, trust Copilot on handshake, block git ref-rewrite bypasses, and refine string-find loop checks (`SUB-4718`)**.
 
