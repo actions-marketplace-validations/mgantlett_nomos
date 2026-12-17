@@ -43,3 +43,32 @@ func TestEnsureCopilotTrustedFolder_MergesIdempotentlyAndPreservesKeys(t *testin
 		t.Fatalf("unexpected trustedFolders order/content: %#v", folders)
 	}
 }
+
+func TestEnsureIDEBoundarySettings_TrustsClonedCopilotRepoWithoutMutatingTrackedSettings(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("COPILOT_CONFIG_DIR", cfgDir)
+	repoDir := t.TempDir()
+
+	hooksDir := filepath.Join(repoDir, ".github", "hooks")
+	if err := os.MkdirAll(hooksDir, 0755); err != nil {
+		t.Fatalf("mkdir hooks: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(hooksDir, "nomos.json"), DefaultVSCodeHooksJSON(), 0644); err != nil {
+		t.Fatalf("write nomos.json: %v", err)
+	}
+	if err := EnsureIDEBoundarySettings(repoDir); err != nil {
+		t.Fatalf("EnsureIDEBoundarySettings: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(cfgDir, "config.json"))
+	if err != nil {
+		t.Fatalf("expected copilot config.json created for cloned repo: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("parse config.json: %v", err)
+	}
+	absRepo, _ := filepath.Abs(repoDir)
+	if !copilotHasTrustedFolder(parsed, filepath.Clean(absRepo)) {
+		t.Fatalf("expected cloned repo %s in trustedFolders, got %#v", absRepo, parsed)
+	}
+}

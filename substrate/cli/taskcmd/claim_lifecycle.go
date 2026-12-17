@@ -87,11 +87,12 @@ func AllocateNextKeyDistributed(store task.TaskStore, repoRoot, plane string, of
 }
 
 // AutoAcquireChoreClaimWithRetry allocates a non-colliding key and acquires a distributed claim
-// with up to 3 CAS-collision retries before persisting the Living Ledger record.
+// with up to 8 CAS/SQLite-collision retries before persisting the Living Ledger record.
 func AutoAcquireChoreClaimWithRetry(store task.TaskStore, repoRoot string, rec task.TaskRecord, offline bool) (*task.TaskRecord, error) {
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 && !offline {
-			time.Sleep(time.Duration(attempt*25) * time.Millisecond)
+	var lastErr error
+	for attempt := 0; attempt < 8; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt*15) * time.Millisecond)
 		}
 		key, err := AllocateNextKeyDistributed(store, repoRoot, rec.Plane, offline)
 		if err != nil {
@@ -99,20 +100,38 @@ func AutoAcquireChoreClaimWithRetry(store task.TaskStore, repoRoot string, rec t
 		}
 		rec.Key = key
 		cErr := AutoAcquireDistributedClaim(repoRoot, &rec, offline)
-		if cErr == nil {
-			if sErr := store.CreateTask(rec); sErr != nil {
-				if rErr := AutoReleaseDistributedClaim(repoRoot, rec.Key, offline); rErr != nil {
-					fmt.Fprintf(os.Stderr, "⚠️  Warning: distributed claim rollback failed for %s: %v\n", rec.Key, rErr)
-				}
-				return nil, sErr
+		if cErr != nil {
+			lastErr = cErr
+			if isClaimCollisionErr(cErr) {
+				continue
 			}
-			return &rec, nil
-		}
-		if !isClaimCollisionErr(cErr) {
 			return nil, cErr
 		}
+		sErr := store.CreateTask(rec)
+		if sErr == nil {
+			return &rec, nil
+		}
+		if rErr := AutoReleaseDistributedClaim(repoRoot, rec.Key, offline); rErr != nil {
+			fmt.Fprintf(os.Stderr, "⚠️  Warning: distributed claim rollback failed for %s: %v\n", rec.Key, rErr)
+		}
+		lastErr = sErr
+		if isTaskKeyCollisionErr(sErr) {
+			continue
+		}
+		return nil, sErr
+	}
+	if lastErr != nil {
+		return nil, lastErr
 	}
 	return nil, AutoAcquireDistributedClaim(repoRoot, &rec, offline)
+}
+
+func isTaskKeyCollisionErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "already exists") || strings.Contains(msg, "sqlite_busy") || strings.Contains(msg, "database is locked")
 }
 
 func isClaimCollisionErr(err error) bool {

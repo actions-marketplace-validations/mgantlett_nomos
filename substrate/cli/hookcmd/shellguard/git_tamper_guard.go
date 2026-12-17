@@ -189,6 +189,8 @@ func inspectGitInvocationArgs(args []string, baseCwd string) HookDecision {
 			return inspectGitSymbolicRefSubcommand(args[i+1:])
 		case "replace":
 			return inspectGitReplaceSubcommand(args[i+1:])
+		case "branch", "checkout", "switch", "fetch", "push", "tag":
+			return inspectGitProtectedRefSubcommand(tok, args[i+1:])
 		}
 		return AllowDecision()
 	}

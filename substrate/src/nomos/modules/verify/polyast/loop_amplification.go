@@ -50,7 +50,7 @@ var (
 	loopHeaderPyRe    = regexp.MustCompile(`^\s*(?:async\s+)?(?:for|while)\b`)
 	loopHeaderRubyRe  = regexp.MustCompile(`^\s*(?:for|while|until)\b|\.each\s*(?:do|\{)`)
 	funcLoopCallRe    = regexp.MustCompile(`\.(?:forEach|map|filter|flatMap|each|select|Where)\s*(?:\(|\{)|\barray_filter\s*\(`)
-	linearLookupRe    = regexp.MustCompile(`\.(?:includes|indexOf|find|contains|Contains|include\?)\s*\(|\bin_array\s*\(|\bslices\.(?:Contains|Index)\s*\(`)
+	linearLookupRe    = regexp.MustCompile(`\.(?:includes|indexOf|contains|Contains|include\?)\s*\(|\bin_array\s*\(|\bslices\.(?:Contains|Index)\s*\(`)
 	stringContainsRe  = regexp.MustCompile(`\b(?:strings|bytes)\.(?:Contains|Index)\s*\(`)
 	callTokenRe       = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 	pyListCompInRe    = regexp.MustCompile(`\[[^\]]*\bfor\s+\w+\s+in\s+\w+[^\]]*\bif\s+\w+\s+in\s+\w+`)
@@ -163,12 +163,10 @@ func seedTransitiveQueue(origin *funcLoopInfo, callee string, byName map[string]
 func expandTransitiveHops(cur transitiveHop, byName map[string][]*funcLoopInfo, visited map[*funcLoopInfo]bool, queue []transitiveHop) []transitiveHop {
 	for _, nextName := range cur.fn.callees {
 		for _, nxt := range matchCalleeCandidates(cur.fn, nextName, byName) {
-			if visited[nxt] {
-				continue
+			if !visited[nxt] {
+				visited[nxt] = true
+				queue = append(queue, transitiveHop{fn: nxt, chain: append(append([]string{}, cur.chain...), nxt.name)})
 			}
-			visited[nxt] = true
-			nextChain := append(append([]string{}, cur.chain...), nxt.name)
-			queue = append(queue, transitiveHop{fn: nxt, chain: nextChain})
 		}
 	}
 	return queue
@@ -246,19 +244,17 @@ func analyzeFunctionLoopBody(rel, lang, name string, startLine int, bodyLines []
 		}
 		inAsync := fanout.step(lang, trimmed, prevBrace, braceDepth)
 		if len(loopStack) > 0 || funcLoopCallRe.MatchString(trimmed) {
-			recordLoopLineFindings(info, loopLineInput{startLine + idx, trimmed, sinks, calls, len(loopStack), inAsync}, stringVars)
+			recordLoopLineFindings(info, loopLineInput{startLine + idx, len(loopStack), trimmed, sinks, calls, inAsync}, stringVars)
 		}
 	}
 	return info
 }
 
 type loopLineInput struct {
-	lineNo    int
-	trimmed   string
-	sinks     []string
-	calls     []string
-	loopDepth int
-	inAsync   bool
+	lineNo, loopDepth int
+	trimmed           string
+	sinks, calls      []string
+	inAsync           bool
 }
 
 func appendUniqueStrings(dst *[]string, seen map[string]bool, items []string) {
@@ -280,7 +276,7 @@ func recordLoopLineFindings(info *funcLoopInfo, in loopLineInput, stringVars map
 			Kind: sink, Detail: "direct " + sink + " inside loop scope",
 		})
 	}
-	if isQuadraticLinearLine(in.trimmed, in.loopDepth, stringVars) {
+	if isQuadraticLinearLine(info.lang, in.trimmed, in.loopDepth, stringVars) {
 		info.directHits = append(info.directHits, LoopAmplificationFinding{
 			File: info.file, Line: in.lineNo, Function: info.name,
 			Kind: "quadratic_nested_scan", Detail: "linear collection lookup inside loop scope (O(N^2))",
@@ -293,17 +289,26 @@ func recordLoopLineFindings(info *funcLoopInfo, in loopLineInput, stringVars map
 	}
 }
 
-func isQuadraticLinearLine(trimmed string, loopDepth int, stringVars map[string]bool) bool {
+func isQuadraticLinearLine(lang, trimmed string, loopDepth int, stringVars map[string]bool) bool {
 	if stringContainsRe.MatchString(trimmed) || isStringOrBufferLinearLine(trimmed, stringVars) {
 		return false
 	}
-	if (funcLoopCallRe.MatchString(trimmed) && linearLookupRe.MatchString(trimmed)) || (pyListCompInRe.MatchString(trimmed) && loopDepth >= 1) {
+	hasLinear := linearLookupRe.MatchString(trimmed) || isCollectionFindCall(lang, trimmed)
+	if (funcLoopCallRe.MatchString(trimmed) && hasLinear) || (pyListCompInRe.MatchString(trimmed) && loopDepth >= 1) {
 		return true
 	}
-	if loopDepth < 1 || !linearLookupRe.MatchString(trimmed) {
+	if loopDepth < 1 || !hasLinear {
 		return false
 	}
 	return (!strings.Contains(trimmed, "slices.Contains(") && !strings.Contains(trimmed, "slices.Index(")) || loopDepth >= 2
+}
+
+func isCollectionFindCall(lang, trimmed string) bool {
+	if lang == langPython || !strings.Contains(trimmed, ".find(") || loopHeaderBraceRe.MatchString(trimmed) {
+		return false
+	}
+	_, after, ok := strings.Cut(trimmed, ".find(")
+	return ok && (strings.Contains(after, "=>") || strings.Contains(after, "function") || strings.Contains(after, "|"))
 }
 
 func stepLoopScope(lang, rawLine, trimmed string, stack []int, braceDepth int) ([]int, int) {
@@ -323,7 +328,7 @@ func stepPythonLoopScope(rawLine, trimmed string, stack []int) []int {
 		stack = stack[:len(stack)-1]
 	}
 	if loopHeaderPyRe.MatchString(trimmed) && !strings.HasPrefix(trimmed, "[") && !fixedLitLoopRe.MatchString(trimmed) {
-		stack = append(stack, indent)
+		return append(stack, indent)
 	}
 	return stack
 }
@@ -333,14 +338,13 @@ func stepRubyLoopScope(trimmed string, stack []int) []int {
 		stack = stack[:len(stack)-1]
 	}
 	if loopHeaderRubyRe.MatchString(trimmed) {
-		stack = append(stack, len(stack)+1)
+		return append(stack, len(stack)+1)
 	}
 	return stack
 }
 
 func stepBraceLoopScope(trimmed string, stack []int, braceDepth int) ([]int, int) {
-	opens := strings.Count(trimmed, "{")
-	closes := strings.Count(trimmed, "}")
+	opens, closes := strings.Count(trimmed, "{"), strings.Count(trimmed, "}")
 	if loopHeaderBraceRe.MatchString(trimmed) && opens > 0 && !fixedLitLoopRe.MatchString(trimmed) && !daemonOrRetryLoopRe.MatchString(trimmed) {
 		stack = append(stack, braceDepth+1)
 	}

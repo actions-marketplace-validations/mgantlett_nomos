@@ -97,6 +97,16 @@ func TestPreToolDeniesGitTamperAndHookBypassShellCommands(t *testing.T) {
 		`git symbolic-ref refs/heads/main refs/heads/feat`,
 		`git symbolic-ref -d HEAD`,
 		`git replace HEAD HEAD~1`,
+		`git branch -f main HEAD~1`,
+		`git branch -M feat main`,
+		`git branch -D main`,
+		`git checkout -B main HEAD~1`,
+		`git switch -C main HEAD~1`,
+		`git push . HEAD:refs/heads/main`,
+		`git push . +feat:main`,
+		`git push --force origin main`,
+		`git fetch . feat:refs/heads/main`,
+		`git tag -d v4.50.0`,
 	}
 
 	for _, cmd := range blocked {
@@ -124,6 +134,13 @@ func TestPreToolAllowsBenignGitShellCommands(t *testing.T) {
 		`git symbolic-ref --short HEAD`,
 		`git symbolic-ref -q HEAD`,
 		`git replace --list`,
+		`git switch main`,
+		`git switch -c feat/safe`,
+		`git branch -D feat/safe`,
+		`git checkout -B feat/safe`,
+		`git fetch origin main`,
+		`git push origin main`,
+		`git push --force-with-lease origin feat/safe`,
 	}
 
 	for _, cmd := range allowed {

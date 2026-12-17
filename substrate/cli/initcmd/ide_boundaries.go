@@ -31,7 +31,15 @@ var defaultGoplsFilters = []string{"-worktrees", "-.tmp", "-node_modules", "-bui
 // excludes transient Nomos worktrees and build caches from IDE file watchers, search, and gopls.
 // Skips git-tracked .vscode/settings.json files and --local stealth repos to avoid trunk drift.
 func EnsureIDEBoundarySettings(repoRoot string) error {
-	if strings.TrimSpace(repoRoot) == "" || shouldSkipIDEBoundaryMutation(repoRoot) {
+	if strings.TrimSpace(repoRoot) == "" {
+		return nil
+	}
+	if FileExists(ResolveVSCodeManifestPath(false, repoRoot)) {
+		if tErr := ensureCopilotTrustedFolder(repoRoot); tErr != nil {
+			// best-effort Day-2 cloned repo Copilot trustedFolders registration
+		}
+	}
+	if shouldSkipIDEBoundaryMutation(repoRoot) {
 		return nil
 	}
 	settingsPath := filepath.Join(repoRoot, vscodeDirName, vscodeSettingsFile)
