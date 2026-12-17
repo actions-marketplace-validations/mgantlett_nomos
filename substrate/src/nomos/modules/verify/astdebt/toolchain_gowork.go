@@ -36,13 +36,11 @@ func HasLocalGoWork(root, targetDir string) bool {
 	return goWorkPath != "" && goWorkUsesTarget(goWorkPath, startDir, root)
 }
 
-// isRegularGoWorkFile reports whether path exists as a non-directory file.
 func isRegularGoWorkFile(path string) bool {
 	fi, err := os.Stat(path)
 	return err == nil && !fi.IsDir()
 }
 
-// findNearestAncestorGoWork walks parent directories upward from startDir looking for go.work.
 func findNearestAncestorGoWork(startDir string) string {
 	abs, err := filepath.Abs(startDir)
 	if err != nil {
@@ -60,7 +58,6 @@ func findNearestAncestorGoWork(startDir string) string {
 	}
 }
 
-// goWorkUsesTarget reports whether goWorkPath declares targetDir or root in its use directives.
 func goWorkUsesTarget(goWorkPath, targetDir, root string) bool {
 	workDir := filepath.Dir(goWorkPath)
 	wantTarget, wantRoot := canonicalGoWorkDir(targetDir), canonicalGoWorkDir(root)
@@ -77,7 +74,6 @@ func goWorkUsesTarget(goWorkPath, targetDir, root string) bool {
 	return false
 }
 
-// canonicalGoWorkDir resolves absolute and symlink-evaluated directory paths cleanly.
 func canonicalGoWorkDir(p string) string {
 	trimmed := strings.TrimSpace(p)
 	if trimmed == "" {
@@ -115,7 +111,6 @@ func ParseGoWorkUseDirs(goWorkPath string) []string {
 	return dirs
 }
 
-// parseGoWorkLine extracts one use directory token and tracks parenthesized block state.
 func parseGoWorkLine(line string, inBlock bool) (string, bool) {
 	if inBlock {
 		return parseGoWorkBlockEntry(line)
@@ -134,7 +129,6 @@ func parseGoWorkLine(line string, inBlock bool) (string, bool) {
 	return cleanGoWorkToken(rest), false
 }
 
-// parseGoWorkBlockEntry parses a single entry inside a use (...) block and detects closing ')'.
 func parseGoWorkBlockEntry(line string) (string, bool) {
 	if idx := strings.IndexByte(line, ')'); idx >= 0 {
 		return cleanGoWorkToken(line[:idx]), false
@@ -142,7 +136,6 @@ func parseGoWorkBlockEntry(line string) (string, bool) {
 	return cleanGoWorkToken(line), true
 }
 
-// cleanGoWorkToken unquotes string/raw tokens or returns the first whitespace-delimited field.
 func cleanGoWorkToken(tok string) string {
 	trimmed := strings.TrimSpace(tok)
 	if len(trimmed) >= 2 && ((trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"') || (trimmed[0] == '`' && trimmed[len(trimmed)-1] == '`')) {
@@ -155,7 +148,7 @@ func cleanGoWorkToken(tok string) string {
 	return fields[0]
 }
 
-// VerifyNomosSchemaArtifact executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
+// VerifyNomosSchemaArtifact validates generated nomos.schema.json content against compiled Go config structs (@intent polyglot_ast_gate_spec.md).
 func VerifyNomosSchemaArtifact(root string, data []byte) string {
 	selfHostedConfigGo := filepath.Join(root, "substrate", "src", "nomos", "core", "config", "config.go")
 	if _, err := os.Stat(selfHostedConfigGo); err != nil {
@@ -167,7 +160,6 @@ func VerifyNomosSchemaArtifact(root string, data []byte) string {
 	return verifySelfHostedNomosSchemaAST(selfHostedConfigGo, data)
 }
 
-// verifySelfHostedNomosSchemaAST compares config.go JSON struct tags against nomos.schema.json properties.
 func verifySelfHostedNomosSchemaAST(configGoPath string, schemaBytes []byte) string {
 	goFields, err := extractGoStructJSONTags(configGoPath)
 	if err != nil {
@@ -189,7 +181,6 @@ func verifySelfHostedNomosSchemaAST(configGoPath string, schemaBytes []byte) str
 	return ""
 }
 
-// diffBoolMapsSorted returns sorted keys present only in want and only in got.
 func diffBoolMapsSorted(want, got map[string]bool) ([]string, []string) {
 	var missing, extra []string
 	for k := range want {
@@ -207,7 +198,6 @@ func diffBoolMapsSorted(want, got map[string]bool) ([]string, []string) {
 	return missing, extra
 }
 
-// extractGoStructJSONTags parses all json struct field tags from config.go and sibling policy files.
 func extractGoStructJSONTags(configGoPath string) (map[string]bool, error) {
 	paths := []string{configGoPath}
 	siblingPolicy := filepath.Join(filepath.Dir(configGoPath), "custom_policy.go")
@@ -243,7 +233,6 @@ func collectStructJSONTagsFromFile(goPath string, tags map[string]bool) error {
 	return nil
 }
 
-// parseFieldJSONTagName extracts the primary JSON property key from an AST struct field tag.
 func parseFieldJSONTagName(field *ast.Field) string {
 	if field == nil || field.Tag == nil {
 		return ""
@@ -256,7 +245,6 @@ func parseFieldJSONTagName(field *ast.Field) string {
 	return name
 }
 
-// collectSchemaPropertyKeys recursively gathers property names across a JSONSchemaNode tree.
 func collectSchemaPropertyKeys(node *config.JSONSchemaNode, out map[string]bool) {
 	if node == nil {
 		return

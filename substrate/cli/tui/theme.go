@@ -137,7 +137,7 @@ func StyleTaskKeyWidth(key string, width int) string {
 	return PadStyled(key, width, TaskKeyStyleFor(key))
 }
 
-// TaskKeyStyleFor executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// TaskKeyStyleFor selects the Lipgloss foreground style matching a task key's plane prefix (@intent task_lifecycle_cli_spec.md).
 func TaskKeyStyleFor(key string) lipgloss.Style {
 	upper := strings.ToUpper(strings.TrimSpace(key))
 	switch {

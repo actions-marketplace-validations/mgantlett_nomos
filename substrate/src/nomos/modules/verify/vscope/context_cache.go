@@ -87,7 +87,7 @@ func lookupVerifyContextMemo(ctx *VerifyContext) *verifyContextMemo {
 	return memo
 }
 
-// MemoizedVerifyConfig executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// MemoizedVerifyConfig loads and caches the parsed EcosystemConfig on ctx for the lifetime of a verify pass (@intent nomos_intent_traceability_spec.md).
 func MemoizedVerifyConfig(ctx *VerifyContext, loader func() *config.EcosystemConfig) *config.EcosystemConfig {
 	memo := lookupVerifyContextMemo(ctx)
 	if memo == nil {
@@ -133,7 +133,7 @@ func memoizedPolyglotFiles(ctx *VerifyContext, loader func() (map[string]bool, e
 	return files, err
 }
 
-// MemoizedScopeFiles executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// MemoizedScopeFiles caches the resolved list of in-scope files for workDir on ctx (@intent nomos_intent_traceability_spec.md).
 func MemoizedScopeFiles(ctx *VerifyContext, workDir string, loader func() []string) []string {
 	return memoizedStringSlice(ctx, "scope:"+workDir, loader)
 }

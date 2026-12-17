@@ -90,7 +90,7 @@ func (p *ProviderOpenCode) processSinglePartRecord(role, ts string, part openCod
 			Type:      eventTypeToolCall,
 			Timestamp: ts,
 			Title:     fmt.Sprintf("Execute %s", toolName),
-			Detail: fmt.Sprintf("%v", part.Call), Tool: toolName,
+			Detail:    fmt.Sprintf("%v", part.Call), Tool: toolName,
 		})
 		return marshalSyntheticAssistantLine(ts, []rawToolCallItem{{Name: toolName, Args: part.Call}})
 	}

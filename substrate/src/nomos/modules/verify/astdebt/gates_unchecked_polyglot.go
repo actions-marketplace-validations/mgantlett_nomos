@@ -42,7 +42,7 @@ type pyExceptHeader struct {
 	clause, tail              string
 }
 
-// CheckPolyglotUncheckedErrors executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
+// CheckPolyglotUncheckedErrors scans non-Go source files for swallowed exceptions, ignored promise rejections, and unchecked error returns (@intent polyglot_ast_gate_spec.md).
 func CheckPolyglotUncheckedErrors(ext, relPath string, content []byte) []string {
 	if _, virtualExt, isTmpl := polyast.ResolveEmbeddedTemplateLanguage(relPath); isTmpl {
 		ext = virtualExt
@@ -66,7 +66,6 @@ func CheckPolyglotUncheckedErrors(ext, relPath string, content []byte) []string 
 	}
 }
 
-// scanPythonExcepts checks silent pass/ellipsis handlers, bug-masking tuples, and silent fallbacks in one pass.
 func scanPythonExcepts(relPath, text string) []string {
 	lines := strings.Split(text, "\n")
 	var out []string
@@ -85,7 +84,6 @@ func scanPythonExcepts(relPath, text string) []string {
 	return out
 }
 
-// evaluatePythonExceptHandler evaluates one parsed Python except header and its indented body.
 func evaluatePythonExceptHandler(relPath string, lines []string, hdr pyExceptHeader) string {
 	if isPythonPassExcept(lines, hdr) {
 		return fmt.Sprintf("%s:%d: silent exception suppression in except block", relPath, hdr.startLine)
@@ -100,7 +98,6 @@ func evaluatePythonExceptHandler(relPath string, lines []string, hdr pyExceptHea
 	return ""
 }
 
-// parsePythonExceptHeaderAt parses single-line or multi-line parenthesized Python except headers.
 func parsePythonExceptHeaderAt(lines []string, idx int) (pyExceptHeader, bool) {
 	if multi := pyExceptMultiOpenRe.FindStringSubmatch(lines[idx]); len(multi) == 3 {
 		return collapseMultiLineExceptHeader(lines, idx, multi[1], multi[2])
@@ -111,7 +108,6 @@ func parsePythonExceptHeaderAt(lines []string, idx int) (pyExceptHeader, bool) {
 	return pyExceptHeader{}, false
 }
 
-// collapseMultiLineExceptHeader joins parenthesized exception tuples spanning up to 16 lines.
 func collapseMultiLineExceptHeader(lines []string, idx int, rawIndent, firstSeg string) (pyExceptHeader, bool) {
 	depth, limit := 1, MinInt(len(lines), idx+17)
 	var parts []string
@@ -141,7 +137,6 @@ func collapseMultiLineExceptHeader(lines []string, idx int, rawIndent, firstSeg 
 	return pyExceptHeader{}, false
 }
 
-// scanParenTupleLine strips inline # comments while tracking parenthesis nesting depth.
 func scanParenTupleLine(seg string, depth *int) (string, int) {
 	for i := 0; i < len(seg); i++ {
 		if seg[i] == '#' {
@@ -159,7 +154,6 @@ func scanParenTupleLine(seg string, depth *int) (string, int) {
 	return seg, -1
 }
 
-// parsePythonExceptTypes splits normalized exception class expressions from an except clause.
 func parsePythonExceptTypes(clause string) []string {
 	clean := strings.TrimSpace(pyAsAliasSuffixRe.ReplaceAllString(clause, ""))
 	if clean == "" {
@@ -179,7 +173,6 @@ func parsePythonExceptTypes(clause string) []string {
 	return types
 }
 
-// shortPythonExceptionName returns the unqualified class name for dotted exception expressions.
 func shortPythonExceptionName(expr string) string {
 	if dot := strings.LastIndexByte(expr, '.'); dot >= 0 && dot+1 < len(expr) {
 		return strings.TrimSpace(expr[dot+1:])
@@ -187,7 +180,6 @@ func shortPythonExceptionName(expr string) string {
 	return strings.TrimSpace(expr)
 }
 
-// checkBugMaskingExceptTuple flags catch-all tuples combining boundary errors with logic bugs.
 func checkBugMaskingExceptTuple(relPath string, lineNum int, types []string) string {
 	if len(types) < 3 {
 		return ""
@@ -204,7 +196,6 @@ func checkBugMaskingExceptTuple(relPath string, lineNum int, types []string) str
 	return ""
 }
 
-// isBroadOrMultiBoundaryCatch reports whether an except clause is bare, generic Exception, or multi-boundary.
 func isBroadOrMultiBoundaryCatch(clause string, types []string) bool {
 	if clause == "" {
 		return true
@@ -218,7 +209,6 @@ func isBroadOrMultiBoundaryCatch(clause string, types []string) bool {
 	return false
 }
 
-// collectUncommentedBlockStmts gathers statements inside a Python indented suite, aborting on comments.
 func collectUncommentedBlockStmts(lines []string, startIdx, headerIndent, maxStmts int) ([]string, bool) {
 	var stmts []string
 	for j := startIdx; j < len(lines); j++ {
@@ -243,7 +233,6 @@ func collectUncommentedBlockStmts(lines []string, startIdx, headerIndent, maxStm
 	return stmts, true
 }
 
-// isPythonPassExcept returns true when an except block contains strictly pass or ellipsis without comments.
 func isPythonPassExcept(lines []string, hdr pyExceptHeader) bool {
 	if hdr.tail != "" {
 		return hdr.tail == "pass" || hdr.tail == "..."
@@ -260,7 +249,6 @@ func isPythonPassExcept(lines []string, hdr pyExceptHeader) bool {
 	return true
 }
 
-// isPythonSilentFallbackReturnBlock detects single-statement empty/null returns in broad except suites.
 func isPythonSilentFallbackReturnBlock(lines []string, hdr pyExceptHeader) bool {
 	if hdr.tail != "" {
 		return pySilentFallbackSet[hdr.tail]
@@ -269,7 +257,6 @@ func isPythonSilentFallbackReturnBlock(lines []string, hdr pyExceptHeader) bool 
 	return ok && len(stmts) == 1 && pySilentFallbackSet[stmts[0]]
 }
 
-// scanBraceSilentCatches scans brace-delimited languages for empty or fallback-only catch blocks.
 func scanBraceSilentCatches(relPath, text string, checkPromises bool) []string {
 	var out []string
 	for _, rule := range braceSilentRules {
@@ -282,7 +269,6 @@ func scanBraceSilentCatches(relPath, text string, checkPromises bool) []string {
 	return out
 }
 
-// scanRustErrorDiscards detects discarded call results via let _ = or empty Err(_) match arms.
 func scanRustErrorDiscards(relPath, text string) []string {
 	if idx := strings.Index(text, "#[cfg(test)]"); idx >= 0 {
 		text = text[:idx]
@@ -301,7 +287,6 @@ func scanRustErrorDiscards(relPath, text string) []string {
 	return out
 }
 
-// isIgnoredRustBlankCall exempts intentional output and teardown sinks from let _ checks.
 func isIgnoredRustBlankCall(callee string) bool {
 	for _, sfx := range []string{"write!", "writeln!", "flush", "close", "print!", "println!", "eprint!", "eprintln!"} {
 		if strings.HasSuffix(callee, sfx) {
@@ -311,7 +296,6 @@ func isIgnoredRustBlankCall(callee string) bool {
 	return false
 }
 
-// scanRubySilentRescues detects inline rescue nil and empty rescue blocks in Ruby sources.
 func scanRubySilentRescues(relPath, text string) []string {
 	lines := strings.Split(text, "\n")
 	var out []string
@@ -329,7 +313,6 @@ func scanRubySilentRescues(relPath, text string) []string {
 	return out
 }
 
-// isRubyEmptyRescueBlock reports whether a Ruby rescue suite has no non-nil statements before closing.
 func isRubyEmptyRescueBlock(lines []string, startIdx, rescueIndent int) bool {
 	for j := startIdx; j < len(lines); j++ {
 		trimmed := strings.TrimSpace(lines[j])

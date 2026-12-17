@@ -3,6 +3,7 @@ package hookcmd
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
@@ -25,7 +26,7 @@ func isBehavioralExecExt(pathOrExt string) bool {
 }
 
 func appendUniqueBounded(items []string, candidate string, limit int) []string {
-	if candidate == "" || len(items) >= limit || containsTraceItem(items, candidate) {
+	if candidate == "" || len(items) >= limit || slices.Contains(items, candidate) {
 		return items
 	}
 	return append(items, candidate)
@@ -79,12 +80,7 @@ func isExecutableSourceRelPath(rel string) bool {
 }
 
 func anyExecutableSourceRel(rels []string) bool {
-	for _, r := range rels {
-		if isExecutableSourceRelPath(r) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(rels, isExecutableSourceRelPath)
 }
 
 func anyExecutableSourceAbs(wsRoot string, absPaths []string) bool {
@@ -250,7 +246,7 @@ func hasTrailingBehavioralSubcommand(cmdLine string) bool {
 }
 
 func loadOrSyncStopTrace(traceKey, wsRoot string) *HookSessionTrace {
-	tr := loadHookSessionTrace(traceKey)
+	tr := LoadHookSessionTrace(traceKey)
 	if tr == nil {
 		if isContainerTraceKey(traceKey) || wsRoot == "" {
 			return nil
@@ -276,7 +272,7 @@ func seedStopTraceFromDirtyGit(traceKey, wsRoot string) *HookSessionTrace {
 	}
 	refreshTraceObservedDigests(wsRoot, &seeded)
 	if path := resolveTraceStateFilePath(traceKey); path != "" {
-		saveHookSessionTrace(path, seeded)
+		writeRegularHookJSON(path, seeded)
 	}
 	return &seeded
 }
@@ -290,6 +286,6 @@ func syncStopTraceShellChanges(traceKey, wsRoot string, tr *HookSessionTrace) {
 		tr.DirtyBehavioralEdits = true
 	}
 	if path := resolveTraceStateFilePath(traceKey); path != "" {
-		saveHookSessionTrace(path, *tr)
+		writeRegularHookJSON(path, *tr)
 	}
 }

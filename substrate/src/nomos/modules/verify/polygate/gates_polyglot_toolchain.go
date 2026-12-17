@@ -22,6 +22,7 @@ _run_nomos_py_suite(root, targets, default_dirs, False, False, 1)
 `
 
 var minitestSkipSummaryRe = regexp.MustCompile(`(?i)\b([1-9][0-9]*)\s+skips?\b`)
+
 func verifyPythonToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	pyBin, err := ResolvePythonBinary(root, "python3")
 	pyFiles := collectTargetFilesByExt(ctx, root, ".py")
@@ -46,14 +47,13 @@ func verifyPythonToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext,
 	}
 	return RunPythonUnittestFallback(cmdCtx, pyBin, root, targets)
 }
-// RunPythonUnittestFallback executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+
+// RunPythonUnittestFallback invokes python -m unittest when pytest is unavailable in the environment (@intent nomos_intent_traceability_spec.md).
 func RunPythonUnittestFallback(cmdCtx context.Context, pyBin, root string, targets []string) (string, *vscope.GateResult) {
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, pyBin, append([]string{"-B", "-c", pyUnittestRunnerScript, root}, targets...), []string{EnvPyNoBytecodeKV}, "Python unittest suite failed", "resolve failing Python unit tests (python3 -m unittest)")
 	return "Python(compile+unittest)", fail
 }
-func verifyRubyToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("Ruby", ctx, root)
-}
+
 func verifyRubyToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	rubyBin, rbFiles := firstAvailableBinary("ruby"), collectTargetFilesByExt(ctx, root, ".rb")
 	if rubyBin == "" || len(rbFiles) == 0 {
@@ -77,6 +77,7 @@ func verifyRubyToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, r
 	}
 	return "Ruby(compile)", nil
 }
+
 func resolveRubyMinitestCommand(root, rubyBin string) (string, []string, bool) {
 	railsBinstub := filepath.Join(root, "bin", "rails")
 	if fi, err := os.Stat(railsBinstub); err == nil && !fi.IsDir() {
@@ -97,10 +98,14 @@ func resolveRubyMinitestCommand(root, rubyBin string) (string, []string, bool) {
 	}
 	return "", nil, false
 }
-// VerifyJSAndTypeScriptToolchain executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+
+// VerifyJSAndTypeScriptToolchain runs syntax, typecheck, and test probes for JavaScript and TypeScript stacks (@intent nomos_intent_traceability_spec.md).
 func VerifyJSAndTypeScriptToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("TypeScript/JS", ctx, root)
+	cmdCtx, cancel := context.WithTimeout(context.Background(), polyglotToolchainTimeout)
+	defer cancel()
+	return verifyJSToolchainCtx(cmdCtx, ctx, root)
 }
+
 func verifyJSToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	jsChecked, jsFail := verifyPureJSSyntax(cmdCtx, ctx, root)
 	if jsFail != nil {
@@ -132,6 +137,7 @@ func formatJSToolchainLabel(tsChecked, jsChecked, tested bool) string {
 	}
 	return ""
 }
+
 func verifyPureJSSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (bool, *vscope.GateResult) {
 	nodeBin := firstAvailableBinary("node")
 	if nodeBin == "" {
@@ -154,6 +160,7 @@ func verifyPureJSSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root 
 	}
 	return checked, nil
 }
+
 func verifyTSCompiler(cmdCtx context.Context, root string) (bool, *vscope.GateResult) {
 	tscBin := filepath.Join(root, "node_modules", ".bin", "tsc")
 	if !FileExistsInDir(root, "tsconfig.json") || !vscope.FileExists(tscBin) {
@@ -162,6 +169,7 @@ func verifyTSCompiler(cmdCtx context.Context, root string) (bool, *vscope.GateRe
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, tscBin, []string{"--noEmit"}, nil, "TypeScript typecheck failed", "resolve TypeScript compiler errors (tsc --noEmit)")
 	return fail == nil, fail
 }
+
 func runJSTestSuite(cmdCtx context.Context, root string) (bool, *vscope.GateResult) {
 	testFiles := CollectJSTestFiles(root)
 	if len(testFiles) == 0 {
@@ -174,6 +182,7 @@ func runJSTestSuite(cmdCtx context.Context, root string) (bool, *vscope.GateResu
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, bin, args, []string{"CI=true"}, "JavaScript/TypeScript test suite failed", "resolve failing JS/TS unit tests")
 	return fail == nil, fail
 }
+
 func verifyRustToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	cargoBin := firstAvailableBinary("cargo")
 	if cargoBin == "" || !FileExistsInDir(root, "Cargo.toml") {
@@ -185,10 +194,6 @@ func verifyRustToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, roo
 	}
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, cargoBin, []string{"check", "--quiet"}, nil, "Rust cargo check failed", "resolve Rust borrow/type errors (cargo check)")
 	return "Rust(cargo)", fail
-}
-
-func verifyCCppToolchain(root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("C/C++", nil, root)
 }
 
 func verifyCCppBuildAndSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
@@ -263,6 +268,7 @@ func executeCMakeBuildAndTest(cmdCtx context.Context, root, cmakeBin, buildDir s
 	}
 	return "C/C++(cmake+build)", nil
 }
+
 func runSyntaxCompiler(cmdCtx context.Context, bin string, extraFlags []string, root string, files []string) *vscope.GateResult {
 	baseArgs := []string{"-fsyntax-only", "-I" + root}
 	if incDir := filepath.Join(root, "include"); vscope.DirExists(incDir) {
@@ -280,6 +286,7 @@ func runSyntaxCompiler(cmdCtx context.Context, bin string, extraFlags []string, 
 	}
 	return nil
 }
+
 func shouldSkipBareSyntaxCheck(root, filePath string, hasCMake bool) bool {
 	if hasCMake {
 		if rel, err := filepath.Rel(root, filePath); err == nil {
@@ -293,6 +300,7 @@ func shouldSkipBareSyntaxCheck(root, filePath string, hasCMake bool) bool {
 	raw, err := os.ReadFile(filePath)
 	return err == nil && (strings.HasPrefix(string(raw), "module;") || strings.Contains(string(raw), "\nmodule;") || strings.Contains(string(raw), "\nexport module "))
 }
+
 func hasJVMRuntime() bool {
 	if firstAvailableBinary("java") != "" {
 		return true
@@ -304,9 +312,7 @@ func hasJVMRuntime() bool {
 	binDir := filepath.Join(jh, "bin")
 	return FileExistsInDir(binDir, "java") || FileExistsInDir(binDir, "java.exe")
 }
-func verifyJVMToolchain(root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("JVM", nil, root)
-}
+
 func verifyJVMToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	runTests := vscope.DirExists(filepath.Join(root, "src", astdebt.DirTest)) || walkWorkspaceMatch(root, func(_ string, d fs.DirEntry) bool {
 		return strings.HasSuffix(d.Name(), "Test.java") || strings.HasSuffix(d.Name(), "Test.kt")
@@ -340,10 +346,6 @@ func runJVMBuildTool(cmdCtx context.Context, root, name, wrapper, compileGoal, q
 	}
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, bin, []string{goal, quietFlag}, nil, "JVM "+name+" "+goal+" failed", "resolve Java/Kotlin compiler or test errors")
 	return label, fail
-}
-
-func verifyCSharpToolchain(root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("C#", nil, root)
 }
 
 func verifyCSharpToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {

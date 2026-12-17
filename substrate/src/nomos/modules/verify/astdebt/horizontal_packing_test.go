@@ -149,6 +149,66 @@ const a = 1; const b = 2;
 `,
 			wantKinds: []string{"multi_stmt_line", "single_line_multi_prop_css"},
 		},
+		{
+			name:    "go flags squished top-level declarations without blank separator",
+			relPath: "pkg/squished.go",
+			src: `package demo
+
+func Alpha(x int) int {
+	return x + 1
+}
+func Beta(x int) int {
+	return x + 2
+}
+`,
+			wantKinds: []string{"squished_top_level_decl"},
+		},
+		{
+			name:    "go flags gofmt drift on files with at least 15 lines",
+			relPath: "pkg/unformatted.go",
+			src: `package demo
+
+func Compute(a int, b int) int {
+	x:=a+b
+	if x > 10 {
+		return x * 2
+	}
+	return x
+}
+
+func Helper(v int) int {
+	y := v + 1
+	if y < 0 {
+		return 0
+	}
+	return y
+}
+`,
+			wantKinds: []string{"gofmt_drift"},
+		},
+		{
+			name:    "goformatted multi-function file passes with zero findings",
+			relPath: "pkg/clean_fmt.go",
+			src: `package demo
+
+func Compute(a int, b int) int {
+	x := a + b
+	if x > 10 {
+		return x * 2
+	}
+	return x
+}
+
+func Helper(v int) int {
+	y := v + 1
+	if y < 0 {
+		return 0
+	}
+	return y
+}
+`,
+			wantKinds: nil,
+		},
 	}
 
 	for _, tc := range tests {

@@ -144,7 +144,6 @@ func ParsePythonFuncBlocks(text string) []PyFuncBlock {
 	return blocks
 }
 
-// inspectPrecedingPyDefMeta scans comments and decorators immediately above a Python def.
 func inspectPrecedingPyDefMeta(lines []string, idx int) (bool, bool) {
 	decorated, leadFossil := false, false
 	for j := idx - 1; j >= 0; j-- {
@@ -167,7 +166,6 @@ func inspectPrecedingPyDefMeta(lines []string, idx int) (bool, bool) {
 	return decorated, leadFossil
 }
 
-// extractPyInlineTail extracts single-line def suite text after the signature colon.
 func extractPyInlineTail(line string, openParen int) string {
 	if _, closeIdx, ok := ExtractBalancedParenSpan(line, openParen); ok {
 		if colon := strings.IndexByte(line[closeIdx:], ':'); colon >= 0 {
@@ -179,7 +177,6 @@ func extractPyInlineTail(line string, openParen int) string {
 	return ""
 }
 
-// scanPython extracts per-function complexity, LOC, docstring, and stub metrics from Python source.
 func scanPython(filePath string, content []byte) ([]FunctionMetric, error) {
 	if err := ValidatePythonSyntax(filePath, content); err != nil {
 		return nil, err
@@ -206,7 +203,6 @@ func scanPython(filePath string, content []byte) ([]FunctionMetric, error) {
 	return metrics, nil
 }
 
-// collectPyFuncSpans extracts function spans across stripped Python lines.
 func collectPyFuncSpans(origLines, cleanLines []string) []funcSpan {
 	var spans []funcSpan
 	for i, cleanLine := range cleanLines {
@@ -221,7 +217,6 @@ func collectPyFuncSpans(origLines, cleanLines []string) []funcSpan {
 	return spans
 }
 
-// findPyBodyEnd locates the final indented line of a Python function body.
 func findPyBodyEnd(origLines, cleanLines []string, sigEndIdx, baseIndent int) int {
 	endIdx := sigEndIdx
 	for i := sigEndIdx + 1; i < len(cleanLines); i++ {
@@ -241,7 +236,6 @@ func findPyBodyEnd(origLines, cleanLines []string, sigEndIdx, baseIndent int) in
 	return endIdx
 }
 
-// checkPyDoc reports whether a Python function has a preceding # comment or leading docstring.
 func checkPyDoc(lines []string, startIdx, sigEndIdx int) bool {
 	for idx := startIdx - 1; idx >= 0 && startIdx-idx <= 3; idx-- {
 		trimmed := strings.TrimSpace(lines[idx])
@@ -259,7 +253,6 @@ func checkPyDoc(lines []string, startIdx, sigEndIdx int) bool {
 	return false
 }
 
-// calculatePyComplexity computes McCabe complexity across masked Python body lines.
 func calculatePyComplexity(cleanBodyLines []string) int {
 	if len(cleanBodyLines) == 0 {
 		return 1
@@ -267,7 +260,6 @@ func calculatePyComplexity(cleanBodyLines []string) int {
 	return 1 + len(pyBranchWordRe.FindAllStringIndex(strings.Join(cleanBodyLines, "\n"), -1))
 }
 
-// isPyEmptyCleanBody reports whether a Python body contains only pass, ellipsis, or NotImplementedError.
 func isPyEmptyCleanBody(origBody, cleanBody []string) bool {
 	if len(cleanBody) == 0 {
 		return len(origBody) == 0

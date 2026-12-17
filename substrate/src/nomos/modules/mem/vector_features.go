@@ -45,7 +45,6 @@ var commonStopWords = map[string]bool{
 	"your": true,
 }
 
-// tokenizeWords splits identifiers and prose into stemmed lowercase content tokens with stop-word removal.
 func tokenizeWords(s string) []string {
 	raw := splitIdentifierTokens(s)
 	if len(raw) == 0 {
@@ -63,7 +62,6 @@ func tokenizeWords(s string) []string {
 	return raw
 }
 
-// splitIdentifierTokens splits camelCase, PascalCase, snake_case, and path delimiters into lowercase words.
 func splitIdentifierTokens(s string) []string {
 	chunks := strings.FieldsFunc(s, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
@@ -81,7 +79,6 @@ func splitIdentifierTokens(s string) []string {
 	return tokens
 }
 
-// splitCamelChunk decomposes a contiguous alphanumeric token across case and digit boundaries.
 func splitCamelChunk(chunk string) []string {
 	runes := []rune(chunk)
 	if len(runes) <= 1 {
@@ -114,7 +111,6 @@ func isCamelBoundary(runes []rune, idx int) bool {
 	return false
 }
 
-// stemToken reduces common English and code identifier inflections to a canonical stem.
 func stemToken(w string) string {
 	w = stripPluralSuffix(w)
 	w = stripInflectionSuffix(w)
@@ -179,7 +175,6 @@ func collapseTrailingDoubleConsonant(w string) string {
 	return w[:n-1]
 }
 
-// extractSubwordFeatures builds weighted word, stem, and boundary-padded character 4-gram features.
 func extractSubwordFeatures(text string) []weightedFeature {
 	raw := splitIdentifierTokens(text)
 	if len(raw) == 0 {
@@ -208,7 +203,6 @@ func extractSubwordFeatures(text string) []weightedFeature {
 	return features
 }
 
-// projectFeatureDigest projects a weighted feature across dim independent zero-mean coordinates.
 func projectFeatureDigest(vec []float32, feat weightedFeature) {
 	dim := len(vec)
 	blocks := (dim + sha256.Size - 1) / sha256.Size

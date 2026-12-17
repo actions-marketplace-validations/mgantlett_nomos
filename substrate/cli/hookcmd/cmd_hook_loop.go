@@ -190,7 +190,7 @@ func maxLoopStrikesWithThreshold(p *shellguard.HookPayload, strikes int) int {
 	if strikes <= 0 {
 		return defaultLoopStrikes
 	}
-	return clampAdvisoryInt(strikes, minLoopStrikes, maxLoopStrikesBound)
+	return min(max(strikes, minLoopStrikes), maxLoopStrikesBound)
 }
 
 func computeInvocationFingerprint(p *shellguard.HookPayload) string {

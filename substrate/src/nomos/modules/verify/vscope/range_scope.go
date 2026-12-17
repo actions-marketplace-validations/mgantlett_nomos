@@ -21,7 +21,7 @@ var (
 	receiptTaskKeyRe   = regexp.MustCompile(`"task_key"\s*:\s*"([^"]+)"`)
 )
 
-// HasCommitRangeScope executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// HasCommitRangeScope reports whether ctx specifies an explicit base..head Git commit range for verification (@intent nomos_intent_traceability_spec.md).
 func HasCommitRangeScope(ctx *VerifyContext) bool {
 	return ctx != nil && !ctx.AllFiles && strings.TrimSpace(ctx.CommitRange) != ""
 }

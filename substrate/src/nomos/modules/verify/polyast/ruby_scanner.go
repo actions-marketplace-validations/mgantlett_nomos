@@ -225,9 +225,11 @@ func isSingleLineRubyShim(line string) bool {
 	inner := strings.TrimSpace(line[bodyStart:endIdx])
 	return inner == "" || isRubyShimExpr(inner)
 }
+
 func isRubyShimExpr(expr string) bool {
 	return strings.HasPrefix(expr, "raise NotImplementedError") || strings.HasPrefix(expr, "fail NotImplementedError")
 }
+
 func stripRubyLiterals(src string) string {
 	pre := stripRubyBlockConstructs(src)
 	var out strings.Builder
@@ -257,6 +259,7 @@ func stripRubyLiterals(src string) string {
 	}
 	return out.String()
 }
+
 func stripRubyBlockConstructs(src string) string {
 	lines := strings.Split(src, "\n")
 	inBlockComment := false

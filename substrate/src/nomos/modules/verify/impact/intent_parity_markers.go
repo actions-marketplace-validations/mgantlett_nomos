@@ -35,7 +35,7 @@ func ExtractProtocolMarkerBlock(content []byte) ([]byte, bool) {
 	return []byte(block), true
 }
 
-// ComputeMarkerOrFileHash executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// ComputeMarkerOrFileHash hashes the Nomos open-core marker block inside path, falling back to full file contents (@intent nomos_intent_traceability_spec.md).
 func ComputeMarkerOrFileHash(path string) (string, bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -49,7 +49,7 @@ func ComputeMarkerOrFileHash(path string) (string, bool, error) {
 	return hex.EncodeToString(sum[:]), false, nil
 }
 
-// AuditTemplateByteParity executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// AuditTemplateByteParity verifies that checked-in protocol template artifacts match their canonical embedded digests (@intent nomos_intent_traceability_spec.md).
 func AuditTemplateByteParity(root string) []string {
 	var drifts []string
 	tplAgents := filepath.Join(root, "substrate", "cli", "templates", "AGENTS.md")

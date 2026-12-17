@@ -13,10 +13,12 @@ import (
 )
 
 type openAPIDocument struct {
-	BasePath    string                          `yaml:"basePath"`
-	Servers     []struct{ URL string `yaml:"url"` } `yaml:"servers"`
-	Paths       map[string]map[string]any       `yaml:"paths"`
-	Definitions map[string]openAPISchemaObject  `yaml:"definitions"`
+	BasePath string `yaml:"basePath"`
+	Servers  []struct {
+		URL string `yaml:"url"`
+	} `yaml:"servers"`
+	Paths       map[string]map[string]any      `yaml:"paths"`
+	Definitions map[string]openAPISchemaObject `yaml:"definitions"`
 	Components  struct {
 		Schemas map[string]openAPISchemaObject `yaml:"schemas"`
 	} `yaml:"components"`

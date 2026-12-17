@@ -40,12 +40,12 @@ var lockedDependencyManifests = map[string]bool{
 	"gemfile.lock":      true,
 }
 
-// MatchSecretTokenLabel executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// MatchSecretTokenLabel returns the matched credential provider label if content contains a hardcoded secret token (@intent nomos_intent_traceability_spec.md).
 func MatchSecretTokenLabel(content string) string {
 	return capbac.MatchSecretTokenLabel(content)
 }
 
-// IsProhibitedEnvFileName executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsProhibitedEnvFileName reports whether a filename represents a live environment secrets file such as .env (@intent nomos_intent_traceability_spec.md).
 func IsProhibitedEnvFileName(base string) bool {
 	lower := strings.ToLower(strings.TrimSpace(base))
 	if allowedEnvTemplates[lower] {
@@ -54,13 +54,13 @@ func IsProhibitedEnvFileName(base string) bool {
 	return lower == ".env" || strings.HasPrefix(lower, ".env.")
 }
 
-// IsGitIgnoredPath executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsGitIgnoredPath queries git check-ignore to determine whether targetPath is excluded by repository ignore rules (@intent nomos_intent_traceability_spec.md).
 func IsGitIgnoredPath(root, targetPath string) bool {
 	cmd := workspace.SafeGitCommand(root, "check-ignore", "-q", targetPath)
 	return cmd.Run() == nil
 }
 
-// ScanUnignoredEnvFiles executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// ScanUnignoredEnvFiles walks root and lists prohibited .env secret files that are not ignored by Git (@intent nomos_intent_traceability_spec.md).
 func ScanUnignoredEnvFiles(root string) []string {
 	var leaks []string
 	seen := make(map[string]bool)
@@ -111,7 +111,7 @@ var packageJSONLockedGraphKeys = []string{
 	"workspaces",
 }
 
-// ScanLockedDependencyMutations executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// ScanLockedDependencyMutations checks modified files for disallowed manifest or lockfile changes when lock_dependencies is enabled (@intent nomos_intent_traceability_spec.md).
 func ScanLockedDependencyMutations(ctx *vscope.VerifyContext, root string, lockDeps bool) []string {
 	if !lockDeps {
 		return nil

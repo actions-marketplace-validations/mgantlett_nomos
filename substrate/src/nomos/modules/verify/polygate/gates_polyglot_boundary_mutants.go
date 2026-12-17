@@ -292,14 +292,14 @@ func copyMutantEntry(srcRoot, dstRoot, path string, d fs.DirEntry, err error) er
 	return os.WriteFile(dest, data, 0644)
 }
 
-// HasRustTests executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// HasRustTests reports whether root contains Rust integration tests or inline #[cfg(test)] modules (@intent nomos_intent_traceability_spec.md).
 func HasRustTests(root string) bool {
 	return vscope.DirExists(filepath.Join(root, "tests")) || walkWorkspaceMatch(root, func(path string, d fs.DirEntry) bool {
 		return strings.HasSuffix(d.Name(), ".rs") && impact.HasInlineRustTestModule(path)
 	})
 }
 
-// FindCSharpProjects executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// FindCSharpProjects discovers .csproj files under root and reports whether a dotnet SDK project is present (@intent nomos_intent_traceability_spec.md).
 func FindCSharpProjects(root string) ([]string, bool) {
 	var projects []string
 	hasTestSDK := false

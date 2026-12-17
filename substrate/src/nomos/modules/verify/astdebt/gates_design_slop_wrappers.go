@@ -38,7 +38,6 @@ var (
 	pyErrorHelperCallRe  = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*\.)?(?:fail|abort|reject|panic|bail|error_out|err|raise_error|validation_error)\s*\(`)
 )
 
-// extractPolyglotSingleReturn extracts a single-expression body from short Ruby or brace functions.
 func extractPolyglotSingleReturn(lang string, fn polyast.FunctionMetric, lines []string) (string, []string, bool) {
 	startIdx, endIdx := fn.Line-1, fn.Line+fn.LOC-2
 	if startIdx < 0 || endIdx >= len(lines) || fn.LOC > 5 || hasPrecedingAttributeOrGetter(lines, startIdx) {
@@ -51,7 +50,6 @@ func extractPolyglotSingleReturn(lang string, fn polyast.FunctionMetric, lines [
 	return extractBraceSingleReturn(span)
 }
 
-// extractBraceSingleReturn isolates one statement from an arrow expression or single-statement block.
 func extractBraceSingleReturn(span []string) (string, []string, bool) {
 	joined := strings.Join(span, "\n")
 	if strings.Contains(joined, "=>") && !strings.Contains(joined, "{") {
@@ -74,7 +72,6 @@ func extractBraceSingleReturn(span []string) (string, []string, bool) {
 	return "", nil, false
 }
 
-// splitAndCollectDirectPythonFuncs parses Python functions with nested def bodies zeroed out.
 func splitAndCollectDirectPythonFuncs(text string) ([]string, []pyScopedFunc) {
 	lines, rawFuncs := strings.Split(text, "\n"), polyast.ParsePythonFuncBlocks(text)
 	out := make([]pyScopedFunc, 0, len(rawFuncs))
@@ -84,7 +81,6 @@ func splitAndCollectDirectPythonFuncs(text string) ([]string, []pyScopedFunc) {
 	return lines, out
 }
 
-// sliceDirectFuncBody masks nested def suites so outer function scanners ignore inner helpers.
 func sliceDirectFuncBody(body []string, funcIndent int) []string {
 	out := make([]string, len(body))
 	for i := 0; i < len(body); i++ {
@@ -99,7 +95,6 @@ func sliceDirectFuncBody(body []string, funcIndent int) []string {
 	return out
 }
 
-// scanPythonFuncLadders detects inline isinstance/raise guard ladders and consecutive branch chains.
 func scanPythonFuncLadders(relPath string, funcs []pyScopedFunc) []string {
 	var out []string
 	modIsGuards := 0
@@ -121,7 +116,6 @@ func scanPythonFuncLadders(relPath string, funcs []pyScopedFunc) []string {
 	return out
 }
 
-// countInlineIsinstanceAndRaiseGuards counts immediate raise/error guards in a Python body.
 func countInlineIsinstanceAndRaiseGuards(body []string) (int, int) {
 	isGuards, raiseGuards := 0, 0
 	isRaise := func(s string) bool {
@@ -143,7 +137,6 @@ func countInlineIsinstanceAndRaiseGuards(body []string) (int, int) {
 	return isGuards, raiseGuards
 }
 
-// pyIfSuiteSatisfies checks whether a Python if header's inline or first indented suite line satisfies pred.
 func pyIfSuiteSatisfies(body []string, idx int, cleaned string, pred func(string) bool) bool {
 	suite, hasColon := splitPyTopLevelColonTail(cleaned)
 	if !hasColon {
@@ -161,7 +154,6 @@ func pyIfSuiteSatisfies(body []string, idx int, cleaned string, pred func(string
 	return false
 }
 
-// splitPyTopLevelColonTail locates the top-level suite colon outside nested brackets.
 func splitPyTopLevelColonTail(line string) (string, bool) {
 	depth := 0
 	for i := 0; i < len(line); i++ {
@@ -179,7 +171,6 @@ func splitPyTopLevelColonTail(line string) (string, bool) {
 	return "", false
 }
 
-// findConsecutiveBranchChains finds contiguous same-variable if-dispatch chains at identical indentation.
 func findConsecutiveBranchChains(body []string, startLineBase int) []ifChainRun {
 	var cur *ifChainRun
 	var chains []ifChainRun
@@ -205,7 +196,6 @@ func findConsecutiveBranchChains(body []string, startLineBase int) []ifChainRun 
 	return chains
 }
 
-// matchSameVarBranchHeader extracts a normalized chain key and label for a Python same-var if header.
 func matchSameVarBranchHeader(line string) (string, string, bool) {
 	if m := pyIfEqVarRe.FindStringSubmatch(line); len(m) == 3 {
 		return "dispatch:" + m[2], fmt.Sprintf("consecutive 'if %s ==' checks", m[2]), true
@@ -219,7 +209,6 @@ func matchSameVarBranchHeader(line string) (string, string, bool) {
 	return "", "", false
 }
 
-// stepIfChainLine advances contiguous same-variable Python if-chain state across one suite block.
 func stepIfChainLine(body []string, i, indent int, trimmed string, startLineBase int, cur *ifChainRun, isFlagged func(*ifChainRun) bool) (*ifChainRun, int, *ifChainRun) {
 	if key, label, ok := matchSameVarBranchHeader(body[i]); ok {
 		blockEnd := polyast.FindPythonBlockEnd(body, i+1, indent)
@@ -244,7 +233,6 @@ func stepIfChainLine(body []string, i, indent int, trimmed string, startLineBase
 	return nil, i, nil
 }
 
-// pythonIfBlockEndsInJump reports whether a Python if block ends in return, raise, break, or continue.
 func pythonIfBlockEndsInJump(block []string) bool {
 	if len(block) == 0 {
 		return false
@@ -263,7 +251,6 @@ func pythonIfBlockEndsInJump(block []string) bool {
 	return isPythonJumpStmt(lastExec)
 }
 
-// isPythonJumpStmt checks whether stmt starts with a Python control-transfer keyword.
 func isPythonJumpStmt(stmt string) bool {
 	for _, kw := range []string{"return", "raise", "break", "continue"} {
 		if stmt == kw || strings.HasPrefix(stmt, kw+" ") || strings.HasPrefix(stmt, kw+"(") {
@@ -290,7 +277,6 @@ var (
 	}
 )
 
-// scanPolyglotIdiomAndControlFlowSlop evaluates non-Python, non-Go polyglot sources for control-flow and idiom slop.
 func scanPolyglotIdiomAndControlFlowSlop(_, relPath, text string) []string {
 	ext := strings.ToLower(filepath.Ext(relPath))
 	if ext == ExtGo || ext == ExtSvelte || ext == ExtPy {
@@ -311,7 +297,6 @@ func scanPolyglotIdiomAndControlFlowSlop(_, relPath, text string) []string {
 	return out
 }
 
-// scanBraceArrayTupleReturns rejects Go-style [val, err] and [ok, val] array returns outside Go.
 func scanBraceArrayTupleReturns(relPath string, codeLines []string) []string {
 	failCnt, okCnt, firstLine := 0, 0, 0
 	for i, code := range codeLines {
@@ -333,7 +318,6 @@ func scanBraceArrayTupleReturns(relPath string, codeLines []string) []string {
 	return nil
 }
 
-// scanPolyglotEqChainAndBoolReturn detects consecutive single-variable jump ifs and redundant bool-return pairs.
 func scanPolyglotEqChainAndBoolReturn(relPath string, codeLines []string) []string {
 	var out []string
 	lastVar, runLen, runStart := "", 0, 0
@@ -366,7 +350,6 @@ func scanPolyglotEqChainAndBoolReturn(relPath string, codeLines []string) []stri
 	return out
 }
 
-// checkBraceRedundantBoolPair flags if-return-bool immediately followed by a boolean expression return.
 func checkBraceRedundantBoolPair(relPath string, idx int, firstTrimmed, nextTrimmed string) string {
 	m, bm := braceIfFalseRetRe.FindStringSubmatch(firstTrimmed), braceSimpleBoolRetRe.FindStringSubmatch(nextTrimmed)
 	if len(m) != 2 || len(bm) != 2 {

@@ -17,10 +17,10 @@ import (
 )
 
 var (
-	goNolintRe        = regexp.MustCompile(`//\s*nolint(?:\b|:)`)
-	jsSuppressRe      = regexp.MustCompile(`(?://|/\*)\s*(?:eslint-disable(?:-next-line|-line)?|@ts-ignore|@ts-expect-error)\b`)
-	tsAnyAnnotationRe = regexp.MustCompile(`:\s*any\b`)
-	tsAsAnyRe         = regexp.MustCompile(`\bas\s+any\b`)
+	goNolintRe             = regexp.MustCompile(`//\s*nolint(?:\b|:)`)
+	jsSuppressRe           = regexp.MustCompile(`(?://|/\*)\s*(?:eslint-disable(?:-next-line|-line)?|@ts-ignore|@ts-expect-error)\b`)
+	tsAnyAnnotationRe      = regexp.MustCompile(`:\s*any\b`)
+	tsAsAnyRe              = regexp.MustCompile(`\bas\s+any\b`)
 	pySuppressRe           = regexp.MustCompile(`#\s*(?:noqa\b|type:\s*ignore\b|pylint:\s*disable)`)
 	rustAllowAttrRe        = regexp.MustCompile(`^\s*#!?\[allow\(`)
 	discardJustificationRe = regexp.MustCompile(`(?i)\b(?:ignor(?:e|ing|ed)|best[- ]effort|intentional(?:ly)?|deliberate(?:ly)?|nolint|discard(?:ed|ing)?|non[- ]fatal|ok to fail|safe to)\b`)

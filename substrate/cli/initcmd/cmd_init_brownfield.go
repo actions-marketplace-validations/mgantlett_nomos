@@ -148,7 +148,7 @@ type NomosYAMLRenderOptions struct {
 	ForceStrict     bool
 }
 
-// RenderScaffoldedNomosYAML executes deterministic selfupdate verification logic (@intent task_lifecycle_cli_spec.md).
+// RenderScaffoldedNomosYAML populates a nomos.yaml template with detected project metadata, branch, and brownfield settings (@intent task_lifecycle_cli_spec.md).
 func RenderScaffoldedNomosYAML(dir, rawTemplate, projectName, branch string) string {
 	return RenderScaffoldedNomosYAMLWithOptions(dir, rawTemplate, projectName, branch, false)
 }

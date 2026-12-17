@@ -115,20 +115,6 @@ func unionUniqueStrings(groups ...[]string) []string {
 	return out
 }
 
-func intersectStrings(s1, s2 []string) []string {
-	set := make(map[string]bool, len(s1))
-	for _, item := range s1 {
-		set[item] = true
-	}
-	var res []string
-	for _, item := range s2 {
-		if set[item] {
-			res = append(res, item)
-		}
-	}
-	return res
-}
-
 // PhysicsReport models active worktree hulls and pairwise collision vectors (#WorktreeHull).
 type PhysicsReport struct {
 	RepoRoot        string                   `json:"repo_root"`

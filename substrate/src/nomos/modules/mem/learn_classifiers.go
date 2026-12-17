@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	gateSlugSepReplacer  = strings.NewReplacer("_", " ", "-", " ")
-	astCeilingGateTokens = []string{"cognitive complexity", "cognitive debt", "max file loc", "function length", "file length", "statement coverage"}
+	gateSlugSepReplacer           = strings.NewReplacer("_", " ", "-", " ")
+	astCeilingGateTokens          = []string{"cognitive complexity", "cognitive debt", "max file loc", "function length", "file length", "statement coverage"}
 	statutoryConventionGateTokens = []string{
 		"docstring density", "unchecked error", "anti shim", "tdd test pair", "dead code",
 		"go toolchain", "polyglot toolchain", "intent steel man", "intent substrate parity",
@@ -38,28 +38,23 @@ func containsAnyToken(lower string, tokens []string) bool {
 	return false
 }
 
-// isAstCeilingGateName returns true when gateName enforces compiled AST size, complexity, or coverage ceilings.
 func isAstCeilingGateName(gateName string) bool {
 	return containsAnyToken(normalizeGateMatchText(gateName), astCeilingGateTokens)
 }
 
-// isAstCeilingGateSlug reports whether a gate slug enforces file-size or function-complexity ceilings rather than repo conventions.
 func isAstCeilingGateSlug(slug string) bool {
 	norm := normalizeGateMatchText(slug)
 	return norm != "" && !strings.Contains(norm, "statement coverage") && containsAnyToken(norm, astCeilingGateTokens)
 }
 
-// isStatutoryConventionGateName returns true when gateName enforces compiled statutory conventions or toolchain invariants.
 func isStatutoryConventionGateName(gateName string) bool {
 	return containsAnyToken(normalizeGateMatchText(gateName), statutoryConventionGateTokens)
 }
 
-// isBuiltInStructuralGateName returns true when gateName is compiled into the Nomos 42-gate binary rather than nomos.yaml literals.
 func isBuiltInStructuralGateName(gateName string) bool {
 	return isAstCeilingGateName(gateName) || isStatutoryConventionGateName(gateName)
 }
 
-// isBuiltInStructuralGateTopic returns true when a pitfall:<gate>:<scope> topic belongs to a compiled Tier-C gate.
 func isBuiltInStructuralGateTopic(topic string) bool {
 	slug := extractGateSlugFromPitfallTopic(topic)
 	if slug == "" {
@@ -82,7 +77,6 @@ func isPolyglotEphemeralTestContent(content string) bool {
 	return (strings.HasPrefix(lower, "[go toolchain gate") || strings.HasPrefix(lower, "[polyglot toolchain")) && containsAnyToken(lower, toolchainTestAssertTokens)
 }
 
-// isLegacyBarePitfallContent detects pre-SUB-1960 bare gate headers or empty divider traps lacking file diagnostics.
 func isLegacyBarePitfallContent(content string) bool {
 	trap, fix := splitPitfallTrapAndFix(content)
 	if trap == "" {

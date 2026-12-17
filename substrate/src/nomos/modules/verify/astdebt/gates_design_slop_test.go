@@ -301,3 +301,36 @@ def split_pair(val):
 		}
 	})
 }
+
+// @verifies TC-TS-36
+func TestDetectGoWrapperBurstInDesignSlop(t *testing.T) {
+	burstGo := `package demo
+
+func targetA(x int) int { return x + 1 }
+func targetB(x int) int { return x + 2 }
+func targetC(x int) int { return x + 3 }
+
+func wrapA(x int) int { return targetA(x) }
+func wrapB(x int) int { return targetB(x) }
+func wrapC(x int) int { return targetC(x) }
+`
+	hits := DetectPolyglotDesignSlop(t.TempDir(), map[string][]byte{"wrappers.go": []byte(burstGo)})
+	if len(hits) == 0 || !strings.Contains(hits[0], "wrapper_burst") {
+		t.Fatalf("expected Go wrapper_burst hit on 3 unexported forwarding helpers, got %v", hits)
+	}
+
+	okGo := `package demo
+
+func targetA(x int) int { return x + 1 }
+func targetB(x int) int { return x + 2 }
+
+func WrapExportedA(x int) int { return targetA(x) }
+func WrapExportedB(x int) int { return targetB(x) }
+func WrapExportedC(x int) int { return targetA(x) }
+func wrapA(x int) int         { return targetA(x) }
+func wrapB(x int) int         { return targetB(x) }
+`
+	if okHits := DetectPolyglotDesignSlop(t.TempDir(), map[string][]byte{"clean.go": []byte(okGo)}); len(okHits) != 0 {
+		t.Fatalf("expected <3 unexported wrappers and exported wrappers to pass, got %v", okHits)
+	}
+}

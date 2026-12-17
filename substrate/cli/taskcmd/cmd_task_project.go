@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ResolveActiveTaskProject executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveActiveTaskProject returns the explicit project override or infers the current repository project name (@intent task_lifecycle_cli_spec.md).
 func ResolveActiveTaskProject(explicit string) string {
 	if clean := strings.TrimSpace(explicit); clean != "" {
 		return clean
@@ -28,17 +28,17 @@ func ResolveActiveTaskProject(explicit string) string {
 	return constants.AppName
 }
 
-// ResolveRepoProjectName executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveRepoProjectName extracts the canonical project name from nomos.yaml or the repository directory basename (@intent task_lifecycle_cli_spec.md).
 func ResolveRepoProjectName(repoRoot string) string {
 	return task.ResolveRepoProject(repoRoot)
 }
 
-// FilterTasksByProject executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// FilterTasksByProject returns the subset of task records belonging to the specified project (@intent task_lifecycle_cli_spec.md).
 func FilterTasksByProject(tasks []task.TaskRecord, project string) []task.TaskRecord {
 	return task.FilterTasksByProject(tasks, project, false)
 }
 
-// NewTaskProjectCmd executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// NewTaskProjectCmd constructs the Cobra subcommand that inspects or switches the active task project filter (@intent task_lifecycle_cli_spec.md).
 func NewTaskProjectCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "project <project> <key> [key...]",

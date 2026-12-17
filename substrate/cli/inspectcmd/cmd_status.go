@@ -94,7 +94,7 @@ Branch Guard, or isolated worktrees), active Git branch, and recommended next ac
 	return cmd
 }
 
-// CollectStatusReport executes deterministic diag verification logic.
+// CollectStatusReport gathers repository state, active tasks, worktrees, and health indicators for 'nomos status'.
 // @intent task_lifecycle_cli_spec.md
 // @intent mneme_memory_spec.md
 func CollectStatusReport() *StatusReport {
@@ -157,7 +157,7 @@ func resolveStatusPhaseSnapshot(treeRoot string, isWorktree bool) statusPhaseSna
 	}
 }
 
-// ResolveStaleObligations executes deterministic diag verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveStaleObligations detects intent specifications whose backing substrate files have drifted (@intent task_lifecycle_cli_spec.md).
 func ResolveStaleObligations(repoRoot string) []task.StaleSpecObligation {
 	computedStale, err := task.ComputeStaleSpecObligations(repoRoot, "")
 	if err != nil {

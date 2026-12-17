@@ -11,12 +11,12 @@ import (
 )
 
 type interprocGateSpec struct {
-	id         vscope.GateIdentity
-	scan       func(map[string][]byte) []interproc.Finding
-	passMsg    string
-	failLabel  string
-	remedy     string
-	errPrefix  string
+	id        vscope.GateIdentity
+	scan      func(map[string][]byte) []interproc.Finding
+	passMsg   string
+	failLabel string
+	remedy    string
+	errPrefix string
 }
 
 func evaluateInterprocGate(ctx *vscope.VerifyContext, g interprocGateSpec) (*vscope.GateResult, error) {

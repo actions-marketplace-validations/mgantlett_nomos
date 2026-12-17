@@ -9,7 +9,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
-// ResolveEffectiveVerifyScope executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveEffectiveVerifyScope resolves the active verification scope mode (full, diff, or task) from ctx and config (@intent nomos_intent_traceability_spec.md).
 func ResolveEffectiveVerifyScope(ctx *VerifyContext) string {
 	if ctx != nil && ctx.AllFiles {
 		return config.VerifyScopeRepo
@@ -117,12 +117,12 @@ func buildRelativeTargetScope(modified []string, absWork, absTarget string) map[
 	return scope
 }
 
-// IsNonLogicToolConfigFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsNonLogicToolConfigFile reports whether lowerName is a build or tool configuration file exempt from TDD pairing (@intent nomos_intent_traceability_spec.md).
 func IsNonLogicToolConfigFile(lowerName string) bool {
 	return lowerName != "tsconfig.json" && workspace.IsJSConfigFilePath(lowerName)
 }
 
-// IsTDDExcludedRel executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsTDDExcludedRel reports whether a workspace-relative path matches configured TDD exclusion patterns (@intent nomos_intent_traceability_spec.md).
 func IsTDDExcludedRel(ctx *VerifyContext, root, rel string) bool {
 	cfg := ResolveVerifyConfig(ctx)
 	if cfg == nil || len(cfg.Governance.QualityGates.TDDExclude) == 0 {
@@ -140,7 +140,7 @@ func IsTDDExcludedRel(ctx *VerifyContext, root, rel string) bool {
 	return false
 }
 
-// FilterNonExcludedImplFiles executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// FilterNonExcludedImplFiles removes TDD-excluded filenames from implFiles under dir (@intent nomos_intent_traceability_spec.md).
 func FilterNonExcludedImplFiles(ctx *VerifyContext, root, dir string, implFiles []string) []string {
 	if len(implFiles) == 0 {
 		return nil
@@ -164,7 +164,7 @@ func FilterNonExcludedImplFiles(ctx *VerifyContext, root, dir string, implFiles 
 	return kept
 }
 
-// NormalizeSlashPath executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// NormalizeSlashPath cleans p and converts OS path separators into forward slashes (@intent nomos_intent_traceability_spec.md).
 func NormalizeSlashPath(p string) string {
 	clean := filepath.ToSlash(filepath.Clean(strings.TrimSpace(p)))
 	clean = strings.TrimPrefix(clean, "./")

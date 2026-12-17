@@ -28,7 +28,7 @@ var (
 
 func executeGateCheckForTask(taskKey string) (*verify.PipelineReport, error) {
 	repoRoot, worktreePath := resolveTaskGateTargets(taskKey)
-	if cached := loadValidWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey, time.Now()); cached != nil {
+	if cached := loadCachedVerifyReceipt(repoRoot, worktreePath, taskKey, true, false, time.Now()); cached != nil {
 		fmt.Printf("🔍 %s %s %s\n",
 			tui.UiSuccessStyle.Render("DoD Verification Succeeded:"),
 			tui.UiBoldValueStyle.Render(fmt.Sprintf("%d/%d gates passed", cached.GatesPassed, cached.GatesTotal)),
@@ -47,7 +47,7 @@ func executeGateCheckForTask(taskKey string) (*verify.PipelineReport, error) {
 		taskcmd.RecordFailedReportTraps(repoRoot, worktreePath, taskKey, report)
 		return nil, formatFailedTaskGateReport(report)
 	}
-	saveWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey, report)
+	saveWorktreeVerifyReceiptWithStrict(repoRoot, worktreePath, taskKey, false, report, time.Now())
 	fmt.Printf("🔍 %s %s\n",
 		tui.UiSuccessStyle.Render("DoD Verification Succeeded:"),
 		tui.UiBoldValueStyle.Render(fmt.Sprintf("%d/%d gates passed", report.GatesPassed, report.GatesTotal)))

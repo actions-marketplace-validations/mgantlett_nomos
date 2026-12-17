@@ -10,7 +10,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/handshake"
 )
 
-// RenderNextActions executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// RenderNextActions formats prioritized HATEOAS follow-up commands to the output writer (@intent task_lifecycle_cli_spec.md).
 func RenderNextActions(out io.Writer, actions []types.ActionAffordance) {
 	if out == nil || len(actions) == 0 {
 		return
@@ -25,7 +25,7 @@ func RenderNextActions(out io.Writer, actions []types.ActionAffordance) {
 	}
 }
 
-// RenderPhaseTransitionNextActions executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// RenderPhaseTransitionNextActions prints the canonical next actions for a task entering the given lifecycle phase (@intent task_lifecycle_cli_spec.md).
 func RenderPhaseTransitionNextActions(out io.Writer, phase types.Phase, taskKey, worktreePath, repoRoot string) {
 	wt := worktreePath
 	if wt == "" && taskKey != "" {

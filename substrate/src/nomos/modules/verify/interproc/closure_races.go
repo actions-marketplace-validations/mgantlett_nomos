@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	polySpawnRe    = regexp.MustCompile(`\b(?:tokio::spawn|thread::spawn|threading\.Thread|CompletableFuture\.runAsync|Task\.Run|Thread\.new|std::thread)\b`)
+	polySpawnRe     = regexp.MustCompile(`\b(?:tokio::spawn|thread::spawn|threading\.Thread|CompletableFuture\.runAsync|Task\.Run|Thread\.new|std::thread)\b`)
 	polySyncGuardRe = regexp.MustCompile(`\b(?:Mutex|RwLock|Lock|lock\s*\(|synchronized|atomic|Atomic|Interlocked|ConcurrentHashMap|ConcurrentDictionary)\b`)
 	polyGlobalMutRe = regexp.MustCompile(`\bglobal\s+([A-Za-z_][A-Za-z0-9_]*)|\bstatic\s+mut\s+([A-Za-z_][A-Za-z0-9_]*)`)
 )

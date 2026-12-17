@@ -107,12 +107,20 @@ func (g *DocstringDensityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 		return spec.Pass("no substrate source directory detected; skipping"), nil
 	}
 	var total, documented int
-	var missing []string
+	var missing, badDocs []string
 	for _, targetDir := range targetDirs {
-		tCount, dCount, mList := countDocstrings(ctx, targetDir)
+		tCount, dCount, mList, bList := countDocstrings(ctx, targetDir)
 		total += tCount
 		documented += dCount
 		missing = append(missing, mList...)
+		badDocs = append(badDocs, bList...)
+	}
+	if len(badDocs) > 0 {
+		shown := badDocs[:min(len(badDocs), 5)]
+		return spec.Fail(
+			fmt.Sprintf("boilerplate or template-cloned Go docstrings detected (%d): %s", len(badDocs), strings.Join(shown, ", ")),
+			"replace generated boilerplate docstrings with concise, function-specific Go doc comments",
+		), nil
 	}
 	if total == 0 {
 		return spec.Pass("no exported functions found"), nil
@@ -126,10 +134,11 @@ func (g *DocstringDensityGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.Gate
 	return spec.Pass(fmt.Sprintf("docstring density %d%% (%d/%d) meets threshold (>= %d%%)", density, documented, total, threshold)), nil
 }
 
-func countDocstrings(ctx *vscope.VerifyContext, srcDir string) (int, int, []string) {
+func countDocstrings(ctx *vscope.VerifyContext, srcDir string) (int, int, []string, []string) {
 	fset := token.NewFileSet()
+	pkgStems := make(map[string]map[string]int)
 	var total, documented int
-	var missing []string
+	var missing, badDocs []string
 
 	if walkErr := vscope.WalkTargetFiles(ctx, srcDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
@@ -152,35 +161,82 @@ func countDocstrings(ctx *vscope.VerifyContext, srcDir string) (int, int, []stri
 			missing = append(missing, pMiss...)
 			return nil
 		}
-		gTotal, gDoc, gMiss := countGoFileDocstrings(fset, path, rel)
+		gTotal, gDoc, gMiss, gBad := countGoFileDocstrings(fset, path, rel, pkgStems)
 		total += gTotal
 		documented += gDoc
 		missing = append(missing, gMiss...)
+		badDocs = append(badDocs, gBad...)
 		return nil
 	}); walkErr != nil {
-		return total, documented, missing
+		return total, documented, missing, badDocs
 	}
-	return total, documented, missing
+	return total, documented, missing, badDocs
 }
 
-func countGoFileDocstrings(fset *token.FileSet, path, rel string) (int, int, []string) {
+var (
+	docIntentTagRe = regexp.MustCompile(`(?i)\(@intent[^)]*\)|@\s*intent[^\n]*`)
+	docNonAlnumRe  = regexp.MustCompile(`[^a-z0-9 ]+`)
+)
+
+func normalizeGoDocStem(fnName, rawDoc string) (string, bool) {
+	lower := strings.ToLower(rawDoc)
+	if strings.Contains(lower, "executes deterministic ") && strings.Contains(lower, " verification logic") {
+		return "", true
+	}
+	cleaned := strings.TrimSpace(docIntentTagRe.ReplaceAllString(rawDoc, ""))
+	if strings.HasPrefix(strings.ToLower(cleaned), strings.ToLower(fnName)+" ") {
+		cleaned = cleaned[len(fnName)+1:]
+	} else if strings.EqualFold(cleaned, fnName) {
+		cleaned = ""
+	}
+	stem := strings.Join(strings.Fields(docNonAlnumRe.ReplaceAllString(strings.ToLower(cleaned), " ")), " ")
+	return stem, stem == ""
+}
+
+func countGoFileDocstrings(
+	fset *token.FileSet,
+	path, rel string,
+	pkgStems map[string]map[string]int,
+) (int, int, []string, []string) {
 	node, pErr := parser.ParseFile(fset, path, nil, parser.ParseComments)
 	if pErr != nil {
-		return 0, 0, nil
+		return 0, 0, nil, nil
+	}
+	pkgDir := filepath.Dir(path)
+	stems := pkgStems[pkgDir]
+	if stems == nil {
+		stems = make(map[string]int)
+		pkgStems[pkgDir] = stems
 	}
 	var total, documented int
-	var missing []string
+	var missing, badDocs []string
 	for _, decl := range node.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.IsExported() {
-			total++
-			if fn.Doc != nil && len(fn.Doc.List) > 0 {
-				documented++
-			} else {
-				missing = append(missing, fmt.Sprintf("%s (%s)", rel, fn.Name.Name))
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || !fn.Name.IsExported() {
+			continue
+		}
+		total++
+		if fn.Doc == nil || len(fn.Doc.List) == 0 {
+			missing = append(missing, fmt.Sprintf("%s (%s)", rel, fn.Name.Name))
+			continue
+		}
+		stem, isBoilerplate := normalizeGoDocStem(fn.Name.Name, fn.Doc.Text())
+		if isBoilerplate {
+			msg := fmt.Sprintf("%s (%s: boilerplate docstring)", rel, fn.Name.Name)
+			missing, badDocs = append(missing, msg), append(badDocs, msg)
+			continue
+		}
+		if fn.Recv == nil && len(stem) >= 20 {
+			stems[stem]++
+			if stems[stem] >= 3 {
+				msg := fmt.Sprintf("%s (%s: duplicate template docstring)", rel, fn.Name.Name)
+				missing, badDocs = append(missing, msg), append(badDocs, msg)
+				continue
 			}
 		}
+		documented++
 	}
-	return total, documented, missing
+	return total, documented, missing, badDocs
 }
 
 func countPolyglotDocstrings(path, rel string) (int, int, []string) {

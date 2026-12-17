@@ -35,7 +35,6 @@ func PrescribeFunctionSeams(filePath string, src []byte, funcName string, funcLi
 	return prescribePolyglotFunctionSeams(filePath, src, funcLine)
 }
 
-// prescribeGoFunctionSeams inspects Go function parameters, nested statements, and logical branch counts.
 func prescribeGoFunctionSeams(filePath string, src []byte, funcName string) []string {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, filePath, src, 0)
@@ -57,7 +56,6 @@ func prescribeGoFunctionSeams(filePath string, src []byte, funcName string) []st
 	return seams
 }
 
-// findGoFuncDecl returns the matching top-level or receiver FuncDecl in node.
 func findGoFuncDecl(node *ast.File, funcName string) *ast.FuncDecl {
 	for _, decl := range node.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == funcName {
@@ -67,7 +65,6 @@ func findGoFuncDecl(node *ast.File, funcName string) *ast.FuncDecl {
 	return nil
 }
 
-// countGoFuncParams returns total declared parameters in a Go function signature.
 func countGoFuncParams(fn *ast.FuncDecl) int {
 	if fn == nil || fn.Type == nil || fn.Type.Params == nil {
 		return 0
@@ -79,7 +76,6 @@ func countGoFuncParams(fn *ast.FuncDecl) int {
 	return count
 }
 
-// extractGoStatementSeams identifies high-complexity or oversized top-level loops, switches, and branches.
 func extractGoStatementSeams(fn *ast.FuncDecl, fset *token.FileSet) []string {
 	var seams []string
 	for _, stmt := range fn.Body.List {
@@ -100,7 +96,6 @@ func extractGoStatementSeams(fn *ast.FuncDecl, fset *token.FileSet) []string {
 	return seams
 }
 
-// classifyGoBlockStmt categorizes a Go statement kind and counts internal decision branches.
 func classifyGoBlockStmt(stmt ast.Stmt) (string, int) {
 	kind := ""
 	switch stmt.(type) {
@@ -130,7 +125,6 @@ func classifyGoBlockStmt(stmt ast.Stmt) (string, int) {
 	return kind, comp
 }
 
-// collectStmtInputs gathers up to 4 candidate local identifiers referenced inside a statement seam.
 func collectStmtInputs(stmt ast.Stmt) []string {
 	seen := make(map[string]bool)
 	var list []string
@@ -148,7 +142,6 @@ func collectStmtInputs(stmt ast.Stmt) []string {
 	return list[:min(len(list), 4)]
 }
 
-// countGoLogicalOps counts logical && and || operators inside a Go block body.
 func countGoLogicalOps(body *ast.BlockStmt) int {
 	ops := 0
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -160,7 +153,6 @@ func countGoLogicalOps(body *ast.BlockStmt) int {
 	return ops
 }
 
-// prescribePolyglotFunctionSeams prescribes extraction seams for Python, Ruby, and brace functions.
 func prescribePolyglotFunctionSeams(filePath string, src []byte, funcLine int) []string {
 	lines := strings.Split(string(src), "\n")
 	startIdx := funcLine - 1
@@ -188,7 +180,6 @@ func prescribePolyglotFunctionSeams(filePath string, src []byte, funcLine int) [
 	return seams
 }
 
-// sliceLanguageFuncBody returns lines spanning the function starting at startIdx and its final line index.
 func sliceLanguageFuncBody(ext string, lines []string, startIdx int) ([]string, int) {
 	if ext == ExtPy {
 		sigEnd := polyast.AdvancePySignatureEnd(lines, startIdx)
@@ -201,7 +192,6 @@ func sliceLanguageFuncBody(ext string, lines []string, startIdx int) ([]string, 
 	return sliceBraceFuncBody(lines, startIdx)
 }
 
-// sliceRubyFuncBody slices lines from def through matching end up to 160 lines.
 func sliceRubyFuncBody(lines []string, startIdx int) ([]string, int) {
 	depth, maxIdx := 0, MinInt(len(lines), startIdx+160)
 	for i := startIdx; i < maxIdx; i++ {
@@ -217,7 +207,6 @@ func sliceRubyFuncBody(lines []string, startIdx int) ([]string, int) {
 	return lines[startIdx:maxIdx], maxIdx - 1
 }
 
-// sliceBraceFuncBody slices lines across balanced outer braces outside strings and comments.
 func sliceBraceFuncBody(lines []string, startIdx int) ([]string, int) {
 	maxIdx := MinInt(len(lines), startIdx+160)
 	cleanSpan := strings.Split(polyast.StripCLikeLiterals(strings.Join(lines[startIdx:maxIdx], "\n"), true), "\n")
@@ -235,7 +224,6 @@ func sliceBraceFuncBody(lines []string, startIdx int) ([]string, int) {
 	return lines[startIdx:maxIdx], maxIdx - 1
 }
 
-// extractPolyglotSubBlockSeams identifies oversized branch or loop blocks inside a polyglot function.
 func extractPolyglotSubBlockSeams(bodyLines []string, funcStartLine int) []string {
 	var seams []string
 	for i := 1; i < len(bodyLines); i++ {
@@ -253,7 +241,6 @@ func extractPolyglotSubBlockSeams(bodyLines []string, funcStartLine int) []strin
 	return seams
 }
 
-// measureSubBlockExtent counts branches and line extent until indentation dedents or closes.
 func measureSubBlockExtent(bodyLines []string, startRel int) (int, int) {
 	branches := len(polyglotBranchTokenRe.FindAllStringIndex(strings.TrimSpace(bodyLines[startRel]), -1))
 	endRel, baseIndent := startRel, polyast.CountIndent(bodyLines[startRel])
@@ -275,7 +262,6 @@ func measureSubBlockExtent(bodyLines []string, startRel int) (int, int) {
 	return branches, endRel
 }
 
-// countPolyglotBooleanOps tallies compound logical and nullish/ternary operators in bodyText.
 func countPolyglotBooleanOps(ext, bodyText string) int {
 	ops := strings.Count(bodyText, "&&") + strings.Count(bodyText, "||") + strings.Count(bodyText, "??") + strings.Count(bodyText, " ? ")
 	if ext == ExtPy || ext == ExtRB || ext == ExtRake {
@@ -305,7 +291,6 @@ func PrescribeFileDecomposition(root, relPath string, src []byte, currentLOC, cu
 	return "\n      " + strings.Join(parts, "\n      ")
 }
 
-// computeGitBaselineDelta compares current file metrics against trunk merge-base to enforce ratchets.
 func computeGitBaselineDelta(root, relPath string, currentLOC, currentCDS, maxComp, maxFuncLOC int) string {
 	if root == "" || relPath == "" {
 		return ""
@@ -327,7 +312,6 @@ func computeGitBaselineDelta(root, relPath string, currentLOC, currentCDS, maxCo
 	return msg
 }
 
-// resolveGitDefaultMergeBase finds the merge-base commit hash against trunk branch candidates.
 func resolveGitDefaultMergeBase(root string) string {
 	for _, ref := range workspace.DefaultBaseBranchRefs() {
 		if out, err := workspace.RunSafeGit(root, "merge-base", "HEAD", ref); err == nil {

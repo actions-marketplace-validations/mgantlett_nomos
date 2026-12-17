@@ -57,7 +57,6 @@ func DetectNearCloneShingles(files map[string][]byte) []CloneGroup {
 	return detectNearCloneShinglesExcludingExact(files, buckets)
 }
 
-// extractCloneBucketsParallel extracts Type-2 hash buckets across files using a worker pool.
 func extractCloneBucketsParallel(keys []string, files map[string][]byte, minLines int) map[string][]cloneBlockCandidate {
 	workers := min(max(runtime.GOMAXPROCS(0), 1), max(len(keys), 1))
 	results := make([][]cloneBlockCandidate, len(keys))
@@ -86,7 +85,6 @@ func extractCloneBucketsParallel(keys []string, files map[string][]byte, minLine
 	return buckets
 }
 
-// extractFileCloneCandidates dispatches Go AST or polyglot tree-sitter clone candidate extraction.
 func extractFileCloneCandidates(relPath string, src []byte, minLines int) []cloneBlockCandidate {
 	if strings.HasSuffix(relPath, ExtGo) {
 		return extractGoCloneCandidates(relPath, src, minLines)
@@ -97,7 +95,6 @@ func extractFileCloneCandidates(relPath string, src []byte, minLines int) []clon
 	return nil
 }
 
-// extractGoCloneCandidates hashes AST skeletons for Go functions meeting minLines.
 func extractGoCloneCandidates(relPath string, src []byte, minLines int) []cloneBlockCandidate {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, relPath, src, 0)
@@ -118,7 +115,6 @@ func extractGoCloneCandidates(relPath string, src []byte, minLines int) []cloneB
 	return out
 }
 
-// buildGoASTSkeleton serializes normalized control and call structure inside a Go block.
 func buildGoASTSkeleton(body *ast.BlockStmt) string {
 	var tokens []string
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -132,7 +128,6 @@ func buildGoASTSkeleton(body *ast.BlockStmt) string {
 	return strings.Join(tokens, ";")
 }
 
-// goNodeStructuralTag encodes a canonical structural token for an AST node.
 func goNodeStructuralTag(n ast.Node) string {
 	switch x := n.(type) {
 	case *ast.IfStmt:
@@ -158,7 +153,6 @@ func goNodeStructuralTag(n ast.Node) string {
 	}
 }
 
-// formatGoCallTag formats a normalized callee/arity tag for a Go CallExpr.
 func formatGoCallTag(call *ast.CallExpr) string {
 	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
 		return fmt.Sprintf("CALL:.%s/%d", sel.Sel.Name, len(call.Args))
@@ -169,7 +163,6 @@ func formatGoCallTag(call *ast.CallExpr) string {
 	return fmt.Sprintf("CALL:?/%d", len(call.Args))
 }
 
-// detectNearCloneShinglesExcludingExact compares 3-statement shingles across Go functions not in the same exact bucket.
 func detectNearCloneShinglesExcludingExact(files map[string][]byte, exactBuckets map[string][]cloneBlockCandidate) []CloneGroup {
 	var cands []goShingleCandidate
 	for _, rel := range sortedSourceKeys(files) {
@@ -189,7 +182,6 @@ func detectNearCloneShinglesExcludingExact(files map[string][]byte, exactBuckets
 	return groups
 }
 
-// collectNetNewFocusShingleFuncs extracts Go shingle candidates modified or added relative to baseSources.
 func collectNetNewFocusShingleFuncs(focusSources, baseSources map[string][]byte) []goShingleCandidate {
 	var out []goShingleCandidate
 	for _, rel := range sortedSourceKeys(focusSources) {
@@ -210,7 +202,6 @@ func collectNetNewFocusShingleFuncs(focusSources, baseSources map[string][]byte)
 	return out
 }
 
-// matchFocusAgainstSiblingShingles pairs modified Go shingle candidates against unmodified corpus siblings.
 func matchFocusAgainstSiblingShingles(focus, siblings []goShingleCandidate, exactBuckets map[string][]cloneBlockCandidate) []CloneGroup {
 	var groups []CloneGroup
 	for _, f := range focus {
@@ -226,7 +217,6 @@ func matchFocusAgainstSiblingShingles(focus, siblings []goShingleCandidate, exac
 	return groups
 }
 
-// extractGoShingleCandidates builds sorted 3-statement AST shingle sets for Go functions >= 26 LOC.
 func extractGoShingleCandidates(relPath string, src []byte) []goShingleCandidate {
 	if len(src) == 0 {
 		return nil
@@ -254,7 +244,6 @@ func extractGoShingleCandidates(relPath string, src []byte) []goShingleCandidate
 	return out
 }
 
-// compareGoShinglePair evaluates Jaccard trigram similarity between two Go functions.
 func compareGoShinglePair(a, b goShingleCandidate, exactBuckets map[string][]cloneBlockCandidate) (CloneGroup, bool) {
 	if a.exactHash != "" && a.exactHash == b.exactHash && len(exactBuckets[a.exactHash]) >= 2 {
 		return CloneGroup{}, false
@@ -278,13 +267,11 @@ func compareGoShinglePair(a, b goShingleCandidate, exactBuckets map[string][]clo
 	}, true
 }
 
-// hashSkeleton computes a short deterministic SHA-256 prefix digest of a normalized skeleton.
 func hashSkeleton(skel string) string {
 	sum := sha256.Sum256([]byte(skel))
 	return hex.EncodeToString(sum[:8])
 }
 
-// buildCloneGroups converts multi-occurrence skeleton hash buckets into sorted CloneGroups.
 func buildCloneGroups(buckets map[string][]cloneBlockCandidate) []CloneGroup {
 	var groups []CloneGroup
 	for hash, list := range buckets {

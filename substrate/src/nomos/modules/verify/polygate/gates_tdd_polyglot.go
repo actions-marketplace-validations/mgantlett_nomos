@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -123,7 +124,7 @@ func shouldInspectModifiedPkgDir(root, absDir string, excludes []string, skipCmd
 func evaluateModifiedGoDirsTDD(ctx *vscope.VerifyContext, root string, goDirs map[string]struct{}, modified []string) []string {
 	var untested []string
 	diffMode := ResolveEffectiveTDDMode(ctx) == config.TDDModeDiff
-	hasModTest := hasModifiedTestFile(modified)
+	hasModTest := slices.ContainsFunc(modified, isPolyglotTestFilePath)
 	for dir := range goDirs {
 		hasGo, hasTest := InspectPackageFiles(dir)
 		if hasGo && (!hasTest || (diffMode && !hasModTest && !hasGoPairedTestsForModified(root, dir, modified))) {
@@ -134,14 +135,10 @@ func evaluateModifiedGoDirsTDD(ctx *vscope.VerifyContext, root string, goDirs ma
 }
 
 func hasGoPairedTestsForModified(root, absDir string, modified []string) bool {
-	for _, rel := range modified {
-		if strings.HasSuffix(rel, astdebt.ExtGo) && !strings.HasSuffix(rel, astdebt.SuffixGoTest) && filepath.Clean(filepath.Dir(filepath.Join(root, rel))) == filepath.Clean(absDir) {
-			if !hasPairedPolyglotTest(root, rel) {
-				return false
-			}
-		}
-	}
-	return true
+	return !slices.ContainsFunc(modified, func(rel string) bool {
+		return strings.HasSuffix(rel, astdebt.ExtGo) && !strings.HasSuffix(rel, astdebt.SuffixGoTest) &&
+			filepath.Clean(filepath.Dir(filepath.Join(root, rel))) == filepath.Clean(absDir) && !hasPairedPolyglotTest(root, rel)
+	})
 }
 
 // IsPolyglotImplFileForTDD reports whether name is a non-test polyglot implementation file subject to TDD checks.
@@ -174,34 +171,20 @@ func isPolyglotTestFilePath(rel string) bool {
 	return strings.HasPrefix(slash, "src/test/") || strings.HasPrefix(slash, ".tmp/tests/") || strings.HasPrefix(slash, ".tmp/test/")
 }
 
-func hasModifiedTestFile(modified []string) bool {
-	for _, rel := range modified {
-		if isPolyglotTestFilePath(rel) {
-			return true
-		}
-	}
-	return false
-}
-
 // HasScratchPolyglotTests reports whether untracked .tmp/tests or .tmp/test directories hold at least one unit test file.
 // @intent nomos_intent_traceability_spec.md
 func HasScratchPolyglotTests(root string) bool {
 	if strings.TrimSpace(root) == "" {
 		return false
 	}
-	for _, sub := range []string{astdebt.DirTests, astdebt.DirTest} {
-		if walkWorkspaceMatch(filepath.Join(root, ".tmp", sub), func(_ string, d fs.DirEntry) bool { return isPolyglotTestFilePath(d.Name()) }) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc([]string{astdebt.DirTests, astdebt.DirTest}, func(sub string) bool {
+		return walkWorkspaceMatch(filepath.Join(root, ".tmp", sub), func(_ string, d fs.DirEntry) bool { return isPolyglotTestFilePath(d.Name()) })
+	})
 }
 
 func hasPolyglotTestManifest(root string) bool {
-	for _, m := range polyglotTestManifests {
-		if FileExistsInDir(root, m) {
-			return true
-		}
+	if slices.ContainsFunc(polyglotTestManifests, func(m string) bool { return FileExistsInDir(root, m) }) {
+		return true
 	}
 	if projects, hasSDK := FindCSharpProjects(root); len(projects) > 0 || hasSDK {
 		return true
@@ -213,15 +196,9 @@ func hasPolyglotTestManifest(root string) bool {
 }
 
 func hasRepositoryPolyglotTests(root string) bool {
-	if HasScratchPolyglotTests(root) {
-		return true
-	}
-	for _, d := range workspace.TestDirNames() {
-		if vscope.DirExists(filepath.Join(root, d)) {
-			return true
-		}
-	}
-	return walkWorkspaceMatch(root, func(_ string, d fs.DirEntry) bool { return isPolyglotTestFilePath(d.Name()) })
+	return HasScratchPolyglotTests(root) ||
+		slices.ContainsFunc(workspace.TestDirNames(), func(d string) bool { return vscope.DirExists(filepath.Join(root, d)) }) ||
+		walkWorkspaceMatch(root, func(_ string, d fs.DirEntry) bool { return isPolyglotTestFilePath(d.Name()) })
 }
 
 func inspectPolyglotDirForStrictTDD(ctx *vscope.VerifyContext, root, dir string) (bool, bool) {
@@ -262,13 +239,10 @@ func classifyPolyglotDirEntries(entries []os.DirEntry) ([]string, bool) {
 }
 
 func hasAnyPairedPolyglotImpl(root, dir string, implFiles []string) bool {
-	for _, name := range implFiles {
+	return slices.ContainsFunc(implFiles, func(name string) bool {
 		absFile := filepath.Join(dir, name)
-		if hasPairedOrInlinePolyglotTest(root, absFile, RelativeOrFullPath(root, absFile)) {
-			return true
-		}
-	}
-	return false
+		return hasPairedOrInlinePolyglotTest(root, absFile, RelativeOrFullPath(root, absFile))
+	})
 }
 
 func hasPairedOrInlinePolyglotTest(root, absFile, rel string) bool {
@@ -284,7 +258,7 @@ func evaluateBrownfieldPolyglotTDD(ctx *vscope.VerifyContext, root string, modif
 		return nil
 	}
 	mode := ResolveEffectiveTDDMode(ctx)
-	hasModTest := hasModifiedTestFile(modified) || (mode != config.TDDModeDiff && HasScratchPolyglotTests(root))
+	hasModTest := slices.ContainsFunc(modified, isPolyglotTestFilePath) || (mode != config.TDDModeDiff && HasScratchPolyglotTests(root))
 	hasRepoSuite, hasManifest := hasRepositoryPolyglotTests(root), hasPolyglotTestManifest(root)
 	seen := make(map[string]bool)
 	for _, rel := range polyFiles {

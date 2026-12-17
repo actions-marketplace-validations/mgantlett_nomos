@@ -6,12 +6,12 @@ import (
 )
 
 var (
-	rustFuncRegex   = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]*>)?\s*\(`)
-	cFuncRegex      = regexp.MustCompile(`(?m)^\s*(?:[a-zA-Z_][a-zA-Z0-9_*\s]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{`)
-	kotlinFuncRegex = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open)\s+)*fun\s+(?:<[^>]+>\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
-	javaMethodRegex = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|default)\s+)+(?:<[^>]+>\s*)?[a-zA-Z_][a-zA-Z0-9_<>,\[\]\s?]*\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*(?:throws\s+[a-zA-Z0-9_.,\s]+)?\{`)
-	csharpMethodRe       = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|new)\s+)+(?:[a-zA-Z_][a-zA-Z0-9_.<>,\[\]?]*(?:\s*<[^>{}]+>)?\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]+>)?\s*\([^)]*\)(?:\s+where\s+[^{]+)?\s*\{`)
-	sharedCBranchTokens  = []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "catch (", "catch(", "&&", "||", "??", " ? "}
+	rustFuncRegex       = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]*>)?\s*\(`)
+	cFuncRegex          = regexp.MustCompile(`(?m)^\s*(?:[a-zA-Z_][a-zA-Z0-9_*\s]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{`)
+	kotlinFuncRegex     = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open)\s+)*fun\s+(?:<[^>]+>\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
+	javaMethodRegex     = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|default)\s+)+(?:<[^>]+>\s*)?[a-zA-Z_][a-zA-Z0-9_<>,\[\]\s?]*\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*(?:throws\s+[a-zA-Z0-9_.,\s]+)?\{`)
+	csharpMethodRe      = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|new)\s+)+(?:[a-zA-Z_][a-zA-Z0-9_.<>,\[\]?]*(?:\s*<[^>{}]+>)?\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]+>)?\s*\([^)]*\)(?:\s+where\s+[^{]+)?\s*\{`)
+	sharedCBranchTokens = []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "catch (", "catch(", "&&", "||", "??", " ? "}
 )
 
 func extendBranchTokens(extra ...string) []string {
@@ -131,6 +131,7 @@ func isKotlinSingleLineExprFunc(header string) bool {
 	_, closeIdx, ok := ExtractBalancedParenSpan(header, openIdx)
 	return ok && closeIdx+1 < len(header) && strings.Contains(header[closeIdx+1:], "=")
 }
+
 func isCppBenignEmptyDef(filePath, name, header string) bool {
 	if strings.Contains(header, ") :") || strings.Contains(header, "):") || strings.HasPrefix(name, "~") || strings.Contains(header, "~"+name) {
 		return true
@@ -138,6 +139,7 @@ func isCppBenignEmptyDef(filePath, name, header string) bool {
 	lower := strings.ToLower(filePath)
 	return (strings.HasSuffix(lower, ".h") || strings.HasSuffix(lower, ".hpp") || strings.HasSuffix(lower, ".hxx")) && strings.Contains(header, "void ")
 }
+
 func scanRust(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "rust",
@@ -148,6 +150,7 @@ func scanRust(filePath string, content []byte) ([]FunctionMetric, error) {
 		shimMarkers: []string{"todo!()", "unimplemented!()"},
 	})
 }
+
 func scanC(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "c/c++",
@@ -156,6 +159,7 @@ func scanC(filePath string, content []byte) ([]FunctionMetric, error) {
 		branchToks:  []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "switch (", "&&", "||"},
 	})
 }
+
 func scanJava(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    langJava,
@@ -165,6 +169,7 @@ func scanJava(filePath string, content []byte) ([]FunctionMetric, error) {
 		shimMarkers: []string{"throw new UnsupportedOperationException"},
 	})
 }
+
 func scanKotlin(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "kotlin",
@@ -175,6 +180,7 @@ func scanKotlin(filePath string, content []byte) ([]FunctionMetric, error) {
 		shimMarkers: []string{"TODO(", "TODO()", "throw UnsupportedOperationException"},
 	})
 }
+
 func scanCSharp(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    langCSharp,
@@ -206,6 +212,7 @@ func extractBraceBody(cleanLines []string, startLine int) ([]string, int) {
 	}
 	return body, endLine
 }
+
 func calculateBranchCount(bodyLines []string, tokens []string) int {
 	comp := 1
 	joined := strings.Join(bodyLines, "\n")
@@ -214,6 +221,7 @@ func calculateBranchCount(bodyLines []string, tokens []string) int {
 	}
 	return comp
 }
+
 func checkPrecedingDoc(lines []string, startIdx int, docPrefixes ...string) bool {
 	idx := startIdx - 1
 	for idx >= 0 && isPrecedingAnnotationLine(strings.TrimSpace(lines[idx])) {
@@ -230,9 +238,11 @@ func checkPrecedingDoc(lines []string, startIdx int, docPrefixes ...string) bool
 	}
 	return false
 }
+
 func isPrecedingAnnotationLine(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "@") || (strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]"))
 }
+
 func isBraceEmpty(bodyLines []string, shims ...string) bool {
 	joined := strings.Join(bodyLines, " ")
 	firstBrace, lastBrace := strings.Index(joined, "{"), strings.LastIndex(joined, "}")
@@ -249,6 +259,7 @@ func isBraceEmpty(bodyLines []string, shims ...string) bool {
 	}
 	return false
 }
+
 func scanMarkdown(_ string, content []byte) ([]int, bool) {
 	var headingLevels []int
 	for _, line := range strings.Split(string(content), "\n") {
@@ -258,6 +269,7 @@ func scanMarkdown(_ string, content []byte) ([]int, bool) {
 	}
 	return headingLevels, len(headingLevels) > 0
 }
+
 func markdownHeadingLevel(trimmed string) int {
 	if !strings.HasPrefix(trimmed, "#") {
 		return 0

@@ -156,10 +156,10 @@ func TestStylesheetGuardrails_ReachabilityAndCeiling(t *testing.T) {
 		{
 			name: "referenced stylesheet partial and app entrypoint pass cleanly",
 			files: map[string]string{
-				"substrate/ui/src/app.css":          "body { margin: 0; }\n",
-				"substrate/ui/src/panel.css":        "@import './panel-partial.css';\n.panel { display: grid; }\n",
+				"substrate/ui/src/app.css":           "body { margin: 0; }\n",
+				"substrate/ui/src/panel.css":         "@import './panel-partial.css';\n.panel { display: grid; }\n",
 				"substrate/ui/src/panel-partial.css": ".panel-item { padding: 4px; }\n",
-				"substrate/ui/src/Panel.svelte":     "<script>import './panel.css';</script>\n",
+				"substrate/ui/src/Panel.svelte":      "<script>import './panel.css';</script>\n",
 			},
 		},
 		{

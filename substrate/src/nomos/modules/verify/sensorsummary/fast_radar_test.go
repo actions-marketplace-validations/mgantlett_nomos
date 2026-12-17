@@ -41,15 +41,33 @@ func EmptyShim() {}
 func HotComplexHandler(a, b, c, d, e, f, g, h, i int) int {
 	_ = mayFail()
 	total := 0
-	if a > 0 { total++ }
-	if b > 0 { total++ }
-	if c > 0 { total++ }
-	if d > 0 { total++ }
-	if e > 0 { total++ }
-	if f > 0 { total++ }
-	if g > 0 { total++ }
-	if h > 0 { total++ }
-	if i > 0 { total++ }
+	if a > 0 {
+		total++
+	}
+	if b > 0 {
+		total++
+	}
+	if c > 0 {
+		total++
+	}
+	if d > 0 {
+		total++
+	}
+	if e > 0 {
+		total++
+	}
+	if f > 0 {
+		total++
+	}
+	if g > 0 {
+		total++
+	}
+	if h > 0 {
+		total++
+	}
+	if i > 0 {
+		total++
+	}
 	return total
 }
 `

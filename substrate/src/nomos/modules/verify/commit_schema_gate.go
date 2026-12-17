@@ -173,10 +173,6 @@ func checkCommitCompliance(gateName, commitMsg string) (*vscope.GateResult, erro
 	return checkCommitComplianceWithIsolation(gateName, "", commitMsg, "", false)
 }
 
-func checkCommitComplianceInWorktree(gateName, worktreeDir, commitMsg, mode string) (*vscope.GateResult, error) {
-	return checkCommitComplianceWithIsolation(gateName, worktreeDir, commitMsg, mode, false)
-}
-
 func checkCommitComplianceWithIsolation(gateName, worktreeDir, commitMsg, mode string, branchMode bool) (*vscope.GateResult, error) {
 	spec := vscope.GateIdentity{Name: gateName}
 	trimmedMsg := strings.TrimSpace(commitMsg)

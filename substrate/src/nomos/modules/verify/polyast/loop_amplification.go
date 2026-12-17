@@ -46,29 +46,27 @@ var (
 		{kind: "http_in_loop", re: regexp.MustCompile(`\b(?:http\.(?:Get|Post|Head|NewRequest(?:WithContext)?)|axios\.(?:get|post|put|delete)|requests\.(?:get|post|put|delete)|urllib\.request\.urlopen|reqwest::(?:blocking::)?get|curl_exec|Net::HTTP\.get)\s*\(|\bfetch\s*\(`)},
 		{kind: "sql_in_loop", re: regexp.MustCompile(`(?:\.(?:QueryRow(?:Context)?|Query(?:Context)?|findUnique|findFirst|find_by)\s*\(\s*[^)\s]|(?:cursor\.execute|session\.query|->query)\s*\()`)},
 	}
-	loopHeaderBraceRe = regexp.MustCompile(`^\s*(?:for|while|foreach)\b`)
-	loopHeaderPyRe    = regexp.MustCompile(`^\s*(?:async\s+)?(?:for|while)\b`)
-	loopHeaderRubyRe  = regexp.MustCompile(`^\s*(?:for|while|until)\b|\.each\s*(?:do|\{)`)
-	funcLoopCallRe    = regexp.MustCompile(`\.(?:forEach|map|filter|flatMap|each|select|Where)\s*(?:\(|\{)|\barray_filter\s*\(`)
-	linearLookupRe    = regexp.MustCompile(`\.(?:includes|indexOf|contains|Contains|include\?)\s*\(|\bin_array\s*\(|\bslices\.(?:Contains|Index)\s*\(`)
-	stringContainsRe  = regexp.MustCompile(`\b(?:strings|bytes)\.(?:Contains|Index)\s*\(`)
-	callTokenRe       = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
-	pyListCompInRe    = regexp.MustCompile(`\[[^\]]*\bfor\s+\w+\s+in\s+\w+[^\]]*\bif\s+\w+\s+in\s+\w+`)
+	loopHeaderBraceRe   = regexp.MustCompile(`^\s*(?:for|while|foreach)\b`)
+	loopHeaderPyRe      = regexp.MustCompile(`^\s*(?:async\s+)?(?:for|while)\b`)
+	loopHeaderRubyRe    = regexp.MustCompile(`^\s*(?:for|while|until)\b|\.each\s*(?:do|\{)`)
+	funcLoopCallRe      = regexp.MustCompile(`\.(?:forEach|map|filter|flatMap|each|select|Where)\s*(?:\(|\{)|\barray_filter\s*\(`)
+	linearLookupRe      = regexp.MustCompile(`\.(?:includes|indexOf|contains|Contains|include\?)\s*\(|\bin_array\s*\(|\bslices\.(?:Contains|Index)\s*\(`)
+	stringContainsRe    = regexp.MustCompile(`\b(?:strings|bytes)\.(?:Contains|Index)\s*\(`)
+	callTokenRe         = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+	pyListCompInRe      = regexp.MustCompile(`\[[^\]]*\bfor\s+\w+\s+in\s+\w+[^\]]*\bif\s+\w+\s+in\s+\w+`)
 	fixedLitLoopRe      = regexp.MustCompile(`\brange\s+\[\]|\bin\s+\[|\bof\s+\[`)
 	daemonOrRetryLoopRe = regexp.MustCompile(`^\s*for\s*\{\s*$|^\s*while\s*\(\s*(?:true|1)\s*\)|\bfor\s+(?:_\s*,\s*)?\w*\s*:?=\s*range\s+\w*[Tt]icker\b|\bfor\s*\(?\s*(?:(?:let|var)\s+)?(?:attempt|retry|tryIdx)\b|\b(?:for|while)\b[^;{]*(?:deadline|Date\.now\(\)|time\.Now\(\))|\bfor\s+(?:[A-Za-z_]\w*\s*,\s*)?turn\s*:?=\s*(?:0|1|range\b)`)
 	lazyMemoInitRe      = regexp.MustCompile(`\b(?:get_or_init|get_or_try_init|OnceLock|LazyLock|Lazy::new|lazy_static|OnceValue|OnceValues|lru_cache)\b|\bOnce\b.*\.\s*Do\s*\(`)
 )
 
-var nonCalleeKeywords = map[string]bool{
-	"if": true, "for": true, "while": true, "switch": true, "case": true, "return": true,
-	"catch": true, "func": true, "function": true, "def": true, "fn": true, "class": true,
-	"struct": true, "new": true, "make": true, "len": true, "cap": true, "append": true,
-	"delete": true, "copy": true, "close": true, "panic": true, "recover": true, "range": true,
-	"sizeof": true, "typeof": true, "string": true, "int": true, "int64": true, "float64": true,
-	"bool": true, "byte": true, "rune": true, "error": true, "any": true, "print": true,
-	"println": true, "super": true, "this": true, "self": true, "foreach": true, "select": true,
-	"defer": true, "go": true, "elif": true, "match": true, "lambda": true, "require": true,
-	"assert": true, "min": true, "max": true, "abs": true, "list": true, "dict": true, "set": true,
+var nonCalleeKeywords = buildWordMap("if for while switch case return catch func function def fn class struct new make len cap append delete copy close panic recover range sizeof typeof string int int64 float64 bool byte rune error any print println super this self foreach select defer go elif match lambda require assert min max abs list dict set")
+
+func buildWordMap(words string) map[string]bool {
+	m := make(map[string]bool)
+	for _, w := range strings.Fields(words) {
+		m[w] = true
+	}
+	return m
 }
 
 // ScanCorpusLoopAmplifications detects direct/transitive loop I/O sinks and quadratic nested scans across 12 languages (@intent polyglot_ast_gate_spec.md #LoopAmplificationFinding).
@@ -87,7 +85,10 @@ func ScanCorpusLoopAmplifications(sources map[string][]byte) []LoopAmplification
 		}
 	}
 	findings := collectLoopFindings(allFuncs, byName)
-	sortLoopFindings(findings)
+	sort.Slice(findings, func(i, j int) bool {
+		a, b := findings[i], findings[j]
+		return a.File < b.File || (a.File == b.File && (a.Line < b.Line || (a.Line == b.Line && a.Kind < b.Kind)))
+	})
 	return findings
 }
 
@@ -390,11 +391,4 @@ func extractLineCallees(line, selfName string) []string {
 		appendUniqueStrings(&out, seen, []string{tok})
 	}
 	return out
-}
-
-func sortLoopFindings(findings []LoopAmplificationFinding) {
-	sort.Slice(findings, func(i, j int) bool {
-		a, b := findings[i], findings[j]
-		return a.File < b.File || (a.File == b.File && (a.Line < b.Line || (a.Line == b.Line && a.Kind < b.Kind)))
-	})
 }

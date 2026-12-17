@@ -112,7 +112,6 @@ func CombinedScore(query string, queryEmb []float32, text string, targetEmb []fl
 	return lex
 }
 
-// resolveCompatibleVectors aligns stored and query embeddings or synthesizes 64-dim subword vectors when dimensions or legacy encodings differ.
 func resolveCompatibleVectors(query string, queryEmb []float32, text string, targetEmb []float32) ([]float32, []float32) {
 	if len(queryEmb) > 0 && len(targetEmb) > 0 {
 		if len(queryEmb) == len(targetEmb) && !isLegacyDuplicatedVector(queryEmb) && !isLegacyDuplicatedVector(targetEmb) {
@@ -124,7 +123,6 @@ func resolveCompatibleVectors(query string, queryEmb []float32, text string, tar
 	return nil, nil
 }
 
-// isLegacyDuplicatedVector detects pre-v4.14 64-dim vectors where 32-byte SHA-256 digests repeated across both halves.
 func isLegacyDuplicatedVector(vec []float32) bool {
 	if len(vec) != DefaultEmbeddingDimension {
 		return false

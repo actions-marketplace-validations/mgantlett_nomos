@@ -80,7 +80,6 @@ func IsJSFamilyExt(ext string) bool {
 	}
 }
 
-// makeWordSet builds a fast string lookup set from whitespace-delimited tokens.
 func makeWordSet(words string) map[string]bool {
 	fields := strings.Fields(words)
 	set := make(map[string]bool, len(fields))
@@ -90,7 +89,6 @@ func makeWordSet(words string) map[string]bool {
 	return set
 }
 
-// isIndentComplexityExt reports whether filePath uses Python or Ruby indentation-delimited blocks.
 func isIndentComplexityExt(filePath string) bool {
 	ext := strings.ToLower(filepath.Ext(filePath))
 	return ext == ExtPy || ext == ExtRB || ext == ExtRake
@@ -150,7 +148,6 @@ func MaxFileCognitiveComplexity(relPath string, src []byte) int {
 	return best
 }
 
-// isCognitiveCheckableFile reports whether relPath is a non-Go, non-test polyglot source file.
 func isCognitiveCheckableFile(relPath string) bool {
 	ext := strings.ToLower(filepath.Ext(relPath))
 	if ext == ExtGo || !isPolyglotNestingExt(ext) {
@@ -168,7 +165,6 @@ type cogFuncScore struct {
 	score     int
 }
 
-// analyzePolyglotCognitiveScores dispatches indentation or brace cognitive complexity scoring.
 func analyzePolyglotCognitiveScores(relPath, text string) []cogFuncScore {
 	if isIndentComplexityExt(relPath) {
 		return scoreIndentCognitiveFuncs(text)
@@ -186,7 +182,6 @@ type braceCogState struct {
 	controlBraces []int
 }
 
-// scoreBraceCognitiveFuncs computes cognitive complexity scores across brace-language functions.
 func scoreBraceCognitiveFuncs(text string) []cogFuncScore {
 	st := &braceCogState{funcDepth: -1}
 	cleaned := polyast.StripCLikeLiterals(text, true)
@@ -197,7 +192,6 @@ func scoreBraceCognitiveFuncs(text string) []cogFuncScore {
 	return st.results
 }
 
-// flush appends any active brace function score and resets tracking state.
 func (s *braceCogState) flush() {
 	if s.funcDepth < 0 {
 		return
@@ -207,7 +201,6 @@ func (s *braceCogState) flush() {
 	s.controlBraces = s.controlBraces[:0]
 }
 
-// step updates brace depth and branch weights for one stripped source line.
 func (s *braceCogState) step(lineNum int, trimmed string) {
 	opens, closes := strings.Count(trimmed, "{"), strings.Count(trimmed, "}")
 	if s.funcDepth < 0 && opens > closes {
@@ -225,7 +218,6 @@ func (s *braceCogState) step(lineNum int, trimmed string) {
 	s.controlBraces = trimControlBraces(s.controlBraces, s.braceDepth)
 }
 
-// scoreLineInsideFunc increments cognitive complexity for branches and boolean operator runs.
 func (s *braceCogState) scoreLineInsideFunc(trimmed string, opensBlock bool) {
 	if bm := cogBraceBranchRe.FindStringSubmatch(trimmed); len(bm) == 2 {
 		if strings.HasPrefix(bm[1], "else") {
@@ -240,7 +232,6 @@ func (s *braceCogState) scoreLineInsideFunc(trimmed string, opensBlock bool) {
 	s.curScore += countCogBooleanRuns(cogBraceBoolTokenRe, trimmed)
 }
 
-// extractBraceFuncName extracts a function or method name from a brace header line.
 func extractBraceFuncName(trimmed string) string {
 	m := cogBraceFuncHeaderRe.FindStringSubmatch(trimmed)
 	if len(m) != 3 {
@@ -256,7 +247,6 @@ func extractBraceFuncName(trimmed string) string {
 	return name
 }
 
-// countCogBooleanRuns counts alternating boolean operator sequences on a stripped line.
 func countCogBooleanRuns(re *regexp.Regexp, line string) int {
 	matches := re.FindAllString(line, -1)
 	runs, prev := 0, ""
@@ -279,7 +269,6 @@ type indentCogState struct {
 	inDocDelim string
 }
 
-// flush appends any active indentation-delimited function score and resets state.
 func (s *indentCogState) flush() {
 	if s.baseIndent < 0 {
 		return
@@ -289,7 +278,6 @@ func (s *indentCogState) flush() {
 	s.stack = s.stack[:0]
 }
 
-// scoreIndentCognitiveFuncs computes cognitive complexity scores across Python/Ruby functions.
 func scoreIndentCognitiveFuncs(text string) []cogFuncScore {
 	st := &indentCogState{baseIndent: -1}
 	for idx, rawLine := range strings.Split(text, "\n") {
@@ -299,7 +287,6 @@ func scoreIndentCognitiveFuncs(text string) []cogFuncScore {
 	return st.results
 }
 
-// step updates indentation stack and branch weights for one Python/Ruby source line.
 func (s *indentCogState) step(lineNum int, rawLine string) {
 	trimmed := strings.TrimSpace(rawLine)
 	if trimmed != "" {
@@ -337,7 +324,6 @@ func (s *indentCogState) step(lineNum int, rawLine string) {
 	s.curScore += countCogBooleanRuns(cogPyBoolTokenRe, cleaned) + scoreInlinePyConstructs(cleaned, len(s.stack))
 }
 
-// applyIndentBranch weights indent-delimited control statements and inline ternaries/comprehensions.
 func (s *indentCogState) applyIndentBranch(kw string, indent int, cleaned string) {
 	if (kw == "elif" || kw == "elsif" || kw == "else") && len(s.stack) == 0 {
 		s.curScore++
@@ -351,7 +337,6 @@ func (s *indentCogState) applyIndentBranch(kw string, indent int, cleaned string
 	s.curScore += countCogBooleanRuns(cogPyBoolTokenRe, cleaned) + scoreInlinePyConstructs(inlineTail, len(s.stack))
 }
 
-// scoreInlinePyConstructs weights Python conditional expressions and comprehension filters.
 func scoreInlinePyConstructs(tail string, depth int) int {
 	if tail == "" {
 		return 0

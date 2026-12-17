@@ -287,7 +287,7 @@ func runDotnetLiveCoverage(root string) (float64, string, string) {
 	return 0, "", ""
 }
 
-// ResolveJSTestCommand executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveJSTestCommand selects the package-configured or native Node test runner command for testFiles (@intent nomos_intent_traceability_spec.md).
 func ResolveJSTestCommand(root string, testFiles []string) (string, []string, bool) {
 	binDir := filepath.Join(root, "node_modules", ".bin")
 	for _, r := range []struct {
@@ -327,7 +327,7 @@ func canRunNpmTestScript(root string) bool {
 		(strings.HasPrefix(script, "node ") || vscope.DirExists(filepath.Join(root, "node_modules")))
 }
 
-// CollectJSTestFiles executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// CollectJSTestFiles walks root and returns sorted JavaScript and TypeScript test file paths (@intent nomos_intent_traceability_spec.md).
 func CollectJSTestFiles(root string) []string {
 	var tests []string
 	walkWorkspaceMatch(root, func(path string, d fs.DirEntry) bool {

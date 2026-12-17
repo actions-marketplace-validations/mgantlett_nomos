@@ -124,7 +124,7 @@ func (p *ProviderClaudeCode) processClaudeAssistantRecord(rec claudeRecord, deta
 			Type:      eventTypeToolCall,
 			Timestamp: ts,
 			Title:     fmt.Sprintf("Execute %s", it.Name),
-			Detail: extractClaudeToolDetail(it.Input), Tool: it.Name,
+			Detail:    extractClaudeToolDetail(it.Input), Tool: it.Name,
 		})
 		toolCalls = append(toolCalls, rawToolCallItem{Name: it.Name, Args: it.Input})
 	}

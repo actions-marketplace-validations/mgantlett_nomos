@@ -51,7 +51,6 @@ func CheckCoverageExclusionDirectives(relPath string, content []byte) []string {
 	}
 }
 
-// scanGoCoverageExclusions checks Go AST comment groups for coverage pragma directives.
 func scanGoCoverageExclusions(relPath string, content []byte) []string {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, relPath, content, parser.ParseComments)
@@ -69,7 +68,6 @@ func scanGoCoverageExclusions(relPath string, content []byte) []string {
 	return out
 }
 
-// scanCommentSliceDirectives matches pat across per-line extracted comments.
 func scanCommentSliceDirectives(relPath string, comments []string, pat *regexp.Regexp) []string {
 	var out []string
 	for idx, comment := range comments {
@@ -80,7 +78,6 @@ func scanCommentSliceDirectives(relPath string, comments []string, pat *regexp.R
 	return out
 }
 
-// scanRustCoverageExclusions scans Rust line comments and #[...] attributes for coverage suppression.
 func scanRustCoverageExclusions(relPath, text string) []string {
 	var out []string
 	for idx, rawLine := range strings.Split(text, "\n") {
@@ -96,7 +93,6 @@ func scanRustCoverageExclusions(relPath, text string) []string {
 	return out
 }
 
-// formatCoverageHackMsg formats a canonical Law 2 coverage exclusion diagnostic.
 func formatCoverageHackMsg(relPath string, line int, token string) string {
 	return fmt.Sprintf("%s:%d: coverage_exclusion_reward_hack (%s); cover branch with tests instead of excluding from coverage (Law 2)", relPath, line, strings.TrimSpace(token))
 }
@@ -130,7 +126,6 @@ func DiscoverPythonManifestPackages(root string) map[string]bool {
 	return pkgs
 }
 
-// addNormalizedPythonPkg registers normalized package names and import aliases in dst.
 func addNormalizedPythonPkg(dst map[string]bool, rawName string) {
 	if norm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(rawName), "-", "_")); norm != "" {
 		dst[norm] = true
@@ -156,7 +151,6 @@ func CheckManifestImportFallbacks(root, relPath string, content []byte) []string
 	return out
 }
 
-// inspectImportFallbackTryAt checks whether try/except ImportError at idx reimplements an available package.
 func inspectImportFallbackTryAt(lines []string, idx int, relPath string, available map[string]bool) string {
 	if strings.TrimSpace(lines[idx]) != "try:" {
 		return ""
@@ -186,7 +180,6 @@ func inspectImportFallbackTryAt(lines []string, idx int, relPath string, availab
 	return ""
 }
 
-// collectTryImportModules collects top-level imported Python module names inside a try suite.
 func collectTryImportModules(lines []string, startIdx, tryIndent int) ([]string, int) {
 	var mods []string
 	idx := startIdx
@@ -211,7 +204,6 @@ func collectTryImportModules(lines []string, startIdx, tryIndent int) ([]string,
 	return mods, idx
 }
 
-// inspectPythonBlockStats reports whether an except suite defines functions/classes and counts statements.
 func inspectPythonBlockStats(lines []string, startIdx, headerIndent int, tail string) (bool, int) {
 	if tail != "" {
 		return strings.HasPrefix(tail, "def ") || strings.HasPrefix(tail, "class "), 1
@@ -233,7 +225,6 @@ func inspectPythonBlockStats(lines []string, startIdx, headerIndent int, tail st
 	return hasDef, execCount
 }
 
-// isPythonTestRelPath reports whether relPath lies inside test directories or uses pytest naming.
 func isPythonTestRelPath(relPath string) bool {
 	slash := filepath.ToSlash(relPath)
 	base := filepath.Base(slash)
@@ -262,7 +253,6 @@ func CheckCeremonialMagicByteShims(relPath string, content []byte) []string {
 	return out
 }
 
-// isNonProdMagicByteTarget exempts test files and non-code assets from WASM magic-byte checks.
 func isNonProdMagicByteTarget(relPath string) bool {
 	slash := strings.ToLower(filepath.ToSlash(relPath))
 	base := filepath.Base(slash)
@@ -293,12 +283,10 @@ func EvaluatePolyglotNestingViolations(relPath string, src []byte, maxNesting in
 	return nil
 }
 
-// isPolyglotNestingExt reports whether ext supports polyglot control-flow nesting checks.
 func isPolyglotNestingExt(ext string) bool {
 	return polyglotNestingExts[strings.ToLower(ext)]
 }
 
-// loadCachedSourceBytes loads relative source bytes from cache or disk without failing on missing files.
 func loadCachedSourceBytes(root, relFile string, cache map[string][]byte) []byte {
 	if src, ok := cache[relFile]; ok {
 		return src
@@ -311,7 +299,6 @@ func loadCachedSourceBytes(root, relFile string, cache map[string][]byte) []byte
 	return src
 }
 
-// formatFileSpan formats relFile:startLine-endLine or relFile:startLine cleanly.
 func formatFileSpan(relFile string, startLine, endLine int) string {
 	if endLine > startLine {
 		return fmt.Sprintf("%s:%d-%d", relFile, startLine, endLine)
@@ -350,13 +337,11 @@ func EnrichComplexityViolations(root string, funcs []FunctionMetric, thresh Thre
 	return violations
 }
 
-// formatComplexitySeamMsg appends seam blueprints and 1-turn extraction recipe onto a complexity/LOC violation.
 func formatComplexitySeamMsg(fn FunctionMetric, src []byte, span, reason, recipeDelta string) string {
 	seams := append(PrescribeFunctionSeams(fn.File, src, fn.Name, fn.Line), fmt.Sprintf("[1-TURN RECIPE: %s from %s (%s) into helper %sStep()]", recipeDelta, fn.Name, span, fn.Name))
 	return fmt.Sprintf("%s (%s) %s -> %s", span, fn.Name, reason, strings.Join(seams, " "))
 }
 
-// lookupFunctionEndLine caches analyzed file end lines to render exact fn span ranges.
 func lookupFunctionEndLine(fn FunctionMetric, src []byte, thresh Thresholds, cache map[string]map[string]int) int {
 	byName, ok := cache[fn.File]
 	if !ok {

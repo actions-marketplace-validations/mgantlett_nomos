@@ -196,14 +196,6 @@ func runTaskStart(rawKey string, autoEdit bool) error {
 	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit})
 }
 
-func runTaskStartWithOpts(rawKey string, autoEdit, forceProject bool) error {
-	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit, forceProject: forceProject})
-}
-
-func runTaskStartWithJSON(rawKey string, autoEdit, forceProject, jsonOut bool) error {
-	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit, forceProject: forceProject, jsonOut: jsonOut})
-}
-
 func runTaskStartWithOptions(rawKey string, opts taskStartOpts) error {
 	key := strings.ToUpper(strings.TrimSpace(rawKey))
 	if err := task.ValidateTaskKey(key); err != nil {

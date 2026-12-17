@@ -93,7 +93,7 @@ func evaluateBudgetThresholdCheckpoint(st *sessionBudgetState, elapsed, budgetSe
 	if critPct <= warnPct {
 		critPct = defaultBudgetCritPct
 	}
-	finalPct := clampAdvisoryInt(critPct+8, 92, 98)
+	finalPct := min(max(critPct+8, 92), 98)
 	pct := (elapsed * 100) / budgetSec
 	if pct >= finalPct && !st.WarnedFinal {
 		st.Warned75, st.Warned90, st.WarnedFinal, *dirty = true, true, true, true

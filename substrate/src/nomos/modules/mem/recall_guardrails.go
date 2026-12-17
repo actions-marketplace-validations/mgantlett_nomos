@@ -157,7 +157,6 @@ func isProtectedEvolvedLineageIDSet(all []*Memory) map[int]bool {
 	return protected
 }
 
-// resolveActiveLineageTerminal follows SupersededBy pointers up to maxRetentionChainHops to locate an active successor.
 func resolveActiveLineageTerminal(start *Memory, byID map[int]*Memory) *Memory {
 	cur := start
 	visited := map[int]bool{start.ID: true}
@@ -178,13 +177,11 @@ func resolveActiveLineageTerminal(start *Memory, byID map[int]*Memory) *Memory {
 	return nil
 }
 
-// isWarningMemoryKind reports whether k represents a dead_end or statutory pitfall warning.
 func isWarningMemoryKind(k MemoryKind) bool {
 	norm := NormalizeMemoryKind(k)
 	return norm == KindDeadEnd || norm == KindPitfall
 }
 
-// isGuardrailEligibleKind reports whether recalled kind k should receive same-topic dead_end guardrails.
 func isGuardrailEligibleKind(k MemoryKind) bool {
 	switch NormalizeMemoryKind(k) {
 	case KindDecision, KindAxiom, KindArchitecture, KindPattern, KindReflection:
@@ -194,7 +191,6 @@ func isGuardrailEligibleKind(k MemoryKind) bool {
 	}
 }
 
-// normalizeTopicKey canonicalizes non-generic memory topics for guardrail matching.
 func normalizeTopicKey(topic string) string {
 	norm := strings.ToLower(strings.TrimSpace(topic))
 	if norm == "" || norm == defaultGeneralTopicLower {
@@ -203,7 +199,6 @@ func normalizeTopicKey(topic string) string {
 	return norm
 }
 
-// sameOrGlobalRepo reports whether candidateRepo applies to targetRepo during repository-scoped recall.
 func sameOrGlobalRepo(targetRepo, candidateRepo string) bool {
 	t := strings.ToLower(strings.TrimSpace(targetRepo))
 	c := strings.ToLower(strings.TrimSpace(candidateRepo))
@@ -243,7 +238,6 @@ func recallRepoAxiomsWithTask(repoRoot, taskKey, queryHint string, touchedFiles 
 	return out
 }
 
-// filterActiveRepoAxioms returns active KindAxiom records strictly matching repoID.
 func filterActiveRepoAxioms(all []*Memory, repoID string) []*Memory {
 	var out []*Memory
 	for _, m := range all {
@@ -257,7 +251,6 @@ func filterActiveRepoAxioms(all []*Memory, repoID string) []*Memory {
 	return out
 }
 
-// buildAxiomQueryHint joins task title and modified path tokens into a lexical/subword ranking query.
 func buildAxiomQueryHint(queryHint string, touchedFiles []string) string {
 	parts := make([]string, 0, 1+len(touchedFiles))
 	if trimmed := strings.TrimSpace(queryHint); trimmed != "" {
@@ -271,7 +264,6 @@ func buildAxiomQueryHint(queryHint string, touchedFiles []string) string {
 	return strings.Join(parts, " ")
 }
 
-// rankRepoAxioms orders candidate repo axioms by query similarity, reinforcement, and recency.
 func rankRepoAxioms(candidates []*Memory, combinedHint string) {
 	var queryEmb []float32
 	if combinedHint != "" {
@@ -294,7 +286,6 @@ func rankRepoAxioms(candidates []*Memory, combinedHint string) {
 	})
 }
 
-// collectRecalledAxiomContents extracts axiom text and reinforces access_count at most once per (taskKey, axiomID).
 func collectRecalledAxiomContents(store *Store, repoRoot, taskKey string, candidates []*Memory, recordAccess bool) []string {
 	out := make([]string, 0, len(candidates))
 	hasTask := strings.TrimSpace(taskKey) != ""

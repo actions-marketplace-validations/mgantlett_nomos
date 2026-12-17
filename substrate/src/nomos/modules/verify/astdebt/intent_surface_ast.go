@@ -34,12 +34,11 @@ var (
 	webExportTypeRe        = regexp.MustCompile(`(?m)^\s*export\s+(?:interface|type)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
 )
 
-// ParseGoSurfaceFingerprint executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
+// ParseGoSurfaceFingerprint extracts exported declarations, constants, and governance signatures from Go source bytes (@intent polyglot_ast_gate_spec.md).
 func ParseGoSurfaceFingerprint(src []byte) GoSurfaceFingerprint {
 	return ParseGoSurfaceFingerprintForPath("", src)
 }
 
-// inspectGenDeclSurface collects YAML/JSON struct tags, exported types, and governance constants.
 func inspectGenDeclSurface(gd *ast.GenDecl, pkgScope string, fp *GoSurfaceFingerprint) {
 	for _, spec := range gd.Specs {
 		switch s := spec.(type) {
@@ -64,7 +63,6 @@ func inspectGenDeclSurface(gd *ast.GenDecl, pkgScope string, fp *GoSurfaceFinger
 	}
 }
 
-// collectStructTaggedFields records tagged Go struct fields under prefix+typeName.
 func collectStructTaggedFields(pkgScope, typeName string, st *ast.StructType, tagKey, prefix string, out map[string]bool) {
 	if st == nil || st.Fields == nil {
 		return
@@ -85,7 +83,6 @@ func collectStructTaggedFields(pkgScope, typeName string, st *ast.StructType, ta
 	}
 }
 
-// collectConstThresholdSpec records exported Go consts and unexported non-string thresholds.
 func collectConstThresholdSpec(pkgScope string, vs *ast.ValueSpec, out map[string]bool) {
 	if vs == nil {
 		return
@@ -105,7 +102,6 @@ func collectConstThresholdSpec(pkgScope string, vs *ast.ValueSpec, out map[strin
 	}
 }
 
-// formatConstExprCompact renders a deterministic single-line Go AST constant value signature.
 func formatConstExprCompact(expr ast.Expr) string {
 	var buf bytes.Buffer
 	if err := format.Node(&buf, token.NewFileSet(), expr); err != nil {
@@ -115,7 +111,6 @@ func formatConstExprCompact(expr ast.Expr) string {
 	return compact[:min(len(compact), 48)]
 }
 
-// extractSQLMutationToken fingerprints SQLite DDL/DML statements so unexported persistence mutations require INT twins.
 func extractSQLMutationToken(pkgScope, literalVal string) string {
 	m := sqlMutationPrefixRe.FindStringSubmatch(literalVal)
 	if len(m) < 3 {
@@ -129,7 +124,6 @@ func extractSQLMutationToken(pkgScope, literalVal string) string {
 	return fmt.Sprintf("sql_dml:%s:%s:%s:%08x", pkgScope, verb, strings.ToLower(m[2]), h.Sum32())
 }
 
-// collectGovernanceValueSpec extracts compiled commit schema regex literals from package var blocks.
 func collectGovernanceValueSpec(vs *ast.ValueSpec, out map[string]bool) {
 	for i, nameIdent := range vs.Names {
 		if nameIdent.Name == "goldenSubjectSchema" && i < len(vs.Values) {
@@ -142,7 +136,6 @@ func collectGovernanceValueSpec(vs *ast.ValueSpec, out map[string]bool) {
 	}
 }
 
-// inspectCobraCommandLit records primary CLI command names from cobra.Command composite literals.
 func inspectCobraCommandLit(lit *ast.CompositeLit, cliOut map[string]bool) {
 	if !isCobraCommandType(lit.Type) {
 		return
@@ -162,7 +155,6 @@ func inspectCobraCommandLit(lit *ast.CompositeLit, cliOut map[string]bool) {
 	}
 }
 
-// inspectSurfaceCallExpr records RegisterGate IDs and Cobra flag registrations.
 func inspectSurfaceCallExpr(call *ast.CallExpr, fp *GoSurfaceFingerprint) {
 	if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "RegisterGate" && len(call.Args) > 0 {
 		if probeID, okLit := extractStringLiteral(call.Args[0]); okLit && probeID != "" {
@@ -175,7 +167,6 @@ func inspectSurfaceCallExpr(call *ast.CallExpr, fp *GoSurfaceFingerprint) {
 	}
 }
 
-// extractCobraFlagCall extracts a CLI flag name from Cobra FlagSet registration calls.
 func extractCobraFlagCall(call *ast.CallExpr) string {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel == nil {
@@ -195,7 +186,6 @@ func extractCobraFlagCall(call *ast.CallExpr) string {
 	return ""
 }
 
-// isFlagSetChain reports whether expr invokes Flags(), PersistentFlags(), or LocalFlags().
 func isFlagSetChain(expr ast.Expr) bool {
 	call, ok := expr.(*ast.CallExpr)
 	if !ok {
@@ -205,7 +195,6 @@ func isFlagSetChain(expr ast.Expr) bool {
 	return ok && sel.Sel != nil && cobraFlagSetAccessors[sel.Sel.Name]
 }
 
-// extractStringLiteral unquotes a Go string BasicLit.
 func extractStringLiteral(expr ast.Expr) (string, bool) {
 	lit, ok := expr.(*ast.BasicLit)
 	if !ok || lit.Kind != token.STRING {
@@ -215,7 +204,7 @@ func extractStringLiteral(expr ast.Expr) (string, bool) {
 	return val, err == nil
 }
 
-// MergeSymmetricDiff executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
+// MergeSymmetricDiff inserts elements present in exactly one of base or curr into dst (@intent polyglot_ast_gate_spec.md).
 func MergeSymmetricDiff(dst, base, curr map[string]bool) {
 	for k := range curr {
 		if !base[k] {

@@ -72,12 +72,14 @@ func summarizeGoArityAndNesting(relPath string, src []byte, maxParams, maxNestin
 	}
 	return obsParams, obsNesting, highArity, deepNest
 }
+
 func recordMetricBound(val, limit, curMax, curBreaches int) (int, int) {
 	if val > limit {
 		curBreaches++
 	}
 	return max(curMax, val), curBreaches
 }
+
 func measureGoStmtSliceNesting(stmts []ast.Stmt, depth int) int {
 	maxDepth := depth
 	for _, s := range stmts {
@@ -85,6 +87,7 @@ func measureGoStmtSliceNesting(stmts []ast.Stmt, depth int) int {
 	}
 	return maxDepth
 }
+
 func measureGoStmtNesting(stmt ast.Stmt, depth int) int {
 	switch s := stmt.(type) {
 	case *ast.BlockStmt:
@@ -108,7 +111,6 @@ func measureGoStmtNesting(stmt ast.Stmt, depth int) int {
 	}
 }
 
-// measureGoIfNesting measures nesting across an if/else-if/else chain without penalizing else-if.
 func measureGoIfNesting(s *ast.IfStmt, depth int) int {
 	maxDepth := depth + 1
 	if s.Body != nil {
@@ -124,7 +126,6 @@ func measureGoIfNesting(s *ast.IfStmt, depth int) int {
 	return max(maxDepth, measureGoStmtNesting(s.Else, elseDepth))
 }
 
-// measureGoClauseBlockNesting measures nesting across switch/select case clauses.
 func measureGoClauseBlockNesting(b *ast.BlockStmt, nextDepth int) int {
 	if b == nil {
 		return nextDepth
@@ -141,7 +142,6 @@ func measureGoClauseBlockNesting(b *ast.BlockStmt, nextDepth int) int {
 	return maxDepth
 }
 
-// trimIndentStack pops indentation columns >= indent from stack.
 func trimIndentStack(stack []int, indent int) []int {
 	for len(stack) > 0 && indent <= stack[len(stack)-1] {
 		stack = stack[:len(stack)-1]
@@ -149,7 +149,6 @@ func trimIndentStack(stack []int, indent int) []int {
 	return stack
 }
 
-// measureIndentControlNesting measures control-flow nesting across Python/Ruby functions.
 func measureIndentControlNesting(text string, maxNesting int) (int, int) {
 	obsMax, breaches, curMax, baseIndent := 0, 0, 0, -1
 	var stack []int
@@ -180,7 +179,6 @@ func measureIndentControlNesting(text string, maxNesting int) (int, int) {
 	return obsMax, breaches
 }
 
-// trimControlBraces pops control-flow brace depths exceeding depth.
 func trimControlBraces(braces []int, depth int) []int {
 	for len(braces) > 0 && depth < braces[len(braces)-1] {
 		braces = braces[:len(braces)-1]
@@ -188,7 +186,6 @@ func trimControlBraces(braces []int, depth int) []int {
 	return braces
 }
 
-// measureBraceControlNesting measures control-flow nesting across brace-delimited functions.
 func measureBraceControlNesting(text string, maxNesting int) (int, int) {
 	obsMax, breaches, braceDepth, curMax := 0, 0, 0, 0
 	var controlBraces []int
@@ -233,7 +230,6 @@ func EvaluateParameterArityViolations(relPath string, src []byte, maxParams int)
 	return violations
 }
 
-// scanGoParamViolations flags Go functions whose declared parameter count exceeds maxParams.
 func scanGoParamViolations(relPath string, src []byte, maxParams int) []string {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, relPath, src, 0)
@@ -253,7 +249,6 @@ func scanGoParamViolations(relPath string, src []byte, maxParams int) []string {
 	return violations
 }
 
-// forEachPolyglotFuncArity invokes visit for each matched polyglot function signature and parameter count.
 func forEachPolyglotFuncArity(ext, text string, visit func(name string, startLine, endLine, count int)) {
 	re := selectParamHeaderRegex(ext)
 	if re == nil {
@@ -274,7 +269,6 @@ func forEachPolyglotFuncArity(ext, text string, visit func(name string, startLin
 	}
 }
 
-// countSignatureParamsAtLine counts parameters for the signature beginning near lines[startIdx].
 func countSignatureParamsAtLine(ext, fullText string, lines []string, startIdx int) int {
 	offset := 0
 	for i := 0; i < startIdx && i < len(lines); i++ {
@@ -305,6 +299,7 @@ func selectParamHeaderRegex(ext string) *regexp.Regexp {
 		return nil
 	}
 }
+
 func extractFirstCapturedGroup(text string, m []int) string {
 	for i := 2; i+1 < len(m); i += 2 {
 		if m[i] >= 0 && m[i+1] >= 0 {
@@ -313,6 +308,7 @@ func extractFirstCapturedGroup(text string, m []int) string {
 	}
 	return ""
 }
+
 func isFollowedByFuncBodyOrArrow(text string, openParen int) bool {
 	_, closeIdx, ok := polyast.ExtractBalancedParenSpan(text, openParen)
 	if !ok || closeIdx+1 >= len(text) {
@@ -329,7 +325,6 @@ func isFollowedByFuncBodyOrArrow(text string, openParen int) bool {
 	return false
 }
 
-// countTopLevelParams splits a signature parameter list and excludes language implicit receivers.
 func countTopLevelParams(ext, paramRaw string) int {
 	trimmed := strings.TrimSpace(paramRaw)
 	if trimmed == "" || ((ext == ExtC || ext == ExtH || ext == ExtCPP) && trimmed == "void") {
@@ -344,7 +339,6 @@ func countTopLevelParams(ext, paramRaw string) int {
 	return count
 }
 
-// cleanParamToken strips single-line comments and joins multiline parameter declarations.
 func cleanParamToken(raw string) string {
 	var kept []string
 	for _, l := range strings.Split(raw, "\n") {
@@ -361,7 +355,6 @@ func cleanParamToken(raw string) string {
 	return strings.TrimSpace(strings.Join(kept, " "))
 }
 
-// isImplicitReceiverOrMarkerParam excludes Python self/cls/*/ markers and Rust self receivers.
 func isImplicitReceiverOrMarkerParam(ext, tok string) bool {
 	if ext == ExtPy {
 		name := strings.TrimSpace(strings.SplitN(strings.SplitN(tok, ":", 2)[0], "=", 2)[0])
