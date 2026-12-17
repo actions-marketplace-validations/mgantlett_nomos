@@ -12,23 +12,26 @@ import (
 const copilotConfigFileName = "config.json"
 
 // resolveCopilotConfigDir resolves COPILOT_CONFIG_DIR or ~/.copilot for GitHub Copilot CLI configuration.
-func resolveCopilotConfigDir() string {
+func resolveCopilotConfigDir() (string, bool) {
 	if envDir := strings.TrimSpace(os.Getenv("COPILOT_CONFIG_DIR")); envDir != "" {
-		return filepath.Clean(envDir)
+		return filepath.Clean(envDir), true
 	}
 	homeDir, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(homeDir) == "" {
-		return ""
+		return "", false
 	}
-	return filepath.Join(homeDir, CopilotDirToken)
+	return filepath.Join(homeDir, CopilotDirToken), false
 }
 
 // ensureCopilotTrustedFolder non-destructively adds repoRoot to ~/.copilot/config.json trustedFolders
 // so GitHub Copilot CLI loads project-level .github/hooks/nomos.json hooks on Day 0.
 func ensureCopilotTrustedFolder(repoRoot string) error {
 	cleanRoot := canonicalRepoTrustPath(repoRoot)
-	cfgDir := resolveCopilotConfigDir()
+	cfgDir, explicit := resolveCopilotConfigDir()
 	if cleanRoot == "" || cfgDir == "" {
+		return nil
+	}
+	if !explicit && !PathExists(cfgDir) && !hasAgentBinaryOnPath("copilot") {
 		return nil
 	}
 	cfgPath, ok := confinedCopilotConfigPath(cfgDir)

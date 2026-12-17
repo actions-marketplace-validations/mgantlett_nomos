@@ -184,6 +184,7 @@ func TestRootCmd_ZeroFootprintForVersionAndHook(t *testing.T) {
 	tmpHome := t.TempDir()
 	tmpXDG := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("XDG_CACHE_HOME", tmpXDG)
 
 	verCmd := cli.NewRootCmd()

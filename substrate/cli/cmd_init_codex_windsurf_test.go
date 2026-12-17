@@ -19,6 +19,7 @@ import (
 func TestCodexAgentHooks_DetectScaffoldDriftAndApplyPatchPayload(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("CODEX_HOME", filepath.Join(homeDir, ".codex"))
 	t.Setenv("PATH", t.TempDir())
 
@@ -97,6 +98,7 @@ func assertCodexApplyPatchParsing(t *testing.T) {
 func TestWindsurfCascadeHooks_DetectScaffoldExitTwoDenyAndPostAdvisory(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("CODEX_HOME", filepath.Join(homeDir, "absent-codex"))
 	t.Setenv("WINDSURF_CONFIG_DIR", filepath.Join(homeDir, ".codeium", "windsurf"))
 	t.Setenv("PATH", t.TempDir())

@@ -72,3 +72,39 @@ func TestEnsureIDEBoundarySettings_TrustsClonedCopilotRepoWithoutMutatingTracked
 		t.Fatalf("expected cloned repo %s in trustedFolders, got %#v", absRepo, parsed)
 	}
 }
+
+func TestEnsureCopilotTrustedFolder_SkipsPhantomCreationWhenCopilotAbsent(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	t.Setenv("COPILOT_CONFIG_DIR", "")
+	t.Setenv("PATH", t.TempDir())
+
+	repoDir := t.TempDir()
+	if err := ScaffoldAmbientHooksForSelection(repoDir, []string{AgentVSCode}); err != nil {
+		t.Fatalf("ScaffoldAmbientHooksForSelection(vscode): %v", err)
+	}
+	cfgDir := filepath.Join(homeDir, CopilotDirToken)
+	if PathExists(cfgDir) {
+		t.Fatalf("expected ~/.copilot not to be created when Copilot CLI is absent, found %s", cfgDir)
+	}
+
+	if err := os.MkdirAll(cfgDir, 0700); err != nil {
+		t.Fatalf("mkdir ~/.copilot: %v", err)
+	}
+	if err := ensureCopilotTrustedFolder(repoDir); err != nil {
+		t.Fatalf("ensureCopilotTrustedFolder with existing ~/.copilot: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(cfgDir, copilotConfigFileName))
+	if err != nil {
+		t.Fatalf("expected ~/.copilot/config.json once ~/.copilot exists: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("parse config.json: %v", err)
+	}
+	absRepo, _ := filepath.Abs(repoDir)
+	if !copilotHasTrustedFolder(parsed, filepath.Clean(absRepo)) {
+		t.Fatalf("expected repo %s in trustedFolders, got %#v", absRepo, parsed)
+	}
+}
