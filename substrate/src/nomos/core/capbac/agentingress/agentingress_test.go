@@ -220,6 +220,7 @@ func TestEvaluateWorkspace_SkipsNonControlPlaneVerificationFixturesForUnicode(t 
 	bidi := "value \u202e reversed\n"
 	mustWrite("tests/models/whatwg.json", `{"input":"`+bidi+`"}`)
 	mustWrite("tests/models/test_url.py", "def test_bidi():\n    x = '"+bidi+"'\n")
+	mustWrite("doc/syntax.md", "# Syntax\nword\u2060joiner example\n")
 	mustWrite("CLAUDE.md", "# Rules\n"+bidi)
 	mustWrite("src/app.py", "x = '"+bidi+"'\n")
 
@@ -230,8 +231,8 @@ func TestEvaluateWorkspace_SkipsNonControlPlaneVerificationFixturesForUnicode(t 
 			foundFiles[f.File] = true
 		}
 	}
-	if foundFiles["tests/models/whatwg.json"] || foundFiles["tests/models/test_url.py"] {
-		t.Fatalf("expected verification fixture paths skipped from ASC-UNI-01, got %+v", findings)
+	if foundFiles["tests/models/whatwg.json"] || foundFiles["tests/models/test_url.py"] || foundFiles["doc/syntax.md"] {
+		t.Fatalf("expected verification fixture and doc/ markdown paths skipped from ASC-UNI-01, got %+v", findings)
 	}
 	if !foundFiles["CLAUDE.md"] || !foundFiles["src/app.py"] {
 		t.Fatalf("expected CLAUDE.md and src/app.py flagged by ASC-UNI-01, got %+v", findings)

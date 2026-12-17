@@ -17,3 +17,33 @@ func TestPolyglotNativeScanners_JavaAndCSharpAnnotationsAndNullables(t *testing.
 		t.Fatalf("unexpected csharp metrics: err=%v metrics=%+v", cErr, cMetrics)
 	}
 }
+
+func TestPolyglotNativeScanners_KotlinExprBodyAndCppHeaderDefs(t *testing.T) {
+	ktSrc := []byte("class Buf {\n  override fun buffer() = this\n  override fun read(n: Int): Int {\n    return n + 1\n  }\n}\n")
+	ktMetrics, ktErr := scanKotlin("Buffer.kt", ktSrc)
+	if ktErr != nil || len(ktMetrics) != 2 || ktMetrics[0].Name != "buffer" || ktMetrics[0].LOC != 1 || ktMetrics[1].Name != "read" {
+		t.Fatalf("expected kotlin single-line expr func buffer() LOC=1, got err=%v metrics=%+v", ktErr, ktMetrics)
+	}
+
+	hdrSrc := []byte("struct FormatBuf {\n  explicit FormatBuf(int x) : x_(x) {}\n  void on_year(int y) {}\n  int bad_header_stub() {}\n};\n")
+	hMetrics, hErr := scanC("include/fmt/chrono.h", hdrSrc)
+	if hErr != nil {
+		t.Fatalf("scanC header err: %v", hErr)
+	}
+	emptyByName := map[string]bool{}
+	for _, m := range hMetrics {
+		emptyByName[m.Name] = m.EmptyBlock
+	}
+	if emptyByName["FormatBuf"] || emptyByName["on_year"] {
+		t.Fatalf("expected C++ member-initializer ctor and header void hook not flagged empty, got %+v", hMetrics)
+	}
+	if !emptyByName["bad_header_stub"] {
+		t.Fatalf("expected non-void empty header function flagged empty, got %+v", hMetrics)
+	}
+
+	cppSrc := []byte("int real_stub() {}\n")
+	cppMetrics, cppErr := scanC("src/service.cpp", cppSrc)
+	if cppErr != nil || len(cppMetrics) != 1 || !cppMetrics[0].EmptyBlock {
+		t.Fatalf("expected real .cpp empty stub flagged, got err=%v metrics=%+v", cppErr, cppMetrics)
+	}
+}

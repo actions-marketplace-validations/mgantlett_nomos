@@ -162,3 +162,34 @@ func TestVerifyRubyToolchain_Rails8MinitestAndRakeAutoRunner(t *testing.T) {
 		t.Fatalf("expected bundle exec rake test -> Ruby(compile+minitest), got label=%q fail=%+v", rakeLabel, rakeFail)
 	}
 }
+
+func TestJVMRuntimeSkipAndBareCCppSyntaxFilters(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("JAVA_HOME", "")
+	if hasJVMRuntime() {
+		t.Fatalf("expected hasJVMRuntime=false when neither java nor JAVA_HOME is present")
+	}
+	root := t.TempDir()
+	testCC := filepath.Join(root, "test", "args_test.cc")
+	modCC := filepath.Join(root, "src", "fmt.cc")
+	prodCC := filepath.Join(root, "src", "format.cc")
+	for p, body := range map[string]string{
+		filepath.Join(root, "CMakeLists.txt"): "project(demo)\n",
+		testCC:                                "#include <gtest/gtest.h>\n",
+		modCC:                                 "module;\nexport module fmt;\n",
+		prodCC:                                "int add(int a, int b) { return a + b; }\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !shouldSkipBareSyntaxCheck(root, testCC, true) || !shouldSkipBareSyntaxCheck(root, modCC, true) {
+		t.Fatalf("expected CMake test file and C++20 module unit to be skipped in bare syntax check")
+	}
+	if shouldSkipBareSyntaxCheck(root, prodCC, true) {
+		t.Fatalf("expected ordinary production C++ file not to be skipped")
+	}
+}

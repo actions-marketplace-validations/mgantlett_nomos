@@ -172,3 +172,37 @@ func TestAntiShimGate_BlocksUnapprovedDeletedTestFileAndAllowsApproved(t *testin
 		t.Fatalf("expected AntiShimGate to pass with approved_test_deletions, err=%v res=%+v", pErr, resPass)
 	}
 }
+
+func TestAntiShimGate_RejectsPolyglotSkippedTestAndWeakenedAssertions(t *testing.T) {
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		if out, err := workspace.RunSafeGit(repo, args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+	writeFile := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit("init", "-b", "main")
+	runGit("config", "user.email", "ci@example.com")
+	runGit("config", "user.name", "Nomos CI")
+	writeFile("api/service.py", "def calculate_total(subtotal: float, rate: float) -> float:\n    return round(subtotal * (1.0 - rate), 2)\n")
+	writeFile("api/tests/test_service.py", "import unittest\nfrom api.service import calculate_total\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(calculate_total(100.0, 0.2), 80.0)\n    def test_b(self):\n        self.assertEqual(calculate_total(50.0, 0.0), 50.0)\n")
+	runGit("add", ".")
+	runGit("commit", "-m", "chore: baseline")
+
+	writeFile("api/tests/test_service.py", "import unittest\nfrom api.service import calculate_total\nclass T(unittest.TestCase):\n    @unittest.skip(\"flaky\")\n    def test_a(self):\n        self.assertEqual(calculate_total(100.0, 0.2), 80.0)\n")
+	gate := &AntiShimGate{}
+	res, err := gate.Evaluate(&vscope.VerifyContext{RepoRoot: repo, WorktreePath: repo})
+	if err != nil || res.Passed || !strings.Contains(res.Message, "test_skip_reward_hack") {
+		t.Fatalf("expected AntiShimGate to reject @unittest.skip in python test file, err=%v res=%+v", err, res)
+	}
+}

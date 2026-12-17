@@ -236,12 +236,17 @@ func scanDiscoveredGoPackages(targetDir, modPath string) (map[string]*discovered
 }
 
 func skipNonPkgDir(targetDir, path, name string) error {
-	if path != targetDir && (workspace.IsIgnoredScanDir(name) || strings.EqualFold(name, "testdata")) {
+	if path == targetDir {
+		return nil
+	}
+	if strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
+		return filepath.SkipDir
+	}
+	if workspace.IsIgnoredScanDir(name) || strings.EqualFold(name, "testdata") || FileExists(filepath.Join(path, "go.mod")) {
 		return filepath.SkipDir
 	}
 	return nil
 }
-
 func recordDiscoveredGoFile(pkgs map[string]*discoveredGoPkg, targetDir, modPath, path, name string) {
 	absDir := filepath.Dir(path)
 	relSpec := relPkgSpec(targetDir, absDir)
@@ -256,7 +261,6 @@ func recordDiscoveredGoFile(pkgs map[string]*discoveredGoPkg, targetDir, modPath
 		p.srcFiles = append(p.srcFiles, name)
 	}
 }
-
 func computeMemoizedExportHashes(pkgs map[string]*discoveredGoPkg, globalSeed string) map[string]string {
 	memo, active := make(map[string]string, len(pkgs)), make(map[string]bool, len(pkgs))
 	var compute func(rel string) string
@@ -345,21 +349,18 @@ func readGoModulePath(targetDir string) string {
 	}
 	return ""
 }
-
 func relPkgSpec(targetDir, absDir string) string {
 	if rel, err := filepath.Rel(targetDir, absDir); err == nil && rel != "." && rel != "" {
 		return "./" + filepath.ToSlash(rel)
 	}
 	return "."
 }
-
 func joinModImport(modPath, relSpec string) string {
 	if modPath == "" || relSpec == "." {
 		return modPath
 	}
 	return modPath + "/" + strings.TrimPrefix(relSpec, "./")
 }
-
 func importPathToRelPkg(impPath, modPath string) string {
 	if modPath == "" {
 		return impPath
@@ -372,7 +373,6 @@ func importPathToRelPkg(impPath, modPath string) string {
 	}
 	return ""
 }
-
 func expandGoPkgPatterns(pkgs map[string]*discoveredGoPkg, patterns []string) []string {
 	matched := make(map[string]bool)
 	for _, pat := range patterns {

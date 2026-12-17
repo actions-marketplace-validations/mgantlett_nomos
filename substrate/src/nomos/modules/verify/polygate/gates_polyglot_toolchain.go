@@ -136,11 +136,9 @@ func formatJSToolchainLabel(tsChecked, jsChecked, tested bool) string {
 		return "JavaScript(test)"
 	case jsChecked:
 		return "JavaScript(node)"
-	default:
-		return ""
 	}
+	return ""
 }
-
 func verifyPureJSSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (bool, *vscope.GateResult) {
 	nodeBin := firstAvailableBinary("node")
 	if nodeBin == "" {
@@ -163,7 +161,6 @@ func verifyPureJSSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root 
 	}
 	return checked, nil
 }
-
 func verifyTSCompiler(cmdCtx context.Context, root string) (bool, *vscope.GateResult) {
 	tscBin := filepath.Join(root, "node_modules", ".bin", "tsc")
 	if !FileExistsInDir(root, "tsconfig.json") || !vscope.FileExists(tscBin) {
@@ -172,7 +169,6 @@ func verifyTSCompiler(cmdCtx context.Context, root string) (bool, *vscope.GateRe
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, tscBin, []string{"--noEmit"}, nil, "TypeScript typecheck failed", "resolve TypeScript compiler errors (tsc --noEmit)")
 	return fail == nil, fail
 }
-
 func runJSTestSuite(cmdCtx context.Context, root string) (bool, *vscope.GateResult) {
 	testFiles := CollectJSTestFiles(root)
 	if len(testFiles) == 0 {
@@ -185,7 +181,6 @@ func runJSTestSuite(cmdCtx context.Context, root string) (bool, *vscope.GateResu
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, bin, args, []string{"CI=true"}, "JavaScript/TypeScript test suite failed", "resolve failing JS/TS unit tests")
 	return fail == nil, fail
 }
-
 func verifyRustToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	cargoBin := firstAvailableBinary("cargo")
 	if cargoBin == "" || !FileExistsInDir(root, "Cargo.toml") {
@@ -275,21 +270,43 @@ func executeCMakeBuildAndTest(cmdCtx context.Context, root, cmakeBin, buildDir s
 	}
 	return "C/C++(cmake+build)", nil
 }
-
 func runSyntaxCompiler(cmdCtx context.Context, bin string, extraFlags []string, root string, files []string) *vscope.GateResult {
+	baseArgs := []string{"-fsyntax-only", "-I" + root}
+	if incDir := filepath.Join(root, "include"); vscope.DirExists(incDir) {
+		baseArgs = append(baseArgs, "-I"+incDir)
+	}
+	hasCMake := FileExistsInDir(root, "CMakeLists.txt")
 	for _, f := range impact.LimitSlice(files, 20) {
-		args := append(append([]string{"-fsyntax-only", "-I" + root, "-I" + filepath.Dir(f)}, extraFlags...), f)
+		if shouldSkipBareSyntaxCheck(root, f, hasCMake) {
+			continue
+		}
+		args := append(append(append([]string(nil), baseArgs...), "-I"+filepath.Dir(f)), append(extraFlags, f)...)
 		if _, fail := runBoundedToolchainCmd(cmdCtx, root, bin, args, nil, "C/C++ syntax compilation failed", "fix C/C++ compiler syntax errors (-fsyntax-only)"); fail != nil {
 			return fail
 		}
 	}
 	return nil
 }
-
+func shouldSkipBareSyntaxCheck(root, filePath string, hasCMake bool) bool {
+	if hasCMake {
+		if rel, err := filepath.Rel(root, filePath); err == nil {
+			for _, seg := range strings.Split(strings.ToLower(filepath.ToSlash(rel)), "/") {
+				if seg == "test" || seg == "tests" {
+					return true
+				}
+			}
+		}
+	}
+	raw, err := os.ReadFile(filePath)
+	return err == nil && (strings.HasPrefix(string(raw), "module;") || strings.Contains(string(raw), "\nmodule;") || strings.Contains(string(raw), "\nexport module "))
+}
+func hasJVMRuntime() bool {
+	jh := strings.TrimSpace(os.Getenv("JAVA_HOME"))
+	return firstAvailableBinary("java") != "" || (jh != "" && FileExistsInDir(filepath.Join(jh, "bin"), "java"))
+}
 func verifyJVMToolchain(root string) (string, *vscope.GateResult) {
 	return runNamedToolchainSpec("JVM", nil, root)
 }
-
 func verifyJVMToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	runTests := vscope.DirExists(filepath.Join(root, "src", astdebt.DirTest)) || walkWorkspaceMatch(root, func(_ string, d fs.DirEntry) bool {
 		return strings.HasSuffix(d.Name(), "Test.java") || strings.HasSuffix(d.Name(), "Test.kt")
@@ -304,14 +321,16 @@ func verifyJVMToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root
 }
 
 func runJVMBuildTool(cmdCtx context.Context, root, name, wrapper, compileGoal, quietFlag string, runTests bool) (string, *vscope.GateResult) {
+	if !hasJVMRuntime() {
+		return "", nil
+	}
 	bin := filepath.Join(root, wrapper)
 	if !vscope.FileExists(bin) {
+		tool := name
 		if name == "maven" {
-			bin = firstAvailableBinary("mvn")
-		} else {
-			bin = firstAvailableBinary(name)
+			tool = "mvn"
 		}
-		if bin == "" {
+		if bin = firstAvailableBinary(tool); bin == "" {
 			return "", nil
 		}
 	}

@@ -74,4 +74,10 @@ func ManyParams(a, b, c, d, e, f, g, h, i int) int {
 	if tsP != 9 || tsHigh != 1 || tsN != 6 || tsDeep != 1 {
 		t.Fatalf("expected ts 9/1/6/1, got %d/%d/%d/%d", tsP, tsHigh, tsN, tsDeep)
 	}
+
+	ktSrc := []byte("internal class Sha512 {\n  private val k = longArrayOf(\n    1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L\n  )\n  override fun update(input: ByteArray, offset: Int, count: Int) {\n    if (count > 0) { println(k[0]) }\n  }\n}\n")
+	ktP, _, ktHigh, _ := SummarizeFileArityAndNesting("Sha512.kt", ktSrc, 8, 5)
+	if ktP != 3 || ktHigh != 0 {
+		t.Fatalf("expected kotlin longArrayOf call ignored and update params=3, got maxParams=%d highArity=%d", ktP, ktHigh)
+	}
 }

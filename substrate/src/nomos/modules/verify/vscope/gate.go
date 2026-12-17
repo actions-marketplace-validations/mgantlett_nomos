@@ -275,7 +275,7 @@ func WalkTargetFiles(ctx *VerifyContext, root string, fn filepath.WalkFunc) erro
 		return workspace.WalkWithExcludes(root, excludes, fn)
 	}
 	if !IsWorktreeContext(ctx, workDir) {
-		if ctx != nil && !ctx.AllFiles && IsBrownfieldRatchetActive(ctx) && HasGitMetadata(absWorkDir) {
+		if ctx != nil && !ctx.AllFiles && IsBrownfieldRatchetActive(ctx) && canQueryGitStatus(absWorkDir) {
 			modified := GetModifiedFilesInScope(ctx, workDir)
 			return walkExplicitRelativeFiles(modified, absWorkDir, absRoot, excludes, fn)
 		}
@@ -284,11 +284,14 @@ func WalkTargetFiles(ctx *VerifyContext, root string, fn filepath.WalkFunc) erro
 
 	modified := GetModifiedFilesInScope(ctx, workDir)
 	if len(modified) == 0 {
-		if (ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff || IsBrownfieldRatchetActive(ctx)) &&
-			(HasGitMetadata(absWorkDir) || (ctx != nil && HasGitMetadata(ctx.RepoRoot))) {
+		if (ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff || IsBrownfieldRatchetActive(ctx)) && canQueryGitStatus(absWorkDir) {
 			return nil
 		}
-		return workspace.WalkWithExcludes(root, excludes, fn)
+		walkRoot := root
+		if DirExists(workDir) {
+			walkRoot = workDir
+		}
+		return workspace.WalkWithExcludes(walkRoot, excludes, fn)
 	}
 	return walkExplicitRelativeFiles(modified, absWorkDir, absRoot, excludes, fn)
 }
@@ -343,6 +346,14 @@ func HasGitMetadata(dir string) bool {
 		return false
 	}
 	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+func canQueryGitStatus(dir string) bool {
+	if !HasGitMetadata(dir) {
+		return false
+	}
+	_, err := workspace.RunSafeGit(dir, "status", "--porcelain")
 	return err == nil
 }
 

@@ -26,6 +26,8 @@ var (
 		ExtRB:   regexp.MustCompile(`(?m)^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)\s*\(`),
 		ExtRake: regexp.MustCompile(`(?m)^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)\s*\(`),
 		ExtRS:   regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(`),
+		ExtKT:   regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open|actual|expect|tailrec|operator|infix|external)\s+)*fun\s+(?:<[^>]+>\s*)?(?:[A-Za-z_][\w.<>,?*\s]*\.)?([A-Za-z_]\w*)\s*\(`),
+		ExtKTS:  regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open|actual|expect|tailrec|operator|infix|external)\s+)*fun\s+(?:<[^>]+>\s*)?(?:[A-Za-z_][\w.<>,?*\s]*\.)?([A-Za-z_]\w*)\s*\(`),
 	}
 )
 
@@ -56,7 +58,6 @@ func SummarizeFileArityAndNesting(relPath string, src []byte, maxParams, maxNest
 	return obsParams, obsNest, highArity, deepNest
 }
 
-// summarizeGoArityAndNesting computes max parameter count and max control-flow depth across Go declarations.
 func summarizeGoArityAndNesting(relPath string, src []byte, maxParams, maxNesting int) (int, int, int, int) {
 	node, err := parser.ParseFile(token.NewFileSet(), relPath, src, 0)
 	if err != nil || node == nil {
@@ -71,16 +72,12 @@ func summarizeGoArityAndNesting(relPath string, src []byte, maxParams, maxNestin
 	}
 	return obsParams, obsNesting, highArity, deepNest
 }
-
-// recordMetricBound updates observed maximum and threshold breach counts.
 func recordMetricBound(val, limit, curMax, curBreaches int) (int, int) {
 	if val > limit {
 		curBreaches++
 	}
 	return max(curMax, val), curBreaches
 }
-
-// measureGoStmtSliceNesting computes maximum control-flow nesting depth across a statement list.
 func measureGoStmtSliceNesting(stmts []ast.Stmt, depth int) int {
 	maxDepth := depth
 	for _, s := range stmts {
@@ -88,8 +85,6 @@ func measureGoStmtSliceNesting(stmts []ast.Stmt, depth int) int {
 	}
 	return maxDepth
 }
-
-// measureGoStmtNesting computes control-flow nesting depth for a single Go AST statement.
 func measureGoStmtNesting(stmt ast.Stmt, depth int) int {
 	switch s := stmt.(type) {
 	case *ast.BlockStmt:
@@ -296,7 +291,6 @@ func countSignatureParamsAtLine(ext, fullText string, lines []string, startIdx i
 	return 0
 }
 
-// selectParamHeaderRegex maps source extension to its function signature header regex.
 func selectParamHeaderRegex(ext string) *regexp.Regexp {
 	if IsJSFamilyExt(ext) {
 		return jsFuncDeclStartRe
@@ -305,14 +299,12 @@ func selectParamHeaderRegex(ext string) *regexp.Regexp {
 		return re
 	}
 	switch ext {
-	case ExtC, ExtH, ExtCPP, ExtCC, ExtCXX, ExtHPP, ExtJava, ExtKT, ExtKTS, ExtCS, ExtPHP, ExtPHTML:
+	case ExtC, ExtH, ExtCPP, ExtCC, ExtCXX, ExtHPP, ExtJava, ExtCS, ExtPHP, ExtPHTML:
 		return cLikeMethodStartRe
 	default:
 		return nil
 	}
 }
-
-// extractFirstCapturedGroup returns the first matched subexpression slice in match indices.
 func extractFirstCapturedGroup(text string, m []int) string {
 	for i := 2; i+1 < len(m); i += 2 {
 		if m[i] >= 0 && m[i+1] >= 0 {
@@ -321,8 +313,6 @@ func extractFirstCapturedGroup(text string, m []int) string {
 	}
 	return ""
 }
-
-// isFollowedByFuncBodyOrArrow checks whether a JS/TS parameter list precedes '{' or '=>'.
 func isFollowedByFuncBodyOrArrow(text string, openParen int) bool {
 	_, closeIdx, ok := polyast.ExtractBalancedParenSpan(text, openParen)
 	if !ok || closeIdx+1 >= len(text) {

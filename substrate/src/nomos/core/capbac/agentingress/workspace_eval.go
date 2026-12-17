@@ -166,10 +166,15 @@ func shouldScanUnicodeFile(relSlash string) bool {
 
 func isNonControlPlaneVerificationFixture(relSlash string) bool {
 	lower := strings.ToLower(relSlash)
+	isDocMD := strings.HasSuffix(lower, ".md")
 	for _, seg := range strings.Split(lower, "/") {
 		switch seg {
 		case "tests", "test", "testdata", "__tests__", "fixtures":
 			return true
+		case "doc", "docs":
+			if isDocMD {
+				return true
+			}
 		}
 	}
 	base := path.Base(lower)

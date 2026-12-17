@@ -86,6 +86,23 @@ func TestExpandAndSplitCachedGoPackages_ExcludesBuildTagOnlyPackage(t *testing.T
 	}
 }
 
+func TestExpandAndSplitCachedGoPackages_ExcludesUnderscoreAndNestedGoModules(t *testing.T) {
+	modDir := t.TempDir()
+	writePkgFile(t, filepath.Join(modDir, "go.mod"), "module example.com/root\n\ngo 1.24\n")
+	writePkgFile(t, filepath.Join(modDir, "core", "core.go"), "package core\nfunc Ok() int { return 1 }\n")
+	writePkgFile(t, filepath.Join(modDir, "_examples", "demo", "main.go"), "package main\nfunc main() {}\n")
+	writePkgFile(t, filepath.Join(modDir, "submod", "go.mod"), "module example.com/submod\n\ngo 1.24\n")
+	writePkgFile(t, filepath.Join(modDir, "submod", "sub.go"), "package submod\nfunc Sub() int { return 2 }\n")
+
+	plan, err := ExpandAndSplitCachedGoPackages(modDir, "", []string{"./..."})
+	if err != nil {
+		t.Fatalf("ExpandAndSplitCachedGoPackages failed: %v", err)
+	}
+	if len(plan.UncachedPkgs) != 1 || plan.UncachedPkgs[0] != "./core" {
+		t.Fatalf("expected only ./core (excluding _examples and nested go.mod), got %v", plan.UncachedPkgs)
+	}
+}
+
 func writePkgFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

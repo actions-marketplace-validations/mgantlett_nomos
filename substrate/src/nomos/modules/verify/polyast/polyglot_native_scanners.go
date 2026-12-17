@@ -50,6 +50,9 @@ func buildBraceFuncMetric(spec braceScanSpec, filePath string, origLines, cleanL
 	cleanBody := cleanLines[sp.startIdx : sp.endIdx+1]
 	header := strings.Join(cleanLines[sp.startIdx:sp.headerEnd+1], " ")
 	empty := isBraceEmpty(origBody, spec.shimMarkers...)
+	if empty && spec.langName == "c/c++" && isCppBenignEmptyDef(filePath, sp.name, header) {
+		empty = false
+	}
 	if !empty && (spec.langName == langJava || spec.langName == langCSharp) {
 		empty = isManagedConstantReturnStub(spec.langName, filePath, header, cleanBody, origBody)
 	}
@@ -92,6 +95,17 @@ func collectBraceFuncSpans(cleanLines []string, funcRegex *regexp.Regexp) []func
 		if len(m) < 2 || tsControlKeywords[m[1]] {
 			continue
 		}
+		if funcRegex == kotlinFuncRegex && isKotlinSingleLineExprFunc(header) {
+			skipUntilHeader = headerEnd
+			spans = append(spans, funcSpan{
+				name:      m[1],
+				startIdx:  i,
+				headerEnd: headerEnd,
+				endIdx:    headerEnd,
+				bodyLine:  headerEnd,
+			})
+			continue
+		}
 		bounds := locateBraceFuncBody(cleanLines, i)
 		if !bounds.found {
 			continue
@@ -109,6 +123,21 @@ func collectBraceFuncSpans(cleanLines []string, funcRegex *regexp.Regexp) []func
 	return spans
 }
 
+func isKotlinSingleLineExprFunc(header string) bool {
+	openIdx := strings.IndexByte(header, '(')
+	if openIdx < 0 || strings.Contains(header, "{") {
+		return false
+	}
+	_, closeIdx, ok := ExtractBalancedParenSpan(header, openIdx)
+	return ok && closeIdx+1 < len(header) && strings.Contains(header[closeIdx+1:], "=")
+}
+func isCppBenignEmptyDef(filePath, name, header string) bool {
+	if strings.Contains(header, ") :") || strings.Contains(header, "):") || strings.HasPrefix(name, "~") || strings.Contains(header, "~"+name) {
+		return true
+	}
+	lower := strings.ToLower(filePath)
+	return (strings.HasSuffix(lower, ".h") || strings.HasSuffix(lower, ".hpp") || strings.HasSuffix(lower, ".hxx")) && strings.Contains(header, "void ")
+}
 func scanRust(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "rust",
@@ -119,7 +148,6 @@ func scanRust(filePath string, content []byte) ([]FunctionMetric, error) {
 		shimMarkers: []string{"todo!()", "unimplemented!()"},
 	})
 }
-
 func scanC(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "c/c++",
@@ -128,7 +156,6 @@ func scanC(filePath string, content []byte) ([]FunctionMetric, error) {
 		branchToks:  []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "switch (", "&&", "||"},
 	})
 }
-
 func scanJava(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    langJava,
@@ -138,7 +165,6 @@ func scanJava(filePath string, content []byte) ([]FunctionMetric, error) {
 		shimMarkers: []string{"throw new UnsupportedOperationException"},
 	})
 }
-
 func scanKotlin(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    "kotlin",
@@ -149,7 +175,6 @@ func scanKotlin(filePath string, content []byte) ([]FunctionMetric, error) {
 		shimMarkers: []string{"TODO(", "TODO()", "throw UnsupportedOperationException"},
 	})
 }
-
 func scanCSharp(filePath string, content []byte) ([]FunctionMetric, error) {
 	return scanBraceLanguage(filePath, content, braceScanSpec{
 		langName:    langCSharp,
@@ -161,11 +186,8 @@ func scanCSharp(filePath string, content []byte) ([]FunctionMetric, error) {
 }
 
 func extractBraceBody(cleanLines []string, startLine int) ([]string, int) {
-	braceDepth := 0
-	foundFirst := false
+	braceDepth, foundFirst, endLine := 0, false, startLine
 	var body []string
-	endLine := startLine
-
 	for j := startLine; j < len(cleanLines); j++ {
 		l := cleanLines[j]
 		body = append(body, l)
@@ -184,7 +206,6 @@ func extractBraceBody(cleanLines []string, startLine int) ([]string, int) {
 	}
 	return body, endLine
 }
-
 func calculateBranchCount(bodyLines []string, tokens []string) int {
 	comp := 1
 	joined := strings.Join(bodyLines, "\n")
@@ -193,7 +214,6 @@ func calculateBranchCount(bodyLines []string, tokens []string) int {
 	}
 	return comp
 }
-
 func checkPrecedingDoc(lines []string, startIdx int, docPrefixes ...string) bool {
 	idx := startIdx - 1
 	for idx >= 0 && isPrecedingAnnotationLine(strings.TrimSpace(lines[idx])) {
@@ -210,41 +230,34 @@ func checkPrecedingDoc(lines []string, startIdx int, docPrefixes ...string) bool
 	}
 	return false
 }
-
 func isPrecedingAnnotationLine(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "@") || (strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]"))
 }
-
 func isBraceEmpty(bodyLines []string, shims ...string) bool {
 	joined := strings.Join(bodyLines, " ")
-	firstBrace := strings.Index(joined, "{")
-	lastBrace := strings.LastIndex(joined, "}")
+	firstBrace, lastBrace := strings.Index(joined, "{"), strings.LastIndex(joined, "}")
 	if firstBrace >= 0 && lastBrace > firstBrace {
 		inner := strings.TrimSpace(joined[firstBrace+1 : lastBrace])
 		if inner == "" || inner == "return;" || inner == "return" {
 			return true
 		}
 		for _, s := range shims {
-			trimmedInner := strings.TrimSpace(inner)
-			if trimmedInner == s || strings.HasPrefix(trimmedInner, s) {
+			if strings.HasPrefix(inner, s) {
 				return true
 			}
 		}
 	}
 	return false
 }
-
 func scanMarkdown(_ string, content []byte) ([]int, bool) {
-	lines := strings.Split(string(content), "\n")
 	var headingLevels []int
-	for _, line := range lines {
+	for _, line := range strings.Split(string(content), "\n") {
 		if lvl := markdownHeadingLevel(strings.TrimSpace(line)); lvl > 0 {
 			headingLevels = append(headingLevels, lvl)
 		}
 	}
 	return headingLevels, len(headingLevels) > 0
 }
-
 func markdownHeadingLevel(trimmed string) int {
 	if !strings.HasPrefix(trimmed, "#") {
 		return 0
