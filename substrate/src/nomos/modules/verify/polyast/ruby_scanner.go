@@ -210,19 +210,24 @@ func isRubyEmptyBody(origBody []string) bool {
 }
 
 func isSingleLineRubyShim(line string) bool {
-	semi := strings.IndexByte(line, ';')
 	endIdx := strings.LastIndex(line, "end")
-	if semi < 0 || endIdx <= semi {
+	bodyStart := -1
+	if semi := strings.IndexByte(line, ';'); semi >= 0 && semi < endIdx {
+		bodyStart = semi + 1
+	} else if openParen := strings.IndexByte(line, '('); openParen >= 0 && openParen < endIdx {
+		if _, closeIdx, ok := ExtractBalancedParenSpan(line, openParen); ok && closeIdx+1 <= endIdx {
+			bodyStart = closeIdx + 1
+		}
+	}
+	if bodyStart < 0 || endIdx < bodyStart {
 		return true
 	}
-	inner := strings.TrimSpace(line[semi+1 : endIdx])
+	inner := strings.TrimSpace(line[bodyStart:endIdx])
 	return inner == "" || isRubyShimExpr(inner)
 }
-
 func isRubyShimExpr(expr string) bool {
 	return strings.HasPrefix(expr, "raise NotImplementedError") || strings.HasPrefix(expr, "fail NotImplementedError")
 }
-
 func stripRubyLiterals(src string) string {
 	pre := stripRubyBlockConstructs(src)
 	var out strings.Builder
@@ -252,7 +257,6 @@ func stripRubyLiterals(src string) string {
 	}
 	return out.String()
 }
-
 func stripRubyBlockConstructs(src string) string {
 	lines := strings.Split(src, "\n")
 	inBlockComment := false

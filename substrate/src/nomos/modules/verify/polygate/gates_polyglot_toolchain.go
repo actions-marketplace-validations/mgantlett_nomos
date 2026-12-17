@@ -22,7 +22,6 @@ _run_nomos_py_suite(root, targets, default_dirs, False, False, 1)
 `
 
 var minitestSkipSummaryRe = regexp.MustCompile(`(?i)\b([1-9][0-9]*)\s+skips?\b`)
-
 func verifyPythonToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	pyBin, err := ResolvePythonBinary(root, "python3")
 	pyFiles := collectTargetFilesByExt(ctx, root, ".py")
@@ -47,17 +46,14 @@ func verifyPythonToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext,
 	}
 	return RunPythonUnittestFallback(cmdCtx, pyBin, root, targets)
 }
-
 // RunPythonUnittestFallback executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
 func RunPythonUnittestFallback(cmdCtx context.Context, pyBin, root string, targets []string) (string, *vscope.GateResult) {
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, pyBin, append([]string{"-B", "-c", pyUnittestRunnerScript, root}, targets...), []string{EnvPyNoBytecodeKV}, "Python unittest suite failed", "resolve failing Python unit tests (python3 -m unittest)")
 	return "Python(compile+unittest)", fail
 }
-
 func verifyRubyToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	return runNamedToolchainSpec("Ruby", ctx, root)
 }
-
 func verifyRubyToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	rubyBin, rbFiles := firstAvailableBinary("ruby"), collectTargetFilesByExt(ctx, root, ".rb")
 	if rubyBin == "" || len(rbFiles) == 0 {
@@ -81,7 +77,6 @@ func verifyRubyToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, r
 	}
 	return "Ruby(compile)", nil
 }
-
 func resolveRubyMinitestCommand(root, rubyBin string) (string, []string, bool) {
 	railsBinstub := filepath.Join(root, "bin", "rails")
 	if fi, err := os.Stat(railsBinstub); err == nil && !fi.IsDir() {
@@ -102,12 +97,10 @@ func resolveRubyMinitestCommand(root, rubyBin string) (string, []string, bool) {
 	}
 	return "", nil, false
 }
-
 // VerifyJSAndTypeScriptToolchain executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
 func VerifyJSAndTypeScriptToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	return runNamedToolchainSpec("TypeScript/JS", ctx, root)
 }
-
 func verifyJSToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
 	jsChecked, jsFail := verifyPureJSSyntax(cmdCtx, ctx, root)
 	if jsFail != nil {
@@ -301,8 +294,15 @@ func shouldSkipBareSyntaxCheck(root, filePath string, hasCMake bool) bool {
 	return err == nil && (strings.HasPrefix(string(raw), "module;") || strings.Contains(string(raw), "\nmodule;") || strings.Contains(string(raw), "\nexport module "))
 }
 func hasJVMRuntime() bool {
+	if firstAvailableBinary("java") != "" {
+		return true
+	}
 	jh := strings.TrimSpace(os.Getenv("JAVA_HOME"))
-	return firstAvailableBinary("java") != "" || (jh != "" && FileExistsInDir(filepath.Join(jh, "bin"), "java"))
+	if jh == "" {
+		return false
+	}
+	binDir := filepath.Join(jh, "bin")
+	return FileExistsInDir(binDir, "java") || FileExistsInDir(binDir, "java.exe")
 }
 func verifyJVMToolchain(root string) (string, *vscope.GateResult) {
 	return runNamedToolchainSpec("JVM", nil, root)

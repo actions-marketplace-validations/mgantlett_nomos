@@ -46,4 +46,13 @@ func TestPolyglotNativeScanners_KotlinExprBodyAndCppHeaderDefs(t *testing.T) {
 	if cppErr != nil || len(cppMetrics) != 1 || !cppMetrics[0].EmptyBlock {
 		t.Fatalf("expected real .cpp empty stub flagged, got err=%v metrics=%+v", cppErr, cppMetrics)
 	}
+
+	rbSrc := []byte("module M\n  def head(*args, &block) super(*route_args(args), &block) end\n  def empty_one() end\n  def todo_one() raise NotImplementedError end\nend\n")
+	rbMetrics, rbErr := scanRuby("multi_route.rb", rbSrc)
+	if rbErr != nil || len(rbMetrics) != 3 {
+		t.Fatalf("scanRuby failed: err=%v metrics=%+v", rbErr, rbMetrics)
+	}
+	if rbMetrics[0].EmptyBlock || !rbMetrics[1].EmptyBlock || !rbMetrics[2].EmptyBlock {
+		t.Fatalf("expected parenthesized 1-line Ruby body non-empty and empty/NotImplementedError stubs flagged, got %+v", rbMetrics)
+	}
 }

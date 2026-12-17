@@ -169,6 +169,13 @@ func TestJVMRuntimeSkipAndBareCCppSyntaxFilters(t *testing.T) {
 	if hasJVMRuntime() {
 		t.Fatalf("expected hasJVMRuntime=false when neither java nor JAVA_HOME is present")
 	}
+	winJavaHome := t.TempDir()
+	writeFakeExec(t, filepath.Join(winJavaHome, "bin", "java.exe"), "exit 0")
+	t.Setenv("JAVA_HOME", winJavaHome)
+	if !hasJVMRuntime() {
+		t.Fatalf("expected hasJVMRuntime=true when JAVA_HOME/bin/java.exe exists")
+	}
+	t.Setenv("JAVA_HOME", "")
 	root := t.TempDir()
 	testCC := filepath.Join(root, "test", "args_test.cc")
 	modCC := filepath.Join(root, "src", "fmt.cc")

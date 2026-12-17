@@ -215,7 +215,8 @@ func collectPolyglotStringLiteralsFromBytes(path string, data []byte, counts map
 
 func isSkippableLiteralLine(trimmed string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") ||
-		strings.HasPrefix(trimmed, "import ") || (strings.HasPrefix(trimmed, "[") && strings.Contains(trimmed, "SuppressMessage"))
+		strings.HasPrefix(trimmed, "import ") || strings.HasPrefix(trimmed, "@SuppressWarnings") ||
+		(strings.HasPrefix(trimmed, "[") && strings.Contains(trimmed, "SuppressMessage"))
 }
 
 func stripCLikeBlockCommentLine(line string, inBlock bool) (string, bool) {

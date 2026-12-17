@@ -46,11 +46,11 @@ func TestReleaseReceiptGate(t *testing.T) {
 }
 
 func TestCollectPolyglotStringLiterals_IgnoresBlockCommentsAndSuppressMessage(t *testing.T) {
-	javaSrc := []byte("/*\n * Licensed under the Apache License (the \"License\");\n * distributed on an \"AS IS\" BASIS.\n */\nclass Svc {\n  String a = \"CUSTOM_CODE\";\n  String b = \"CUSTOM_CODE\";\n}\n")
+	javaSrc := []byte("/*\n * Licensed under the Apache License (the \"License\");\n * distributed on an \"AS IS\" BASIS.\n */\nclass Svc {\n  @SuppressWarnings(\"unchecked\")\n  String a = \"CUSTOM_CODE\";\n  String b = \"CUSTOM_CODE\";\n}\n")
 	counts := make(map[string]map[string]int)
 	collectPolyglotStringLiteralsFromBytes("pkg/Svc.java", javaSrc, counts)
-	if counts["pkg"]["License"] != 0 || counts["pkg"]["AS IS"] != 0 {
-		t.Fatalf("expected block-comment Apache license strings ignored, got %+v", counts["pkg"])
+	if counts["pkg"]["License"] != 0 || counts["pkg"]["AS IS"] != 0 || counts["pkg"]["unchecked"] != 0 {
+		t.Fatalf("expected block-comment Apache license and @SuppressWarnings strings ignored, got %+v", counts["pkg"])
 	}
 	if counts["pkg"]["CUSTOM_CODE"] != 2 {
 		t.Fatalf("expected real Java code literal counted twice, got %+v", counts["pkg"])
