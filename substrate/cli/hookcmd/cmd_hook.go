@@ -188,26 +188,31 @@ func resolveAntigravityPendingPath(p *shellguard.HookPayload, hermeticDir string
 }
 
 func queueAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir, msg string) {
-	trimmed := strings.TrimSpace(msg)
-	path := resolveAntigravityPendingPath(p, hermeticDir)
+	trimmed, path := strings.TrimSpace(msg), resolveAntigravityPendingPath(p, hermeticDir)
 	if trimmed == "" || path == "" {
 		return
 	}
-	var existing string
-	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
-		if raw, rErr := os.ReadFile(path); rErr == nil {
-			existing = strings.TrimSpace(string(raw))
-		}
-	}
+	existing := readRegularTrimmed(path)
 	combined := trimmed
-	if existing != "" && !strings.Contains(existing, trimmed) {
-		combined = existing + "\n" + trimmed
-	} else if existing != "" {
-		combined = existing
+	if existing != "" {
+		if strings.Contains(existing, trimmed) {
+			combined = existing
+		} else {
+			combined = existing + "\n" + trimmed
+		}
 	}
 	if wErr := os.WriteFile(path, []byte(combined), 0600); wErr != nil {
 		return
 	}
+}
+
+func readRegularTrimmed(path string) string {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
+		if raw, rErr := os.ReadFile(path); rErr == nil {
+			return strings.TrimSpace(string(raw))
+		}
+	}
+	return ""
 }
 
 func popAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir string) string {
@@ -215,44 +220,53 @@ func popAntigravityAdvisory(p *shellguard.HookPayload, hermeticDir string) strin
 	if path == "" {
 		return ""
 	}
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() {
+	content := readRegularTrimmed(path)
+	if rmErr := os.Remove(path); rmErr != nil && content == "" {
 		return ""
 	}
-	data, rErr := os.ReadFile(path)
-	if rmErr := os.Remove(path); rmErr != nil && rErr != nil {
-		return ""
-	}
-	if rErr != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
+	return content
 }
 
 func resolveSessionStartBanner(targetDir, hermeticDir string, effContainer bool, effBudget int, rootVersion string, errOut io.Writer) string {
-	hookRoot := targetDir
-	if pr, pErr := workspace.FindRepoRoot(targetDir); pErr == nil {
-		hookRoot = pr
-	}
+	hookRoot, foundRepo := resolveSessionHookRoot(targetDir)
 	if effContainer && hermeticDir == "" && !hasExplicitNomosConfig(hookRoot, hookRoot) {
 		return shellguard.FormatContainerRuntimeBrief(targetDir, effBudget, rootVersion)
 	}
+	if isFilesystemRootPath(hookRoot) {
+		return ""
+	}
+	prepareSessionHookWorkspace(hookRoot, errOut)
+	ingressAlert := ""
+	if foundRepo || hasExplicitNomosConfig(hookRoot, hookRoot) {
+		ingressAlert = EvaluateSessionStartIngressPreflight(hookRoot)
+	}
+	ev, sErr := handshake.SynthesizeDynamicHandshake(hookRoot)
+	if sErr != nil || ev == nil {
+		return ingressAlert
+	}
+	return joinHookAdvisories(ingressAlert, formatHandshakeBanner(ev, hookRoot, hermeticDir == "" && !effContainer, effContainer, rootVersion))
+}
+
+func resolveSessionHookRoot(targetDir string) (string, bool) {
+	if pr, pErr := workspace.FindRepoRoot(targetDir); pErr == nil && !isFilesystemRootPath(pr) {
+		return pr, true
+	}
+	return targetDir, false
+}
+
+func prepareSessionHookWorkspace(hookRoot string, errOut io.Writer) {
 	if _, hErr := workspace.EnsureHooksInstalled(hookRoot); hErr != nil && errOut != nil {
 		// non-fatal in read-only containers
 	}
 	if rErr := capbac.ResetWorkspaceFlowState(hookRoot); rErr != nil && errOut != nil {
 		// non-fatal in read-only containers
 	}
-	ingressAlert := EvaluateSessionStartIngressPreflight(hookRoot)
-	ev, sErr := handshake.SynthesizeDynamicHandshake(targetDir)
-	if sErr != nil || ev == nil {
-		return ingressAlert
-	}
-	banner := formatHandshakeBanner(ev, hookRoot, hermeticDir == "" && !effContainer, effContainer, rootVersion)
-	if ingressAlert != "" {
-		return ingressAlert + "\n\n" + banner
-	}
-	return banner
+}
+
+func isFilesystemRootPath(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	clean := filepath.Clean(trimmed)
+	return trimmed == "" || clean == filepath.Dir(clean)
 }
 
 // FormatPlainHandshakeBanner renders a plain-text SessionStart handshake banner without update checks.
@@ -292,10 +306,7 @@ func formatHandshakeBanner(ev *handshake.HandshakeEvent, hookRoot string, allowU
 
 func appendPlainUpdateAndDriftAdvisories(b *strings.Builder, hookRoot string, allowUpdateCheck bool, rootVersion string) {
 	if allowUpdateCheck && rootVersion != "" {
-		binPath, err := initcmd.ResolveCurrentBinaryPath()
-		if err != nil {
-			binPath = ""
-		}
+		binPath, _ := initcmd.ResolveCurrentBinaryPath() // best-effort binary path lookup
 		if updNotice := initcmd.RefreshAndFormatUpdateNotice(rootVersion, binPath, time.Now()); updNotice != "" {
 			b.WriteString(fmt.Sprintf("  Update Available  : %s\n", updNotice))
 		}
@@ -307,23 +318,24 @@ func appendPlainUpdateAndDriftAdvisories(b *strings.Builder, hookRoot string, al
 	}
 }
 
+func resolveDirOrCwd(targetDir string) (string, bool) {
+	if dir := strings.TrimSpace(targetDir); dir != "" {
+		return dir, true
+	}
+	cwd, err := os.Getwd()
+	return cwd, err == nil
+}
+
 func newHookPrePushCmd() *cobra.Command {
 	var targetDir string
 	cmd := &cobra.Command{
-		Use:     "pre-push",
-		Short:   "Enforce CapBAC IFC release-sink taint check during Git pre-push hooks",
-		Long:    tui.HelpHookPrePushLong,
-		Example: tui.HelpHookPrePushExample,
+		Use: "pre-push", Short: "Enforce CapBAC IFC release-sink taint check during Git pre-push hooks",
+		Long: tui.HelpHookPrePushLong, Example: tui.HelpHookPrePushExample,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			dir := strings.TrimSpace(targetDir)
-			if dir == "" {
-				cwd, err := os.Getwd()
-				if err != nil {
-					return nil
-				}
-				dir = cwd
+			if dir, ok := resolveDirOrCwd(targetDir); ok {
+				return EvaluatePrePushIFCGate(dir)
 			}
-			return EvaluatePrePushIFCGate(dir)
+			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&targetDir, "dir", "d", "", "Target repository directory (defaults to current working directory)")

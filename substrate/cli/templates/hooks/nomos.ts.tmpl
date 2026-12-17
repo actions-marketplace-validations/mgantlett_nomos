@@ -316,11 +316,14 @@ function evaluateOpenCodeV2After(cwd: string, ev: OpenCodeV2AfterEvent): void {
   appendV2ResultAdvisory(ev, extractAdvisoryText(parsed));
 }
 
+/** Picks the first usable non-root directory from candidates. */
+function pickUsableCwd(...dirs: Array<string | undefined>): string {
+  return dirs.find((d) => Boolean(d && d !== "/" && !/^[A-Za-z]:[\\/]?$/.test(d))) || process.cwd();
+}
 /** Registers OpenCode v2 (`@opencode/cli@2`) context, pre/post tool, and idle synthetic hooks. */
 async function setupOpenCodeV2(ctx: OpenCodeV2Context): Promise<void> {
-  const cwd = ctx?.location?.directory || process.cwd();
+  const cwd = pickUsableCwd(ctx?.location?.directory);
   const orientationCache = new Map<string, string>();
-
   if (ctx?.session?.hook) {
     await ctx.session.hook("context", async (req: OpenCodeV2SessionContextEvent) => {
       const text = resolveCachedOrientation(cwd, orientationCache, String(req?.sessionID || ""));
@@ -366,7 +369,7 @@ async function isOpenCodeV2Runtime(): Promise<boolean> {
 /** OpenCode 1.x callable plugin factory (Law 1, Law 2 & Law 3). */
 export const NomosGovernancePlugin = async (ctx?: OpenCodePluginContext) => {
   const state: OpenCodeRuntimeState = {
-    cwd: ctx?.worktree || ctx?.directory || process.cwd(),
+    cwd: pickUsableCwd(ctx?.directory, ctx?.worktree),
     pendingArgs: new Map<string, Record<string, unknown>>(),
     orientedSessions: new Set<string>(),
   };

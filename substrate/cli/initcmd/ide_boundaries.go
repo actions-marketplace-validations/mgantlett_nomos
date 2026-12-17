@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/constants"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 const (
@@ -26,8 +29,9 @@ var defaultGoplsFilters = []string{"-worktrees", "-.tmp", "-node_modules", "-bui
 
 // EnsureIDEBoundarySettings non-destructively ensures `<repoRoot>/.vscode/settings.json`
 // excludes transient Nomos worktrees and build caches from IDE file watchers, search, and gopls.
+// Skips git-tracked .vscode/settings.json files and --local stealth repos to avoid trunk drift.
 func EnsureIDEBoundarySettings(repoRoot string) error {
-	if repoRoot == "" {
+	if strings.TrimSpace(repoRoot) == "" || shouldSkipIDEBoundaryMutation(repoRoot) {
 		return nil
 	}
 	settingsPath := filepath.Join(repoRoot, vscodeDirName, vscodeSettingsFile)
@@ -43,6 +47,20 @@ func EnsureIDEBoundarySettings(repoRoot string) error {
 		return nil
 	}
 	return writeSettingsMapAtomically(settingsPath, rootMap, existingRaw)
+}
+
+func shouldSkipIDEBoundaryMutation(repoRoot string) bool {
+	if _, content, ok := readExistingStealthExclude(repoRoot); ok {
+		if _, found := extractStealthExcludeBlock(content); found {
+			return true
+		}
+	}
+	if PathExists(filepath.Join(repoRoot, constants.DirGit)) {
+		if _, err := workspace.RunSafeGit(repoRoot, "ls-files", "--error-unmatch", vscodeDirName+"/"+vscodeSettingsFile); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // loadExistingSettingsMap reads an existing `.vscode/settings.json` object, returning skip=true on JSONC comments.

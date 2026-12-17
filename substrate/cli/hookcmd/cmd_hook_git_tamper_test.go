@@ -92,6 +92,11 @@ func TestPreToolDeniesGitTamperAndHookBypassShellCommands(t *testing.T) {
 		`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m "bypass"`,
 		`GIT_DIR=/tmp/fake git status`,
 		`GIT_CONFIG_PARAMETERS="'core.hooksPath=/dev/null'" git commit -m "bypass"`,
+		`git update-ref refs/heads/main HEAD`,
+		`git commit-tree HEAD^{tree} -p HEAD -m "forged"`,
+		`git symbolic-ref refs/heads/main refs/heads/feat`,
+		`git symbolic-ref -d HEAD`,
+		`git replace HEAD HEAD~1`,
 	}
 
 	for _, cmd := range blocked {
@@ -116,6 +121,9 @@ func TestPreToolAllowsBenignGitShellCommands(t *testing.T) {
 		`git config user.name "Dev Agent"`,
 		`git config user.email "dev@example.com"`,
 		`git -c advice.detachedHead=false status`,
+		`git symbolic-ref --short HEAD`,
+		`git symbolic-ref -q HEAD`,
+		`git replace --list`,
 	}
 
 	for _, cmd := range allowed {
@@ -123,5 +131,14 @@ func TestPreToolAllowsBenignGitShellCommands(t *testing.T) {
 		if dec := EvaluatePreToolHook(p, ""); dec.Decision != hookDecisionAllow {
 			t.Fatalf("expected allow for benign git command %q, got %+v", cmd, dec)
 		}
+	}
+}
+
+func TestSessionStartIngressPreflight_SkipsFilesystemRoot(t *testing.T) {
+	if alert := EvaluateSessionStartIngressPreflight("/"); alert != "" {
+		t.Fatalf("expected empty preflight alert for filesystem root, got %q", alert)
+	}
+	if banner := resolveSessionStartBanner("/", "", false, 0, "4.50.0", nil); banner != "" {
+		t.Fatalf("expected empty session-start banner for filesystem root, got %q", banner)
 	}
 }
