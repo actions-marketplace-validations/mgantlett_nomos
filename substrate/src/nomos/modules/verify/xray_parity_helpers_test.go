@@ -15,6 +15,13 @@ func TestXrayParityHelpers_UncheckedSecretsAndMagicStrings(t *testing.T) {
 	if got := CountFileUncheckedErrors("pkg/demo.go", goJustified); got != 0 {
 		t.Fatalf("expected 0 Go unchecked errors for justified discard, got %d", got)
 	}
+	goCommaOK := []byte("package demo\nfunc run(v any, m map[string]int, ch chan int) {\n\t_, _ = v.(string)\n\t_, _ = m[\"k\"]\n\t_, _ = <-ch\n}\n")
+	if got := CountFileUncheckedErrors("pkg/mux.go", goCommaOK); got != 0 {
+		t.Fatalf("expected 0 Go unchecked errors for comma-ok assertion/map/chan forms, got %d", got)
+	}
+	if !isIgnoredLiteral("utf-8") || !isIgnoredLiteral("button") || !isIgnoredLiteral("none") || !isIgnoredLiteral("default") {
+		t.Fatalf("expected benign encoding/HTML/variant tokens ignored by magic-string scanner")
+	}
 	tsSwallow := []byte("export function run() {\n  try { work(); } catch (err) {}\n}\n")
 	if got := CountFileUncheckedErrors("src/app.ts", tsSwallow); got != 1 {
 		t.Fatalf("expected 1 TS swallowed catch block, got %d", got)

@@ -141,6 +141,13 @@ func TestScanCorpusLoopAmplifications_All12Languages(t *testing.T) {
 			},
 			wantKind: "quadratic_nested_scan", wantHit: true,
 		},
+		{
+			name: "clean_rust_oncelock_regex_called_in_loop",
+			sources: map[string][]byte{
+				"src/size.rs": []byte("static RE: OnceLock<Regex> = OnceLock::new();\nfn parse_opt(s: &str) -> bool {\n    let re = RE.get_or_init(|| Regex::new(r\"^\\d+$\").unwrap());\n    re.is_match(s)\n}\nfn scan(items: &[&str]) {\n    for s in items {\n        let _ = parse_opt(s);\n    }\n}\n"),
+			},
+			wantHit: false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

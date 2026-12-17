@@ -56,6 +56,7 @@ var (
 	pyListCompInRe    = regexp.MustCompile(`\[[^\]]*\bfor\s+\w+\s+in\s+\w+[^\]]*\bif\s+\w+\s+in\s+\w+`)
 	fixedLitLoopRe      = regexp.MustCompile(`\brange\s+\[\]|\bin\s+\[|\bof\s+\[`)
 	daemonOrRetryLoopRe = regexp.MustCompile(`^\s*for\s*\{\s*$|^\s*while\s*\(\s*(?:true|1)\s*\)|\bfor\s+(?:_\s*,\s*)?\w*\s*:?=\s*range\s+\w*[Tt]icker\b|\bfor\s*\(?\s*(?:(?:let|var)\s+)?(?:attempt|retry|tryIdx)\b|\b(?:for|while)\b[^;{]*(?:deadline|Date\.now\(\)|time\.Now\(\))|\bfor\s+(?:[A-Za-z_]\w*\s*,\s*)?turn\s*:?=\s*(?:0|1|range\b)`)
+	lazyMemoInitRe      = regexp.MustCompile(`\b(?:get_or_init|get_or_try_init|OnceLock|LazyLock|Lazy::new|lazy_static|OnceValue|OnceValues|lru_cache)\b|\bOnce\b.*\.\s*Do\s*\(`)
 )
 
 var nonCalleeKeywords = map[string]bool{
@@ -210,11 +211,10 @@ func extractFileLoopInfos(rel, lang string, content []byte) []*funcLoopInfo {
 	lines := strings.Split(StripSourceForPhysics(lang, string(content)), "\n")
 	var infos []*funcLoopInfo
 	for _, fn := range funcs {
-		if fn.Line < 1 || fn.LOC < 1 || fn.Line > len(lines) {
-			continue
+		if fn.Line >= 1 && fn.LOC >= 1 && fn.Line <= len(lines) {
+			endIdx := min(len(lines), fn.Line-1+fn.LOC)
+			infos = append(infos, analyzeFunctionLoopBody(rel, lang, fn.Name, fn.Line, lines[fn.Line-1:endIdx]))
 		}
-		endIdx := min(len(lines), fn.Line-1+fn.LOC)
-		infos = append(infos, analyzeFunctionLoopBody(rel, lang, fn.Name, fn.Line, lines[fn.Line-1:endIdx]))
 	}
 	return infos
 }
@@ -225,23 +225,40 @@ func analyzeFunctionLoopBody(rel, lang, name string, startLine int, bodyLines []
 	sinkSet, calleeSet := make(map[string]bool), make(map[string]bool)
 	var loopStack []int
 	var fanout asyncFanoutState
-	braceDepth := 0
+	braceDepth, memoDepth := 0, 0
 	for idx, rawLine := range bodyLines {
 		trimmed := strings.TrimSpace(rawLine)
 		if trimmed == "" {
 			continue
 		}
-		appendUniqueStrings(&info.directSinks, sinkSet, detectDirectLoopSinks(trimmed))
+		inMemo := memoDepth > 0 || lazyMemoInitRe.MatchString(trimmed)
+		if memoDepth == 0 && inMemo && strings.Count(trimmed, "{") > strings.Count(trimmed, "}") {
+			memoDepth = braceDepth + 1
+		}
+		sinks := detectDirectLoopSinks(trimmed, inMemo)
+		appendUniqueStrings(&info.directSinks, sinkSet, sinks)
 		calls := extractLineCallees(trimmed, name)
 		appendUniqueStrings(&info.callees, calleeSet, calls)
 		prevBrace := braceDepth
 		loopStack, braceDepth = stepLoopScope(lang, rawLine, trimmed, loopStack, braceDepth)
+		if memoDepth > 0 && braceDepth < memoDepth {
+			memoDepth = 0
+		}
 		inAsync := fanout.step(lang, trimmed, prevBrace, braceDepth)
 		if len(loopStack) > 0 || funcLoopCallRe.MatchString(trimmed) {
-			recordLoopLineFindings(info, startLine+idx, trimmed, calls, len(loopStack), stringVars, inAsync)
+			recordLoopLineFindings(info, loopLineInput{startLine + idx, trimmed, sinks, calls, len(loopStack), inAsync}, stringVars)
 		}
 	}
 	return info
+}
+
+type loopLineInput struct {
+	lineNo    int
+	trimmed   string
+	sinks     []string
+	calls     []string
+	loopDepth int
+	inAsync   bool
 }
 
 func appendUniqueStrings(dst *[]string, seen map[string]bool, items []string) {
@@ -253,25 +270,25 @@ func appendUniqueStrings(dst *[]string, seen map[string]bool, items []string) {
 	}
 }
 
-func recordLoopLineFindings(info *funcLoopInfo, lineNo int, trimmed string, calls []string, loopDepth int, stringVars map[string]bool, inAsync bool) {
-	for _, sink := range detectDirectLoopSinks(trimmed) {
-		if inAsync && (sink == "http_in_loop" || sink == "sql_in_loop") {
+func recordLoopLineFindings(info *funcLoopInfo, in loopLineInput, stringVars map[string]bool) {
+	for _, sink := range in.sinks {
+		if in.inAsync && (sink == "http_in_loop" || sink == "sql_in_loop") {
 			continue
 		}
 		info.directHits = append(info.directHits, LoopAmplificationFinding{
-			File: info.file, Line: lineNo, Function: info.name,
+			File: info.file, Line: in.lineNo, Function: info.name,
 			Kind: sink, Detail: "direct " + sink + " inside loop scope",
 		})
 	}
-	if isQuadraticLinearLine(trimmed, loopDepth, stringVars) {
+	if isQuadraticLinearLine(in.trimmed, in.loopDepth, stringVars) {
 		info.directHits = append(info.directHits, LoopAmplificationFinding{
-			File: info.file, Line: lineNo, Function: info.name,
+			File: info.file, Line: in.lineNo, Function: info.name,
 			Kind: "quadratic_nested_scan", Detail: "linear collection lookup inside loop scope (O(N^2))",
 		})
 	}
-	if !inAsync {
-		for _, c := range calls {
-			info.loopCalls = append(info.loopCalls, loopCallSite{line: lineNo, callee: c})
+	if !in.inAsync {
+		for _, c := range in.calls {
+			info.loopCalls = append(info.loopCalls, loopCallSite{line: in.lineNo, callee: c})
 		}
 	}
 }
@@ -280,29 +297,24 @@ func isQuadraticLinearLine(trimmed string, loopDepth int, stringVars map[string]
 	if stringContainsRe.MatchString(trimmed) || isStringOrBufferLinearLine(trimmed, stringVars) {
 		return false
 	}
-	if funcLoopCallRe.MatchString(trimmed) && linearLookupRe.MatchString(trimmed) {
-		return true
-	}
-	if pyListCompInRe.MatchString(trimmed) && loopDepth >= 1 {
+	if (funcLoopCallRe.MatchString(trimmed) && linearLookupRe.MatchString(trimmed)) || (pyListCompInRe.MatchString(trimmed) && loopDepth >= 1) {
 		return true
 	}
 	if loopDepth < 1 || !linearLookupRe.MatchString(trimmed) {
 		return false
 	}
-	if strings.Contains(trimmed, "slices.Contains(") || strings.Contains(trimmed, "slices.Index(") {
-		return loopDepth >= 2
-	}
-	return true
+	return (!strings.Contains(trimmed, "slices.Contains(") && !strings.Contains(trimmed, "slices.Index(")) || loopDepth >= 2
 }
 
 func stepLoopScope(lang, rawLine, trimmed string, stack []int, braceDepth int) ([]int, int) {
-	if lang == langPython {
+	switch lang {
+	case langPython:
 		return stepPythonLoopScope(rawLine, trimmed, stack), braceDepth
-	}
-	if lang == langRuby {
+	case langRuby:
 		return stepRubyLoopScope(trimmed, stack), braceDepth
+	default:
+		return stepBraceLoopScope(trimmed, stack, braceDepth)
 	}
-	return stepBraceLoopScope(trimmed, stack, braceDepth)
 }
 
 func stepPythonLoopScope(rawLine, trimmed string, stack []int) []int {
@@ -339,13 +351,13 @@ func stepBraceLoopScope(trimmed string, stack []int, braceDepth int) ([]int, int
 	return stack, braceDepth
 }
 
-func detectDirectLoopSinks(line string) []string {
+func detectDirectLoopSinks(line string, inMemo bool) []string {
 	if strings.IndexByte(line, '(') < 0 {
 		return nil
 	}
 	var hits []string
 	for _, rule := range loopSinkRules {
-		if rule.re.MatchString(line) {
+		if (!inMemo || rule.kind != "regex_in_loop") && rule.re.MatchString(line) {
 			hits = append(hits, rule.kind)
 		}
 	}
@@ -371,22 +383,14 @@ func extractLineCallees(line, selfName string) []string {
 		if qual != "" && qual != "this" && qual != "self" {
 			tok = qual + "." + id
 		}
-		if !seen[tok] {
-			seen[tok] = true
-			out = append(out, tok)
-		}
+		appendUniqueStrings(&out, seen, []string{tok})
 	}
 	return out
 }
 
 func sortLoopFindings(findings []LoopAmplificationFinding) {
 	sort.Slice(findings, func(i, j int) bool {
-		if findings[i].File != findings[j].File {
-			return findings[i].File < findings[j].File
-		}
-		if findings[i].Line != findings[j].Line {
-			return findings[i].Line < findings[j].Line
-		}
-		return findings[i].Kind < findings[j].Kind
+		a, b := findings[i], findings[j]
+		return a.File < b.File || (a.File == b.File && (a.Line < b.Line || (a.Line == b.Line && a.Kind < b.Kind)))
 	})
 }
