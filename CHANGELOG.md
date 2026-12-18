@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v4.50.1] - 2026-12-17
+> Copilot trustedFolders, tracked `settings.json` handshake guard, OpenCode cwd, and ShellGuard git plumbing; Gofmt, vertical spacing, wrapper-burst, and anti-boilerplate docstrings with greybeard refactoring pass; Polyast delimiter body walker for semicolon-free JS/TS and hoist hookcmd HEAD constant; Calibrate wild-OSS AST gates for Go comma-ok assertions, verification-fixture ASC-UNI-01, OnceLock loop amplification, typing/example stubs, and benign magic strings (Apache 2.0)
+
+### Agent Upgrade & New Surfaces
+- **Upgrade**: `nomos update --check --json` (inspect `upgrade_command`, upgrade binary, then run `nomos update --sync-workspace`).
+- **Zero-Install Scan**: `npx @mgantlett/nomos@4.50.1 xray . --json` or `uvx nomos-cli xray . --json`.
+- **Active Surfaces**: `nomos verify`, `nomos mem`.
+
+### Verification & Quality Gates (`nomos verify`, `nomos mem`)
+- **Enforce gofmt, vertical spacing, wrapper-burst, and anti-boilerplate docstrings with greybeard refactoring pass (`INT-2750`, `SUB-4725`)**: Enforce gofmt, vertical decl spacing, Go wrapper-burst, and anti-boilerplate docstrings with greybeard cleanup.
+- **Harden polyast delimiter body walker for semicolon-free JS/TS and hoist hookcmd HEAD constant (`SUB-4709`)**: Parse semicolon-free JS/TS and default-object signatures via body delimiter walker and hoist hookcmd HEAD constant.
+- **Calibrate wild-OSS AST gates for Go comma-ok assertions, verification-fixture ASC-UNI-01, OnceLock loop amplification, typing/example stubs, and benign magic strings (`SUB-4715`)**: Calibrate Go comma-ok assertions, verification-fixture ASC-UNI-01, OnceLock regex amplification, typing/example stubs, and benign magic strings.
+- **Close WalkTargetFiles container fail-open and AntiShim test-file gap, fix Day-0 Go/JVM/C++ toolchains, and calibrate Kotlin/Java/C++ AST sensors (`SUB-4723`)**.
+- **Polish Ruby single-line method AST, Java SuppressWarnings magic strings, and Windows JAVA_HOME detection (`SUB-4724`)**: Recognize single-line parenthesized Ruby methods, ignore Java SuppressWarnings magic strings, and check Windows java.exe in JAVA_HOME.
+
+### Release & Packaging (`nomos verify`)
+- **Skip ~/.copilot creation when Copilot CLI is absent and set USERPROFILE in CLI tests (`SUB-4727`)**: Skip ~/.copilot creation when Copilot CLI is absent and isolate USERPROFILE in CLI tests.
+- **Harden Copilot trustedFolders, tracked `settings.json` handshake guard, OpenCode cwd, and ShellGuard git plumbing (`INT-2747`, `SUB-4713`)**: Register Copilot trustedFolders, guard tracked `settings.json` on handshake, reject root cwd fallback, and block git plumbing ref forging.
+- **Retry concurrent auto-key collisions, trust Copilot on handshake, block git ref-rewrite bypasses, and refine string-find loop checks (`SUB-4718`)**.
+
+---
+
 ## [v4.50.0] - 2026-12-16
 
 > Ring 1 AgentIngressSafetyGate across all 8 coding agents with Day-0 SHA-256 baseline pinning; Ring 2 PreToolUse Control-Plane Self-Escalation Lock across Branch Guard and Worktrees; Ring 3 git-ingress post-merge/post-checkout quarantine hook and Ring 4 SessionStart IFC taint; ASC-INS-01 covert markdown loader scanner and non-Grade-A X-Ray supply-chain score weighting (Apache 2.0)

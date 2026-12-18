@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/mgantlett/nomos/substrate/cli/taskcmd"
 	"github.com/mgantlett/nomos/substrate/cli/tui"
@@ -70,13 +71,43 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 		return rErr
 	}
 	return taskcmd.WithDefaultTaskStore(func(store *task.SQLiteTaskStore) error {
+		t, deps, cErr := persistTaskCreateWithRetry(store, title, twinOf, role, ir, opts)
+		if cErr != nil {
+			return cErr
+		}
+		if twinOf != "" {
+			if err := store.BindTwin(t.Key, twinOf); err != nil {
+				return fmt.Errorf("failed linking twin %s: %w", twinOf, err)
+			}
+		}
+		if opts.card.JSONOut {
+			return taskcmd.EmitStructuredJSON(os.Stdout, t)
+		}
+		renderCreatedTaskSummary(t.Key, opts.plane, title, twinOf, deps)
+		return nil
+	})
+}
+
+func persistTaskCreateWithRetry(
+	store task.TaskStore, title, twinOf, role string,
+	ir *taskcmd.ResolvedCardIR, opts taskCreateOpts,
+) (task.TaskRecord, []string, error) {
+	maxAttempts := 1
+	if opts.customKey == "" {
+		maxAttempts = 8
+	}
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt*15) * time.Millisecond)
+		}
 		key, kErr := resolveOrAllocateCreateKey(store, opts.plane, opts.customKey)
 		if kErr != nil {
-			return kErr
+			return task.TaskRecord{}, nil, kErr
 		}
 		deps, dErr := taskcmd.ResolveValidatedDependencies(store, opts.card.DependsOn, key)
 		if dErr != nil {
-			return dErr
+			return task.TaskRecord{}, nil, dErr
 		}
 		t := task.TaskRecord{
 			Key: key, Plane: opts.plane, Project: taskcmd.ResolveActiveTaskProject(opts.card.Project),
@@ -87,20 +118,16 @@ func executeTaskCreate(title string, opts taskCreateOpts) error {
 			Status: task.StatusTodo, Tier: task.Tier(opts.tier), Priority: opts.priority,
 			TwinKey: twinOf, Dependencies: deps, Burden: ir.Burden,
 		}
-		if err := store.CreateTask(t); err != nil {
-			return err
+		err := store.CreateTask(t)
+		if err == nil {
+			return t, deps, nil
 		}
-		if twinOf != "" {
-			if err := store.BindTwin(key, twinOf); err != nil {
-				return fmt.Errorf("failed linking twin %s: %w", twinOf, err)
-			}
+		lastErr = err
+		if opts.customKey != "" || !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+			return task.TaskRecord{}, nil, err
 		}
-		if opts.card.JSONOut {
-			return taskcmd.EmitStructuredJSON(os.Stdout, t)
-		}
-		renderCreatedTaskSummary(key, opts.plane, title, twinOf, deps)
-		return nil
-	})
+	}
+	return task.TaskRecord{}, nil, lastErr
 }
 
 func renderCreatedTaskSummary(key, plane, title, twinOf string, deps []string) {
@@ -167,14 +194,6 @@ func newTaskStartCmd() *cobra.Command {
 
 func runTaskStart(rawKey string, autoEdit bool) error {
 	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit})
-}
-
-func runTaskStartWithOpts(rawKey string, autoEdit, forceProject bool) error {
-	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit, forceProject: forceProject})
-}
-
-func runTaskStartWithJSON(rawKey string, autoEdit, forceProject, jsonOut bool) error {
-	return runTaskStartWithOptions(rawKey, taskStartOpts{autoEdit: autoEdit, forceProject: forceProject, jsonOut: jsonOut})
 }
 
 func runTaskStartWithOptions(rawKey string, opts taskStartOpts) error {

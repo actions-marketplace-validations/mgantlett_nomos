@@ -207,7 +207,6 @@ func recallRepoPitfallsWithTask(repoRoot, taskKey string, touchedFiles []string,
 	return out
 }
 
-// rankRepoPitfallsWithDepth orders candidates by directory scope match, recurring depth (>=2), and recency.
 func rankRepoPitfallsWithDepth(candidates []*Memory, targetScope string, topicDepths map[string]int) {
 	sort.SliceStable(candidates, func(i, j int) bool {
 		iMatch := targetScope != "workspace" && strings.Contains(candidates[i].Topic, targetScope)

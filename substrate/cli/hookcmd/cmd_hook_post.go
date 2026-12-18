@@ -162,7 +162,7 @@ func popShellMutatedFilesForRadar(p *shellguard.HookPayload, hermeticDir string,
 		}
 	}
 	tr.PendingShellRadar = nil
-	saveHookSessionTrace(path, tr)
+	writeRegularHookJSON(path, tr)
 	return wsRoot, out
 }
 

@@ -141,6 +141,28 @@ func TestScanCorpusLoopAmplifications_All12Languages(t *testing.T) {
 			},
 			wantKind: "quadratic_nested_scan", wantHit: true,
 		},
+		{
+			name: "clean_rust_oncelock_regex_called_in_loop",
+			sources: map[string][]byte{
+				"src/size.rs": []byte("static RE: OnceLock<Regex> = OnceLock::new();\nfn parse_opt(s: &str) -> bool {\n    let re = RE.get_or_init(|| Regex::new(r\"^\\d+$\").unwrap());\n    re.is_match(s)\n}\nfn scan(items: &[&str]) {\n    for s in items {\n        let _ = parse_opt(s);\n    }\n}\n"),
+			},
+			wantHit: false,
+		},
+		{
+			name: "clean_python_str_find_and_rust_cursor_find_in_loop",
+			sources: map[string][]byte{
+				"urlparse.py": []byte("def check(items):\n    for key, value in items.items():\n        idx = value.find(\"\\n\")\n        if idx >= 0:\n            return idx\n    return -1\n"),
+				"fmt.rs":      []byte("fn parse(fmt: &str) {\n    let mut rem = fmt;\n    while let Some(m) = ac.find(rem) {\n        rem = &rem[m.end()..];\n    }\n}\n"),
+			},
+			wantHit: false,
+		},
+		{
+			name: "js_and_rust_collection_predicate_find_still_flagged",
+			sources: map[string][]byte{
+				"lookup.ts": []byte("export function matchAll(ids: string[], users: Array<{ id: string }>) {\n  for (const id of ids) {\n    users.find((u) => u.id === id);\n  }\n}\n"),
+			},
+			wantKind: "quadratic_nested_scan", wantHit: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -3,10 +3,13 @@ package polyast
 import "strings"
 
 type funcSpan struct {
-	name      string
-	startIdx  int
-	headerEnd int
-	endIdx    int
+	name       string
+	startIdx   int
+	headerEnd  int
+	endIdx     int
+	bodyLine   int
+	bodyCol    int
+	isExprBody bool
 }
 
 func maskNestedLines(lines []string, outerStart, outerEnd int, spans []funcSpan) []string {
@@ -92,19 +95,21 @@ func collectWrappedHeaderSpan(cleanLines []string, startIdx, maxJoin int) (strin
 		}
 		b.WriteString(cleanLines[i])
 		parenBalance += strings.Count(cleanLines[i], "(") - strings.Count(cleanLines[i], ")")
-		if parenBalance <= 0 && strings.HasSuffix(strings.TrimSpace(cleanLines[i]), ";") {
+		if parenBalance < 0 {
 			return cleanLines[startIdx], startIdx
 		}
-		if parenBalance <= 0 && hasHeaderTerminator(cleanLines[i], i+1, limit, cleanLines) {
-			return b.String(), i
+		if parenBalance == 0 {
+			if strings.HasSuffix(strings.TrimSpace(cleanLines[i]), ";") {
+				return cleanLines[startIdx], startIdx
+			}
+			if hasSignatureTerminatorAfterParams(b.String()) ||
+				(i+1 < limit && strings.HasPrefix(strings.TrimSpace(cleanLines[i+1]), "{")) {
+				return b.String(), i
+			}
+			if i+1 >= limit || !isLegalPostParamContinuation(cleanLines[i], cleanLines[i+1]) {
+				return cleanLines[startIdx], startIdx
+			}
 		}
 	}
 	return cleanLines[startIdx], startIdx
-}
-
-func hasHeaderTerminator(line string, nextIdx, limit int, cleanLines []string) bool {
-	if strings.Contains(line, "{") || strings.Contains(line, ":") || strings.Contains(line, "=>") {
-		return true
-	}
-	return nextIdx < limit && strings.HasPrefix(strings.TrimSpace(cleanLines[nextIdx]), "{")
 }

@@ -30,7 +30,7 @@ type TaskDAGFilterOpts struct {
 	JSONOut     bool
 }
 
-// ResolveEffectiveProjectFilter executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveEffectiveProjectFilter determines the active project filter string and whether cross-project listing is enabled (@intent task_lifecycle_cli_spec.md).
 func ResolveEffectiveProjectFilter(explicit string, allProjects bool) (string, bool) {
 	if clean := strings.TrimSpace(explicit); clean != "" {
 		return clean, false
@@ -41,7 +41,7 @@ func ResolveEffectiveProjectFilter(explicit string, allProjects bool) (string, b
 	return ResolveActiveTaskProject(""), true
 }
 
-// ApplyTaskListFilters executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// ApplyTaskListFilters narrows task records by status, plane, project, search query, and limit options (@intent task_lifecycle_cli_spec.md).
 func ApplyTaskListFilters(all []task.TaskRecord, opts TaskListFilterOpts) ([]task.TaskRecord, error) {
 	statusSet, err := parseStatusFilterSet(opts.Status)
 	if err != nil {
@@ -88,7 +88,7 @@ func matchesTaskRecordFilters(t task.TaskRecord, pending bool, statusSet map[str
 	return true
 }
 
-// ApplyWavefrontFilters executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// ApplyWavefrontFilters filters ready DAG wavefront candidates by project, plane, and blocked status (@intent task_lifecycle_cli_spec.md).
 func ApplyWavefrontFilters(wf []task.WavefrontCandidate, store task.TaskStore, opts TaskDAGFilterOpts) ([]task.WavefrontCandidate, error) {
 	planeNorm, err := parseOptionalPlaneFilter(opts.Plane)
 	if err != nil {
@@ -197,7 +197,7 @@ func parseOptionalTierFilter(raw string) (string, error) {
 	return clean, nil
 }
 
-// RenderTaskListNextActions executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// RenderTaskListNextActions prints contextual follow-up CLI actions beneath a task list table (@intent task_lifecycle_cli_spec.md).
 func RenderTaskListNextActions(out io.Writer, tasks []task.TaskRecord, totalCount int) {
 	fmt.Fprintf(out, "  %s\n", tui.UiFooterStyle.Render(fmt.Sprintf("Showing %d of %d registered task(s)", len(tasks), totalCount)))
 	actions := []types.ActionAffordance{
@@ -215,7 +215,7 @@ func RenderTaskListNextActions(out io.Writer, tasks []task.TaskRecord, totalCoun
 	tui.RenderNextActions(out, actions)
 }
 
-// RenderWavefrontNextActions executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// RenderWavefrontNextActions prints ready-to-start task commands beneath a DAG wavefront listing (@intent task_lifecycle_cli_spec.md).
 func RenderWavefrontNextActions(out io.Writer, wf []task.WavefrontCandidate) {
 	if len(wf) == 0 {
 		tui.RenderNextActions(out, []types.ActionAffordance{

@@ -102,7 +102,7 @@ func skipMultilineStringSpan(src string, i int, out *strings.Builder) (int, bool
 		return i + 5 + end, true
 	}
 	if src[i] == '`' {
-		end := advanceUntilQuoteClose(src, i, '`')
+		end := advanceUntilTemplateClose(src, i)
 		span := src[i+1:]
 		if end < len(src) {
 			span = src[i+1 : end]

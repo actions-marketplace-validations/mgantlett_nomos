@@ -12,7 +12,7 @@ import (
 
 const PairedTestPrefix = "paired test: "
 
-// ResolvePairedTestStatus executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolvePairedTestStatus locates a paired unit test file for rel and returns a status summary string (@intent nomos_intent_traceability_spec.md).
 func ResolvePairedTestStatus(root, rel string) string {
 	ext := strings.ToLower(filepath.Ext(rel))
 	stem := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))

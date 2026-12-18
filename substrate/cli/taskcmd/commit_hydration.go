@@ -35,7 +35,7 @@ type commitHydrationContext struct {
 	stagedFiles     []string
 }
 
-// BuildCommitHydrationContext executes deterministic commitmsg verification logic (@intent task_lifecycle_cli_spec.md).
+// BuildCommitHydrationContext gathers staged diff paths, task metadata, and commit flags to format a conventional commit (@intent task_lifecycle_cli_spec.md).
 func BuildCommitHydrationContext(taskKey, dir string, opts *CommitCmdOptions) commitHydrationContext {
 	var repoRoot string
 	if dir != "" {

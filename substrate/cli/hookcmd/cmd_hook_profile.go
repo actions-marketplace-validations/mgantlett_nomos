@@ -51,54 +51,32 @@ type hookAdvisoryFlags struct {
 	advisoryProfile string
 }
 
-// resolve normalizes CLI flag values and environment fallbacks into a clamped HookAdvisoryProfile.
 func (f hookAdvisoryFlags) resolve() HookAdvisoryProfile {
 	return resolveHookAdvisoryProfileWithPreset(f.warnPct, f.critPct, f.loopStrikes, f.advisoryStyle, f.advisoryProfile)
 }
 
-// resolveHookAdvisoryProfile computes bounded advisory thresholds from CLI flags
-// and environment variables (NOMOS_BUDGET_WARN_PCT, NOMOS_BUDGET_CRIT_PCT,
-// NOMOS_LOOP_STRIKES, NOMOS_ADVISORY_STYLE, NOMOS_ADVISORY_PROFILE).
 func resolveHookAdvisoryProfile(warnFlag, critFlag, strikesFlag int, styleFlag string) HookAdvisoryProfile {
 	return resolveHookAdvisoryProfileWithPreset(warnFlag, critFlag, strikesFlag, styleFlag, "")
 }
 
 func resolveHookAdvisoryProfileWithPreset(warnFlag, critFlag, strikesFlag int, styleFlag, presetFlag string) HookAdvisoryProfile {
-	isCarbon := resolveAdvisoryPreset(presetFlag, "NOMOS_ADVISORY_PROFILE") == advisoryProfileCarbon
-	strikesFallback := defaultLoopStrikes
-	spiralWarn := readSpiralWarnThreshold
-	spiralCrit := readSpiralCritThreshold
-	if isCarbon {
-		strikesFallback = carbonDefaultLoopStrikes
-		spiralWarn = carbonReadSpiralWarn
-		spiralCrit = carbonReadSpiralCrit
+	strikesFallback, spiralWarn, spiralCrit := defaultLoopStrikes, readSpiralWarnThreshold, readSpiralCritThreshold
+	if resolveAdvisoryPreset(presetFlag, "NOMOS_ADVISORY_PROFILE") == advisoryProfileCarbon {
+		strikesFallback, spiralWarn, spiralCrit = carbonDefaultLoopStrikes, carbonReadSpiralWarn, carbonReadSpiralCrit
 	}
-
-	rawWarn := resolveAdvisoryInt(warnFlag, "NOMOS_BUDGET_WARN_PCT", defaultBudgetWarnPct)
-	warn := clampAdvisoryInt(rawWarn, minBudgetWarnPct, maxBudgetWarnPct)
-
-	critMin := warn + 5
-	if critMin < minBudgetCritFloorPct {
-		critMin = minBudgetCritFloorPct
-	}
-	rawCrit := resolveAdvisoryInt(critFlag, "NOMOS_BUDGET_CRIT_PCT", defaultBudgetCritPct)
-	crit := clampAdvisoryInt(rawCrit, critMin, maxBudgetCritPct)
-
-	rawStrikes := resolveAdvisoryInt(strikesFlag, "NOMOS_LOOP_STRIKES", strikesFallback)
-	strikes := clampAdvisoryInt(rawStrikes, minLoopStrikes, maxLoopStrikesBound)
-
+	warn := min(max(resolveAdvisoryInt(warnFlag, "NOMOS_BUDGET_WARN_PCT", defaultBudgetWarnPct), minBudgetWarnPct), maxBudgetWarnPct)
+	crit := min(max(resolveAdvisoryInt(critFlag, "NOMOS_BUDGET_CRIT_PCT", defaultBudgetCritPct), max(warn+5, minBudgetCritFloorPct)), maxBudgetCritPct)
+	strikes := min(max(resolveAdvisoryInt(strikesFlag, "NOMOS_LOOP_STRIKES", strikesFallback), minLoopStrikes), maxLoopStrikesBound)
 	return HookAdvisoryProfile{
 		WarnPct:        warn,
 		CritPct:        crit,
 		LoopStrikes:    strikes,
 		ReadSpiralWarn: spiralWarn,
 		ReadSpiralCrit: spiralCrit,
-		AdvisoryStyle:  resolveAdvisoryStyle(styleFlag, "NOMOS_ADVISORY_STYLE"),
+		AdvisoryStyle:  ResolveAdvisoryStyle(styleFlag, "NOMOS_ADVISORY_STYLE"),
 	}
 }
 
-// resolveEffectiveContainerSandbox returns true when --container-sandbox is passed
-// or NOMOS_CONTAINER_SANDBOX is set to "1" or "true".
 func resolveEffectiveContainerSandbox(flagVal bool) bool {
 	if flagVal {
 		return true
@@ -118,17 +96,11 @@ func resolveAdvisoryPreset(flagVal, envKey string) string {
 	return "standard"
 }
 
-// resolveAdvisoryInt selects an explicit non-zero flag value, an integer environment
-// fallback, or the statutory default prior to safety clamping.
 func resolveAdvisoryInt(flagVal int, envKey string, fallback int) int {
 	if flagVal != 0 {
 		return flagVal
 	}
-	raw := strings.TrimSpace(os.Getenv(envKey))
-	if raw == "" {
-		return fallback
-	}
-	parsed, err := strconv.Atoi(raw)
+	parsed, err := strconv.Atoi(strings.TrimSpace(os.Getenv(envKey)))
 	if err != nil || parsed == 0 {
 		return fallback
 	}
@@ -138,38 +110,19 @@ func resolveAdvisoryInt(flagVal int, envKey string, fallback int) int {
 // ResolveAdvisoryStyle normalizes the PostToolUse advisory style to "standard" or "terse".
 // @intent task_lifecycle_cli_spec.md
 func ResolveAdvisoryStyle(flagVal, envKey string) string {
-	return resolveAdvisoryStyle(flagVal, envKey)
-}
-
-// resolveAdvisoryStyle normalizes the PostToolUse advisory style to "standard" or "terse".
-func resolveAdvisoryStyle(flagVal, envKey string) string {
 	candidate := strings.ToLower(strings.TrimSpace(flagVal))
 	if candidate == "" {
 		candidate = strings.ToLower(strings.TrimSpace(os.Getenv(envKey)))
 	}
-	if candidate == advisoryStyleTerse {
-		return advisoryStyleTerse
+	if candidate == AdvisoryStyleTerse {
+		return AdvisoryStyleTerse
 	}
 	return advisoryStyleStandard
 }
 
-func clampAdvisoryInt(val, lo, hi int) int {
-	if val < lo {
-		return lo
-	}
-	if val > hi {
-		return hi
-	}
-	return val
-}
-
-// formatBudgetCheckpointAdvisory renders either standard or terse wall-clock budget guidance.
 func formatBudgetCheckpointAdvisory(pct, elapsed, budgetSec int, critical bool, style string) string {
-	rem := budgetSec - elapsed
-	if rem < 0 {
-		rem = 0
-	}
-	if style == advisoryStyleTerse {
+	rem := max(budgetSec-elapsed, 0)
+	if style == AdvisoryStyleTerse {
 		if critical {
 			return fmt.Sprintf("🚨 [Nomos Budget] %d%% (%ds/%ds, %ds left): stop tuning, write deliverables to disk, finalize and run final verification now.", pct, elapsed, budgetSec, rem)
 		}
@@ -187,13 +140,9 @@ func formatBudgetCheckpointAdvisory(pct, elapsed, budgetSec int, critical bool, 
 	)
 }
 
-// formatBudgetFinalDeadlineAdvisory renders a one-shot last-chance flush warning immediately before hard timeout.
 func formatBudgetFinalDeadlineAdvisory(pct, elapsed, budgetSec int, style string) string {
-	rem := budgetSec - elapsed
-	if rem < 0 {
-		rem = 0
-	}
-	if style == advisoryStyleTerse {
+	rem := max(budgetSec-elapsed, 0)
+	if style == AdvisoryStyleTerse {
 		return fmt.Sprintf("🚨 [Nomos Final Deadline] %d%% (%ds/%ds, %ds left): timeout imminent - stop tuning, write deliverables to disk, exit now.", pct, elapsed, budgetSec, rem)
 	}
 	return fmt.Sprintf(
@@ -203,11 +152,8 @@ func formatBudgetFinalDeadlineAdvisory(pct, elapsed, budgetSec int, style string
 }
 
 func formatSlowStepTimeoutAdvisory(stepSec, remainingSec int, style string) string {
-	bound := remainingSec / 2
-	if bound < 15 {
-		bound = 15
-	}
-	if style == advisoryStyleTerse {
+	bound := max(remainingSec/2, 15)
+	if style == AdvisoryStyleTerse {
 		return fmt.Sprintf("⏱️ [Nomos Timeout Guard] Step took %ds (%ds left): wrap heavy commands in 'timeout %ds'.", stepSec, remainingSec, bound)
 	}
 	return fmt.Sprintf(
@@ -217,7 +163,7 @@ func formatSlowStepTimeoutAdvisory(stepSec, remainingSec int, style string) stri
 }
 
 func formatWorktreeChurnAdvisory(unverifiedCalls int, style string) string {
-	if style == advisoryStyleTerse {
+	if style == AdvisoryStyleTerse {
 		return fmt.Sprintf("🧭 [Nomos Churn] %d unverified worktree calls: run 'nomos verify' now.", unverifiedCalls)
 	}
 	return fmt.Sprintf(
@@ -226,9 +172,8 @@ func formatWorktreeChurnAdvisory(unverifiedCalls int, style string) string {
 	)
 }
 
-// formatHostHealthAdvisory renders either standard or compact single-clause host-health guidance.
 func formatHostHealthAdvisory(faultKey, standardMsg, style string) string {
-	if style != advisoryStyleTerse {
+	if style != AdvisoryStyleTerse {
 		return standardMsg
 	}
 	switch faultKey {
@@ -250,7 +195,7 @@ func formatHostHealthAdvisory(faultKey, standardMsg, style string) string {
 }
 
 func formatBedrockPacingAdvisory(relFile string, fanIn, unverified int, style string) string {
-	if style == advisoryStyleTerse {
+	if style == AdvisoryStyleTerse {
 		return fmt.Sprintf("⚖️ [Nomos Bedrock Pacing] %d unverified steps after high-gravity edit (%s, FanIn=%d): run 'nomos verify' now.", unverified, relFile, fanIn)
 	}
 	return fmt.Sprintf("⚖️ [Nomos Bedrock Mass Pacing] %d worktree steps elapsed since mutating high-gravity bedrock file %s (package FanIn=%d): run 'nomos verify' now before cascading further changes across callers.", unverified, relFile, fanIn)

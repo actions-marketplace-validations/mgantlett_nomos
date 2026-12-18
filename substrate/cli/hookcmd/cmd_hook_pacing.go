@@ -47,7 +47,7 @@ func evaluateReadSpiralAdvisoryWithMode(p *shellguard.HookPayload, hermeticDir s
 	tr := loadOrInitScopedSessionTrace(path, traceRoot, traceRoot)
 	if isPacingSourceMutation(p) || (isTrunk && isTrunkTaskTransition(p)) {
 		tr.ConsecutiveReadCalls, tr.WarnedReadSpiral12, tr.WarnedReadSpiral20 = 0, false, false
-		saveHookSessionTrace(path, tr)
+		writeRegularHookJSON(path, tr)
 		return ""
 	}
 	if !isExploratoryReadCall(p) {
@@ -59,7 +59,7 @@ func evaluateReadSpiralAdvisoryWithMode(p *shellguard.HookPayload, hermeticDir s
 	if !isTrunk && hermeticDir == "" && !containerSandbox {
 		msg = joinHookAdvisories(msg, evaluateFirstHotspotReadHint(p, &tr, traceRoot))
 	}
-	saveHookSessionTrace(path, tr)
+	writeRegularHookJSON(path, tr)
 	return msg
 }
 

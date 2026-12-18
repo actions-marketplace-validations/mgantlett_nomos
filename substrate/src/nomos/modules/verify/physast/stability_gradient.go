@@ -30,12 +30,12 @@ type pkgImportGraph struct {
 }
 
 var (
-	relJSImportRe    = regexp.MustCompile(`(?m)(?:from\s+["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["'])`)
-	pyFromImportRe   = regexp.MustCompile(`(?m)^\s*from\s+(\.+[A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_.]*)\s+import\b|^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)`)
-	rustModImportRe  = regexp.MustCompile(`(?m)^\s*(?:pub\s+)?use\s+(?:crate|super)::([A-Za-z0-9_:]+)`)
-	cIncludeQuoteRe  = regexp.MustCompile(`(?m)^\s*#include\s+"([^"]+)"`)
-	rbReqRelRe       = regexp.MustCompile(`(?m)\brequire_relative\s+["']([^"']+)["']`)
-	jvmUseImportRe   = regexp.MustCompile(`(?m)^\s*(?:import|using|use)\s+([A-Za-z0-9_.\\]+)`)
+	relJSImportRe   = regexp.MustCompile(`(?m)(?:from\s+["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["'])`)
+	pyFromImportRe  = regexp.MustCompile(`(?m)^\s*from\s+(\.+[A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_.]*)\s+import\b|^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)`)
+	rustModImportRe = regexp.MustCompile(`(?m)^\s*(?:pub\s+)?use\s+(?:crate|super)::([A-Za-z0-9_:]+)`)
+	cIncludeQuoteRe = regexp.MustCompile(`(?m)^\s*#include\s+"([^"]+)"`)
+	rbReqRelRe      = regexp.MustCompile(`(?m)\brequire_relative\s+["']([^"']+)["']`)
+	jvmUseImportRe  = regexp.MustCompile(`(?m)^\s*(?:import|using|use)\s+([A-Za-z0-9_.\\]+)`)
 )
 
 // ScanCorpusStabilityGradient computes directional package instability across 12 languages and flags bedrock-to-volatile inversions (@intent polyglot_ast_gate_spec.md #StabilityGradientFinding).

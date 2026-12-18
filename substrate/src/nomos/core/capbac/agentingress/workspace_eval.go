@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -148,6 +149,9 @@ func shouldScanUnicodeFile(relSlash string) bool {
 	if IsAgentControlPlaneRelPath(relSlash) || IsInstructionOrRuleRelPath(relSlash) {
 		return true
 	}
+	if isNonControlPlaneVerificationFixture(relSlash) {
+		return false
+	}
 	lower := strings.ToLower(relSlash)
 	if strings.HasSuffix(lower, ".min.js") || strings.HasSuffix(lower, ".bundle.js") || hashedBundleAssetRe.MatchString(relSlash) {
 		return false
@@ -158,6 +162,26 @@ func shouldScanUnicodeFile(relSlash string) bool {
 	default:
 		return false
 	}
+}
+
+func isNonControlPlaneVerificationFixture(relSlash string) bool {
+	lower := strings.ToLower(relSlash)
+	isDocMD := strings.HasSuffix(lower, ".md")
+	for _, seg := range strings.Split(lower, "/") {
+		switch seg {
+		case "tests", "test", "testdata", "__tests__", "fixtures":
+			return true
+		case "doc", "docs":
+			if isDocMD {
+				return true
+			}
+		}
+	}
+	base := path.Base(lower)
+	return strings.HasPrefix(base, "test_") ||
+		strings.Contains(base, "_test.") ||
+		strings.Contains(base, ".test.") ||
+		strings.Contains(base, ".spec.")
 }
 
 func sortFindings(findings []AgentIngressFinding) {

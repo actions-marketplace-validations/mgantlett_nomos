@@ -9,7 +9,7 @@ import (
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/task"
 )
 
-// RenderTaskShowCard executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// RenderTaskShowCard renders a formatted task inspection card including metadata, scope, and acceptance criteria (@intent task_lifecycle_cli_spec.md).
 func RenderTaskShowCard(out io.Writer, rec task.TaskInspectionRecord) {
 	fmt.Fprintf(out, "%s %s\n", RenderBrandTitle("Living Ledger Task Card ·"), StyleTaskKey(rec.Key))
 	fmt.Fprintln(out, KvLine("Title", 12, UiBoldValueStyle.Render(rec.Title)))

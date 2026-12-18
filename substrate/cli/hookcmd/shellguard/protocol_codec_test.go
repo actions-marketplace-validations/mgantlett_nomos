@@ -63,6 +63,10 @@ func assertGeminiCursorAntigravityRoundTrips(t *testing.T) {
 	if !cursor.IsCursorEvent || !cursor.StopHookActive || cursor.ToolName != "bash" || ResolveWorkspaceDir(cursor, "") != "/repo" {
 		t.Fatalf("unexpected cursor payload: %+v", cursor)
 	}
+	rootFallback := ResolveWorkspaceDir(&HookPayload{Cwd: "/"}, "")
+	if rootFallback == "/" || rootFallback == "" {
+		t.Fatalf("expected ResolveWorkspaceDir to fall back from filesystem root '/', got %q", rootFallback)
+	}
 	b.Reset()
 	if err := EncodePreToolDecision(&b, cursor, AskDecision("approve")); err != nil || !strings.Contains(b.String(), `"permission":"ask"`) {
 		t.Fatalf("unexpected cursor pre-tool out: %s (%v)", b.String(), err)

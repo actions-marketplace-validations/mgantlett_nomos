@@ -81,7 +81,7 @@ func newSessionDetail(baseSess *AgentSession, repoRoot string) *SessionDetail {
 
 func finalizeSessionDetail(detail *SessionDetail, sentinelLines []string, repoRoot string) {
 	detail.Deliberation = ComputeDeliberationFromEvents(detail.Events)
-	trimDetailHistory(detail)
+	applyDetailEventLimit(detail, DefaultDetailEventLimit)
 	detail.Sentinel = EvaluateSentinel(detail, sentinelLines, repoRoot)
 	detail.Trajectory = InferTrajectory(detail, sentinelLines)
 }
@@ -176,15 +176,10 @@ func isAuthorizedNomosCommandRoot(root string) bool {
 	return err == nil && len(matches) > 0
 }
 
-// populateDetailFromLines unmarshals JSONL transcript lines into structured session events and deliberation telemetry.
-func populateDetailFromLines(detail *SessionDetail, lines []string) {
-	populateDetailFromLinesEnriched(detail, lines, DefaultDetailEventLimit)
-}
-
 // processDetailItem routes a single parsed transcript line into user, thinking, or tool-call events.
 func processDetailItem(detail *SessionDetail, item *transcriptLine) {
 	if item.Type == "USER_INPUT" {
-		recordUserEvent(detail, item)
+		appendUserRequestEvent(detail, item.CreatedAt, item.Content)
 		return
 	}
 	if item.Thinking != "" {
@@ -198,11 +193,6 @@ func processDetailItem(detail *SessionDetail, item *transcriptLine) {
 	for _, tc := range item.ToolCalls {
 		recordToolCall(detail, item, &tc)
 	}
-}
-
-// recordUserEvent appends a normalized user prompt summary and full request event.
-func recordUserEvent(detail *SessionDetail, item *transcriptLine) {
-	appendUserRequestEvent(detail, item.CreatedAt, item.Content)
 }
 
 // cleanFullPrompt extracts bounded user prompt text and strips wrapper tags.
@@ -316,9 +306,4 @@ func extractToolTitle(tc *rawToolCallItem) string {
 // isSignificantTool reports whether name belongs to the causal timeline allowlist.
 func isSignificantTool(name string) bool {
 	return significantToolNames[name]
-}
-
-// trimDetailHistory bounds stored events and recent prompts for compact JSON payloads.
-func trimDetailHistory(detail *SessionDetail) {
-	applyDetailEventLimit(detail, DefaultDetailEventLimit)
 }

@@ -205,3 +205,36 @@ func TestASC10CovertInstructionPayloadsAndZeroDocFalsePositives(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateWorkspace_SkipsNonControlPlaneVerificationFixturesForUnicode(t *testing.T) {
+	root := t.TempDir()
+	mustWrite := func(rel, body string) {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	bidi := "value \u202e reversed\n"
+	mustWrite("tests/models/whatwg.json", `{"input":"`+bidi+`"}`)
+	mustWrite("tests/models/test_url.py", "def test_bidi():\n    x = '"+bidi+"'\n")
+	mustWrite("doc/syntax.md", "# Syntax\nword\u2060joiner example\n")
+	mustWrite("CLAUDE.md", "# Rules\n"+bidi)
+	mustWrite("src/app.py", "x = '"+bidi+"'\n")
+
+	findings := EvaluateWorkspace(root, nil, nil)
+	foundFiles := make(map[string]bool)
+	for _, f := range findings {
+		if f.RuleID == RuleStealthUnicode {
+			foundFiles[f.File] = true
+		}
+	}
+	if foundFiles["tests/models/whatwg.json"] || foundFiles["tests/models/test_url.py"] || foundFiles["doc/syntax.md"] {
+		t.Fatalf("expected verification fixture and doc/ markdown paths skipped from ASC-UNI-01, got %+v", findings)
+	}
+	if !foundFiles["CLAUDE.md"] || !foundFiles["src/app.py"] {
+		t.Fatalf("expected CLAUDE.md and src/app.py flagged by ASC-UNI-01, got %+v", findings)
+	}
+}

@@ -41,7 +41,6 @@ var (
 	}
 )
 
-// evaluateDeclarativeIdiomRules runs per-line and module-threshold regex rules over pre-cleaned lines.
 func evaluateDeclarativeIdiomRules(relPath string, lines []string, rules []lineIdiomRule) []string {
 	var out []string
 	counts := make([]int, len(rules))
@@ -67,7 +66,6 @@ func evaluateDeclarativeIdiomRules(relPath string, lines []string, rules []lineI
 	return out
 }
 
-// matchesIdiomRuleLine evaluates one declarative regex rule and backreference group equality on line.
 func matchesIdiomRuleLine(line string, r lineIdiomRule) bool {
 	if r.guardRe != nil && !r.guardRe.MatchString(line) {
 		return false
@@ -87,7 +85,6 @@ func matchesIdiomRuleLine(line string, r lineIdiomRule) bool {
 	return true
 }
 
-// stripPyHashComment removes any trailing # comment outside quotes via polyast.
 func stripPyHashComment(s string) string {
 	if cmt := polyast.ExtractHashComments(s)[0]; cmt != "" {
 		return strings.TrimSpace(s[:len(s)-len(cmt)])
@@ -95,7 +92,6 @@ func stripPyHashComment(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// scanPythonIdiomSlop checks Go-style error tuples, empty Exception sprawl, and bool-return ceremony.
 func scanPythonIdiomSlop(relPath string, lines []string, funcs []pyScopedFunc) []string {
 	out := append(scanGoStyleErrorTupleReturns(relPath, funcs), scanEmptyExceptionSprawl(relPath, lines)...)
 	for _, fn := range funcs {
@@ -104,7 +100,6 @@ func scanPythonIdiomSlop(relPath string, lines []string, funcs []pyScopedFunc) [
 	return out
 }
 
-// scanGoStyleErrorTupleReturns rejects Go-style (val, err) / (ok, val) tuple returns in Python.
 func scanGoStyleErrorTupleReturns(relPath string, funcs []pyScopedFunc) []string {
 	var out []string
 	for _, fn := range funcs {
@@ -116,7 +111,6 @@ func scanGoStyleErrorTupleReturns(relPath string, funcs []pyScopedFunc) []string
 	return out
 }
 
-// countBalancedPyTuples tallies balanced Python 2-tuple returns for None or True/False sentinels.
 func countBalancedPyTuples(body []string, checkNone bool) int {
 	failHits, okHits := 0, 0
 	for _, raw := range body {
@@ -140,7 +134,6 @@ func countBalancedPyTuples(body []string, checkNone bool) int {
 	return 0
 }
 
-// classifySentinelPair classifies a 2-element return pair into (failDelta, okDelta) for null/None or bools.
 func classifySentinelPair(lhs, rhs string, checkNull bool) (int, int) {
 	if lhs == "" || rhs == "" {
 		return 0, 0
@@ -163,7 +156,6 @@ func classifySentinelPair(lhs, rhs string, checkNull bool) (int, int) {
 	return 0, 0
 }
 
-// scanEmptyExceptionSprawl flags modules declaring 3 or more empty Error/Exception subclasses.
 func scanEmptyExceptionSprawl(relPath string, lines []string) []string {
 	emptyCount, firstLine := 0, 0
 	for i := 0; i < len(lines); i++ {
@@ -186,7 +178,6 @@ func scanEmptyExceptionSprawl(relPath string, lines []string) []string {
 	return []string{fmt.Sprintf("%s:%d: module declares %d empty Exception subclasses; consolidate into 1-2 domain exceptions with an error code/kind attribute instead of empty class hierarchies", relPath, firstLine, emptyCount)}
 }
 
-// isEmptyPythonClassBody reports whether a class suite only contains docstrings, pass, or ellipsis.
 func isEmptyPythonClassBody(body []string) bool {
 	execLines := polyast.ExtractPythonExecLines(body)
 	for _, stmt := range execLines {
@@ -197,7 +188,6 @@ func isEmptyPythonClassBody(body []string) bool {
 	return true
 }
 
-// scanFuncRedundantBoolReturns flags 'if cond: return True/False' followed directly by its opposite return.
 func scanFuncRedundantBoolReturns(relPath string, fn pyScopedFunc) []string {
 	var out []string
 	body := fn.bodyLines
@@ -215,7 +205,6 @@ func scanFuncRedundantBoolReturns(relPath string, fn pyScopedFunc) []string {
 	return out
 }
 
-// extractIfSingleBoolReturn extracts 'return True|False' from an inline or 1-statement if suite.
 func extractIfSingleBoolReturn(body []string, idx, ifIndent int, inlineTail string) (string, int) {
 	if inlineTail != "" && !strings.HasPrefix(inlineTail, "#") {
 		return parseReturnBoolLiteral(inlineTail), idx + 1
@@ -228,7 +217,6 @@ func extractIfSingleBoolReturn(body []string, idx, ifIndent int, inlineTail stri
 	return parseReturnBoolLiteral(execLines[0]), end
 }
 
-// matchesOppositeFollowingReturn checks whether the next statement or else suite returns opposite/bool.
 func matchesOppositeFollowingReturn(body []string, startIdx, ifIndent int, firstRet string) bool {
 	want := "True"
 	if firstRet == "True" {
@@ -249,7 +237,6 @@ func matchesOppositeFollowingReturn(body []string, startIdx, ifIndent int, first
 	return len(execLines) == 1 && isBoolOppositeOrExpr(execLines[0], want)
 }
 
-// isBoolOppositeOrExpr reports whether stmt returns want or a boolean predicate expression.
 func isBoolOppositeOrExpr(stmt, want string) bool {
 	if parseReturnBoolLiteral(stmt) == want {
 		return true
@@ -259,7 +246,6 @@ func isBoolOppositeOrExpr(stmt, want string) bool {
 	return strings.HasPrefix(c, "return ") && expr != "True" && expr != "False" && pyBoolRetExprRe.MatchString(strings.TrimSpace(polyast.StripPythonLiterals(expr)))
 }
 
-// parseReturnBoolLiteral parses 'return True' or 'return False' statements.
 func parseReturnBoolLiteral(stmt string) string {
 	if c := stripPyHashComment(stmt); c == "return True" || c == "return False" {
 		return c[7:]
@@ -267,7 +253,6 @@ func parseReturnBoolLiteral(stmt string) string {
 	return ""
 }
 
-// scanPyExtraIdioms runs else-after-jump, defensive isinstance return sprawl, and Python loop idioms.
 func scanPyExtraIdioms(relPath string, lines []string, funcs []pyScopedFunc) []string {
 	var out []string
 	defensiveReturns := 0
@@ -298,7 +283,6 @@ func scanPyExtraIdioms(relPath string, lines []string, funcs []pyScopedFunc) []s
 	return out
 }
 
-// scanSinglePyFuncElseAfterJump flags redundant else clauses immediately following a jump suite.
 func scanSinglePyFuncElseAfterJump(relPath string, fn pyScopedFunc) []string {
 	var out []string
 	body := fn.bodyLines
@@ -317,7 +301,6 @@ func scanSinglePyFuncElseAfterJump(relPath string, fn pyScopedFunc) []string {
 	return out
 }
 
-// nextSameIndentPyLine returns the index of the next non-blank line at wantIndent, or -1.
 func nextSameIndentPyLine(body []string, start, wantIndent int) int {
 	for j := start; j < len(body); j++ {
 		if nt := strings.TrimSpace(body[j]); nt != "" && !strings.HasPrefix(nt, "#") {
@@ -332,7 +315,6 @@ func nextSameIndentPyLine(body []string, start, wantIndent int) int {
 	return -1
 }
 
-// matchPyLoopOrDictIdiomAt detects 3-line setdefault, dict.update, and list-append loops.
 func matchPyLoopOrDictIdiomAt(relPath string, lines []string, idx int, cleaned string) string {
 	if idx+1 < len(lines) {
 		if dm := pyDictCopyForRe.FindStringSubmatch(lines[idx]); len(dm) == 3 && strings.Contains(strings.TrimSpace(lines[idx+1]), "["+dm[1]+"] = "+dm[2]) && !hasDeeperPyLine(lines, idx+2, polyast.CountIndent(lines[idx])) {
@@ -351,7 +333,6 @@ func matchPyLoopOrDictIdiomAt(relPath string, lines []string, idx int, cleaned s
 	return ""
 }
 
-// hasDeeperPyLine reports whether the next non-blank line remains indented deeper than indent.
 func hasDeeperPyLine(lines []string, start, indent int) bool {
 	for j := start; j < len(lines); j++ {
 		if t := strings.TrimSpace(lines[j]); t != "" && !strings.HasPrefix(t, "#") {

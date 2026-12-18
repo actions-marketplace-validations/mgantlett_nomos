@@ -321,7 +321,6 @@ func isScratchOrWalkthroughPath(rel string) bool {
 		strings.HasSuffix(base, ".tmp")
 }
 
-// bestMatchingCommittedFile selects a committed file in the same directory as revertedRel when present.
 func bestMatchingCommittedFile(repoRoot, revertedRel string, committedFiles []string) string {
 	targetDir := filepath.ToSlash(filepath.Dir(revertedRel))
 	for _, raw := range committedFiles {

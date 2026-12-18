@@ -127,3 +127,63 @@ func mustWriteGoFixture(t *testing.T, path, content string) {
 		t.Fatalf("write failed: %v", err)
 	}
 }
+
+// @verifies TC-TS-36
+func TestDocstringDensityGate_RejectsBoilerplateAndTopLevelClones(t *testing.T) {
+	g := &DocstringDensityGate{}
+
+	t.Run("RejectsRoboBoilerplateDocstring", func(t *testing.T) {
+		root := t.TempDir()
+		mustWriteGoFixture(t, filepath.Join(root, "substrate", "pkg", "robo.go"), `package pkg
+
+// Compute executes deterministic pkg verification logic.
+func Compute(x int) int { return x + 1 }
+`)
+		res, err := g.Evaluate(&vscope.VerifyContext{RepoRoot: root})
+		if err != nil || res.Passed || !strings.Contains(res.Message, "boilerplate") {
+			t.Fatalf("expected boilerplate docstring failure, got err=%v res=%+v", err, res)
+		}
+	})
+
+	t.Run("RejectsThreeIdenticalTopLevelStems", func(t *testing.T) {
+		root := t.TempDir()
+		mustWriteGoFixture(t, filepath.Join(root, "substrate", "pkg", "cloned.go"), `package pkg
+
+// Alpha performs generic standard repository processing for callers.
+func Alpha() int { return 1 }
+
+// Beta performs generic standard repository processing for callers.
+func Beta() int { return 2 }
+
+// Gamma performs generic standard repository processing for callers.
+func Gamma() int { return 3 }
+`)
+		res, err := g.Evaluate(&vscope.VerifyContext{RepoRoot: root})
+		if err != nil || res.Passed || !strings.Contains(res.Message, "duplicate template docstring") {
+			t.Fatalf("expected duplicate template docstring failure, got err=%v res=%+v", err, res)
+		}
+	})
+
+	t.Run("AllowsInterfaceReceiverMethodsSharingCanonicalDoc", func(t *testing.T) {
+		root := t.TempDir()
+		mustWriteGoFixture(t, filepath.Join(root, "substrate", "pkg", "gates.go"), `package pkg
+
+type GateA struct{}
+type GateB struct{}
+type GateC struct{}
+
+// Name returns the canonical display name for this verification gate.
+func (g *GateA) Name() string { return "A" }
+
+// Name returns the canonical display name for this verification gate.
+func (g *GateB) Name() string { return "B" }
+
+// Name returns the canonical display name for this verification gate.
+func (g *GateC) Name() string { return "C" }
+`)
+		res, err := g.Evaluate(&vscope.VerifyContext{RepoRoot: root})
+		if err != nil || !res.Passed {
+			t.Fatalf("expected receiver interface methods to pass, got err=%v res=%+v", err, res)
+		}
+	})
+}

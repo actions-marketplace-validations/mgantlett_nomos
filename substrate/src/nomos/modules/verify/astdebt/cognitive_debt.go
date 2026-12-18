@@ -161,7 +161,6 @@ func AnalyzeFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*Fil
 	return nil, types.NewNomosError(types.ErrCodeCore, "failed parsing source %s: unsupported format", filePath)
 }
 
-// analyzeGoFileDebt computes function and file cognitive debt across a Go AST file.
 func analyzeGoFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*FileDebtReport, error) {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, filePath, src, parser.ParseComments)
@@ -182,7 +181,6 @@ func analyzeGoFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*F
 	return &FileDebtReport{Path: filePath, TotalLOC: fset.Position(node.End()).Line, DebtScore: totalDebt, Functions: funcDebts}, nil
 }
 
-// analyzePolyglotFileDebt computes function and file cognitive debt across a non-Go source file.
 func analyzePolyglotFileDebt(filePath string, src []byte, maxComp, maxFuncLOC int) (*FileDebtReport, error) {
 	engine, err := polyast.GetDefaultEngine()
 	if err != nil {
@@ -262,7 +260,6 @@ func DetectFocusedCorpusClones(focusSources, baseSources map[string][]byte, minL
 	return append(groups, matchFocusAgainstSiblingShingles(shingleFocus, siblingShingles, buckets)...)
 }
 
-// collectNetNewFocusClones isolates clone hashes introduced or multiplied in focusSources relative to baseSources.
 func collectNetNewFocusClones(focusSources, baseSources map[string][]byte, minLines int) (map[string]bool, map[string]bool, map[string][]cloneBlockCandidate) {
 	totalCount := make(map[string]int)
 	var allCands []cloneBlockCandidate
@@ -289,7 +286,6 @@ func collectNetNewFocusClones(focusSources, baseSources map[string][]byte, minLi
 	return targetHashes, langs, buckets
 }
 
-// countCandidateHashes tallies per-file and optional global clone hash occurrences.
 func countCandidateHashes(cands []cloneBlockCandidate, total map[string]int) map[string]int {
 	counts := make(map[string]int, len(cands))
 	for _, c := range cands {

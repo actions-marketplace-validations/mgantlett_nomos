@@ -134,7 +134,7 @@ func evaluateTracedStopHook(p *shellguard.HookPayload, hermeticDir string, conta
 	}
 	tr.StopBlockStrikes++
 	if path := resolveTraceStateFilePath(traceKey); path != "" {
-		saveHookSessionTrace(path, *tr)
+		writeRegularHookJSON(path, *tr)
 	}
 	if !needsVerify && needsBehavior {
 		return recordAndReturnStopBlock(wsRoot, branchLabel, containerSandbox,
@@ -151,7 +151,7 @@ func evaluateUnconfiguredContainerStop(wsRoot, traceKey string, tr *HookSessionT
 	}
 	tr.StopBlockStrikes++
 	if path := resolveTraceStateFilePath(traceKey); path != "" {
-		saveHookSessionTrace(path, *tr)
+		writeRegularHookJSON(path, *tr)
 	}
 	return shellguard.HookDecision{
 		Decision: hookDecisionBlock,

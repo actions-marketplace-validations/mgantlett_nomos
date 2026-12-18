@@ -23,8 +23,8 @@ const (
 var embeddedCatalogFS embed.FS
 
 type catalogEntry struct {
-	text   string
-	plurals map[string]string
+	text     string
+	plurals  map[string]string
 	isPlural bool
 }
 

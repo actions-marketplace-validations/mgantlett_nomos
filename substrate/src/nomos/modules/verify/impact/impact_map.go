@@ -97,7 +97,7 @@ func ComputeWorkspaceImpact(worktreeDir string, modifiedFiles []string) []string
 	return summaries
 }
 
-// IsTestSourceFile executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsTestSourceFile reports whether a workspace-relative path follows Go or polyglot test file naming conventions (@intent nomos_intent_traceability_spec.md).
 func IsTestSourceFile(rel string) bool {
 	if hasTestDirSegment(rel) {
 		return true
@@ -196,7 +196,7 @@ func buildGoReverseIndexIfNeeded(worktreeDir string, modifiedFiles []string) map
 	return BuildGoReverseImportIndex(worktreeDir)
 }
 
-// BuildGoReverseImportIndex executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// BuildGoReverseImportIndex maps each Go package import path under root to the directories that import it (@intent nomos_intent_traceability_spec.md).
 func BuildGoReverseImportIndex(root string) map[string][]string {
 	if gitIdx, ok := tryGitParallelGoReverseIndex(root); ok {
 		return gitIdx
@@ -263,7 +263,7 @@ func lookupGoReverseImporters(pkgDir string, goReverse map[string][]string) []st
 	return LookupGoReverseImporterDirs("", pkgDir, goReverse)
 }
 
-// LookupGoReverseImporterDirs executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// LookupGoReverseImporterDirs returns sorted workspace-relative directories that directly import pkgDir (@intent nomos_intent_traceability_spec.md).
 func LookupGoReverseImporterDirs(root, pkgDir string, goReverse map[string][]string) []string {
 	exactImport := resolveExactGoImportPath(root, pkgDir)
 	seen := make(map[string]bool)
@@ -360,7 +360,7 @@ func readGoModModulePath(goModPath string) string {
 	return ""
 }
 
-// LimitSlice executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// LimitSlice returns at most max elements from items without mutating the original backing array (@intent nomos_intent_traceability_spec.md).
 func LimitSlice(items []string, max int) []string {
 	if len(items) <= max {
 		return items

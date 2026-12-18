@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
@@ -76,7 +77,7 @@ func evaluateFirstEditImpactAdvisory(p *shellguard.HookPayload, hermeticDir stri
 	tr := loadOrInitScopedSessionTrace(tracePath, wtRoot, wtRoot)
 	relFiles, dirty := collectUnseenImpactedFiles(p, &tr, canonWt, baseCwd)
 	if dirty {
-		saveHookSessionTrace(tracePath, tr)
+		writeRegularHookJSON(tracePath, tr)
 	}
 	var lines []string
 	for _, rel := range relFiles {
@@ -108,7 +109,7 @@ func resolveFeatureBranchTraceScope(p *shellguard.HookPayload, hermeticDir strin
 		return "", ""
 	}
 	branch := resolveCurrentGitBranchFast(wt)
-	if branch == "" || branch == "main" || branch == "master" || branch == "HEAD" {
+	if branch == "" || branch == "main" || branch == "master" || branch == gitHeadRef {
 		return "", ""
 	}
 	return wt, wt + "@" + branch
@@ -124,7 +125,7 @@ func collectUnseenImpactedFiles(p *shellguard.HookPayload, tr *HookSessionTrace,
 	for _, raw := range targets {
 		resolved := shellguard.NormalizeCanonicalPath(raw, baseCwd)
 		rel, ok := strings.CutPrefix(resolved, canonWt+"/")
-		if !ok || isIgnoredPitfallScopeFile(rel) || containsTraceItem(tr.ImpactedFiles, rel) {
+		if !ok || isIgnoredPitfallScopeFile(rel) || slices.Contains(tr.ImpactedFiles, rel) {
 			continue
 		}
 		tr.ImpactedFiles = appendUniqueBounded(tr.ImpactedFiles, rel, 64)
@@ -220,10 +221,10 @@ func countMonorepoSeamReads(tr *HookSessionTrace) int {
 }
 
 func isLargeMonorepoWorkspace(canonWt string, tr *HookSessionTrace) bool {
-	if containsTraceItem(tr.ImpactedFiles, monoScaleYesToken) {
+	if slices.Contains(tr.ImpactedFiles, monoScaleYesToken) {
 		return true
 	}
-	if containsTraceItem(tr.ImpactedFiles, monoScaleNoToken) {
+	if slices.Contains(tr.ImpactedFiles, monoScaleNoToken) {
 		return false
 	}
 	out, err := workspace.SafeGitCommand(canonWt, "ls-files", "-z", "--cached").Output()
@@ -278,7 +279,7 @@ func resolveUnseenHotspotReadTarget(p *shellguard.HookPayload, tr *HookSessionTr
 	canonWt := shellguard.NormalizeCanonicalPath(wtRoot, "/")
 	resolved := shellguard.NormalizeCanonicalPath(p.TargetFile, shellguard.ResolveWorkspaceDir(p, ""))
 	rel, ok := strings.CutPrefix(resolved, canonWt+"/")
-	if !ok || isIgnoredPitfallScopeFile(rel) || containsTraceItem(tr.ImpactedFiles, rel) {
+	if !ok || isIgnoredPitfallScopeFile(rel) || slices.Contains(tr.ImpactedFiles, rel) {
 		return "", "", "", false
 	}
 	return resolved, rel, canonWt, true

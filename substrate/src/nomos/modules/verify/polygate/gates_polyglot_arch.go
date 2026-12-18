@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -102,12 +103,9 @@ func extractPyLineImports(line string) []string {
 
 func matchesProhibitedBoundarySpec(spec string, prohibited []string) bool {
 	clean := strings.TrimPrefix(strings.TrimSpace(spec), "./")
-	for _, p := range prohibited {
-		if spec == p || clean == p || strings.HasPrefix(spec, p+"/") || strings.HasPrefix(clean, p+"/") || strings.HasPrefix(spec, p+".") || strings.HasPrefix(spec, p+"::") {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(prohibited, func(p string) bool {
+		return spec == p || clean == p || strings.HasPrefix(spec, p+"/") || strings.HasPrefix(clean, p+"/") || strings.HasPrefix(spec, p+".") || strings.HasPrefix(spec, p+"::")
+	})
 }
 
 // FindUnimportedPolyglotModules returns unreferenced internal polyglot module paths under root.

@@ -222,7 +222,15 @@ func scaffoldSingleAgentHooks(dir, agent string) error {
 	}
 	for _, sp := range JSONAgentProviders() {
 		if sp.ID == agent {
-			return WriteMergedJSONManifest(sp.ResolvePath(false, dir), sp.Template())
+			if err := WriteMergedJSONManifest(sp.ResolvePath(false, dir), sp.Template()); err != nil {
+				return err
+			}
+			if sp.ID == AgentVSCode {
+				if tErr := ensureCopilotTrustedFolder(dir); tErr != nil {
+					// best-effort Copilot CLI trustedFolders registration
+				}
+			}
+			return nil
 		}
 	}
 	return nil

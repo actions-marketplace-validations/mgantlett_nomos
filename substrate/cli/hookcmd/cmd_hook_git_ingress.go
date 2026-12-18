@@ -21,31 +21,21 @@ import (
 func newHookGitIngressCmd() *cobra.Command {
 	var targetDir, eventName, prevRef, nextRef string
 	cmd := &cobra.Command{
-		Use:   "git-ingress",
-		Short: "Scan incoming post-merge or post-checkout diffs for Law 7 agent supply-chain hazards",
-		Long: `Evaluate incoming Git merge or branch checkout diffs for unpinned 8-agent auto-exec hooks,
-folderOpen tasks, auth/base-URL overrides, Git/CI traps, and stealth Unicode payloads.
-Defaults to warn mode with ShieldCategorySecurityAirlock telemetry and TaintUntrustedExternal,
-or relocates unpinned auto-exec manifests into .tmp/nomos-quarantine/ under git_ingress_mode: quarantine.`,
-		Example: `  nomos hook git-ingress --event post-merge --dir .
-  nomos hook git-ingress --event post-checkout --prev HEAD~1 --next HEAD --dir .`,
+		Use:     "git-ingress",
+		Short:   "Scan incoming post-merge or post-checkout diffs for Law 7 agent supply-chain hazards",
+		Long:    "Evaluate incoming Git merge or checkout diffs for unpinned agent auto-exec hooks, folderOpen tasks, auth overrides, Git/CI traps, and stealth Unicode.",
+		Example: "  nomos hook git-ingress --event post-merge --dir .",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir := strings.TrimSpace(targetDir)
-			if dir == "" {
-				cwd, err := os.Getwd()
-				if err != nil {
-					return nil
-				}
-				dir = cwd
+			if dir, ok := resolveDirOrCwd(targetDir); ok {
+				EvaluateGitIngress(dir, eventName, prevRef, nextRef, cmd.ErrOrStderr())
 			}
-			EvaluateGitIngress(dir, eventName, prevRef, nextRef, cmd.ErrOrStderr())
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&targetDir, "dir", "", "Target repository root (defaults to current directory)")
 	cmd.Flags().StringVar(&eventName, "event", "post-merge", "Git hook event (post-merge or post-checkout)")
 	cmd.Flags().StringVar(&prevRef, "prev", "", "Previous Git revision OID or ref")
-	cmd.Flags().StringVar(&nextRef, "next", "HEAD", "Target Git revision OID or ref")
+	cmd.Flags().StringVar(&nextRef, "next", gitHeadRef, "Target Git revision OID or ref")
 	return cmd
 }
 
@@ -65,7 +55,7 @@ func EvaluateGitIngress(
 	}
 	effNext := strings.TrimSpace(nextRef)
 	if effNext == "" {
-		effNext = "HEAD"
+		effNext = gitHeadRef
 	}
 	findings := evaluateDiffScopedIngress(repoRoot, effPrev, effNext, explicitPins, baselinePins)
 	if len(findings) == 0 {
@@ -85,7 +75,7 @@ func EvaluateGitIngress(
 // EvaluateSessionStartIngressPreflight audits workspace manifests at session boot, applies TaintUntrustedExternal on hazards, and returns an alert banner.
 // @intent nomos_hermetic_worktree_spec.md #AgentIngressFinding
 func EvaluateSessionStartIngressPreflight(hookRoot string) string {
-	if strings.TrimSpace(hookRoot) == "" {
+	if isFilesystemRootPath(hookRoot) {
 		return ""
 	}
 	_, explicitPins, baselinePins := resolveIngressConfigAndPins(hookRoot)

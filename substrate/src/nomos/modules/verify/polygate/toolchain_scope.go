@@ -31,7 +31,7 @@ func resolveRatchetedCoverageFloor(ctx *vscope.VerifyContext, root string, confi
 	return configured
 }
 
-// ResolveEffectiveCoverageThreshold executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveEffectiveCoverageThreshold computes the active minimum statement coverage accounting for brownfield ratchet baselines (@intent nomos_intent_traceability_spec.md).
 func ResolveEffectiveCoverageThreshold(ctx *vscope.VerifyContext, root, targetDir string, configured, curAvg float64) float64 {
 	return resolveRatchetedCoverageFloor(ctx, root, configured, curAvg, func() (float64, bool) {
 		if ctx == nil || ctx.RepoRoot == "" || ctx.RepoRoot == root {
@@ -84,7 +84,7 @@ func ResolveSubstrateTargetDirs(ctx *vscope.VerifyContext, root string) ([]strin
 	return nil, false
 }
 
-// ResolveGoTestPackages executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveGoTestPackages determines the scoped or full list of Go package patterns to test under targetDir (@intent nomos_intent_traceability_spec.md).
 func ResolveGoTestPackages(ctx *vscope.VerifyContext, root, targetDir string) []string {
 	if modPkgs := resolveModifiedGoPackages(ctx, root, targetDir); len(modPkgs) > 0 {
 		return modPkgs
@@ -209,7 +209,7 @@ func addRelativeGoPkgSpec(targetDir, absPkg string, pkgSet map[string]struct{}) 
 	}
 }
 
-// ExpandModifiedGoCallerPackages executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ExpandModifiedGoCallerPackages adds direct reverse-importer Go packages for modified files into pkgSet (@intent nomos_intent_traceability_spec.md).
 func ExpandModifiedGoCallerPackages(root, targetDir string, modified []string, pkgSet map[string]struct{}) {
 	goReverse := impact.BuildGoReverseImportIndex(root)
 	if len(goReverse) == 0 {
@@ -268,7 +268,7 @@ func collectTargetFilesByExt(ctx *vscope.VerifyContext, root, ext string) []stri
 	return files
 }
 
-// ResolvePythonBinary executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolvePythonBinary finds the preferred Python or pytest executable from project virtualenvs or PATH (@intent nomos_intent_traceability_spec.md).
 func ResolvePythonBinary(root, name string) (string, error) {
 	for _, venvDir := range []string{".venv", "venv"} {
 		if cand := filepath.Join(root, venvDir, "bin", name); vscope.FileExists(cand) {
@@ -300,12 +300,12 @@ func isPythonTestFilename(name string) bool {
 	return (strings.HasPrefix(name, astdebt.PrefixPyTest) && strings.HasSuffix(name, astdebt.ExtPy)) || strings.HasSuffix(name, astdebt.SuffixPyTest)
 }
 
-// HasPythonTests executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// HasPythonTests reports whether root contains discoverable Python test files (@intent nomos_intent_traceability_spec.md).
 func HasPythonTests(root string) bool {
 	return len(DiscoverPythonScratchTestDirs(root)) > 0 || dirHasPythonTests(root)
 }
 
-// ResolveScopedPytestTargets executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveScopedPytestTargets maps modified Python files to impacted pytest targets when diff-scoped testing applies (@intent nomos_intent_traceability_spec.md).
 func ResolveScopedPytestTargets(ctx *vscope.VerifyContext, root string) ([]string, bool) {
 	scratch := DiscoverPythonScratchTestDirs(root)
 	if !vscope.IsBrownfieldRatchetActive(ctx) || !vscope.IsWorktreeContext(ctx, root) {

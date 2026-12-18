@@ -72,7 +72,6 @@ func ExtractBalancedParenSpan(text string, openParen int) (string, int, bool) {
 	return "", -1, false
 }
 
-// stepParenDepth updates parenthesis nesting depth for '(' and ')'.
 func stepParenDepth(depth int, ch byte) int {
 	if ch == '(' {
 		return depth + 1
@@ -114,7 +113,6 @@ func SplitTopLevelComma(s string) []string {
 	return append(parts, s[start:])
 }
 
-// stepNestedCommaDepth tracks (), <>, [], and {} nesting across generic/tuple items.
 func stepNestedCommaDepth(depth int, ch, prev byte) int {
 	switch ch {
 	case '(', '<', '[', '{':
@@ -140,7 +138,6 @@ func ExtractHashComments(text string) []string {
 	return out
 }
 
-// scanHashLineComment scans one Python/Ruby line for a trailing # comment while tracking triple-quote spans.
 func scanHashLineComment(line, docDelim string) (string, string) {
 	quote, escaped := byte(0), false
 	for i := 0; i < len(line); i++ {
@@ -183,7 +180,6 @@ func ExtractSlashComments(text string) []string {
 	return out
 }
 
-// scanSlashLineComment extracts comment text on rawLine while tracking /*...*/ block comment state.
 func scanSlashLineComment(rawLine string, inBlock bool) (string, bool) {
 	var buf strings.Builder
 	quote, escaped := byte(0), false
@@ -217,7 +213,6 @@ func scanSlashLineComment(rawLine string, inBlock bool) (string, bool) {
 	return buf.String(), inBlock
 }
 
-// skipRegexLiteralSpan skips a JS/TS /.../flags regex literal when preceded by an operator or keyword.
 func skipRegexLiteralSpan(src string, i int, prevCleaned string) (int, bool) {
 	if i+1 >= len(src) || src[i] != '/' || src[i+1] == '/' || src[i+1] == '*' || !canPrecedeRegexLiteral(prevCleaned) {
 		return i, false
@@ -233,7 +228,6 @@ func skipRegexLiteralSpan(src string, i int, prevCleaned string) (int, bool) {
 	return end - 1, true
 }
 
-// findRegexLiteralClose finds the unescaped closing '/' outside [...] character classes on the same line.
 func findRegexLiteralClose(src string, start int) int {
 	inCharClass := false
 	for j := start; j < len(src); j++ {
@@ -254,7 +248,6 @@ func findRegexLiteralClose(src string, start int) int {
 	return -1
 }
 
-// canPrecedeRegexLiteral checks whether preceding stripped tokens allow a '/' regex start rather than division.
 func canPrecedeRegexLiteral(prev string) bool {
 	trimmed := strings.TrimRight(prev, " \t\r\n")
 	if len(trimmed) == 0 || strings.IndexByte("(,=:[!&|?{};+-*%~^<>", trimmed[len(trimmed)-1]) >= 0 {
@@ -268,12 +261,10 @@ func canPrecedeRegexLiteral(prev string) bool {
 	return false
 }
 
-// isRegexFlagByte reports whether b is an ASCII letter valid in regex flags.
 func isRegexFlagByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
-// isIdentContByte reports whether b can continue an identifier token.
 func isIdentContByte(b byte) bool {
 	return isRegexFlagByte(b) || (b >= '0' && b <= '9') || b == '_' || b == '$'
 }

@@ -253,7 +253,7 @@ func canCallerImportTargetExt(callerExt, targetExt string) bool {
 	return (callerExt == astdebt.ExtRB || callerExt == astdebt.ExtRake) && (targetExt == astdebt.ExtRB || targetExt == astdebt.ExtRake)
 }
 
-// IsCFamilyExt executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsCFamilyExt reports whether a file extension belongs to C or C++ source and header files (@intent nomos_intent_traceability_spec.md).
 func IsCFamilyExt(ext string) bool {
 	switch ext {
 	case astdebt.ExtC, astdebt.ExtH, astdebt.ExtCPP, astdebt.ExtCC, astdebt.ExtCXX, astdebt.ExtHPP:
@@ -263,7 +263,7 @@ func IsCFamilyExt(ext string) bool {
 	}
 }
 
-// IsJVMFamilyExt executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsJVMFamilyExt reports whether a file extension belongs to Java or Kotlin source files (@intent nomos_intent_traceability_spec.md).
 func IsJVMFamilyExt(ext string) bool {
 	return ext == astdebt.ExtJava || ext == astdebt.ExtKT || ext == astdebt.ExtKTS
 }
@@ -357,7 +357,7 @@ func isIdentWordByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }
 
-// HasInlineRustTestModule executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// HasInlineRustTestModule reports whether a Rust source file embeds an inline #[cfg(test)] module (@intent nomos_intent_traceability_spec.md).
 func HasInlineRustTestModule(absPath string) bool {
 	data, err := os.ReadFile(absPath)
 	if err != nil {
@@ -366,17 +366,17 @@ func HasInlineRustTestModule(absPath string) bool {
 	return strings.Contains(string(data), "#[cfg(test)]") || strings.Contains(string(data), "#[test]")
 }
 
-// IsSkippableSecurityDir executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsSkippableSecurityDir reports whether a directory name should be skipped during workspace secret scanning (@intent nomos_intent_traceability_spec.md).
 func IsSkippableSecurityDir(name string) bool {
 	return name != "build" && workspace.IsIgnoredScanDir(name)
 }
 
-// IsSkippedObligationDir executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsSkippedObligationDir reports whether a directory name is excluded from verification obligation discovery (@intent nomos_intent_traceability_spec.md).
 func IsSkippedObligationDir(name string) bool {
 	return name == "intent" || workspace.IsIgnoredScanDir(name)
 }
 
-// IsVerificationSuiteFile executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// IsVerificationSuiteFile reports whether a filename matches a Go or polyglot automated test suite file (@intent nomos_intent_traceability_spec.md).
 func IsVerificationSuiteFile(name string) bool {
 	lower := strings.ToLower(name)
 	if workspace.IsTestFileName(lower) || strings.HasPrefix(lower, "spec_") {

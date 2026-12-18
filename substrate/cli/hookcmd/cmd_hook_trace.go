@@ -13,11 +13,11 @@ import (
 
 // HookSessionTrace summarizes verified tool and shell activity inside an active task worktree.
 type HookSessionTrace struct {
-	WorktreeRoot         string            `json:"worktree_root"`
-	ToolCallsCount       int               `json:"tool_calls_count"`
-	ShellCommandsCount   int               `json:"shell_commands_count"`
-	TestCommandsCount    int               `json:"test_commands_count"`
-	DeniedInterceptions  int               `json:"denied_interceptions"`
+	WorktreeRoot           string            `json:"worktree_root"`
+	ToolCallsCount         int               `json:"tool_calls_count"`
+	ShellCommandsCount     int               `json:"shell_commands_count"`
+	TestCommandsCount      int               `json:"test_commands_count"`
+	DeniedInterceptions    int               `json:"denied_interceptions"`
 	UnverifiedCalls        int               `json:"unverified_calls,omitempty"`
 	BedrockUnverifiedCalls int               `json:"bedrock_unverified_calls,omitempty"`
 	LastBedrockFile        string            `json:"last_bedrock_file,omitempty"`
@@ -27,16 +27,16 @@ type HookSessionTrace struct {
 	DirtyBehavioralEdits   bool              `json:"dirty_behavioral_edits,omitempty"`
 	WarnedBedrock15        bool              `json:"warned_bedrock_15,omitempty"`
 	WarnedChurn75          bool              `json:"warned_churn_75,omitempty"`
-	WarnedChurn150       bool              `json:"warned_churn_150,omitempty"`
-	WarnedReadSpiral12   bool              `json:"warned_read_spiral_12,omitempty"`
-	WarnedReadSpiral20   bool              `json:"warned_read_spiral_20,omitempty"`
-	MutatedFiles         []string          `json:"mutated_files,omitempty"`
-	RecalledPitfallDirs  []string          `json:"recalled_pitfall_dirs,omitempty"`
-	ImpactedFiles        []string          `json:"impacted_files,omitempty"`
-	ObservedDigests      map[string]string `json:"observed_digests,omitempty"`
-	PendingShellRadar    []string          `json:"pending_shell_radar,omitempty"`
-	StopBlockStrikes     int               `json:"stop_block_strikes,omitempty"`
-	DeflectionRecorded   bool              `json:"deflection_recorded,omitempty"`
+	WarnedChurn150         bool              `json:"warned_churn_150,omitempty"`
+	WarnedReadSpiral12     bool              `json:"warned_read_spiral_12,omitempty"`
+	WarnedReadSpiral20     bool              `json:"warned_read_spiral_20,omitempty"`
+	MutatedFiles           []string          `json:"mutated_files,omitempty"`
+	RecalledPitfallDirs    []string          `json:"recalled_pitfall_dirs,omitempty"`
+	ImpactedFiles          []string          `json:"impacted_files,omitempty"`
+	ObservedDigests        map[string]string `json:"observed_digests,omitempty"`
+	PendingShellRadar      []string          `json:"pending_shell_radar,omitempty"`
+	StopBlockStrikes       int               `json:"stop_block_strikes,omitempty"`
+	DeflectionRecorded     bool              `json:"deflection_recorded,omitempty"`
 }
 
 var standaloneVerifyCmdRe = regexp.MustCompile(`(?i)^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S+/)?nomos\s+(?:verify|task\s+review|task\s+sync)(?:\s|$)`)
@@ -60,7 +60,7 @@ func recordPreToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir st
 	tr := loadOrInitScopedSessionTrace(path, traceKey, wsRoot)
 	if denied {
 		tr.DeniedInterceptions++
-		saveHookSessionTrace(path, tr)
+		writeRegularHookJSON(path, tr)
 		return
 	}
 	tr.ToolCallsCount++
@@ -68,7 +68,7 @@ func recordPreToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir st
 		resetWorktreeChurnCounters(&tr)
 	}
 	recordTracePayloadDetailsWithKey(&tr, p, traceKey, wsRoot)
-	saveHookSessionTrace(path, tr)
+	writeRegularHookJSON(path, tr)
 }
 
 func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style string) string {
@@ -92,11 +92,11 @@ func evaluateWorktreeChurnAdvisory(p *shellguard.HookPayload, hermeticDir, style
 			clearBehavioralIfTested(wsRoot, &tr)
 			refreshTraceObservedDigests(wsRoot, &tr)
 		}
-		saveHookSessionTrace(path, tr)
+		writeRegularHookJSON(path, tr)
 		return ""
 	}
 	msg := stepWorktreeChurnAndBedrock(&tr, style)
-	saveHookSessionTrace(path, tr)
+	writeRegularHookJSON(path, tr)
 	return msg
 }
 
@@ -145,7 +145,7 @@ func MarkWorktreeVerificationPassed(worktreeDir string) {
 	if path == "" || wsRoot == "" {
 		return
 	}
-	tr := loadHookSessionTrace(traceKey)
+	tr := LoadHookSessionTrace(traceKey)
 	if tr == nil {
 		return
 	}
@@ -153,7 +153,7 @@ func MarkWorktreeVerificationPassed(worktreeDir string) {
 	resetWorktreeChurnCounters(tr)
 	clearBehavioralIfTested(wsRoot, tr)
 	refreshTraceObservedDigests(wsRoot, tr)
-	saveHookSessionTrace(path, *tr)
+	writeRegularHookJSON(path, *tr)
 }
 
 func clearBehavioralIfTested(wsRoot string, tr *HookSessionTrace) {
@@ -172,7 +172,7 @@ func MarkWorktreeVerificationFailed(worktreeDir string) {
 	}
 	tr := loadOrInitScopedSessionTrace(path, wsRoot, wsRoot)
 	tr.DirtyUnverifiedEdits = true
-	saveHookSessionTrace(path, tr)
+	writeRegularHookJSON(path, tr)
 }
 
 func resetWorktreeChurnCounters(tr *HookSessionTrace) {
@@ -218,7 +218,7 @@ func recordPostToolSessionTraceWithMode(p *shellguard.HookPayload, hermeticDir s
 	}
 	recordTracePayloadDetailsWithKey(&tr, p, traceKey, wsRoot)
 	updatePostToolShellTrace(&tr, p, traceKey, wsRoot)
-	saveHookSessionTrace(path, tr)
+	writeRegularHookJSON(path, tr)
 }
 
 func updatePostToolShellTrace(tr *HookSessionTrace, p *shellguard.HookPayload, traceKey, wsRoot string) {
@@ -351,10 +351,6 @@ func loadOrInitScopedSessionTrace(path, traceKey, wtRoot string) HookSessionTrac
 // LoadHookSessionTrace loads persisted hook trace state for wtPath when present.
 // @intent task_lifecycle_cli_spec.md
 func LoadHookSessionTrace(wtPath string) *HookSessionTrace {
-	return loadHookSessionTrace(wtPath)
-}
-
-func loadHookSessionTrace(wtPath string) *HookSessionTrace {
 	if strings.TrimSpace(wtPath) == "" {
 		return nil
 	}
@@ -363,10 +359,6 @@ func loadHookSessionTrace(wtPath string) *HookSessionTrace {
 		return nil
 	}
 	return &tr
-}
-
-func saveHookSessionTrace(path string, tr HookSessionTrace) {
-	writeRegularHookJSON(path, tr)
 }
 
 // ClearHookSessionTrace removes transient worktree hook trace state after 2PC release or abort.

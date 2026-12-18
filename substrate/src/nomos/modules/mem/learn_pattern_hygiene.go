@@ -45,7 +45,6 @@ func SweepStaleRepoMemories(store *Store, repoRoot, repoID string, now time.Time
 	return dismissed, rep
 }
 
-// retireOverflowZeroRecallPatterns supersedes >30d zero-recall directory patterns beyond the newest 3 per scope.
 func retireOverflowZeroRecallPatterns(store *Store, all []*Memory, normRepo string, now time.Time) {
 	buckets := groupZeroRecallPatternsByScope(all, normRepo)
 	cutoff := now.Add(-staleZeroRecallPatternMaxAge)
@@ -69,7 +68,6 @@ func appendExpiredOverflowIDs(dst []int, list []*Memory, cutoff time.Time) []int
 	return dst
 }
 
-// groupZeroRecallPatternsByScope buckets active unaccessed non-habit directory patterns by normalized scope.
 func groupZeroRecallPatternsByScope(all []*Memory, normRepo string) map[string][]*Memory {
 	buckets := make(map[string][]*Memory)
 	for _, m := range all {
@@ -168,7 +166,6 @@ func isStaleRepoPitfallScopeForRoots(roots []string, m *Memory) bool {
 	return isStaleAcrossRoots(roots, func(root string) bool { return isStaleRepoPitfallScope(root, m) })
 }
 
-// resolveLiveRecallRoots returns authoritative repository and active worktree directories to check during read-time recall.
 func resolveLiveRecallRoots(repoRoot, taskKey string) []string {
 	if !isAuthoritativeRepoRoot(repoRoot) {
 		return nil

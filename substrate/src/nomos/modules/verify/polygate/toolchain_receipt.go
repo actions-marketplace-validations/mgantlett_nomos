@@ -31,7 +31,7 @@ func ComputeWorkspaceSnapshotDigest(ctx *vscope.VerifyContext, root, targetDir s
 	return ComputeWorkspaceSnapshotDigestWithPackages(ctx, root, targetDir, nil)
 }
 
-// ComputeWorkspaceSnapshotDigestWithPackages executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ComputeWorkspaceSnapshotDigestWithPackages hashes relevant source files and package list to key toolchain receipt caching (@intent nomos_intent_traceability_spec.md).
 func ComputeWorkspaceSnapshotDigestWithPackages(ctx *vscope.VerifyContext, root, targetDir string, pkgs []string) string {
 	gitDir := resolveSnapshotGitDir(ctx, root)
 	if gitDir == "" {

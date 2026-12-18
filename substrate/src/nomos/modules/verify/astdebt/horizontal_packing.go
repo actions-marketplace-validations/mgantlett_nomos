@@ -1,8 +1,10 @@
 package astdebt
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"path/filepath"
@@ -123,7 +125,7 @@ func (s *goPackingScanner) emit(line int, kind, remedy string) {
 
 func scanGoHorizontalPacking(relPath string, src []byte) []HorizontalPackingFinding {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, relPath, src, 0)
+	file, err := parser.ParseFile(fset, relPath, src, parser.ParseComments)
 	if err != nil {
 		return nil
 	}
@@ -133,6 +135,8 @@ func scanGoHorizontalPacking(relPath string, src []byte) []HorizontalPackingFind
 		lines:            strings.Split(string(src), "\n"),
 		oneLineFuncLines: make(map[int]bool),
 	}
+	s.checkTopLevelDeclSpacing(file)
+	s.checkGofmtDrift(src)
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.TypeSpec:
@@ -231,4 +235,58 @@ func (s *goPackingScanner) checkAdjacentStmts(stmts []ast.Stmt) {
 			s.emit(curLine, "multi_stmt_line", "split semicolon-packed statements onto separate lines")
 		}
 	}
+}
+
+func (s *goPackingScanner) checkTopLevelDeclSpacing(file *ast.File) {
+	prevEnd := 0
+	prevMultiLineFunc := false
+	for _, decl := range file.Decls {
+		startLine := s.declFirstLine(decl)
+		endLine := s.fset.Position(decl.End()).Line
+		if prevMultiLineFunc && startLine <= prevEnd+1 {
+			s.emit(startLine, "squished_top_level_decl", "insert a blank line between top-level declarations")
+		}
+		fn, isFunc := decl.(*ast.FuncDecl)
+		prevMultiLineFunc = isFunc && fn.Body != nil && endLine > s.fset.Position(fn.Pos()).Line
+		prevEnd = endLine
+	}
+}
+
+func (s *goPackingScanner) declFirstLine(decl ast.Decl) int {
+	pos := decl.Pos()
+	switch d := decl.(type) {
+	case *ast.FuncDecl:
+		if d.Doc != nil {
+			pos = d.Doc.Pos()
+		}
+	case *ast.GenDecl:
+		if d.Doc != nil {
+			pos = d.Doc.Pos()
+		}
+	}
+	return s.fset.Position(pos).Line
+}
+
+func (s *goPackingScanner) checkGofmtDrift(src []byte) {
+	if len(s.lines) < 15 {
+		return
+	}
+	norm := bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
+	formatted, err := format.Source(norm)
+	if err != nil || bytes.Equal(formatted, norm) {
+		return
+	}
+	normLines := strings.Split(string(norm), "\n")
+	fmtLines := strings.Split(string(formatted), "\n")
+	s.emit(firstDiffLine(normLines, fmtLines), "gofmt_drift", "run gofmt on this Go source file")
+}
+
+func firstDiffLine(actual, expected []string) int {
+	limit := min(len(actual), len(expected))
+	for i := 0; i < limit; i++ {
+		if actual[i] != expected[i] {
+			return i + 1
+		}
+	}
+	return limit + 1
 }

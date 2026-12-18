@@ -11,9 +11,11 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/types"
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 	"github.com/mgantlett/nomos/substrate/src/nomos/modules/verify/polyast"
 )
 
@@ -165,10 +167,14 @@ func (g *AntiShimGate) Evaluate(ctx *vscope.VerifyContext) (*vscope.GateResult, 
 	}
 	var violations []string
 	err := vscope.WalkTargetFiles(ctx, root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil || info.IsDir() || !polygate.IsPolyglotTargetFile(path) {
+		if walkErr != nil || info == nil || info.IsDir() {
 			return nil
 		}
-		violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, policy)...)
+		if polygate.IsPolyglotTargetFile(path) {
+			violations = append(violations, evaluateAntiShimTargetFile(ctx, root, path, policy)...)
+		} else if isAntiShimTestTargetFile(path) {
+			violations = append(violations, evaluateAntiShimTestFile(ctx, root, path, policy)...)
+		}
 		return nil
 	})
 	if err != nil {
@@ -349,4 +355,43 @@ func scanCoverageAndImportFallbackViolations(root, relPath string, raw []byte) [
 	out = append(out, astdebt.CheckManifestImportFallbacks(root, relPath, raw)...)
 	out = append(out, astdebt.CheckCeremonialMagicByteShims(relPath, raw)...)
 	return append(out, sensorsummary.ScanInlineScriptGolf(relPath, raw)...)
+}
+
+func isAntiShimTestTargetFile(path string) bool {
+	return vscope.IsSupportedPolyglotSourceFile(path) && !vscope.IsExcludedPolyglotDir(filepath.ToSlash(path)) && !workspace.IsTypeDeclarationFile(path)
+}
+
+func evaluateAntiShimTestFile(ctx *vscope.VerifyContext, root, path string, policy antiShimPolicy) []string {
+	relPath := polygate.RelativeOrFullPath(root, path)
+	curBytes, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	filtered := polygate.FilterNetNewLineViolations(ctx, root, path, collectTestSkipViolationsFromBytes(path, relPath, curBytes), func(baseBytes []byte) []string {
+		return collectTestSkipViolationsFromBytes(path, relPath, baseBytes)
+	})
+	if policy.forbidWeakening && ctx != nil && !ctx.IsBaseline {
+		if baseBytes, ok := polygate.LoadBaselineFileBytes(ctx, root, path); ok {
+			filtered = append(filtered, sensorsummary.ScanAssertionWeakeningWithApprovals(relPath, baseBytes, curBytes, policy.approvedDeletions)...)
+		}
+	}
+	return filtered
+}
+
+func collectTestSkipViolationsFromBytes(path, relPath string, content []byte) []string {
+	var out []string
+	if strings.HasSuffix(path, "_test.go") {
+		if node, err := parser.ParseFile(token.NewFileSet(), path, content, 0); err == nil && node != nil {
+			for _, decl := range node.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && isUnconditionalGoTestSkip(fn) {
+					out = append(out, fmt.Sprintf("%s: test_skip_reward_hack (%s)", relPath, fn.Name.Name))
+				}
+			}
+		}
+		return out
+	}
+	for _, skip := range polyast.DetectSkippedTests(polyast.DetectLanguage(path), content) {
+		out = append(out, fmt.Sprintf("%s: test_skip_reward_hack (%s)", relPath, skip))
+	}
+	return out
 }

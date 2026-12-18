@@ -48,14 +48,10 @@ func verifyPythonToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext,
 	return RunPythonUnittestFallback(cmdCtx, pyBin, root, targets)
 }
 
-// RunPythonUnittestFallback executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// RunPythonUnittestFallback invokes python -m unittest when pytest is unavailable in the environment (@intent nomos_intent_traceability_spec.md).
 func RunPythonUnittestFallback(cmdCtx context.Context, pyBin, root string, targets []string) (string, *vscope.GateResult) {
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, pyBin, append([]string{"-B", "-c", pyUnittestRunnerScript, root}, targets...), []string{EnvPyNoBytecodeKV}, "Python unittest suite failed", "resolve failing Python unit tests (python3 -m unittest)")
 	return "Python(compile+unittest)", fail
-}
-
-func verifyRubyToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("Ruby", ctx, root)
 }
 
 func verifyRubyToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
@@ -103,9 +99,11 @@ func resolveRubyMinitestCommand(root, rubyBin string) (string, []string, bool) {
 	return "", nil, false
 }
 
-// VerifyJSAndTypeScriptToolchain executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// VerifyJSAndTypeScriptToolchain runs syntax, typecheck, and test probes for JavaScript and TypeScript stacks (@intent nomos_intent_traceability_spec.md).
 func VerifyJSAndTypeScriptToolchain(ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("TypeScript/JS", ctx, root)
+	cmdCtx, cancel := context.WithTimeout(context.Background(), polyglotToolchainTimeout)
+	defer cancel()
+	return verifyJSToolchainCtx(cmdCtx, ctx, root)
 }
 
 func verifyJSToolchainCtx(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
@@ -136,9 +134,8 @@ func formatJSToolchainLabel(tsChecked, jsChecked, tested bool) string {
 		return "JavaScript(test)"
 	case jsChecked:
 		return "JavaScript(node)"
-	default:
-		return ""
 	}
+	return ""
 }
 
 func verifyPureJSSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (bool, *vscope.GateResult) {
@@ -197,10 +194,6 @@ func verifyRustToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, roo
 	}
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, cargoBin, []string{"check", "--quiet"}, nil, "Rust cargo check failed", "resolve Rust borrow/type errors (cargo check)")
 	return "Rust(cargo)", fail
-}
-
-func verifyCCppToolchain(root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("C/C++", nil, root)
 }
 
 func verifyCCppBuildAndSyntax(cmdCtx context.Context, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
@@ -277,8 +270,16 @@ func executeCMakeBuildAndTest(cmdCtx context.Context, root, cmakeBin, buildDir s
 }
 
 func runSyntaxCompiler(cmdCtx context.Context, bin string, extraFlags []string, root string, files []string) *vscope.GateResult {
+	baseArgs := []string{"-fsyntax-only", "-I" + root}
+	if incDir := filepath.Join(root, "include"); vscope.DirExists(incDir) {
+		baseArgs = append(baseArgs, "-I"+incDir)
+	}
+	hasCMake := FileExistsInDir(root, "CMakeLists.txt")
 	for _, f := range impact.LimitSlice(files, 20) {
-		args := append(append([]string{"-fsyntax-only", "-I" + root, "-I" + filepath.Dir(f)}, extraFlags...), f)
+		if shouldSkipBareSyntaxCheck(root, f, hasCMake) {
+			continue
+		}
+		args := append(append(append([]string(nil), baseArgs...), "-I"+filepath.Dir(f)), append(extraFlags, f)...)
 		if _, fail := runBoundedToolchainCmd(cmdCtx, root, bin, args, nil, "C/C++ syntax compilation failed", "fix C/C++ compiler syntax errors (-fsyntax-only)"); fail != nil {
 			return fail
 		}
@@ -286,8 +287,30 @@ func runSyntaxCompiler(cmdCtx context.Context, bin string, extraFlags []string, 
 	return nil
 }
 
-func verifyJVMToolchain(root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("JVM", nil, root)
+func shouldSkipBareSyntaxCheck(root, filePath string, hasCMake bool) bool {
+	if hasCMake {
+		if rel, err := filepath.Rel(root, filePath); err == nil {
+			for _, seg := range strings.Split(strings.ToLower(filepath.ToSlash(rel)), "/") {
+				if seg == "test" || seg == "tests" {
+					return true
+				}
+			}
+		}
+	}
+	raw, err := os.ReadFile(filePath)
+	return err == nil && (strings.HasPrefix(string(raw), "module;") || strings.Contains(string(raw), "\nmodule;") || strings.Contains(string(raw), "\nexport module "))
+}
+
+func hasJVMRuntime() bool {
+	if firstAvailableBinary("java") != "" {
+		return true
+	}
+	jh := strings.TrimSpace(os.Getenv("JAVA_HOME"))
+	if jh == "" {
+		return false
+	}
+	binDir := filepath.Join(jh, "bin")
+	return FileExistsInDir(binDir, "java") || FileExistsInDir(binDir, "java.exe")
 }
 
 func verifyJVMToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
@@ -304,14 +327,16 @@ func verifyJVMToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root
 }
 
 func runJVMBuildTool(cmdCtx context.Context, root, name, wrapper, compileGoal, quietFlag string, runTests bool) (string, *vscope.GateResult) {
+	if !hasJVMRuntime() {
+		return "", nil
+	}
 	bin := filepath.Join(root, wrapper)
 	if !vscope.FileExists(bin) {
+		tool := name
 		if name == "maven" {
-			bin = firstAvailableBinary("mvn")
-		} else {
-			bin = firstAvailableBinary(name)
+			tool = "mvn"
 		}
-		if bin == "" {
+		if bin = firstAvailableBinary(tool); bin == "" {
 			return "", nil
 		}
 	}
@@ -321,10 +346,6 @@ func runJVMBuildTool(cmdCtx context.Context, root, name, wrapper, compileGoal, q
 	}
 	_, fail := runBoundedToolchainCmd(cmdCtx, root, bin, []string{goal, quietFlag}, nil, "JVM "+name+" "+goal+" failed", "resolve Java/Kotlin compiler or test errors")
 	return label, fail
-}
-
-func verifyCSharpToolchain(root string) (string, *vscope.GateResult) {
-	return runNamedToolchainSpec("C#", nil, root)
 }
 
 func verifyCSharpToolchainCtx(cmdCtx context.Context, _ *vscope.VerifyContext, root string) (string, *vscope.GateResult) {

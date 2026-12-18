@@ -318,7 +318,9 @@ func TestRootCmd_TwoTierHelpAndHelpAgentSurface(t *testing.T) {
 func TestZeroInitStatusAndNonWorktreeTaskHint(t *testing.T) {
 	t.Setenv(constants.EnvNomosHome, t.TempDir())
 	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(t.TempDir(), constants.FileMnemeDB))
-	t.Setenv("HOME", t.TempDir())
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	origWD, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +405,9 @@ func TestCleanroomBranchGuardOnboarding_RatchetScratchStrictPromotionAndReceipts
 	t.Setenv(constants.EnvNomosHome, t.TempDir())
 	t.Setenv("NOMOS_MNEME_DB_PATH", filepath.Join(t.TempDir(), constants.FileMnemeDB))
 	t.Setenv("NOMOS_IN_TOOLCHAIN_GATE", "")
-	t.Setenv("HOME", t.TempDir())
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	// 1. Clean scratch repo starts in Ratchet mode with compact nomos.yaml and zero dumped agent folders.
 	scratchDir := t.TempDir()

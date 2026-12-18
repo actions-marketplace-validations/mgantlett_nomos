@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// NewTaskPruneCmd executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// NewTaskPruneCmd constructs the Cobra subcommand that removes orphaned task worktrees and stale branches (@intent task_lifecycle_cli_spec.md).
 func NewTaskPruneCmd() *cobra.Command {
 	var dryRun, jsonOutput bool
 
@@ -47,7 +47,7 @@ func NewTaskPruneCmd() *cobra.Command {
 	return cmd
 }
 
-// PruneWorkspaceOrphans executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// PruneWorkspaceOrphans identifies and cleans up orphaned worktrees and merged task branches under repoRoot (@intent task_lifecycle_cli_spec.md).
 func PruneWorkspaceOrphans(repoRoot string, dryRun bool) (*workspace.PruneReport, error) {
 	mgr, err := workspace.NewManager(repoRoot)
 	if err != nil {
@@ -105,7 +105,7 @@ func reconcileCompletedTaskLeases(completedKeys []string) {
 	}
 }
 
-// RevokeActiveLease executes deterministic taskui verification logic (@intent task_lifecycle_cli_spec.md).
+// RevokeActiveLease releases any active coordination lease held for the given task key (@intent task_lifecycle_cli_spec.md).
 func RevokeActiveLease(taskKey string) {
 	db, err := storage.OpenDB("")
 	if err != nil {

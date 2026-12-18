@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
 )
 
 func TestEnsureIDEBoundarySettings_FreshAndIdempotent(t *testing.T) {
@@ -117,5 +119,34 @@ func TestEnsureIDEBoundarySettings_SkipsJSONCCommentsSafely(t *testing.T) {
 	}
 	if string(after) != jsonc {
 		t.Errorf("expected JSONC file untouched, got:\n%s", string(after))
+	}
+}
+
+func TestEnsureIDEBoundarySettings_SkipsTrackedGitSettingsOnTrunk(t *testing.T) {
+	repoDir := workspace.InitHermeticGitRepo(t)
+	vsDir := filepath.Join(repoDir, ".vscode")
+	if err := os.MkdirAll(vsDir, 0755); err != nil {
+		t.Fatalf("mkdir .vscode: %v", err)
+	}
+	seed := "{\"editor.tabSize\": 2}\n"
+	settingsPath := filepath.Join(vsDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(seed), 0644); err != nil {
+		t.Fatalf("write settings.json: %v", err)
+	}
+	if _, err := workspace.RunSafeGit(repoDir, "add", ".vscode/settings.json"); err != nil {
+		t.Fatalf("git add settings.json: %v", err)
+	}
+	if _, err := workspace.RunSafeGit(repoDir, "commit", "-m", "chore: track vscode settings"); err != nil {
+		t.Fatalf("git commit settings.json: %v", err)
+	}
+	if err := EnsureIDEBoundarySettings(repoDir); err != nil {
+		t.Fatalf("EnsureIDEBoundarySettings: %v", err)
+	}
+	after, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings.json: %v", err)
+	}
+	if string(after) != seed {
+		t.Fatalf("expected tracked .vscode/settings.json untouched, got:\n%s", string(after))
 	}
 }

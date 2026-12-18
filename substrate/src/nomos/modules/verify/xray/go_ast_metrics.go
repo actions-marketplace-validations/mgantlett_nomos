@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"path"
 	"regexp"
 	"strings"
 
@@ -24,7 +25,7 @@ func countExplicitPolyglotStubs(lang string, data []byte) int {
 			return dto.IsPanicShim || dto.IsTrivialPassShim
 		})
 	case "python":
-		return len(explicitPyStubRe.FindAll(data, -1))
+		return countPythonExplicitStubs(data)
 	case "rust":
 		return len(explicitRustStubRe.FindAll(data, -1))
 	case "typescript", "javascript", "svelte":
@@ -132,4 +133,55 @@ func instructionDriftTotal(d *XrayInstructionDrift) int {
 		return 0
 	}
 	return d.TotalDrifted
+}
+
+func isExampleOrTypingStubExempt(relSlash, lang string) bool {
+	lower := strings.ToLower(relSlash)
+	for _, seg := range strings.Split(lower, "/") {
+		if seg == "_examples" || seg == "examples" {
+			return true
+		}
+	}
+	if lang == "python" {
+		base := path.Base(lower)
+		if base == "_types.py" || base == "types.py" {
+			return true
+		}
+	}
+	return false
+}
+
+func countPythonExplicitStubs(data []byte) int {
+	lines := strings.Split(string(data), "\n")
+	count := 0
+	for i, line := range lines {
+		if !explicitPyStubRe.MatchString(line) {
+			continue
+		}
+		if isPythonAbstractOrPragmaStub(lines, i) {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func isPythonAbstractOrPragmaStub(lines []string, idx int) bool {
+	end := min(len(lines), idx+4)
+	for j := idx; j < end; j++ {
+		if strings.Contains(strings.ToLower(lines[j]), "pragma: no cover") {
+			return true
+		}
+		if j > idx && strings.Contains(lines[j], ")") {
+			break
+		}
+	}
+	start := max(0, idx-4)
+	for j := idx - 1; j >= start; j-- {
+		trimmed := strings.TrimSpace(lines[j])
+		if strings.HasPrefix(trimmed, "@abstractmethod") || strings.HasPrefix(trimmed, "@abc.abstractmethod") || strings.HasPrefix(trimmed, "@overload") || strings.HasPrefix(trimmed, "@typing.overload") {
+			return true
+		}
+	}
+	return false
 }

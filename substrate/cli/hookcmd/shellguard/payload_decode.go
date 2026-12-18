@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -100,18 +101,19 @@ func populateToolTargetFields(p *HookPayload, m map[string]any, containers []map
 }
 
 // ResolveWorkspaceDir selects hermeticDir, Cursor Cwd, WorkspacePaths[0], Cwd, or os.Getwd().
+// Ignores bare filesystem root paths (such as OpenCode's default worktree="/") in favor of os.Getwd().
 func ResolveWorkspaceDir(p *HookPayload, hermeticDir string) string {
 	if hermeticDir != "" {
 		return hermeticDir
 	}
 	if p != nil {
-		if p.IsCursorEvent && p.Cwd != "" {
+		if p.IsCursorEvent && isUsableWorkspacePath(p.Cwd) {
 			return p.Cwd
 		}
-		if len(p.WorkspacePaths) > 0 {
+		if len(p.WorkspacePaths) > 0 && isUsableWorkspacePath(p.WorkspacePaths[0]) {
 			return p.WorkspacePaths[0]
 		}
-		if p.Cwd != "" {
+		if isUsableWorkspacePath(p.Cwd) {
 			return p.Cwd
 		}
 	}
@@ -119,6 +121,15 @@ func ResolveWorkspaceDir(p *HookPayload, hermeticDir string) string {
 		return wd
 	}
 	return "."
+}
+
+func isUsableWorkspacePath(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	clean := filepath.Clean(trimmed)
+	return clean != filepath.Dir(clean)
 }
 
 // FirstNonEmpty returns the first non-empty string not equal to literal "null".

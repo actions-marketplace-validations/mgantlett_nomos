@@ -160,7 +160,7 @@ func dispatchInteractiveBrowser(out io.Writer, opts *issueOptions, issueURL stri
 	fmt.Fprintln(out, "🚀 Opened pre-filled GitHub issue in your browser.")
 }
 
-// BuildIssueReportFromStatus executes deterministic diag verification logic (@intent task_lifecycle_cli_spec.md).
+// BuildIssueReportFromStatus assembles a structured GitHub diagnostic report from the collected workspace status (@intent task_lifecycle_cli_spec.md).
 func BuildIssueReportFromStatus(status *StatusReport, title, userBody string) *IssueReport {
 	repoRoot, activePhase, activeBranch, isWT, dbStatus := ".", "IDLE", "", false, "UNKNOWN"
 	if status != nil {
@@ -186,7 +186,7 @@ func BuildIssueReportFromStatus(status *StatusReport, title, userBody string) *I
 	}
 }
 
-// OpenBrowser executes deterministic diag verification logic (@intent task_lifecycle_cli_spec.md).
+// OpenBrowser launches the host system's default web browser to the specified URL (@intent task_lifecycle_cli_spec.md).
 func OpenBrowser(targetURL string) error {
 	if !strings.HasPrefix(targetURL, "https://github.com/") {
 		return fmt.Errorf("refusing to open non-GitHub URL: %s", targetURL)
@@ -237,7 +237,7 @@ func appendRecentAnomaliesMarkdown(sb *strings.Builder, anomalies []SubstrateAno
 	sb.WriteString("\n")
 }
 
-// GenerateGitHubIssueURL executes deterministic diag verification logic (@intent task_lifecycle_cli_spec.md).
+// GenerateGitHubIssueURL builds a prefilled GitHub new-issue URL from a redacted diagnostic report (@intent task_lifecycle_cli_spec.md).
 func GenerateGitHubIssueURL(report *IssueReport) string {
 	params := url.Values{"title": {report.Title}, "body": {formatIssueBodyMarkdown(report)}, "labels": {"bug,triage"}}
 	return fmt.Sprintf("%s?%s", publicGitHubNewIssueURL, params.Encode())

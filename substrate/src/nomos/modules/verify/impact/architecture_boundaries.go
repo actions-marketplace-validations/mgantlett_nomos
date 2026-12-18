@@ -196,7 +196,7 @@ func buildImportMatchCandidates(relFile, rawImp string) []string {
 	return list
 }
 
-// ExtractPolyglotFileImports executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// ExtractPolyglotFileImports parses import and require module specifiers from a polyglot source file (@intent nomos_intent_traceability_spec.md).
 func ExtractPolyglotFileImports(fullPath string) []string {
 	ext := strings.ToLower(filepath.Ext(fullPath))
 	if ext == ".go" {
@@ -261,7 +261,7 @@ func collectRegexCaptures(src string, patterns ...*regexp.Regexp) []string {
 	return out
 }
 
-// CheckArchitectureBoundariesDowngrade executes deterministic impact verification logic (@intent nomos_intent_traceability_spec.md).
+// CheckArchitectureBoundariesDowngrade detects weakening or removal of architecture_boundaries rules between trunk and worktree configs (@intent nomos_intent_traceability_spec.md).
 func CheckArchitectureBoundariesDowngrade(trunkCfg, wtCfg *config.EcosystemConfig) string {
 	if trunkCfg == nil || wtCfg == nil {
 		return ""

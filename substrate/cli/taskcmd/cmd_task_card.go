@@ -38,7 +38,7 @@ type ResolvedCardIR struct {
 	VerifyCmd          string
 }
 
-// BindTaskCardFlags executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// BindTaskCardFlags registers common task-card creation flags (scope, acceptance criteria, verify command) on cmd (@intent task_lifecycle_cli_spec.md).
 func BindTaskCardFlags(cmd *cobra.Command, f *TaskCardFlags, includePairScopes bool) {
 	cmd.Flags().StringVarP(&f.File, "file", "F", "", "Path to 3-section Markdown card file (use '-' for stdin)")
 	cmd.Flags().StringVarP(&f.Desc, "desc", "d", "", "3-section Markdown task description")
@@ -57,7 +57,7 @@ func BindTaskCardFlags(cmd *cobra.Command, f *TaskCardFlags, includePairScopes b
 	}
 }
 
-// ResolveValidatedDependencies executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveValidatedDependencies parses comma-separated dependency task keys and verifies they exist without self-cycles (@intent task_lifecycle_cli_spec.md).
 func ResolveValidatedDependencies(store task.TaskStore, raw []string, selfKeys ...string) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -90,7 +90,7 @@ func ResolveValidatedDependencies(store task.TaskStore, raw []string, selfKeys .
 	return out, nil
 }
 
-// MaterializeCardStdin executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// MaterializeCardStdin reads task card content from stdin when '-' is passed as a body flag (@intent task_lifecycle_cli_spec.md).
 func MaterializeCardStdin(stdin io.Reader, f *TaskCardFlags) error {
 	if strings.TrimSpace(f.File) != "-" {
 		return nil
@@ -107,7 +107,7 @@ func MaterializeCardStdin(stdin io.Reader, f *TaskCardFlags) error {
 	return nil
 }
 
-// ResolveCardBodyAndBurden executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveCardBodyAndBurden assembles a structured task card body and calculates its proof-burden score (@intent task_lifecycle_cli_spec.md).
 func ResolveCardBodyAndBurden(stdin io.Reader, subcommand, title, plane string, f TaskCardFlags, scopeOverride string) (string, int, error) {
 	ir, err := ResolveCardIR(stdin, subcommand, title, plane, f)
 	if scopeOverride != "" {
@@ -187,7 +187,7 @@ func readRawCardBody(stdin io.Reader, fileFlag, descFlag string) (string, error)
 	return descFlag, nil
 }
 
-// AttachCardRemedy executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// AttachCardRemedy wraps a task-card validation error with an actionable CLI invocation hint (@intent task_lifecycle_cli_spec.md).
 func AttachCardRemedy(err error, subcommand, title, plane string) error {
 	remedy := task.TaskCardRemedy(subcommand, title, plane)
 	if nErr, ok := err.(*types.NomosError); ok {

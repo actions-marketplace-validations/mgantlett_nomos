@@ -14,8 +14,8 @@ import (
 type EffectMask uint8
 
 const (
-	EffectNone   EffectMask = 0
-	EffectSQL    EffectMask = 1 << iota
+	EffectNone EffectMask = 0
+	EffectSQL  EffectMask = 1 << iota
 	EffectNetIO
 	EffectDiskIO
 )

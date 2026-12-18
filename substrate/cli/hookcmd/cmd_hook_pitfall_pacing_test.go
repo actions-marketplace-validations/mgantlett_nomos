@@ -3,6 +3,7 @@ package hookcmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,8 +143,8 @@ func assertScopedEditSequence(
 	if secondCli := sendEdit(cliFileB); secondCli != "{}" {
 		t.Fatalf("expected silent '{}' on second edit in substrate/cli, got %s", secondCli)
 	}
-	tr := loadHookSessionTrace(wtDir)
-	if tr == nil || !containsTraceItem(tr.RecalledPitfallDirs, "substrate/cli") {
+	tr := LoadHookSessionTrace(wtDir)
+	if tr == nil || !slices.Contains(tr.RecalledPitfallDirs, "substrate/cli") {
 		t.Fatalf("expected substrate/cli recorded in RecalledPitfallDirs, got %+v", tr)
 	}
 

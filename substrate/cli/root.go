@@ -27,7 +27,7 @@ import (
 )
 
 // RootCmdVersion defines the statutory release version of Nomos v4.
-var RootCmdVersion = "4.50.0"
+var RootCmdVersion = "4.50.1"
 
 func init() {
 	tui.ResolveAppVersion = func() string { return RootCmdVersion }
@@ -40,10 +40,10 @@ func NewRootCmd() *cobra.Command {
 	var helpAgent bool
 	var langFlag string
 	rootCmd := &cobra.Command{
-		Use:     "nomos",
-		Version: RootCmdVersion,
-		Short:   i18n.T("cli.root.short"),
-		Long:    i18n.T("cli.root.long"),
+		Use:           "nomos",
+		Version:       RootCmdVersion,
+		Short:         i18n.T("cli.root.short"),
+		Long:          i18n.T("cli.root.long"),
 		Example:       tui.HelpRootExample,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -324,10 +324,6 @@ func runAutomaticSubstrateMaintenance(repoRoot string, force bool) {
 		}
 	}
 	mem.SweepStaleTrapBuffers(repoRoot, staleTrapSweepWindow)
-}
-
-func distillAndMaintainOnSync(repoRoot, wtPath, key, walkthroughPath string, touchedFiles []string) {
-	distillAndMaintainOnSyncContent(repoRoot, wtPath, key, readWalkthroughContent(walkthroughPath), touchedFiles)
 }
 
 func distillAndMaintainOnSyncContent(repoRoot, wtPath, key, wtContent string, touchedFiles []string) {

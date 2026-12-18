@@ -34,7 +34,7 @@ reflections, and architectural decisions with fast offline lexical and subword r
 	return cmd
 }
 
-// NewMemSaveCmd executes deterministic inspectcmd verification logic (@intent task_lifecycle_cli_spec.md).
+// NewMemSaveCmd constructs the Cobra subcommand that persists an episodic reflection into Nomos Mneme (@intent task_lifecycle_cli_spec.md).
 func NewMemSaveCmd() *cobra.Command {
 	var kind, topic, project string
 	var jsonOutput bool
@@ -375,7 +375,7 @@ func resolveMemListStatusFilter(raw string) (mem.MemoryStatus, error) {
 	}
 }
 
-// ResolveCurrentRepoID executes deterministic inspectcmd verification logic (@intent task_lifecycle_cli_spec.md).
+// ResolveCurrentRepoID derives the active repository identifier from the workspace root or git context (@intent task_lifecycle_cli_spec.md).
 func ResolveCurrentRepoID() string {
 	if root := resolveTargetDir(""); root != "." {
 		return filepath.Base(filepath.Clean(root))

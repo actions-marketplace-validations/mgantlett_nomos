@@ -30,18 +30,18 @@ type GateResult struct {
 
 // VerifyContext provides contextual metadata for quality gate evaluation (#VerifyContext).
 type VerifyContext struct {
-	RepoRoot                        string `json:"repo_root"`
-	WorktreePath                    string `json:"worktree_path"`
-	TaskID                          string `json:"task_id"`
-	CommitRange                     string `json:"commit_range,omitempty"`
-	Phase                           string `json:"phase"`
-	IsBaseline                      bool   `json:"is_baseline"`
-	AllFiles                        bool   `json:"all_files,omitempty"`
-	Strict                          bool   `json:"strict,omitempty"`
-	AdvisoryDebtMode                bool   `json:"advisory_debt_mode,omitempty"`
-	SkipPlaneSeparationForCoupledUnion bool `json:"-"`
-	LayerScope                      any    `json:"layer_scope,omitempty"`
-	CoverageRep                     any    `json:"-"`
+	RepoRoot                           string `json:"repo_root"`
+	WorktreePath                       string `json:"worktree_path"`
+	TaskID                             string `json:"task_id"`
+	CommitRange                        string `json:"commit_range,omitempty"`
+	Phase                              string `json:"phase"`
+	IsBaseline                         bool   `json:"is_baseline"`
+	AllFiles                           bool   `json:"all_files,omitempty"`
+	Strict                             bool   `json:"strict,omitempty"`
+	AdvisoryDebtMode                   bool   `json:"advisory_debt_mode,omitempty"`
+	SkipPlaneSeparationForCoupledUnion bool   `json:"-"`
+	LayerScope                         any    `json:"layer_scope,omitempty"`
+	CoverageRep                        any    `json:"-"`
 }
 
 // Gate defines the interface for an invariant evaluation step.
@@ -72,7 +72,7 @@ func TimedEvaluate(g Gate, ctx *VerifyContext) (res *GateResult, err error) {
 	return res, err
 }
 
-// HasLocalConfig executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// HasLocalConfig checks root for a local nomos.yaml or nomos.local.yaml file and returns its path if present (@intent nomos_intent_traceability_spec.md).
 func HasLocalConfig(root string) string {
 	if root == "" {
 		return ""
@@ -111,7 +111,7 @@ func loadVerifyConfigUncached(ctx *VerifyContext) *config.EcosystemConfig {
 	return config.DefaultNomosConfig()
 }
 
-// IsWorktreeContext executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsWorktreeContext reports whether workDir is an isolated git task worktree rather than the primary trunk checkout (@intent nomos_intent_traceability_spec.md).
 func IsWorktreeContext(ctx *VerifyContext, workDir string) bool {
 	if ctx != nil && ctx.AllFiles {
 		return false
@@ -205,7 +205,7 @@ func collectScopeDiffFiles(workDir string, fileSet map[string]struct{}) {
 	}
 }
 
-// GetModifiedFilesInScope executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// GetModifiedFilesInScope returns workspace-relative paths modified in the current diff, commit range, or task branch (@intent nomos_intent_traceability_spec.md).
 func GetModifiedFilesInScope(ctx *VerifyContext, workDir string) []string {
 	return MemoizedScopeFiles(ctx, workDir, func() []string {
 		fileSet := make(map[string]struct{})
@@ -221,7 +221,7 @@ func GetModifiedFilesInScope(ctx *VerifyContext, workDir string) []string {
 	})
 }
 
-// ResolveScopeExcludes executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveScopeExcludes merges default ignored directories with configured scope exclusion globs (@intent nomos_intent_traceability_spec.md).
 func ResolveScopeExcludes(ctx *VerifyContext, workDir, rootDir string) []string {
 	cacheKey := workDir + "|" + rootDir
 	return memoizedScopeExcludes(ctx, cacheKey, func() []string {
@@ -275,7 +275,7 @@ func WalkTargetFiles(ctx *VerifyContext, root string, fn filepath.WalkFunc) erro
 		return workspace.WalkWithExcludes(root, excludes, fn)
 	}
 	if !IsWorktreeContext(ctx, workDir) {
-		if ctx != nil && !ctx.AllFiles && IsBrownfieldRatchetActive(ctx) && HasGitMetadata(absWorkDir) {
+		if ctx != nil && !ctx.AllFiles && IsBrownfieldRatchetActive(ctx) && canQueryGitStatus(absWorkDir) {
 			modified := GetModifiedFilesInScope(ctx, workDir)
 			return walkExplicitRelativeFiles(modified, absWorkDir, absRoot, excludes, fn)
 		}
@@ -284,11 +284,14 @@ func WalkTargetFiles(ctx *VerifyContext, root string, fn filepath.WalkFunc) erro
 
 	modified := GetModifiedFilesInScope(ctx, workDir)
 	if len(modified) == 0 {
-		if (ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff || IsBrownfieldRatchetActive(ctx)) &&
-			(HasGitMetadata(absWorkDir) || (ctx != nil && HasGitMetadata(ctx.RepoRoot))) {
+		if (ResolveEffectiveVerifyScope(ctx) == config.VerifyScopeDiff || IsBrownfieldRatchetActive(ctx)) && canQueryGitStatus(absWorkDir) {
 			return nil
 		}
-		return workspace.WalkWithExcludes(root, excludes, fn)
+		walkRoot := root
+		if DirExists(workDir) {
+			walkRoot = workDir
+		}
+		return workspace.WalkWithExcludes(walkRoot, excludes, fn)
 	}
 	return walkExplicitRelativeFiles(modified, absWorkDir, absRoot, excludes, fn)
 }
@@ -328,7 +331,7 @@ func walkExplicitRelativeFiles(relFiles []string, absWorkDir, absRoot string, ex
 	return nil
 }
 
-// IsBrownfieldRatchetActive executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsBrownfieldRatchetActive reports whether ctx runs in brownfield ratchet mode protecting legacy baseline debt (@intent nomos_intent_traceability_spec.md).
 func IsBrownfieldRatchetActive(ctx *VerifyContext) bool {
 	if ctx != nil && ctx.Strict {
 		return false
@@ -337,12 +340,20 @@ func IsBrownfieldRatchetActive(ctx *VerifyContext) bool {
 	return cfg != nil && !cfg.Governance.QualityGates.StrictMode
 }
 
-// HasGitMetadata executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// HasGitMetadata reports whether dir belongs to a Git repository with an accessible .git file or directory (@intent nomos_intent_traceability_spec.md).
 func HasGitMetadata(dir string) bool {
 	if dir == "" {
 		return false
 	}
 	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+func canQueryGitStatus(dir string) bool {
+	if !HasGitMetadata(dir) {
+		return false
+	}
+	_, err := workspace.RunSafeGit(dir, "status", "--porcelain")
 	return err == nil
 }
 

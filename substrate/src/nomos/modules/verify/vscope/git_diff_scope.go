@@ -20,7 +20,7 @@ var excludedPolyglotSegments = []string{
 	"/.pytest_cache/", "/.mypy_cache/", "/.ruff_cache/", "/.tox/", "/.evaluation_tests/",
 }
 
-// IsExcludedPolyglotDir executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsExcludedPolyglotDir reports whether a cleaned path resides inside a vendored, build, or cache directory (@intent nomos_intent_traceability_spec.md).
 func IsExcludedPolyglotDir(clean string) bool {
 	norm := "/" + strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(clean)), "/")
 	for _, seg := range excludedPolyglotSegments {
@@ -31,7 +31,7 @@ func IsExcludedPolyglotDir(clean string) bool {
 	return false
 }
 
-// IsJSTestOrDeclFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsJSTestOrDeclFile reports whether path is a JavaScript/TypeScript test suite or .d.ts type declaration file (@intent nomos_intent_traceability_spec.md).
 func IsJSTestOrDeclFile(path string) bool {
 	if workspace.IsTypeDeclarationFile(path) {
 		return true
@@ -39,12 +39,12 @@ func IsJSTestOrDeclFile(path string) bool {
 	return workspace.IsJSFamilyExt(path) && workspace.IsTestFileName(path)
 }
 
-// IsRubyTestFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsRubyTestFile reports whether path follows Ruby RSpec or Minitest file naming conventions (@intent nomos_intent_traceability_spec.md).
 func IsRubyTestFile(path string) bool {
 	return strings.HasSuffix(path, "_spec.rb") || strings.HasSuffix(path, "_test.rb")
 }
 
-// IsNativeTestFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsNativeTestFile reports whether path matches C, C++, JVM, or C# test source naming conventions (@intent nomos_intent_traceability_spec.md).
 func IsNativeTestFile(path string) bool {
 	return strings.HasSuffix(path, "_test.rs") || strings.HasSuffix(path, "_test.c") || strings.HasSuffix(path, "_test.cpp") ||
 		strings.HasSuffix(path, "Test.java") || strings.HasSuffix(path, "Tests.java") ||
@@ -53,7 +53,7 @@ func IsNativeTestFile(path string) bool {
 		strings.HasSuffix(path, "Test.php") || strings.HasSuffix(path, "Tests.php")
 }
 
-// IsSupportedPolyglotSourceFile executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// IsSupportedPolyglotSourceFile reports whether path has an extension recognized by Nomos polyglot AST gates (@intent nomos_intent_traceability_spec.md).
 func IsSupportedPolyglotSourceFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
@@ -65,7 +65,7 @@ func IsSupportedPolyglotSourceFile(path string) bool {
 	}
 }
 
-// ResolveGitDir executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveGitDir returns the git working directory bound to ctx or falls back to the active target root (@intent nomos_intent_traceability_spec.md).
 func ResolveGitDir(ctx *VerifyContext) string {
 	dir := ctx.WorktreePath
 	if dir == "" {
@@ -120,7 +120,7 @@ func loadModifiedPolyglotFilesUncached(ctx *VerifyContext) (map[string]bool, err
 	return modified, nil
 }
 
-// CollectTaskCommitPolyglotFiles executes deterministic vscope verification logic (@intent nomos_intent_traceability_spec.md).
+// CollectTaskCommitPolyglotFiles adds files touched by commits tagged with taskID into the modified set (@intent nomos_intent_traceability_spec.md).
 func CollectTaskCommitPolyglotFiles(dir, taskID string, modified map[string]bool) {
 	if taskID == "" {
 		return

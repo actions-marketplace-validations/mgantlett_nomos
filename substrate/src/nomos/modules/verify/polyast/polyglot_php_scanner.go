@@ -18,7 +18,6 @@ type phpLineScanState struct {
 	quote   byte
 }
 
-// scanPHP parses pure or mixed-template PHP source into FunctionMetric records without CGo.
 func scanPHP(filePath string, content []byte) ([]FunctionMetric, error) {
 	cleaned := stripPHPSource(string(content))
 	origLines := strings.Split(string(content), "\n")
@@ -91,7 +90,6 @@ func phpHeaderHasBodyBrace(header string, headerEnd int, cleanLines []string) bo
 	return headerEnd+1 < len(cleanLines) && strings.HasPrefix(strings.TrimSpace(cleanLines[headerEnd+1]), "{")
 }
 
-// stripPHPSource preserves exact line counts while blanking non-PHP HTML, strings, heredocs, and comments.
 func stripPHPSource(src string) string {
 	phpOnly := maskNonPHPTemplateRegions(src)
 	lines := strings.Split(phpOnly, "\n")

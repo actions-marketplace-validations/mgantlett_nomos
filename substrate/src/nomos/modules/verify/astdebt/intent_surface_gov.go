@@ -18,7 +18,7 @@ var (
 	govRuleMarkers         = []string{"%s:%d", "(Law ", "[NOMOS ", "[Nomos "}
 )
 
-// ScanCobraAliasesInDir executes deterministic astdebt verification logic (@intent polyglot_ast_gate_spec.md).
+// ScanCobraAliasesInDir walks a CLI Go directory and reports any Cobra command Aliases definitions violating canonical singularity (@intent polyglot_ast_gate_spec.md).
 func ScanCobraAliasesInDir(cliDir string) ([]string, error) {
 	fset := token.NewFileSet()
 	var aliases []string
@@ -70,7 +70,6 @@ func ScanCobraSurfaceCompletenessInDir(cliDir string) ([]string, error) {
 	return violations, err
 }
 
-// isCobraCommandType reports whether expr refers to cobra.Command.
 func isCobraCommandType(expr ast.Expr) bool {
 	sel, ok := expr.(*ast.SelectorExpr)
 	if !ok {
@@ -115,7 +114,6 @@ func ValidateCobraCommandCompositeLit(comp *ast.CompositeLit) []string {
 	return missing
 }
 
-// isEmptyStringLiteral reports whether expr is nil or an empty/whitespace Go string literal.
 func isEmptyStringLiteral(expr ast.Expr) bool {
 	if expr == nil {
 		return true
@@ -151,7 +149,6 @@ func ParseGoSurfaceFingerprintForPath(relPath string, src []byte) GoSurfaceFinge
 	return fp
 }
 
-// inspectSurfaceBodyNode collects Cobra commands, gate registrations, SQL DML, and governance rule tokens.
 func inspectSurfaceBodyNode(n ast.Node, pkgScope string, govPath bool, fp *GoSurfaceFingerprint) {
 	switch x := n.(type) {
 	case *ast.CompositeLit:
@@ -174,7 +171,6 @@ func inspectSurfaceBodyNode(n ast.Node, pkgScope string, govPath bool, fp *GoSur
 	}
 }
 
-// resolveSurfacePkgScope qualifies package name with normalized directory path when present.
 func resolveSurfacePkgScope(relPath, pkgName string) string {
 	trimmed := strings.TrimSpace(relPath)
 	if trimmed == "" {
@@ -187,7 +183,6 @@ func resolveSurfacePkgScope(relPath, pkgName string) string {
 	return normDir + ":" + pkgName
 }
 
-// isGovernanceRuleSourcePath reports whether relPath belongs to verify/ or hookcmd/ governance roots.
 func isGovernanceRuleSourcePath(relPath string) bool {
 	norm := filepath.ToSlash(strings.TrimSpace(relPath))
 	return norm != "" && !strings.HasSuffix(norm, "_test.go") &&
@@ -209,7 +204,6 @@ func inspectExportedFuncDecl(fn *ast.FuncDecl, pkgScope string, govOut map[strin
 	collectCommentGroupIntentRefs(fn.Doc, nil, pkgScope, declName, govOut)
 }
 
-// unwrapIdentName extracts the base type identifier from receiver pointer or generic expressions.
 func unwrapIdentName(expr ast.Expr) string {
 	switch t := expr.(type) {
 	case *ast.Ident:
@@ -241,7 +235,6 @@ func collectCommentGroupIntentRefs(primary, secondary *ast.CommentGroup, pkgScop
 	}
 }
 
-// extractGovRuleToken fingerprints governance rule format literals in verify/ and hookcmd/.
 func extractGovRuleToken(pkgScope, literalVal string) string {
 	matched := handshakeBannerFieldRe.MatchString(literalVal)
 	for _, marker := range govRuleMarkers {

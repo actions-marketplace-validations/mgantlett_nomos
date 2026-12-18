@@ -16,6 +16,13 @@ func TestCountExplicitPolyglotStubs_CSharpAndGo(t *testing.T) {
 	if got := countExplicitPolyglotStubs("go", goSrc); got != 1 {
 		t.Fatalf("expected 1 Go panic stub, got %d", got)
 	}
+	pyAbstract := []byte("class Base:\n    def decode(self, data):\n        raise NotImplementedError()  # pragma: no cover\n\n    @abstractmethod\n    def flush(self):\n        raise NotImplementedError()\n\ndef real_stub():\n    raise NotImplementedError()\n")
+	if got := countExplicitPolyglotStubs("python", pyAbstract); got != 1 {
+		t.Fatalf("expected 1 non-abstract Python stub (exempting pragma/abstractmethod), got %d", got)
+	}
+	if !isExampleOrTypingStubExempt("_examples/logging/main.go", "go") || !isExampleOrTypingStubExempt("httpx/_types.py", "python") {
+		t.Fatalf("expected _examples and python _types.py to be stub-exempt")
+	}
 }
 
 // @verifies TC-XRAY-06

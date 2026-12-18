@@ -3,6 +3,7 @@ package vscope
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mgantlett/nomos/substrate/src/nomos/core/workspace"
@@ -101,5 +102,33 @@ func TestIsExcludedPolyglotDir_AndWorkspaceVenvDefaults(t *testing.T) {
 	}
 	if !found[appPy] {
 		t.Fatalf("expected app file %q in modified set, got %+v", appPy, found)
+	}
+}
+
+func TestWalkTargetFiles_BrokenGitdirFallsBackToFilesystemWalk(t *testing.T) {
+	repo := t.TempDir()
+	wt := filepath.Join(repo, "worktrees", "repo-SUB-1")
+	target := filepath.Join(wt, "api", "service.py")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: /nonexistent/host/.git/worktrees/repo-SUB-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("def calc():\n    return 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &VerifyContext{RepoRoot: repo, WorktreePath: wt}
+	var visited []string
+	if err := WalkTargetFiles(ctx, wt, func(path string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() {
+			visited = append(visited, path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("WalkTargetFiles failed: %v", err)
+	}
+	if len(visited) == 0 || !strings.Contains(strings.Join(visited, ","), "service.py") {
+		t.Fatalf("expected broken-gitdir worktree to fall back to filesystem walk and visit service.py, got %v", visited)
 	}
 }

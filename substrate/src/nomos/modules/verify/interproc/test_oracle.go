@@ -7,11 +7,11 @@ import (
 )
 
 var (
-	testFuncDeclRe   = regexp.MustCompile(`^\s*(?:func\s+(Test[A-Za-z0-9_]+)|(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)|(?:it|test)\s*\(\s*["'\x60]([^"'\x60]+)["'\x60]|fn\s+(test_[A-Za-z0-9_]+)|(?:public\s+)?void\s+(test[A-Za-z0-9_]+))`)
-	mockStubSetupRe  = regexp.MustCompile(`\b(?:mockReturnValue|mockResolvedValue|mockImplementation|MagicMock\s*\(|patch\s*\(|Mockito\.when|when\s*\([^)]+\)\.thenReturn|\.EXPECT\s*\(\)|\.On\s*\([^)]+\)\.Return|\.Returns\s*\(|allow\s*\([^)]+\)\.to\s+receive)`)
-	valueAssertRe    = regexp.MustCompile(`(?:==|!=|>=|<=|assert\.Equal|assert\.DeepEqual|assert\.Contains|assert\.Match|assert\.strictEqual|assert\.deepStrictEqual|expect\([^)]+\)\.(?:toBe|toEqual|toStrictEqual|toContain|toMatch|toHaveLength)|assertEquals|Assert\.Equal|assert_eq!)`)
-	errOnlyAssertRe  = regexp.MustCompile(`\b(?:assert\.NoError|require\.NoError|toHaveBeenCalled|toHaveBeenCalledTimes|toHaveBeenCalledWith|assert_called|verify\s*\(|AssertCalled|AssertExpectations)\b`)
-	helperAssertRe   = regexp.MustCompile(`\b(?:verify[A-Z]|assert[A-Z]|check[A-Z]|expect[A-Z])[A-Za-z0-9_]*\s*\(`)
+	testFuncDeclRe  = regexp.MustCompile(`^\s*(?:func\s+(Test[A-Za-z0-9_]+)|(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)|(?:it|test)\s*\(\s*["'\x60]([^"'\x60]+)["'\x60]|fn\s+(test_[A-Za-z0-9_]+)|(?:public\s+)?void\s+(test[A-Za-z0-9_]+))`)
+	mockStubSetupRe = regexp.MustCompile(`\b(?:mockReturnValue|mockResolvedValue|mockImplementation|MagicMock\s*\(|patch\s*\(|Mockito\.when|when\s*\([^)]+\)\.thenReturn|\.EXPECT\s*\(\)|\.On\s*\([^)]+\)\.Return|\.Returns\s*\(|allow\s*\([^)]+\)\.to\s+receive)`)
+	valueAssertRe   = regexp.MustCompile(`(?:==|!=|>=|<=|assert\.Equal|assert\.DeepEqual|assert\.Contains|assert\.Match|assert\.strictEqual|assert\.deepStrictEqual|expect\([^)]+\)\.(?:toBe|toEqual|toStrictEqual|toContain|toMatch|toHaveLength)|assertEquals|Assert\.Equal|assert_eq!)`)
+	errOnlyAssertRe = regexp.MustCompile(`\b(?:assert\.NoError|require\.NoError|toHaveBeenCalled|toHaveBeenCalledTimes|toHaveBeenCalledWith|assert_called|verify\s*\(|AssertCalled|AssertExpectations)\b`)
+	helperAssertRe  = regexp.MustCompile(`\b(?:verify[A-Z]|assert[A-Z]|check[A-Z]|expect[A-Z])[A-Za-z0-9_]*\s*\(`)
 )
 
 // ScanTestOracles executes Probe 58 (test_oracle_signal): detects pure mock-echo tautologies

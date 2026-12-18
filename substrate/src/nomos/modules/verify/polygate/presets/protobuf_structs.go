@@ -21,15 +21,15 @@ type protoCatalog struct {
 }
 
 var (
-	protoPackageRe    = regexp.MustCompile(`(?m)^\s*package\s+([a-zA-Z0-9_.]+)\s*;`)
-	protoMessageRe    = regexp.MustCompile(`(?m)^\s*message\s+([A-Z][A-Za-z0-9_]*)\s*\{`)
-	protoFieldRe      = regexp.MustCompile(`^\s*(?:(?:repeated|optional|required)\s+)?(?:map<[^>]+>|[a-zA-Z0-9_.]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*\d+`)
-	protoServiceRe    = regexp.MustCompile(`(?m)^\s*service\s+([A-Z][A-Za-z0-9_]*)\s*\{`)
-	protoRPCRe        = regexp.MustCompile(`(?m)^\s*rpc\s+([A-Z][A-Za-z0-9_]*)\s*\(`)
-	grpcRoutePathRe   = regexp.MustCompile(`["'\x60](/([a-zA-Z0-9_.]+\.)?([A-Z][A-Za-z0-9_]*)/([A-Za-z_][A-Za-z0-9_]*))["'\x60]`)
-	grpcClientCallRe  = regexp.MustCompile(`\b([a-zA-Z_][A-Za-z0-9_]*Client)\.([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
-	pyBaseModelRe     = regexp.MustCompile(`(?m)^class\s+([A-Z][A-Za-z0-9_]*)\s*\(([^)]*(?:BaseModel|TypedDict)[^)]*)\)\s*:`)
-	pyDataclassRe     = regexp.MustCompile(`(?m)^@dataclass(?:\([^)]*\))?\s*\nclass\s+([A-Z][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s*:`)
+	protoPackageRe   = regexp.MustCompile(`(?m)^\s*package\s+([a-zA-Z0-9_.]+)\s*;`)
+	protoMessageRe   = regexp.MustCompile(`(?m)^\s*message\s+([A-Z][A-Za-z0-9_]*)\s*\{`)
+	protoFieldRe     = regexp.MustCompile(`^\s*(?:(?:repeated|optional|required)\s+)?(?:map<[^>]+>|[a-zA-Z0-9_.]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*\d+`)
+	protoServiceRe   = regexp.MustCompile(`(?m)^\s*service\s+([A-Z][A-Za-z0-9_]*)\s*\{`)
+	protoRPCRe       = regexp.MustCompile(`(?m)^\s*rpc\s+([A-Z][A-Za-z0-9_]*)\s*\(`)
+	grpcRoutePathRe  = regexp.MustCompile(`["'\x60](/([a-zA-Z0-9_.]+\.)?([A-Z][A-Za-z0-9_]*)/([A-Za-z_][A-Za-z0-9_]*))["'\x60]`)
+	grpcClientCallRe = regexp.MustCompile(`\b([a-zA-Z_][A-Za-z0-9_]*Client)\.([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+	pyBaseModelRe    = regexp.MustCompile(`(?m)^class\s+([A-Z][A-Za-z0-9_]*)\s*\(([^)]*(?:BaseModel|TypedDict)[^)]*)\)\s*:`)
+	pyDataclassRe    = regexp.MustCompile(`(?m)^@dataclass(?:\([^)]*\))?\s*\nclass\s+([A-Z][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s*:`)
 )
 
 func evaluateProtobufPreset(

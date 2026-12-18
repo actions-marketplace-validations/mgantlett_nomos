@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mgantlett/nomos/substrate/cli/hookcmd/shellguard"
@@ -33,7 +34,7 @@ func evaluateJITDirectoryPitfallAdvisory(p *shellguard.HookPayload, hermeticDir 
 	tr := loadOrInitScopedSessionTrace(tracePath, wtRoot, wtRoot)
 	pairs, dirty := collectUnseenMutationScopes(p, &tr, canonWt, baseCwd)
 	if dirty {
-		saveHookSessionTrace(tracePath, tr)
+		writeRegularHookJSON(tracePath, tr)
 	}
 	if len(pairs) == 0 {
 		return ""
@@ -66,7 +67,7 @@ func collectUnseenMutationScopes(p *shellguard.HookPayload, tr *HookSessionTrace
 			continue
 		}
 		relDir := mem.DeriveDirectoryScope("", []string{relFile})
-		if relDir == "" || containsTraceItem(tr.RecalledPitfallDirs, relDir) {
+		if relDir == "" || slices.Contains(tr.RecalledPitfallDirs, relDir) {
 			continue
 		}
 		tr.RecalledPitfallDirs = appendUniqueBounded(tr.RecalledPitfallDirs, relDir, 64)
@@ -78,15 +79,6 @@ func collectUnseenMutationScopes(p *shellguard.HookPayload, tr *HookSessionTrace
 
 func isIgnoredPitfallScopeFile(relFile string) bool {
 	return relFile == "" || strings.HasPrefix(relFile, ".") || strings.Contains(relFile, "/.tmp/")
-}
-
-func containsTraceItem(items []string, target string) bool {
-	for _, item := range items {
-		if item == target {
-			return true
-		}
-	}
-	return false
 }
 
 func recallScopedDirectoryPitfalls(repoRoot, taskKey, relFile, relDir string) []string {

@@ -79,14 +79,6 @@ func verifyReceiptCachePath(repoRoot, worktreePath string) string {
 	return filepath.Join(config.GetNomosHome(), constants.DirCache, constants.DirVerifyReceipts, hex.EncodeToString(sum[:])+".json")
 }
 
-func saveWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey string, report *verify.PipelineReport) {
-	saveWorktreeVerifyReceiptWithStrict(repoRoot, worktreePath, taskKey, false, report, time.Now())
-}
-
-func saveWorktreeVerifyReceiptAt(repoRoot, worktreePath, taskKey string, report *verify.PipelineReport, now time.Time) {
-	saveWorktreeVerifyReceiptWithStrict(repoRoot, worktreePath, taskKey, false, report, now)
-}
-
 func syncVerifyCommandReceipt(repoRoot, targetDir, taskKey, commitRange string, baseline, strict bool, report *verify.PipelineReport) {
 	if report == nil || !report.Passed {
 		invalidateWorktreeVerifyReceipt(repoRoot, targetDir)
@@ -129,14 +121,6 @@ func writeReceiptFile(cachePath string, rec worktreeVerifyReceipt) {
 	}
 }
 
-func loadValidWorktreeVerifyReceipt(repoRoot, worktreePath, taskKey string, now time.Time) *verify.PipelineReport {
-	return loadCachedVerifyReceipt(repoRoot, worktreePath, taskKey, true, false, now)
-}
-
-func loadValidWorkingTreeVerifyReceipt(repoRoot, worktreePath, taskKey string, strict bool, now time.Time) *verify.PipelineReport {
-	return loadCachedVerifyReceipt(repoRoot, worktreePath, taskKey, false, strict, now)
-}
-
 func loadCachedVerifyReceipt(repoRoot, worktreePath, taskKey string, cleanOnly, strict bool, now time.Time) *verify.PipelineReport {
 	if os.Getenv(envDisableVerifyReceiptCache) == "1" {
 		return nil
@@ -168,7 +152,7 @@ func tryRenderCachedVerifyReceipt(out io.Writer, ctx *vscope.VerifyContext, json
 	if ctx == nil || ctx.IsBaseline || ctx.AllFiles || strings.TrimSpace(ctx.CommitRange) != "" {
 		return false
 	}
-	cached := loadValidWorkingTreeVerifyReceipt(ctx.RepoRoot, ctx.WorktreePath, ctx.TaskID, ctx.Strict, time.Now())
+	cached := loadCachedVerifyReceipt(ctx.RepoRoot, ctx.WorktreePath, ctx.TaskID, false, ctx.Strict, time.Now())
 	if cached == nil {
 		return false
 	}
@@ -205,7 +189,7 @@ func preserveOrInvalidateVerifyReceiptAfterRewrite(repoRoot, worktreePath, preTr
 		invalidateWorktreeVerifyReceipt(repoRoot, worktreePath)
 		return false
 	}
-	return loadValidWorktreeVerifyReceipt(repoRoot, worktreePath, "", time.Now()) != nil
+	return loadCachedVerifyReceipt(repoRoot, worktreePath, "", true, false, time.Now()) != nil
 }
 
 func readStoredWorktreeVerifyReceipt(cachePath string) *worktreeVerifyReceipt {

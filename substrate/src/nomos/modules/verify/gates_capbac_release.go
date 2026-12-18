@@ -187,25 +187,59 @@ func collectPolyglotStringLiterals(path string, counts map[string]map[string]int
 
 func collectPolyglotStringLiteralsFromBytes(path string, data []byte, counts map[string]map[string]int) {
 	source := string(data)
-	if strings.EqualFold(filepath.Ext(path), ".svelte") {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".svelte" {
 		source = extractSvelteScriptSource(source)
 	}
+	cLikeComments := ext != ".py" && ext != ".rb" && ext != ".rake"
 	pkg := filepath.Base(filepath.Dir(path))
 	if counts[pkg] == nil {
 		counts[pkg] = make(map[string]int)
 	}
+	inBlock := false
 	for _, line := range strings.Split(source, "\n") {
+		if cLikeComments {
+			line, inBlock = stripCLikeBlockCommentLine(line, inBlock)
+		}
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "import ") {
+		if isSkippableLiteralLine(trimmed) {
 			continue
 		}
 		for _, m := range polyglotStringLiteralRe.FindAllStringSubmatch(trimmed, -1) {
-			val := m[1]
-			if !isIgnoredLiteral(val) {
+			if val := m[1]; !isIgnoredLiteral(val) {
 				counts[pkg][val]++
 			}
 		}
 	}
+}
+
+func isSkippableLiteralLine(trimmed string) bool {
+	return trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") ||
+		strings.HasPrefix(trimmed, "import ") || strings.HasPrefix(trimmed, "@SuppressWarnings") ||
+		(strings.HasPrefix(trimmed, "[") && strings.Contains(trimmed, "SuppressMessage"))
+}
+
+func stripCLikeBlockCommentLine(line string, inBlock bool) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		if inBlock {
+			if end := strings.Index(line[i:], "*/"); end >= 0 {
+				i += end + 2
+				inBlock = false
+				continue
+			}
+			break
+		}
+		if start := strings.Index(line[i:], "/*"); start >= 0 {
+			b.WriteString(line[i : i+start])
+			i += start + 2
+			inBlock = true
+			continue
+		}
+		b.WriteString(line[i:])
+		break
+	}
+	return b.String(), inBlock
 }
 
 var ignoredCommonLiterals = map[string]bool{
@@ -214,6 +248,8 @@ var ignoredCommonLiterals = map[string]bool{
 	"nomos": true, "message": true, "id": true, "data": true, "type": true, "name": true,
 	"json": true, "ok": true, "text": true, "string": true, "number": true, "object": true,
 	"boolean": true, "undefined": true, "function": true,
+	"utf-8": true, "utf8": true, "ascii": true, "latin-1": true, "iso-8859-1": true,
+	"button": true, "submit": true, "reset": true, "default": true, "none": true,
 }
 
 func isIgnoredLiteral(val string) bool {

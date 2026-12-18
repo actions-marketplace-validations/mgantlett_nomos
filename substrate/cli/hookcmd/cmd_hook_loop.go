@@ -190,7 +190,7 @@ func maxLoopStrikesWithThreshold(p *shellguard.HookPayload, strikes int) int {
 	if strikes <= 0 {
 		return defaultLoopStrikes
 	}
-	return clampAdvisoryInt(strikes, minLoopStrikes, maxLoopStrikesBound)
+	return min(max(strikes, minLoopStrikes), maxLoopStrikesBound)
 }
 
 func computeInvocationFingerprint(p *shellguard.HookPayload) string {
@@ -316,7 +316,7 @@ func collectSingleGitTreeRecords(treeDir, prefix string) ([]string, bool) {
 		return nil, false
 	}
 	var records []string
-	if headOut, hErr := workspace.SafeGitCommand(treeDir, "rev-parse", "HEAD").Output(); hErr == nil {
+	if headOut, hErr := workspace.SafeGitCommand(treeDir, "rev-parse", gitHeadRef).Output(); hErr == nil {
 		records = append(records, prefix+"HEAD:"+strings.TrimSpace(string(headOut)))
 	}
 	for _, line := range strings.Split(string(out), "\n") {

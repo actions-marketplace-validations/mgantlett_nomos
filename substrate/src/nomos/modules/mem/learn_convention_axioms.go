@@ -65,7 +65,6 @@ type conventionFamilyBucket struct {
 	newest      *Memory
 }
 
-// matchConventionGateRule matches a raw topic or slug against the 24 compiled convention gate rules.
 func matchConventionGateRule(raw string) (conventionGateRule, bool) {
 	clean := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(raw)), "_", "-")
 	clean = strings.TrimPrefix(strings.TrimPrefix(clean, "axiom:"), habitTopicPrefix)
@@ -100,12 +99,10 @@ func ConsolidateConventionAxioms(store *Store) int {
 	return consolidateConventionAxiomsFiltered(store, "").superseded
 }
 
-// consolidateRepoConventionAxioms consolidates convention pitfalls for a single repository and returns updated family count.
 func consolidateRepoConventionAxioms(store *Store, normRepo string) int {
 	return consolidateConventionAxiomsFiltered(store, normRepo).families
 }
 
-// consolidateConventionAxiomsFiltered deduplicates axioms, promotes qualifying convention families, and retires habit clones.
 func consolidateConventionAxiomsFiltered(store *Store, filterNormRepo string) conventionConsolidationCounts {
 	if store == nil {
 		return conventionConsolidationCounts{}
@@ -128,7 +125,6 @@ func consolidateConventionAxiomsFiltered(store *Store, filterNormRepo string) co
 	return conventionConsolidationCounts{superseded: superseded, families: familiesUpdated}
 }
 
-// planConventionFamilyPromotion builds a promotion plan purely in memory for a qualifying convention family.
 func planConventionFamilyPromotion(fam *conventionFamilyBucket, canonAxioms map[string]*Memory) (conventionPromotionPlan, bool) {
 	if len(fam.activeCards) == 0 {
 		return conventionPromotionPlan{}, false
@@ -149,7 +145,6 @@ func planConventionFamilyPromotion(fam *conventionFamilyBucket, canonAxioms map[
 	return conventionPromotionPlan{axKey: axKey, fam: fam, existing: existing, newRec: newRec}, true
 }
 
-// deduplicateAndScrubConventionAxioms normalizes convention axiom topics, supersedes duplicates, and scrubs truncated/path-polluted bodies.
 func deduplicateAndScrubConventionAxioms(store *Store, records []*Memory, filterNormRepo string) (map[string]*Memory, int) {
 	canonical := make(map[string]*Memory)
 	var scrubs []axiomScrubMutation
@@ -172,7 +167,6 @@ func deduplicateAndScrubConventionAxioms(store *Store, records []*Memory, filter
 	return canonical, superseded
 }
 
-// matchActiveConventionAxiom checks whether rec is an active convention axiom in the target repository filter.
 func matchActiveConventionAxiom(rec *Memory, filterNormRepo string) (conventionGateRule, string, bool) {
 	if !isActiveMemoryStatus(rec) || rec.Kind != KindAxiom {
 		return conventionGateRule{}, "", false
@@ -188,7 +182,6 @@ func matchActiveConventionAxiom(rec *Memory, filterNormRepo string) (conventionG
 	return rule, repoKey, ok
 }
 
-// selectCanonicalAxiomSlot retains the highest-ID active axiom per key and returns any duplicate pair to supersede.
 func selectCanonicalAxiomSlot(canonical map[string]*Memory, mapKey string, rec *Memory) (axiomSupersedePair, bool) {
 	cur, exists := canonical[mapKey]
 	if !exists {
@@ -202,7 +195,6 @@ func selectCanonicalAxiomSlot(canonical map[string]*Memory, mapKey string, rec *
 	return axiomSupersedePair{ID: rec.ID, CanonID: cur.ID}, true
 }
 
-// rebuildScrubbedAutonomicAxiomContent repairs 32-char truncated gate labels and scrubs workstation paths/stack offsets.
 func rebuildScrubbedAutonomicAxiomContent(content, title string) string {
 	trimmed := strings.TrimSpace(content)
 	if !strings.HasPrefix(trimmed, "[Autonomic Convention Axiom") {
@@ -220,7 +212,6 @@ func rebuildScrubbedAutonomicAxiomContent(content, title string) string {
 	return fmt.Sprintf("[Autonomic Convention Axiom · %s %s] %s", title, stats, body)
 }
 
-// scrubConventionAxiomBody strips ephemeral worktree paths, absolute checkout prefixes, and hex stack frame offsets.
 func scrubConventionAxiomBody(body string) string {
 	cleaned := worktreePrefixScrubRe.ReplaceAllString(strings.TrimSpace(body), "")
 	cleaned = absRepoSubpathScrubRe.ReplaceAllString(cleaned, "$2")
@@ -228,7 +219,6 @@ func scrubConventionAxiomBody(body string) string {
 	return strings.TrimSpace(cleaned)
 }
 
-// collectOpenCoreConventionFamilies groups non-tombstoned convention pitfalls by (repo, canonical_gate_slug).
 func collectOpenCoreConventionFamilies(records []*Memory, filterNormRepo string) map[string]*conventionFamilyBucket {
 	out := make(map[string]*conventionFamilyBucket)
 	for _, rec := range records {
@@ -240,7 +230,6 @@ func collectOpenCoreConventionFamilies(records []*Memory, filterNormRepo string)
 	return out
 }
 
-// matchEligibleConventionPitfall checks whether rec is a non-tombstoned, non-ephemeral convention pitfall in scope.
 func matchEligibleConventionPitfall(rec *Memory, filterNormRepo string) (conventionGateRule, string, bool) {
 	if rec == nil || rec.Kind != KindPitfall || rec.Status == StatusTombstoned || isEphemeralTestAssertionContent(rec.Content) {
 		return conventionGateRule{}, "", false
@@ -253,7 +242,6 @@ func matchEligibleConventionPitfall(rec *Memory, filterNormRepo string) (convent
 	return rule, repoKey, ok
 }
 
-// appendConventionPitfallToBucket records a convention pitfall hit inside its (repo, gate) bucket.
 func appendConventionPitfallToBucket(out map[string]*conventionFamilyBucket, rec *Memory, repoKey string, rule conventionGateRule) {
 	key := repoKey + "|" + rule.canonical
 	fam := out[key]
@@ -273,7 +261,6 @@ func appendConventionPitfallToBucket(out map[string]*conventionFamilyBucket, rec
 	}
 }
 
-// buildConventionAxiomRecord constructs the canonical scrubbed convention axiom record in memory.
 func buildConventionAxiomRecord(fam *conventionFamilyBucket, axTopic string) *Memory {
 	if fam.newest == nil {
 		return nil
@@ -301,7 +288,6 @@ func buildConventionAxiomRecord(fam *conventionFamilyBucket, axTopic string) *Me
 	}
 }
 
-// retireConventionHabitPatterns supersedes active pattern:habit:* records in favor of canonical convention axioms.
 func retireConventionHabitPatterns(store *Store, records []*Memory, canonAxioms map[string]*Memory, filterNormRepo string) int {
 	retired := 0
 	for _, rec := range records {
@@ -313,7 +299,6 @@ func retireConventionHabitPatterns(store *Store, records []*Memory, canonAxioms 
 	return retired
 }
 
-// resolveHabitRetirementTarget identifies an active pattern:habit:* row and resolves its canonical axiom ID when present.
 func resolveHabitRetirementTarget(rec *Memory, canonAxioms map[string]*Memory, filterNormRepo string) (int, bool) {
 	if !isActiveMemoryStatus(rec) || rec.Kind != KindPattern {
 		return 0, false
@@ -334,12 +319,10 @@ func resolveHabitRetirementTarget(rec *Memory, canonAxioms map[string]*Memory, f
 	return 0, true
 }
 
-// isActiveMemoryStatus returns true when rec is non-nil with empty or active lifecycle status.
 func isActiveMemoryStatus(rec *Memory) bool {
 	return rec != nil && (rec.Status == "" || rec.Status == StatusActive)
 }
 
-// normalizeConventionRepoKey normalizes a repository identifier for partition grouping.
 func normalizeConventionRepoKey(raw string) string {
 	clean := strings.TrimSpace(raw)
 	if clean == "" {
@@ -348,7 +331,6 @@ func normalizeConventionRepoKey(raw string) string {
 	return strings.ToLower(filepath.Base(clean))
 }
 
-// resolveCleanRepoLabel preserves clean repository identifiers while defaulting blanks to global.
 func resolveCleanRepoLabel(raw string) string {
 	base := strings.TrimSpace(filepath.Base(strings.TrimSpace(raw)))
 	if base == "" || base == "." {

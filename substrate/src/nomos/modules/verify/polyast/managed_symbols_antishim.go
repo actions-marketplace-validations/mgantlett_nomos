@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -45,7 +46,7 @@ func extractManagedExportedSymbols(lang string, content []byte) []string {
 	lines := strings.Split(cleaned, "\n")
 	for _, sp := range collectBraceFuncSpans(lines, methodRe) {
 		hdr := strings.Join(lines[sp.startIdx:sp.headerEnd+1], " ")
-		if hasWordToken(hdr, "public") && !tsControlKeywords[sp.name] {
+		if slices.Contains(identWordRe.FindAllString(hdr, -1), "public") && !tsControlKeywords[sp.name] {
 			seen[sp.name] = true
 		}
 	}
@@ -158,97 +159,32 @@ func isManagedConstantReturnStub(_ string, filePath, header string, cleanBody, o
 
 func isManagedTestFilePath(filePath string) bool {
 	lower := strings.ToLower(filepath.Base(filePath))
-	for _, sfx := range []string{"test.java", "tests.java", "test.cs", "tests.cs"} {
-		if strings.HasSuffix(lower, sfx) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc([]string{"test.java", "tests.java", "test.cs", "tests.cs"}, func(sfx string) bool {
+		return strings.HasSuffix(lower, sfx)
+	})
 }
 
 func extractManagedParamNames(header string) []string {
 	openIdx := strings.IndexByte(header, '(')
-	closeIdx := findMatchingParen(header, openIdx)
-	if openIdx < 0 || closeIdx <= openIdx+1 {
-		return nil
-	}
-	raw := strings.TrimSpace(header[openIdx+1 : closeIdx])
-	if raw == "" {
+	raw, _, ok := ExtractBalancedParenSpan(header, openIdx)
+	if !ok || strings.TrimSpace(raw) == "" {
 		return nil
 	}
 	var names []string
-	for _, part := range splitTopLevelCommas(raw) {
+	for _, part := range SplitTopLevelComma(strings.TrimSpace(raw)) {
 		if eqIdx := strings.IndexByte(part, '='); eqIdx >= 0 {
 			part = part[:eqIdx]
 		}
-		toks := identWordRe.FindAllString(part, -1)
-		if len(toks) > 0 {
+		if toks := identWordRe.FindAllString(part, -1); len(toks) > 0 {
 			names = append(names, toks[len(toks)-1])
 		}
 	}
 	return names
 }
 
-func findMatchingParen(s string, openIdx int) int {
-	if openIdx < 0 || openIdx >= len(s) {
-		return -1
-	}
-	depth := 0
-	for i := openIdx; i < len(s); i++ {
-		if s[i] == '(' {
-			depth++
-		} else if s[i] == ')' {
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
-func splitTopLevelCommas(raw string) []string {
-	var parts []string
-	var depths [3]int
-	start := 0
-	for i := 0; i < len(raw); i++ {
-		if raw[i] == ',' && depths == [3]int{0, 0, 0} {
-			parts = append(parts, raw[start:i])
-			start = i + 1
-			continue
-		}
-		stepTopLevelDepth(raw[i], &depths)
-	}
-	return append(parts, raw[start:])
-}
-
-func stepTopLevelDepth(ch byte, depths *[3]int) {
-	switch ch {
-	case '<':
-		depths[0]++
-	case '>':
-		if depths[0] > 0 {
-			depths[0]--
-		}
-	case '(':
-		depths[1]++
-	case ')':
-		if depths[1] > 0 {
-			depths[1]--
-		}
-	case '[':
-		depths[2]++
-	case ']':
-		if depths[2] > 0 {
-			depths[2]--
-		}
-	}
-}
-
 func extractBraceInner(lines []string) (string, bool) {
 	joined := strings.Join(lines, " ")
-	first := strings.IndexByte(joined, '{')
-	last := strings.LastIndexByte(joined, '}')
+	first, last := strings.IndexByte(joined, '{'), strings.LastIndexByte(joined, '}')
 	if first < 0 || last <= first {
 		return "", false
 	}
@@ -256,12 +192,10 @@ func extractBraceInner(lines []string) (string, bool) {
 }
 
 func hasManagedControlFlow(cleanInner string) bool {
-	for _, kw := range []string{"if", "for", "foreach", "while", "switch", "try", "catch", "throw"} {
-		if hasWordToken(cleanInner, kw) {
-			return true
-		}
-	}
-	return false
+	toks := identWordRe.FindAllString(cleanInner, -1)
+	return slices.ContainsFunc([]string{"if", "for", "foreach", "while", "switch", "try", "catch", "throw"}, func(kw string) bool {
+		return slices.Contains(toks, kw)
+	})
 }
 
 func extractSingleReturnExpr(cleanInner string) (string, bool) {
@@ -281,21 +215,8 @@ func extractSingleReturnExpr(cleanInner string) (string, bool) {
 }
 
 func referencesAnyParam(expr string, params []string) bool {
-	for _, p := range params {
-		if hasWordToken(expr, p) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasWordToken(src, word string) bool {
-	for _, tok := range identWordRe.FindAllString(src, -1) {
-		if tok == word {
-			return true
-		}
-	}
-	return false
+	toks := identWordRe.FindAllString(expr, -1)
+	return slices.ContainsFunc(params, func(p string) bool { return slices.Contains(toks, p) })
 }
 
 func isConstantStubReturnExpr(expr string) bool {

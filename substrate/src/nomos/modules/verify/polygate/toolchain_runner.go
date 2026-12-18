@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,17 +58,38 @@ type PolyglotToolchainSpec struct {
 	Run     func(context.Context, *vscope.VerifyContext, string) (string, *vscope.GateResult)
 }
 
-var polyglotToolchainSpecs = []PolyglotToolchainSpec{
-	{Name: "Python", Timeout: polyglotToolchainTimeout, Impact: isPythonImpactPath, Run: verifyPythonToolchainCtx},
-	{Name: "Ruby", Timeout: 30 * time.Second, Impact: isRubyImpactPath, Run: verifyRubyToolchainCtx},
-	{Name: "TypeScript/JS", Timeout: polyglotToolchainTimeout, Impact: isTypeScriptImpactPath, Run: verifyJSToolchainCtx},
-	{Name: "Rust", Timeout: polyglotToolchainTimeout, Impact: isRustImpactPath, Run: verifyRustToolchainCtx},
-	{Name: "C/C++", Timeout: polyglotToolchainTimeout, Impact: isCCppImpactPath, Run: verifyCCppBuildAndSyntax},
-	{Name: "JVM", Timeout: polyglotToolchainTimeout, Impact: isJVMImpactPath, Run: verifyJVMToolchainCtx},
-	{Name: "C#", Timeout: polyglotToolchainTimeout, Impact: isCSharpImpactPath, Run: verifyCSharpToolchainCtx},
+func stackImpact(extMatch func(string) bool, bases ...string) func(string) bool {
+	return func(lower string) bool {
+		return (extMatch != nil && extMatch(filepath.Ext(lower))) || slices.Contains(bases, filepath.Base(lower))
+	}
 }
 
-// EvaluatePolyglotToolchains executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+func extIn(exts ...string) func(string) bool {
+	return func(ext string) bool { return slices.Contains(exts, ext) }
+}
+
+type toolchainRunFn func(context.Context, *vscope.VerifyContext, string) (string, *vscope.GateResult)
+
+func newToolchainSpec(
+	name string,
+	timeout time.Duration,
+	impactFn func(string) bool,
+	run toolchainRunFn,
+) PolyglotToolchainSpec {
+	return PolyglotToolchainSpec{Name: name, Timeout: timeout, Impact: impactFn, Run: run}
+}
+
+var polyglotToolchainSpecs = []PolyglotToolchainSpec{
+	newToolchainSpec("Python", polyglotToolchainTimeout, stackImpact(extIn(".py"), "pyproject.toml", "requirements.txt", "setup.py"), verifyPythonToolchainCtx),
+	newToolchainSpec("Ruby", 30*time.Second, stackImpact(extIn(astdebt.ExtRB, astdebt.ExtRake), "gemfile", "gemfile.lock", "rakefile"), verifyRubyToolchainCtx),
+	newToolchainSpec("TypeScript/JS", polyglotToolchainTimeout, stackImpact(astdebt.IsJSFamilyExt, "tsconfig.json", "package.json"), verifyJSToolchainCtx),
+	newToolchainSpec("Rust", polyglotToolchainTimeout, stackImpact(extIn(".rs"), "cargo.toml", "cargo.lock"), verifyRustToolchainCtx),
+	newToolchainSpec("C/C++", polyglotToolchainTimeout, stackImpact(impact.IsCFamilyExt, "cmakelists.txt"), verifyCCppBuildAndSyntax),
+	newToolchainSpec("JVM", polyglotToolchainTimeout, stackImpact(impact.IsJVMFamilyExt, "build.gradle", "build.gradle.kts", "pom.xml"), verifyJVMToolchainCtx),
+	newToolchainSpec("C#", polyglotToolchainTimeout, stackImpact(extIn(astdebt.ExtCS, ".csproj", ".sln")), verifyCSharpToolchainCtx),
+}
+
+// EvaluatePolyglotToolchains runs compilation and test probes for every impacted polyglot language stack (@intent nomos_intent_traceability_spec.md).
 func EvaluatePolyglotToolchains(ctx *vscope.VerifyContext, root string) ([]string, *vscope.GateResult) {
 	if cfg := vscope.ResolveVerifyConfig(ctx); cfg != nil && !cfg.Governance.QualityGates.IsPolyglotToolchainsEnabled() {
 		return nil, nil
@@ -95,56 +117,8 @@ func runToolchainSpec(spec PolyglotToolchainSpec, ctx *vscope.VerifyContext, roo
 	return spec.Run(cmdCtx, ctx, root)
 }
 
-func runNamedToolchainSpec(name string, ctx *vscope.VerifyContext, root string) (string, *vscope.GateResult) {
-	for _, spec := range polyglotToolchainSpecs {
-		if spec.Name == name {
-			return runToolchainSpec(spec, ctx, root)
-		}
-	}
-	return "", nil
-}
-
 func hasPolyglotStackImpact(files []string, match func(string) bool) bool {
-	for _, f := range files {
-		if match(strings.ToLower(filepath.ToSlash(f))) {
-			return true
-		}
-	}
-	return false
-}
-
-func isPythonImpactPath(lower string) bool {
-	b := filepath.Base(lower)
-	return strings.HasSuffix(lower, ".py") || b == "pyproject.toml" || b == "requirements.txt" || b == "setup.py"
-}
-
-func isTypeScriptImpactPath(lower string) bool {
-	b := filepath.Base(lower)
-	return astdebt.IsJSFamilyExt(filepath.Ext(lower)) || b == "tsconfig.json" || b == "package.json"
-}
-
-func isRustImpactPath(lower string) bool {
-	b := filepath.Base(lower)
-	return strings.HasSuffix(lower, ".rs") || b == "cargo.toml" || b == "cargo.lock"
-}
-
-func isCCppImpactPath(lower string) bool {
-	return impact.IsCFamilyExt(filepath.Ext(lower)) || filepath.Base(lower) == "cmakelists.txt"
-}
-
-func isJVMImpactPath(lower string) bool {
-	b := filepath.Base(lower)
-	return impact.IsJVMFamilyExt(filepath.Ext(lower)) || b == "build.gradle" || b == "build.gradle.kts" || b == "pom.xml"
-}
-
-func isCSharpImpactPath(lower string) bool {
-	ext := filepath.Ext(lower)
-	return ext == astdebt.ExtCS || ext == ".csproj" || ext == ".sln"
-}
-
-func isRubyImpactPath(lower string) bool {
-	ext, b := filepath.Ext(lower), filepath.Base(lower)
-	return ext == astdebt.ExtRB || ext == astdebt.ExtRake || b == "gemfile" || b == "gemfile.lock" || b == "rakefile"
+	return slices.ContainsFunc(files, func(f string) bool { return match(strings.ToLower(filepath.ToSlash(f))) })
 }
 
 func newToolchainCmd(cmdCtx context.Context, dir, bin string, args []string, extraEnv ...string) *exec.Cmd {
@@ -162,7 +136,7 @@ func runBoundedToolchainCmd(cmdCtx context.Context, dir, bin string, args, extra
 	return string(out), nil
 }
 
-// ToolchainFailure executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ToolchainFailure constructs a failed compilation gate result with truncated command output and remedy (@intent nomos_intent_traceability_spec.md).
 func ToolchainFailure(prefix, rawOut, remedy string) *vscope.GateResult {
 	return &vscope.GateResult{
 		GateName: "Go Toolchain Gate", Passed: false,
@@ -187,7 +161,7 @@ func extractSalientToolchainWindow(rawOut string, maxLen int) string {
 	return msg[:maxLen] + "..."
 }
 
-// EvaluateSharedGoSuite executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// EvaluateSharedGoSuite loads a cached Go test/coverage receipt or executes the Go test suite once per snapshot (@intent nomos_intent_traceability_spec.md).
 func EvaluateSharedGoSuite(ctx *vscope.VerifyContext, root, targetDir string) *ToolchainSuiteReceipt {
 	unlock := vscope.LockContextKey(ctx, "shared_go_suite")
 	defer unlock()
@@ -220,19 +194,19 @@ func storeContextReceipt(ctx *vscope.VerifyContext, rec *ToolchainSuiteReceipt) 
 	return rec
 }
 
-// TrySaveDiskReceipt executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// TrySaveDiskReceipt persists a verified Go toolchain suite receipt to the local cache when caching is enabled (@intent nomos_intent_traceability_spec.md).
 func TrySaveDiskReceipt(ctx *vscope.VerifyContext, snapshotKey string, rec *ToolchainSuiteReceipt) {
 	if rec != nil && rec.GoPassed && CanUseToolchainReceiptCache(ctx) && snapshotKey != "" {
 		saveToolchainReceipt(snapshotKey, rec)
 	}
 }
 
-// CanUseToolchainReceiptCache executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// CanUseToolchainReceiptCache reports whether disk caching is allowed for the current verification context (@intent nomos_intent_traceability_spec.md).
 func CanUseToolchainReceiptCache(ctx *vscope.VerifyContext) bool {
 	return os.Getenv(EnvNoVerifyCache) != "1" && (ctx == nil || (!ctx.AllFiles && !strings.EqualFold(ctx.Phase, "EDIT")))
 }
 
-// ExecuteGoTestWithCoverage executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ExecuteGoTestWithCoverage invokes go test with statement coverage across scoped packages and returns a suite receipt (@intent nomos_intent_traceability_spec.md).
 func ExecuteGoTestWithCoverage(ctx *vscope.VerifyContext, root, targetDir, snapshotKey string) *ToolchainSuiteReceipt {
 	return executeGoTestWithPackages(ctx, root, targetDir, snapshotKey, ResolveGoTestPackages(ctx, root, targetDir))
 }
@@ -285,7 +259,7 @@ func resolveGoMerkleCacheDir(ctx *vscope.VerifyContext, targetDir string) (strin
 	return filepath.Join(config.GetNomosVerifyCacheDir(), "pkg-merkle"), isEditPhase
 }
 
-// BuildGoToolchainEnv executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// BuildGoToolchainEnv constructs a sanitized Go subprocess environment with recursion guards and module flags (@intent nomos_intent_traceability_spec.md).
 func BuildGoToolchainEnv(root, targetDir string) []string {
 	env := workspace.SanitizedGitEnv()
 	if val := os.Getenv("GOWORK"); val != "" {
@@ -299,7 +273,7 @@ func BuildGoToolchainEnv(root, targetDir string) []string {
 	return append(env, EnvToolchainGateKV)
 }
 
-// ParseAverageCoverage executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ParseAverageCoverage computes the mean statement coverage percentage from go test output lines (@intent nomos_intent_traceability_spec.md).
 func ParseAverageCoverage(output string) float64 {
 	matches := goCoverageLineRe.FindAllStringSubmatch(output, -1)
 	totalPkgs := len(matches) + len(goNoTestFilesLineRe.FindAllString(output, -1))
@@ -315,7 +289,7 @@ func ParseAverageCoverage(output string) float64 {
 	return sum / float64(totalPkgs)
 }
 
-// TruncateToolchainOutput executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// TruncateToolchainOutput trims raw compiler or test stderr/stdout to the maximum diagnostic display length (@intent nomos_intent_traceability_spec.md).
 func TruncateToolchainOutput(raw string) string {
 	msg := strings.TrimSpace(raw)
 	if anchor := findToolchainFailureOffset(msg); anchor > 0 {
@@ -327,7 +301,7 @@ func TruncateToolchainOutput(raw string) string {
 	return msg
 }
 
-// FileExistsInDir executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// FileExistsInDir reports whether a regular file named name exists directly under dir (@intent nomos_intent_traceability_spec.md).
 func FileExistsInDir(dir, name string) bool { return vscope.FileExists(filepath.Join(dir, name)) }
 
 func firstAvailableBinary(names ...string) string {
@@ -339,7 +313,7 @@ func firstAvailableBinary(names ...string) string {
 	return ""
 }
 
-// ResolveNomosInternalCLIDir executes deterministic polyrun verification logic (@intent nomos_intent_traceability_spec.md).
+// ResolveNomosInternalCLIDir locates the internal substrate CLI directory when verifying the nomos repository itself (@intent nomos_intent_traceability_spec.md).
 func ResolveNomosInternalCLIDir(ctx *vscope.VerifyContext, root string) string {
 	if subCLI := filepath.Join(root, "substrate", "cli"); vscope.DirExists(subCLI) {
 		return subCLI

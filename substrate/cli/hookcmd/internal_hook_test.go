@@ -165,7 +165,7 @@ func TestHookPostTool_SlowStepTimeoutGuardAndWorktreeChurn(t *testing.T) {
 		"tool_input":      map[string]any{"command": "nomos verify"},
 		"tool_response":   map[string]any{"stdout": "42/42 passed"},
 	})
-	if tr := loadHookSessionTrace(wtDir); tr == nil || tr.UnverifiedCalls != 0 || tr.WarnedChurn75 {
+	if tr := LoadHookSessionTrace(wtDir); tr == nil || tr.UnverifiedCalls != 0 || tr.WarnedChurn75 {
 		t.Fatalf("expected nomos verify to reset churn state, got %+v", tr)
 	}
 }

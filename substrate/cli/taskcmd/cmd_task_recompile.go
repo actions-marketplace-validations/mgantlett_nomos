@@ -242,7 +242,7 @@ func buildStaticRecompileEnv(baseEnv []string) []string {
 	return append(filtered, "CGO_ENABLED=0")
 }
 
-// RemoveBestEffort executes deterministic tui verification logic (@intent task_lifecycle_cli_spec.md).
+// RemoveBestEffort removes a temporary file or directory path while ignoring cleanup errors (@intent task_lifecycle_cli_spec.md).
 func RemoveBestEffort(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return

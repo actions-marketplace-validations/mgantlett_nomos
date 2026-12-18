@@ -6,12 +6,12 @@ import (
 )
 
 var (
-	rustFuncRegex   = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]*>)?\s*\(`)
-	cFuncRegex      = regexp.MustCompile(`(?m)^\s*(?:[a-zA-Z_][a-zA-Z0-9_*\s]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{`)
-	kotlinFuncRegex = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open)\s+)*fun\s+(?:<[^>]+>\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
-	javaMethodRegex = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|default)\s+)+(?:<[^>]+>\s*)?[a-zA-Z_][a-zA-Z0-9_<>,\[\]\s?]*\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*(?:throws\s+[a-zA-Z0-9_.,\s]+)?\{`)
-	csharpMethodRe       = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|new)\s+)+(?:[a-zA-Z_][a-zA-Z0-9_.<>,\[\]?]*(?:\s*<[^>{}]+>)?\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]+>)?\s*\([^)]*\)(?:\s+where\s+[^{]+)?\s*\{`)
-	sharedCBranchTokens  = []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "catch (", "catch(", "&&", "||", "??", " ? "}
+	rustFuncRegex       = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]*>)?\s*\(`)
+	cFuncRegex          = regexp.MustCompile(`(?m)^\s*(?:[a-zA-Z_][a-zA-Z0-9_*\s]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{`)
+	kotlinFuncRegex     = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|override|suspend|inline|open)\s+)*fun\s+(?:<[^>]+>\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
+	javaMethodRegex     = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|default)\s+)+(?:<[^>]+>\s*)?[a-zA-Z_][a-zA-Z0-9_<>,\[\]\s?]*\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*(?:throws\s+[a-zA-Z0-9_.,\s]+)?\{`)
+	csharpMethodRe      = regexp.MustCompile(`(?m)^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|new)\s+)+(?:[a-zA-Z_][a-zA-Z0-9_.<>,\[\]?]*(?:\s*<[^>{}]+>)?\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]+>)?\s*\([^)]*\)(?:\s+where\s+[^{]+)?\s*\{`)
+	sharedCBranchTokens = []string{"if (", "if(", "for (", "for(", "while (", "while(", "case ", "catch (", "catch(", "&&", "||", "??", " ? "}
 )
 
 func extendBranchTokens(extra ...string) []string {
@@ -45,11 +45,14 @@ func scanBraceLanguage(filePath string, content []byte, spec braceScanSpec) ([]F
 }
 
 func buildBraceFuncMetric(spec braceScanSpec, filePath string, origLines, cleanLines []string, spans []funcSpan, sp funcSpan) FunctionMetric {
-	masked := maskNestedLines(cleanLines, sp.startIdx, sp.endIdx, spans)
-	origBody := origLines[sp.startIdx : sp.endIdx+1]
+	masked := maskBodyLines(cleanLines, sp, spans)
+	origBody := extractOrigBodySlice(origLines, sp.startIdx, sp.endIdx, false)
 	cleanBody := cleanLines[sp.startIdx : sp.endIdx+1]
 	header := strings.Join(cleanLines[sp.startIdx:sp.headerEnd+1], " ")
 	empty := isBraceEmpty(origBody, spec.shimMarkers...)
+	if empty && spec.langName == "c/c++" && isCppBenignEmptyDef(filePath, sp.name, header) {
+		empty = false
+	}
 	if !empty && (spec.langName == langJava || spec.langName == langCSharp) {
 		empty = isManagedConstantReturnStub(spec.langName, filePath, header, cleanBody, origBody)
 	}
@@ -92,11 +95,49 @@ func collectBraceFuncSpans(cleanLines []string, funcRegex *regexp.Regexp) []func
 		if len(m) < 2 || tsControlKeywords[m[1]] {
 			continue
 		}
-		_, endIdx := extractBraceBody(cleanLines, i)
-		skipUntilHeader = headerEnd
-		spans = append(spans, funcSpan{name: m[1], startIdx: i, headerEnd: headerEnd, endIdx: endIdx})
+		if funcRegex == kotlinFuncRegex && isKotlinSingleLineExprFunc(header) {
+			skipUntilHeader = headerEnd
+			spans = append(spans, funcSpan{
+				name:      m[1],
+				startIdx:  i,
+				headerEnd: headerEnd,
+				endIdx:    headerEnd,
+				bodyLine:  headerEnd,
+			})
+			continue
+		}
+		bounds := locateBraceFuncBody(cleanLines, i)
+		if !bounds.found {
+			continue
+		}
+		skipUntilHeader = max(headerEnd, bounds.bodyLine)
+		spans = append(spans, funcSpan{
+			name:      m[1],
+			startIdx:  i,
+			headerEnd: headerEnd,
+			endIdx:    bounds.endIdx,
+			bodyLine:  bounds.bodyLine,
+			bodyCol:   bounds.bodyCol,
+		})
 	}
 	return spans
+}
+
+func isKotlinSingleLineExprFunc(header string) bool {
+	openIdx := strings.IndexByte(header, '(')
+	if openIdx < 0 || strings.Contains(header, "{") {
+		return false
+	}
+	_, closeIdx, ok := ExtractBalancedParenSpan(header, openIdx)
+	return ok && closeIdx+1 < len(header) && strings.Contains(header[closeIdx+1:], "=")
+}
+
+func isCppBenignEmptyDef(filePath, name, header string) bool {
+	if strings.Contains(header, ") :") || strings.Contains(header, "):") || strings.HasPrefix(name, "~") || strings.Contains(header, "~"+name) {
+		return true
+	}
+	lower := strings.ToLower(filePath)
+	return (strings.HasSuffix(lower, ".h") || strings.HasSuffix(lower, ".hpp") || strings.HasSuffix(lower, ".hxx")) && strings.Contains(header, "void ")
 }
 
 func scanRust(filePath string, content []byte) ([]FunctionMetric, error) {
@@ -151,11 +192,8 @@ func scanCSharp(filePath string, content []byte) ([]FunctionMetric, error) {
 }
 
 func extractBraceBody(cleanLines []string, startLine int) ([]string, int) {
-	braceDepth := 0
-	foundFirst := false
+	braceDepth, foundFirst, endLine := 0, false, startLine
 	var body []string
-	endLine := startLine
-
 	for j := startLine; j < len(cleanLines); j++ {
 		l := cleanLines[j]
 		body = append(body, l)
@@ -207,16 +245,14 @@ func isPrecedingAnnotationLine(trimmed string) bool {
 
 func isBraceEmpty(bodyLines []string, shims ...string) bool {
 	joined := strings.Join(bodyLines, " ")
-	firstBrace := strings.Index(joined, "{")
-	lastBrace := strings.LastIndex(joined, "}")
+	firstBrace, lastBrace := strings.Index(joined, "{"), strings.LastIndex(joined, "}")
 	if firstBrace >= 0 && lastBrace > firstBrace {
 		inner := strings.TrimSpace(joined[firstBrace+1 : lastBrace])
 		if inner == "" || inner == "return;" || inner == "return" {
 			return true
 		}
 		for _, s := range shims {
-			trimmedInner := strings.TrimSpace(inner)
-			if trimmedInner == s || strings.HasPrefix(trimmedInner, s) {
+			if strings.HasPrefix(inner, s) {
 				return true
 			}
 		}
@@ -225,9 +261,8 @@ func isBraceEmpty(bodyLines []string, shims ...string) bool {
 }
 
 func scanMarkdown(_ string, content []byte) ([]int, bool) {
-	lines := strings.Split(string(content), "\n")
 	var headingLevels []int
-	for _, line := range lines {
+	for _, line := range strings.Split(string(content), "\n") {
 		if lvl := markdownHeadingLevel(strings.TrimSpace(line)); lvl > 0 {
 			headingLevels = append(headingLevels, lvl)
 		}

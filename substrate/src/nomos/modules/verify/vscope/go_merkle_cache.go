@@ -9,10 +9,12 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -181,8 +183,8 @@ func PruneOldestCacheFiles(cacheDir string, maxEntries int) {
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].modNano < files[j].modNano })
-	for i := 0; i < len(files)-maxEntries; i++ {
-		if rErr := os.Remove(files[i].path); rErr != nil {
+	for _, f := range files[:max(0, len(files)-maxEntries)] {
+		if rErr := os.Remove(f.path); rErr != nil {
 			continue
 		}
 	}
@@ -236,7 +238,13 @@ func scanDiscoveredGoPackages(targetDir, modPath string) (map[string]*discovered
 }
 
 func skipNonPkgDir(targetDir, path, name string) error {
-	if path != targetDir && (workspace.IsIgnoredScanDir(name) || strings.EqualFold(name, "testdata")) {
+	if path == targetDir {
+		return nil
+	}
+	if strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
+		return filepath.SkipDir
+	}
+	if workspace.IsIgnoredScanDir(name) || strings.EqualFold(name, "testdata") || FileExists(filepath.Join(path, "go.mod")) {
 		return filepath.SkipDir
 	}
 	return nil
@@ -290,36 +298,27 @@ func resolveInternalPackageDeps(pkgs map[string]*discoveredGoPkg, byImport map[s
 	fset := token.NewFileSet()
 	for _, p := range pkgs {
 		seen := make(map[string]bool)
-		for _, name := range append(append([]string(nil), p.srcFiles...), p.testFiles...) {
+		for _, name := range slices.Concat(p.srcFiles, p.testFiles) {
 			node, err := parser.ParseFile(fset, filepath.Join(p.absDir, name), nil, parser.ImportsOnly)
 			if err != nil || node == nil {
 				continue
 			}
 			for _, imp := range node.Imports {
-				if imp.Path == nil {
-					continue
-				}
-				if depRel, ok := byImport[strings.Trim(imp.Path.Value, `"`)]; ok && depRel != p.relSpec {
-					seen[depRel] = true
+				if imp.Path != nil {
+					if depRel, ok := byImport[strings.Trim(imp.Path.Value, `"`)]; ok && depRel != p.relSpec {
+						seen[depRel] = true
+					}
 				}
 			}
 		}
-		for dep := range seen {
-			p.internalDep = append(p.internalDep, dep)
-		}
-		sort.Strings(p.internalDep)
+		p.internalDep = slices.Sorted(maps.Keys(seen))
 	}
 }
 
 func computeGoToolchainAndModSeed(targetDir string) string {
 	h := sha256.New()
 	h.Write([]byte(runtime.Version() + "\x00"))
-	for _, name := range []string{"go.mod", "go.sum"} {
-		if data, err := os.ReadFile(filepath.Join(targetDir, name)); err == nil {
-			h.Write([]byte(name + "\x00"))
-			h.Write(data)
-		}
-	}
+	hashSortedFileContents(h, targetDir, []string{"go.mod", "go.sum"})
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -390,10 +389,5 @@ func expandGoPkgPatterns(pkgs map[string]*discoveredGoPkg, patterns []string) []
 			matched[pat] = true
 		}
 	}
-	out := make([]string, 0, len(matched))
-	for rel := range matched {
-		out = append(out, rel)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(matched))
 }

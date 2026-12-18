@@ -178,12 +178,60 @@ func inspectGitInvocationArgs(args []string, baseCwd string) HookDecision {
 		if strings.HasPrefix(tok, "-") {
 			continue
 		}
-		if tok == "config" {
+		switch tok {
+		case "config":
 			return inspectGitConfigSubcommand(args[i+1:], baseCwd)
+		case "update-ref":
+			return DenyDecision(gitTamperInterceptHead + "'git update-ref' is prohibited; use canonical branch/worktree commands or 'nomos task sync'.")
+		case "commit-tree":
+			return DenyDecision(gitTamperInterceptHead + "'git commit-tree' object forging is prohibited; commit through verified git workflows.")
+		case "symbolic-ref":
+			return inspectGitSymbolicRefSubcommand(args[i+1:])
+		case "replace":
+			return inspectGitReplaceSubcommand(args[i+1:])
+		case "branch", "checkout", "switch", "fetch", "push", "tag":
+			return inspectGitProtectedRefSubcommand(tok, args[i+1:])
 		}
 		return AllowDecision()
 	}
 	return AllowDecision()
+}
+
+// inspectGitSymbolicRefSubcommand allows read-only queries (e.g. git symbolic-ref --short HEAD)
+// while denying ref deletion or mutation targeting refs/branches.
+func inspectGitSymbolicRefSubcommand(args []string) HookDecision {
+	var pos int
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
+		if tok == "-d" || tok == "--delete" {
+			return DenyDecision(gitTamperInterceptHead + "'git symbolic-ref --delete' is prohibited.")
+		}
+		if tok == "-m" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			continue
+		}
+		pos++
+	}
+	if pos >= 2 {
+		return DenyDecision(gitTamperInterceptHead + "Mutating 'git symbolic-ref' is prohibited; use canonical branch/worktree commands.")
+	}
+	return AllowDecision()
+}
+
+// inspectGitReplaceSubcommand allows read-only listing while blocking git replace object forgery.
+func inspectGitReplaceSubcommand(args []string) HookDecision {
+	if len(args) == 0 {
+		return AllowDecision()
+	}
+	for _, tok := range args {
+		if tok == "-l" || tok == "--list" || tok == "-h" || tok == "--help" {
+			return AllowDecision()
+		}
+	}
+	return DenyDecision(gitTamperInterceptHead + "Mutating 'git replace' object forging is prohibited.")
 }
 
 // inspectDangerousGitGlobalFlag rejects --exec-path, --config-env, --git-dir, and execution-key -c flags.

@@ -230,6 +230,11 @@ func CountRatchetedDocstringsForFile(ctx *vscope.VerifyContext, srcDir, path, re
 	return total, documented, missing, true
 }
 
+func isBoilerplateGoDocComment(raw string) bool {
+	lower := strings.ToLower(raw)
+	return strings.Contains(lower, "executes deterministic ") && strings.Contains(lower, " verification logic")
+}
+
 func extractExportedDocMap(path string, content []byte) map[string]bool {
 	res := make(map[string]bool)
 	if strings.HasSuffix(path, ".go") {
@@ -237,7 +242,7 @@ func extractExportedDocMap(path string, content []byte) map[string]bool {
 		if node, err := parser.ParseFile(fset, path, content, parser.ParseComments); err == nil {
 			for _, decl := range node.Decls {
 				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.IsExported() {
-					res[fn.Name.Name] = fn.Doc != nil && len(fn.Doc.List) > 0
+					res[fn.Name.Name] = fn.Doc != nil && len(fn.Doc.List) > 0 && !isBoilerplateGoDocComment(fn.Doc.Text())
 				}
 			}
 		}

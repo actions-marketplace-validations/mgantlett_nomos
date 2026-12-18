@@ -223,6 +223,7 @@ func TestHookInstall_UserAndProjectAdditiveMerge(t *testing.T) {
 	geminiDir := filepath.Join(homeDir, "custom-gemini")
 	xdgDir := filepath.Join(homeDir, "xdg")
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
 	t.Setenv("GEMINI_CONFIG_DIR", geminiDir)
 	t.Setenv("XDG_CONFIG_HOME", xdgDir)

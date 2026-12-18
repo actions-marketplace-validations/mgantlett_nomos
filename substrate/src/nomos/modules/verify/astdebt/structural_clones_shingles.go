@@ -19,7 +19,6 @@ var (
 	polyglotCloneLangs  = makeWordSet("typescript svelte python ruby rust c cpp java kotlin csharp")
 )
 
-// collectGoStmtShapeTokens extracts normalized AST statement-shape tokens across a Go function body.
 func collectGoStmtShapeTokens(body *ast.BlockStmt) []string {
 	var stmts []string
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -33,7 +32,6 @@ func collectGoStmtShapeTokens(body *ast.BlockStmt) []string {
 	return stmts
 }
 
-// encodeGoStmtShape normalizes a Go statement kind and expression structure while abstracting identifiers/literals.
 func encodeGoStmtShape(s ast.Stmt) string {
 	switch x := s.(type) {
 	case *ast.IfStmt:
@@ -63,7 +61,6 @@ func encodeGoStmtShape(s ast.Stmt) string {
 	}
 }
 
-// encodeGoExprSlice joins normalized expression shapes for argument and result lists.
 func encodeGoExprSlice(exprs []ast.Expr) string {
 	parts := make([]string, len(exprs))
 	for i, e := range exprs {
@@ -72,7 +69,6 @@ func encodeGoExprSlice(exprs []ast.Expr) string {
 	return strings.Join(parts, ",")
 }
 
-// encodeGoExprShape encodes top-level operator/callee shape while abstracting nested operands.
 func encodeGoExprShape(e ast.Expr) string {
 	switch x := e.(type) {
 	case nil:
@@ -97,7 +93,6 @@ func encodeGoExprShape(e ast.Expr) string {
 	}
 }
 
-// buildSortedStmtTrigrams builds deduplicated sorted 3-statement sliding shingles.
 func buildSortedStmtTrigrams(stmts []string) []string {
 	if len(stmts) < 3 {
 		return nil
@@ -114,7 +109,6 @@ func buildSortedStmtTrigrams(stmts []string) []string {
 	return out
 }
 
-// countSortedIntersection counts common elements across two sorted string slices in linear time.
 func countSortedIntersection(a, b []string) int {
 	i, j, hits := 0, 0, 0
 	for i < len(a) && j < len(b) {
@@ -131,7 +125,6 @@ func countSortedIntersection(a, b []string) int {
 	return hits
 }
 
-// extractPolyglotCloneCandidates hashes normalized cross-file and sibling intra-file polyglot functions.
 func extractPolyglotCloneCandidates(lang, relPath string, src []byte, minLines int) []cloneBlockCandidate {
 	funcs, err := polyast.ExtractFunctions(lang, relPath, src)
 	if err != nil || len(funcs) == 0 {
@@ -151,7 +144,6 @@ func extractPolyglotCloneCandidates(lang, relPath string, src []byte, minLines i
 	return out
 }
 
-// buildPolyglotFuncCloneCandidate builds a cross-file or intra-file hash candidate for fn.
 func buildPolyglotFuncCloneCandidate(lang, relPath string, fn polyast.FunctionMetric, lines []string, crossMin int, siblingEnabled bool) (cloneBlockCandidate, bool) {
 	startIdx, endIdx := fn.Line-1, fn.Line-1+fn.LOC
 	if startIdx < 0 || endIdx > len(lines) {
@@ -171,7 +163,6 @@ func buildPolyglotFuncCloneCandidate(lang, relPath string, fn polyast.FunctionMe
 	return cloneBlockCandidate{}, false
 }
 
-// normalizePolyglotLines alpha-normalizes literals and self/this calls across function body lines.
 func normalizePolyglotLines(lines []string, normSelf bool) (string, int) {
 	if len(lines) <= 1 {
 		return "", 0

@@ -54,7 +54,6 @@ func DetectPolyglotDesignSlop(root string, sources map[string][]byte) []string {
 	return detectPolyglotDesignSlopWithLimit(root, sources, maxDesignSlopCorpusFiles)
 }
 
-// detectPolyglotDesignSlopWithLimit runs polyglot design-slop detection with an explicit corpus cap.
 func detectPolyglotDesignSlopWithLimit(root string, sources map[string][]byte, maxCorpusFiles int) []string {
 	if len(sources) == 0 {
 		return nil
@@ -67,10 +66,15 @@ func detectPolyglotDesignSlopWithLimit(root string, sources map[string][]byte, m
 	return out
 }
 
-// evaluateSingleFileDesignSlop dispatches design-slop checks for one non-Go, non-test source file.
 func evaluateSingleFileDesignSlop(root, relPath string, src []byte, corpusCounts map[string]int, corpusTruncated bool) []string {
 	ext := strings.ToLower(filepath.Ext(relPath))
-	if ext == ExtGo || ext == ExtSvelte || !designSlopCorpusExts[ext] || isDesignSlopTestRelPath(relPath) {
+	if ext == ExtGo {
+		if isDesignSlopTestRelPath(relPath) || strings.HasSuffix(strings.ToLower(relPath), "_test.go") {
+			return nil
+		}
+		return scanGoFileWrapperBurst(relPath, src)
+	}
+	if ext == ExtSvelte || !designSlopCorpusExts[ext] || isDesignSlopTestRelPath(relPath) {
 		return nil
 	}
 	text := string(src)
@@ -90,7 +94,28 @@ func evaluateSingleFileDesignSlop(root, relPath string, src []byte, corpusCounts
 	return append(out, scanPolyglotIdiomAndControlFlowSlop(root, relPath, text)...)
 }
 
-// isDesignSlopTestRelPath exempts language test suites and .d.ts declarations from production wrapper checks.
+func scanGoFileWrapperBurst(relPath string, src []byte) []string {
+	funcs, err := polyast.ExtractFunctions("go", relPath, src)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	firstLine := 0
+	for _, fn := range funcs {
+		if !fn.TrivialWrapper {
+			continue
+		}
+		if firstLine == 0 {
+			firstLine = fn.Line
+		}
+		names = append(names, fn.Name)
+	}
+	if len(names) < maxMultiOneLinersBrace {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s:%d: wrapper_burst (%d 1-line forwarding helpers: %s) -> inline pass-through wrappers at call sites", relPath, firstLine, len(names), strings.Join(names, ", "))}
+}
+
 func isDesignSlopTestRelPath(relPath string) bool {
 	if isPythonTestRelPath(relPath) {
 		return true
@@ -103,7 +128,6 @@ func isDesignSlopTestRelPath(relPath string) bool {
 		strings.HasSuffix(base, "_test.rb") || strings.HasSuffix(base, "_spec.rb")
 }
 
-// sortedSourceKeys returns source map keys in deterministic lexicographical order.
 func sortedSourceKeys(sources map[string][]byte) []string {
 	paths := make([]string, 0, len(sources))
 	for p := range sources {
@@ -113,7 +137,6 @@ func sortedSourceKeys(sources map[string][]byte) []string {
 	return paths
 }
 
-// buildDesignSlopCorpusCountsWithLimit indexes word frequencies across repo files up to maxFiles.
 func buildDesignSlopCorpusCountsWithLimit(root string, sources map[string][]byte, maxFiles int) (map[string]int, bool) {
 	merged := make(map[string][]byte, len(sources)+8)
 	exceeded := collectWorkspaceSlopFiles(root, maxFiles, merged)
@@ -132,7 +155,6 @@ func buildDesignSlopCorpusCountsWithLimit(root string, sources map[string][]byte
 	return counts, exceeded
 }
 
-// collectWorkspaceSlopFiles walks root collecting bounded source files into dst.
 func collectWorkspaceSlopFiles(root string, maxFiles int, dst map[string][]byte) bool {
 	if root == "" || maxFiles <= 0 {
 		return false
@@ -163,7 +185,6 @@ func collectWorkspaceSlopFiles(root string, maxFiles int, dst map[string][]byte)
 	return (walkErr != nil && walkErr != fs.SkipAll) || exceeded
 }
 
-// addBoundedSlopFile reads one eligible corpus file under maxDesignSlopFileBytes into dst.
 func addBoundedSlopFile(root, path string, d fs.DirEntry, dst map[string][]byte) bool {
 	info, err := d.Info()
 	if err != nil || info.Size() > maxDesignSlopFileBytes {
@@ -181,7 +202,6 @@ func addBoundedSlopFile(root, path string, d fs.DirEntry, dst map[string][]byte)
 	return true
 }
 
-// countWordInLines counts identifier references for target across a slice of lines.
 func countWordInLines(target string, lines []string) int {
 	hits := 0
 	for _, tok := range identWordTokenRe.FindAllString(strings.Join(lines, "\n"), -1) {
@@ -192,7 +212,6 @@ func countWordInLines(target string, lines []string) int {
 	return hits
 }
 
-// scanPythonFileWrappers flags dead fossils, 1-caller middlemen, and 1-line helper fragmentation in Python.
 func scanPythonFileWrappers(relPath, text string, corpusCounts map[string]int) []string {
 	var out, multiNames []string
 	var singles []singleUseHit
@@ -213,7 +232,6 @@ func scanPythonFileWrappers(relPath, text string, corpusCounts map[string]int) [
 	return append(out, formatPyWrapperGroupHits(relPath, singles, multiNames)...)
 }
 
-// formatPyWrapperGroupHits reports grouped trivial 1-caller and multi-caller Python one-liner fragmentation.
 func formatPyWrapperGroupHits(relPath string, singles []singleUseHit, multiNames []string) []string {
 	var out []string
 	if len(singles) == 1 {
@@ -231,7 +249,6 @@ func formatPyWrapperGroupHits(relPath string, singles []singleUseHit, multiNames
 	return out
 }
 
-// classifyPyOneLiner classifies a Python function into dead fossil, middleman, or micro-helper buckets.
 func classifyPyOneLiner(fn polyast.PyFuncBlock, corpusCounts map[string]int) wrapperClass {
 	if isSkippablePyFunc(fn) {
 		return wrapperNone
@@ -254,7 +271,6 @@ func classifyPyOneLiner(fn polyast.PyFuncBlock, corpusCounts map[string]int) wra
 	return wrapperMultiOneLiner
 }
 
-// classifyDeadPyWrapper classifies zero-caller Python 1-line wrappers into method or top-level fossils.
 func classifyDeadPyWrapper(fn polyast.PyFuncBlock, retLine string, bodyFossil bool) wrapperClass {
 	hasFossil := fn.HasFossilNote || bodyFossil
 	if !hasFossil && !strings.Contains(retLine, "(") && !strings.Contains(retLine, "[") {
@@ -269,7 +285,6 @@ func classifyDeadPyWrapper(fn polyast.PyFuncBlock, retLine string, bodyFossil bo
 	return wrapperNone
 }
 
-// isSkippablePyFunc exempts decorated endpoints/properties, dunders, visitors, and interface methods.
 func isSkippablePyFunc(fn polyast.PyFuncBlock) bool {
 	if fn.Decorated || fn.Name == "main" || strings.HasPrefix(fn.Name, "visit_") || (strings.HasPrefix(fn.Name, "__") && strings.HasSuffix(fn.Name, "__")) {
 		return true
@@ -277,7 +292,6 @@ func isSkippablePyFunc(fn polyast.PyFuncBlock) bool {
 	return fn.Indent > 0 && excludedClassMethodNames[fn.Name]
 }
 
-// isPureCallForwardingReturn detects 1-line return statements that only forward to another call.
 func isPureCallForwardingReturn(retLine string) bool {
 	expr := strings.TrimSpace(polyast.StripPythonLiterals(strings.TrimSpace(strings.TrimPrefix(retLine, "return"))))
 	openIdx := strings.IndexByte(expr, '(')
@@ -292,7 +306,6 @@ func isPureCallForwardingReturn(retLine string) bool {
 	return ok && closeIdx == len(expr)-1 && !strings.ContainsAny(args, "+*/%<>|&^") && !pyForwardDisallowedKwRe.MatchString(args)
 }
 
-// scanPolyglotFileWrappers enforces zero-caller and multi-caller wrapper ceilings for brace/Ruby modules.
 func scanPolyglotFileWrappers(relPath string, src []byte, corpusCounts map[string]int) []string {
 	lang := polyast.DetectLanguage(relPath)
 	funcs, err := polyast.ExtractFunctions(lang, relPath, src)
@@ -323,7 +336,6 @@ func scanPolyglotFileWrappers(relPath string, src []byte, corpusCounts map[strin
 	return out
 }
 
-// classifyPolyglotOneLiner classifies one Ruby/brace 1-line helper by external caller count.
 func classifyPolyglotOneLiner(relPath, name string, line int, retLine string, extRefs int) (string, bool) {
 	if extRefs <= 0 && strings.HasPrefix(name, "_") && !strings.HasPrefix(name, "__") {
 		return fmt.Sprintf("%s:%d: dead private wrapper %q has 0 callers; remove unused shim (Law 6)", relPath, line, name), false
@@ -334,13 +346,11 @@ func classifyPolyglotOneLiner(relPath, name string, line int, retLine string, ex
 	return "", extRefs >= 2
 }
 
-// isBracePassThroughCall checks whether a single-return body directly forwards to another call.
 func isBracePassThroughCall(retStmt string) bool {
 	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimSuffix(retStmt, ";")), "return "))
 	return polyglotMemberRe.MatchString(trimmed) && !strings.ContainsAny(trimmed, "+*/%<>|&^?:")
 }
 
-// hasPrecedingAttributeOrGetter exempts decorated getters, setters, and attributes from wrapper flags.
 func hasPrecedingAttributeOrGetter(lines []string, startIdx int) bool {
 	header := strings.TrimSpace(lines[startIdx])
 	if strings.HasPrefix(header, "get ") || strings.HasPrefix(header, "set ") {
@@ -354,7 +364,6 @@ func hasPrecedingAttributeOrGetter(lines []string, startIdx int) bool {
 	return false
 }
 
-// extractRubySingleReturn isolates one executable line from a short Ruby def..end block.
 func extractRubySingleReturn(span []string) (string, []string, bool) {
 	var body []string
 	for _, line := range span[1:] {
